@@ -68,14 +68,21 @@ function drawRows(page: GitPage): void {
   if (clean) drawRecent(page);
 }
 
+/** The scope that goes with each rendered label. Only an explicit empty selection means the whole side. */
+const scopes = new WeakMap<HTMLElement, { readonly workspace: string; readonly keys: readonly string[] }>();
+
 /** The words on the two buttons that act on a whole side, or on the rows picked in it. */
 export function paintPicks(page: GitPage): void {
   const { staged, changes } = page.picks, merging = Boolean(page.summary?.merging), held = page.busy || Boolean(page.waiting);
   page.q("[data-git-list]").toggleAttribute("data-picking", staged.size + changes.size > 0);
   const unstage = page.q<HTMLButtonElement>('[data-git-all="unstage"]'), stage = page.q<HTMLButtonElement>('[data-git-all="stage"]');
-  const say = (button: HTMLElement, text: string, picked: boolean) => { button.querySelector("span")!.textContent = text; button.classList.toggle("is-picked", picked); };
-  say(unstage, staged.size ? uiText.text("git.list.unstage-picked", { count: staged.size }) : uiText.text("git.list.unstage-all"), staged.size > 0);
-  say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes.size > 0);
+  const say = (button: HTMLElement, text: string, picks: Set<string>) => {
+    button.querySelector("span")!.textContent = text;
+    button.classList.toggle("is-picked", picks.size > 0);
+    scopes.set(button, { workspace: page.workspace, keys: [...picks] });
+  };
+  say(unstage, staged.size ? uiText.text("git.list.unstage-picked", { count: staged.size }) : uiText.text("git.list.unstage-all"), staged);
+  say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes);
   unstage.hidden = merging;
   unstage.disabled = stage.disabled = held;
   page.q("[data-git-list]").querySelectorAll<HTMLButtonElement>("[data-git-single]").forEach(button => {
@@ -135,6 +142,16 @@ export function openDirectoryItem(page: GitPage): boolean {
 /** Which folder the page reads; without one, the project's default. */
 export function showFolder(page: GitPage, folder: string | undefined): void {
   if (page.folder === folder) return;
+  // Leaving a pending handover also ends the tab's claim on it. A restore can repeat its id at any press.
+  if (page.handing && (folder === undefined ? page.elsewhere : folder !== page.handing.folder)) {
+    page.handing = null;
+    page.handedTo = null;
+  }
+  if (page.workspace && (folder === undefined ? page.elsewhere : folder !== page.workspace)) {
+    quiet(page, status => { status.textContent = uiText.text("git.list.reading"); });
+    page.workspace = ""; page.workspaceName = ""; page.landed = new Set();
+    page.reopen = null; page.afterRead = null;
+  }
   page.folder = folder;
   void refresh(page);
 }
@@ -223,7 +240,9 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
     if (!active(page, epoch)) return;
     const view: View = value.view;
-    if (page.workspace !== value.workspace.workspace_id) {
+    if (page.workspace && page.workspace !== value.workspace.workspace_id) {
+      if (page.handing?.folder === page.workspace) page.handing = null;
+      page.landed = new Set();
       clearFolder(page);
       page.reopen = null; if (!then) page.afterRead = null;
     }
@@ -240,18 +259,21 @@ export async function refresh(page: GitPage, then?: () => void): Promise<void> {
       return;
     }
     readAgain(page);
-    if (!await page.hooks.loadSource(epoch)) return;
+    if (!await page.hooks.loadSource(epoch) || !active(page, epoch)) return;
     page.view = view;
     page.viewFolder = page.folder;
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
-    if (page.resultSelection.kind === "list" && !page.reopen) showPage(page, "list");
-    page.q("[data-git-quiet]").hidden = true;
-    page.status.textContent = "";
     paint(page);
-    // What landed is marked as its row is drawn.
+    // What landed is marked as its row is drawn. Show the new list only when the old rows have been replaced.
     const { landed } = page;
-    page.rowsSettled(() => { if (page.landed === landed) page.landed = new Set(); });
+    page.rowsSettled(() => {
+      if (!active(page, epoch)) return;
+      if (page.resultSelection.kind === "list" && !page.reopen) showPage(page, "list");
+      page.q("[data-git-quiet]").hidden = true;
+      page.status.textContent = "";
+      if (page.landed === landed) page.landed = new Set();
+    });
     page.hooks.readPulls();
     const next = page.afterRead; page.afterRead = null;
     if (next) next();
@@ -290,12 +312,20 @@ export function settlePlace(page: GitPage): void {
 
 export function installList(page: GitPage): void {
   const { lifetime } = page;
-  const pick = (kind: "staged" | "changes") => bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
-    signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check", action: "[data-git-single]",
-    keyOf: row => row.dataset.gitPath ?? "",
-    open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
-    onChange: () => paintPicks(page),
-  });
+  const pick = (kind: "staged" | "changes") => {
+    // The selection helper reports both a person's choice and a redraw after reading files.
+    let drawing = false;
+    const redraw = bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
+      signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check", action: "[data-git-single]",
+      keyOf: row => row.dataset.gitPath ?? "",
+      open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
+      onChange: () => {
+        if (!drawing && page.handing?.folder === page.workspace) page.handing.picked = true;
+        paintPicks(page);
+      },
+    });
+    return () => { drawing = true; try { redraw(); } finally { drawing = false; } };
+  };
   refreshers.set(page, [pick("staged"), pick("changes")]);
   lifetime.listen(page.q("[data-git-list]"), "click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-git-single]");
@@ -310,12 +340,28 @@ export function installList(page: GitPage): void {
   };
   lifetime.listen(conflicts, "click", openFrom);
   lifetime.listen(conflicts, "keydown", event => { if ((event as KeyboardEvent).key === "Enter") { event.preventDefault(); openFrom(event); } });
-  for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) lifetime.listen(page.q(`[data-git-all="${action}"]`), "click", () => {
-    if (!page.view) return;
-    const picked = [...page.picks[kind]].map(key => rowOf(page, key)).filter(item => item !== undefined);
-    if (page.picks[kind].size && !picked.length) return;
-    void page.hooks.stageFiles(action, picked.length ? picked.map(item => item.path) : null);
-  });
+  for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) {
+    const button = page.q(`[data-git-all="${action}"]`);
+    let pressed: ReturnType<typeof scopes.get>;
+    lifetime.listen(button, "pointerdown", () => { pressed = scopes.get(button); });
+    lifetime.listen(button, "pointercancel", () => { pressed = undefined; });
+    lifetime.listen(button, "keydown", event => {
+      const { key, repeat } = event as KeyboardEvent;
+      if (!repeat && (key === " " || key === "Enter")) pressed = scopes.get(button);
+    });
+    lifetime.listen(button, "click", () => {
+      const shown = pressed ?? scopes.get(button), picks = page.picks[kind];
+      pressed = undefined;
+      if (!shown || page.home.hidden || !page.view || page.workspace !== shown.workspace || picks.size !== shown.keys.length) return;
+      const paths = [];
+      for (const key of shown.keys) {
+        const item = rowOf(page, key);
+        if (!picks.has(key) || item?.kind !== kind) return;
+        paths.push(item.path);
+      }
+      void page.hooks.stageFiles(action, paths.length ? paths : null);
+    });
+  }
   lifetime.listen(page.q("[data-git-changes-more]"), "click", () => void moreChanges(page));
 }
 

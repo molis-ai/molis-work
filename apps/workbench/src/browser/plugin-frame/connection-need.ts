@@ -14,12 +14,12 @@ const CONNECTION_NEED_UNAVAILABLE = "Unavailable";
 
 type Choice = { connection_id: string; label: string; auth_method: string; state: string };
 type Read = { service_id: string; service_title: string; reason?: string; connection: Choice | null; disabled?: true;
-  authorization?: { authorization_id: string; status: string; url: string; method: string } };
-type Auth = { id: string; url: string; relogin: boolean; check?: () => void; unavailable?: boolean; unlisten?: () => void };
+  authorization?: { authorization_id: string; status: string; url: string; method: string; generation?: string } };
+type Auth = { id: string; url: string; relogin: boolean; generation?: string; check?: () => void; unavailable?: boolean; unlisten?: () => void };
 const stopAuth = (entry: Entry) => { entry.auth?.unlisten?.(); entry.auth = undefined; };
 interface Entry extends ConnectionNeedView {
   id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea;
-  readonly heights: { narrow: number; wide: number }; read: Read | null; failure?: unknown; auth?: Auth; other?: Choice;
+  readonly heights: { narrow: number; wide: number }; read: Read | null; failure?: unknown; auth?: Auth; other?: Choice; saved?: true;
 }
 
 const closed = () => new DOMException("Card closed", "AbortError");
@@ -43,11 +43,18 @@ interface Card {
   host<T>(entry: Entry, body: Record<string, unknown>): Promise<T>;
   settings<T>(path: string, body?: unknown, method?: "PATCH" | "DELETE"): Promise<T>;
   settle(entry: Entry, answer: Read): void; fail(entry: Entry, note?: string): void;
-  load(entry: Entry): Promise<void>; put(entry: Entry, connection_id: string): Promise<void>;
+  load(entry: Entry): Promise<void>; offered(read: Read): Promise<ConnectorConnectionView[]>; put(entry: Entry, connection_id: string): Promise<void>;
 }
 
 function loginSteps(c: Card) {
   const { t, live, settings } = c;
+  // Saving an account and using it here are distinct operations. Only the latter can be checked again without credentials.
+  const afterSave = async (entry: Entry, use: () => Promise<void>) => {
+    stopAuth(entry);
+    entry.saved = true;
+    try { await use(); }
+    catch (error) { entry.stage = "saved"; throw error; }
+  };
   const watch = (entry: Entry, auth: Auth) => {
     let reading = false, again = false, lost = false, timer: number | undefined, expires = 0;
     const check = async () => {
@@ -92,16 +99,17 @@ function loginSteps(c: Card) {
         if (auth.unavailable) { auth.unavailable = false; entry.note = ""; entry.danger = false; c.draw(entry); }
         return;
       }
-      stopAuth(entry);
-      await c.act(entry, async () => {
+      await c.act(entry, () => afterSave(entry, async () => {
         const now = await c.host<Read>(entry, { operation: "read" }), id = state.connection_id;
         if (!live(entry)) return;
+        // A different binding after sign-in is not the one on which the person started. Keep the saved account, never move that new binding.
+        if (auth.relogin && now.connection?.connection_id !== entry.read!.connection?.connection_id) { entry.stage = "saved"; return; }
         if (now.connection?.state !== "connected" && auth.relogin && id && id !== now.connection?.connection_id) {
-          await c.load(entry); const row = entry.accounts.find(item => item.connection_id === id);
+          const row = (await c.offered(now)).find(item => item.connection_id === id);
           entry.other = { connection_id: id, label: row ? row.account_label || row.display_name : "", auth_method: "", state: "connected" }; entry.stage = "other"; return;
         }
         if (now.connection?.state === "connected" || !id) c.settle(entry, now); else await c.put(entry, id);
-      });
+      }));
     };
     const stream = subscribeShellEvents({
       frame(frame) { if (frame.kind === "reset" || frame.kind === "platform" && frame.topic === "connections") void check(); },
@@ -124,7 +132,7 @@ function loginSteps(c: Card) {
     void c.act(entry, async () => { try {
       const prepared = await c.host<Read>(entry, { operation: "prepare", ...again }), setup = prepared.authorization!;
       if (!live(entry)) throw closed();
-      if (setup.method !== "oauth") { popup?.close(); stopAuth(entry); entry.auth = { id: setup.authorization_id, url: "", relogin }; entry.stage = "key"; return; }
+      if (setup.method !== "oauth") { popup?.close(); stopAuth(entry); entry.auth = { id: setup.authorization_id, generation: setup.generation, url: "", relogin }; entry.stage = "key"; return; }
       const started = await settings<{ authorization_url: string; authorization_id?: string }>("methods/oauth/start", { service_id: prepared.service_id, display_name: prepared.service_title, setup_id: setup.authorization_id, ...again });
       const url = started.authorization_url;
       if (!isConnectionLoginUrl(url)) throw new Error(t("common.connection-need.service-returned-invalid-authorization-address-please-retry"));
@@ -149,11 +157,12 @@ function loginSteps(c: Card) {
     void c.act(entry, async () => {
       const auth = entry.auth!, read = entry.read!, body = { token: value, setup_id: auth.id };
       const saved = await (auth.relogin ? settings<{ connection: { connection_id: string } }>("connections/" + encodeURIComponent(read.connection!.connection_id), body, "PATCH")
-        : settings<{ connection: { connection_id: string } }>("connections", { ...body, service_id: read.service_id, display_name: read.service_title }));
+        : settings<{ connection: { connection_id: string } }>("connections", { ...body, service_id: read.service_id, display_name: read.service_title, generation: auth.generation }));
       if (!live(entry)) return;
-      stopAuth(entry);
-      if (auth.relogin) { const now = await c.host<Read>(entry, { operation: "read" }); if (live(entry)) c.settle(entry, now); }
-      else await c.put(entry, saved.connection.connection_id);
+      await afterSave(entry, async () => {
+        if (auth.relogin) { const now = await c.host<Read>(entry, { operation: "read" }); if (live(entry)) c.settle(entry, now); }
+        else await c.put(entry, saved.connection.connection_id);
+      });
     });
   };
   return { connect, save };
@@ -166,8 +175,8 @@ function createConnectionCard(
   route: (path: string) => string, send: (kind: string, id: number, more?: object) => void,
   entries: Map<string, Entry>, refused: Set<string>, trip: ConnectionNeedTrip,
 ) {
-  const ask = <T>(target: UiConnectionNeedTarget, body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/host/plugin-page-connection"),
-    { body: { target, ...body }, headers: { "x-molis-context-page": pageId }, scope });
+  const ask = <T>(target: UiConnectionNeedTarget, body: Record<string, unknown>, expected?: string) => molisWorkRequest<T>(route("/api/host/plugin-page-connection"),
+    { body: { target, ...body }, headers: { "x-molis-context-page": pageId, ...(expected ? { "x-molis-expected-connection": expected } : {}) }, scope });
   const live = (entry: Entry) => scope.alive && entries.get(entry.key) === entry;
   const settings: Card["settings"] = (path, body, method) => molisWorkRequest("/api/settings/connectors/" + path, { scope, ...(body === undefined ? {} : { body }), ...(method ? { method } : {}) });
   const offered = async (read: Read) => (await settings<{ connections: Array<ConnectorConnectionView | { project_id: string }> }>("connections?service_id=" + encodeURIComponent(read.service_id)))
@@ -194,7 +203,7 @@ function createConnectionCard(
     if (held) entry.area.surface?.querySelector<HTMLElement>("[role=status]")?.focus({ preventScroll: true });
   };
   const c: Card = {
-    t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings,
+    t, scope, live, draw, host: (entry, body) => ask(entry.target, body), settings, offered,
     settle: (entry, answer) => {
       const bound = answer.connection;
       if (bound?.state === "connected") fold(entry, t("common.connection-need.name-connected-account", { name: entry.read!.service_title, account: bound.label }), { status: "connected", account: { label: bound.label } });
@@ -204,7 +213,9 @@ function createConnectionCard(
     load: async entry => { const read = entry.read = await ask<Read>(entry.target, { operation: "read" }); entry.accounts = await offered(read); },
     put: async (entry, connection_id) => {
       const bound = entry.read!.connection;
-      const answer = await ask<Read>(entry.target, { operation: bound && bound.connection_id !== connection_id ? "switch" : "bind", connection_id });
+      const answer = bound && bound.connection_id !== connection_id
+        ? await ask<Read>(entry.target, { operation: "switch", connection_id }, bound.connection_id)
+        : await ask<Read>(entry.target, { operation: "bind", connection_id });
       if (live(entry)) c.settle(entry, answer);
     },
     act: async (entry, work) => {
@@ -213,6 +224,7 @@ function createConnectionCard(
       catch (error) {
         const failure = error as { code?: string };
         if (!live(entry) || isAbortError(error)) return;
+        if (entry.stage === "saved") { entry.failure = error; entry.danger = true; return; }
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
         entry.failure = error;
         c.fail(entry, failure.code === "connector.check.rate_limited" ? t("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);
@@ -230,12 +242,18 @@ function createConnectionCard(
     cancel: entry => {
       if (entry.auth) void c.settings("authorizations/" + encodeURIComponent(entry.auth.id), undefined, "DELETE").catch(() => undefined);
       refused.add(entry.key);
-      fold(entry, t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
+      fold(entry, entry.saved ? t("common.connection-need.saved-cancelled") : t("common.connection-need.not-connected-nothing-changed-here"), { status: "cancelled" });
     },
     connect: entry => connect(entry, false), save,
     other: entry => { entry.stage = "choose"; draw(entry); },
     relogin: entry => { if (entry.stage === "expired") connect(entry, true); },
-    enable: entry => { if (entry.stage === "disabled") void c.act(entry, async () => { const answer = await ask<Read>(entry.target, { operation: "enable" }); if (live(entry)) c.settle(entry, answer); }); },
+    enable: entry => {
+      const bound = entry.read?.connection;
+      if (entry.stage === "disabled" && bound) void c.act(entry, async () => {
+        const answer = await ask<Read>(entry.target, { operation: "enable" }, bound.connection_id);
+        if (live(entry)) c.settle(entry, answer);
+      });
+    },
     switch: entry => { const other = entry.other; if (other) void c.act(entry, () => c.put(entry, other.connection_id)); },
     recheck: entry => entry.auth?.check?.(),
     reopen: entry => {

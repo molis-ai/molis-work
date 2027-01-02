@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -40,20 +41,21 @@ const OBSERVE = `(() => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/api/host/plugin-page-connection") || url.includes("/api/settings/connectors/") || url.includes("/sources/") && url.endsWith("/sync")) {
       let body = null; try { body = JSON.parse(init.body); } catch { body = null; }
-      window.cnSent.push({ url, method: (init && init.method) || "GET", body });
+      window.cnSent.push({ url, method: (init && init.method) || "GET", body, expected: new Headers(init?.headers).get("x-molis-expected-connection") });
     }
     return fetch.apply(this, arguments);
   };
 })();`;
 
-type Sent = { url: string; method: string; body: { operation?: string; connection_id?: string } | null };
+type Sent = { url: string; method: string; body: { operation?: string; connection_id?: string } | null; expected: string | null };
 
 /** The least any wait in this file allows (see `open`). */
 const WAIT_MS = 30_000;
 
 /** `script` runs in the outer document before anything else in it, beside OBSERVE. */
 async function open(t: TestContext, script = "") {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  // Only Feed is added, through its normal project route below. No demo goals or unrelated plugin runtimes.
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, requireChrome: true });
   assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   await browser.setViewport(1440, 960);
   // A slower CI runner takes well over the shared 10 s for a card or a page to come up (the merge queue timed out at different steps
@@ -338,6 +340,100 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   const linear = await child.evaluate<string>("document.querySelector('[data-feed-workbench]').dataset.selectedSource");
   assert.equal((await p.bound()), null, "the older source is still untouched");
   assert.notEqual(linear, added);
+});
+
+test("S-plugin-connection-card the shell keeps the account it showed when a second window rebinds a source", { timeout: 120_000 }, async t => {
+  const p = await open(t), { browser } = p;
+  const first = p.account("First card account"), second = p.account("New binding"), next = p.account("Another account");
+  const choose = (connection_id: string | null) => p.client.post("/api/settings/connectors/plugin-slots/record?project=" + encodeURIComponent(browser.projectId!),
+    { plugin_id: builtinPluginUuid("feed"), slot_id: "github", service_id: "github", record_key: p.source, connection_id });
+  const disable = (id: string) => withConnectorConnections(browser.homeDirectory, store => store.setEnabled(id, false));
+  await choose(first.connection_id);
+  disable(first.connection_id);
+  await p.ask("saved-source", "left:24px;top:24px;width:560px");
+  await p.shown("enable");
+  assert.ok((await browser.evaluate<string>(`document.querySelector("${CARD}").textContent`)).includes(first.display_name));
+  // The person's other window moves this source. The visible card still names the first account.
+  await choose(null);
+  await choose(second.connection_id);
+  disable(second.connection_id);
+  const press = async (name: string) => {
+    await p.shown(name);
+    await browser.evaluate(`document.querySelector(${JSON.stringify(p.control(name))}).scrollIntoView({ block: "nearest" })`);
+    await p.ready();
+    await p.press(p.control(name));
+  };
+  await press("enable");
+  await browser.waitFor(`window.cnSent.some(row => row.body?.operation === "enable") && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal(await p.stage(), "disabled");
+  assert.ok(await p.note());
+  assert.equal(withConnectorConnections(browser.homeDirectory, store => store.require(second.connection_id).enabled), false);
+  await press("other");
+  await press("use:" + next.connection_id);
+  await browser.waitFor(`window.cnSent.some(row => row.body?.operation === "switch") && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal((await p.bound())?.connection_id, second.connection_id);
+  assert.deepEqual((await p.writes()).map(item => [item.body?.operation, item.expected]), [["enable", first.connection_id], ["switch", first.connection_id]]);
+  const down = JSON.stringify(await p.down());
+  for (const account of [first, second, next]) assert.ok(!down.includes(account.connection_id) && !down.includes(account.display_name));
+  await press("cancel");
+  assert.equal(await p.answer("saved-source"), "cancelled");
+});
+
+test("ASC-67 S-plugin-connection-card a saved key survives a failed bind and checking again only reads the account", { timeout: 120_000 }, async t => {
+  const p = await open(t), { browser } = p;
+  await p.ask("key-card", "left:44px;top:24px;width:480px");
+  await p.shown("connect");
+  assert.equal(await p.stage(), "ask");
+  // Ask for a key as in ASC-71. The connection is real and local, only the key check and the first binding response are simulated.
+  const account = p.account("Saved account");
+  await browser.evaluate(`(() => {
+    const fetch = window.fetch;
+    window.saves = 0; window.binds = 0;
+    window.fetch = async function (input, init) {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname === "/api/settings/connectors/connections" && init?.method === "POST") {
+        window.saves++;
+        await new Promise(resolve => { window.finishSave = resolve; });
+        return Response.json({ connection: { connection_id: ${JSON.stringify(account.connection_id)} } });
+      }
+      if (url.pathname.endsWith("/api/host/plugin-page-connection")) {
+        const body = JSON.parse(init.body);
+        if (body.operation === "prepare") {
+          const read = await (await fetch.call(this, input, { ...init, body: JSON.stringify({ operation: "read", target: body.target }) })).json();
+          return Response.json({ ...read, authorization: { authorization_id: "saved", status: "prepared", url: "", method: "token" } });
+        }
+        if (body.operation === "bind" && ++window.binds === 1) return Response.json({ code: "conflict" }, { status: 409 });
+      }
+      return fetch.apply(this, arguments);
+    };
+  })()`);
+  const press = async (action: string) => { await p.shown(action); await p.ready(); await p.press(p.control(action)); };
+  await press("connect");
+  await p.shown("save");
+  await browser.evaluate(`document.querySelector("[data-connection-need-key]").value = "fixture-saved-key"`);
+  await press("save");
+  await browser.waitFor("typeof window.finishSave === 'function'");
+  const key = "document.querySelector('[data-connection-need-key]')";
+  await browser.evaluate(`${key}.focus()`);
+  await browser.command("Input.insertText", { text: "late-change" }, browser.sessionId);
+  assert.deepEqual(await browser.evaluate(`[${key}.readOnly, ${key}.value]`), [true, "fixture-saved-key"]);
+  await browser.evaluate("window.finishSave()");
+  await browser.waitFor(`window.binds === 1 && !document.querySelector("${CARD} [aria-busy]")`);
+  assert.equal(await p.stage(), "saved");
+  assert.equal(await browser.evaluate(`document.querySelectorAll("[data-connection-need-key]").length`), 0);
+  assert.equal(await p.bound(), null);
+  await press("retry");
+  await p.shown("use:" + account.connection_id);
+  assert.equal(await p.stage(), "choose");
+  assert.equal(await p.bound(), null, "checking does not bind even the only account");
+  assert.deepEqual(await browser.evaluate("[saves, binds]"), [1, 1]);
+  assert.equal((await p.down()).some(message => message.type === "connection-need-done"), false);
+  await press("use:" + account.connection_id);
+  assert.equal(await p.answer("key-card"), "connected: Saved account");
+  assert.equal((await p.bound())?.connection_id, account.connection_id);
+  assert.deepEqual(await browser.evaluate("[saves, binds]"), [1, 2]);
+  const down = JSON.stringify(await p.down());
+  assert.ok(!down.includes("fixture-saved-key") && !down.includes(account.connection_id));
 });
 
 test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connections page as the page's return trip; back on the page the card reads its target once more and goes on", { timeout: 150_000 }, async t => {
@@ -773,6 +869,7 @@ test("ASC-71 at the smallest window every step that hands over a key or an accou
   const read = { service_title: "GitHub", connection: { label: "小窗口账号" } };
   const steps: Array<[string, ConnectionNeedView]> = [
     ["choose", { stage: "choose", target: slot, accounts }],
+    ["saved", { stage: "saved", target: slot, accounts: [] }],
     ["other", { stage: "other", target: slot, accounts, other: { label: "另一个账号" } }],
     ["refused key", { stage: "key", target: slot, accounts: [], danger: true, note: say("common.connection-need.not-connected-nothing-changed-here") }],
     ["key", { stage: "key", target: slot, accounts: [] }],

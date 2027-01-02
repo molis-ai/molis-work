@@ -5,7 +5,7 @@ import { createContext, runInContext } from "node:vm";
 import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { doneAgain, hasRecord } from "../plugins/native/coding/src/active-steps.js";
 import { codingModule } from "./coding-piece.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // 115-7: what the person says at the end of a step's record. The module runs as the page has it; only what it sends and what it is drawn into stand in.
 
@@ -17,14 +17,14 @@ const STEP = "plan-1.step-1", DRAFT = (session: string) => `molis-coding-step-no
 const rest: unknown = new Proxy(function () {}, { get: (_, key) => key === Symbol.toPrimitive ? () => "" : key === "then" ? undefined : rest, apply: () => rest });
 const beside = <T extends object>(own: T, other: unknown = rest): T => new Proxy(own, { get: (held, key) => key in held ? held[key as keyof T] : other });
 
-function record() {
+function record(locale: "zh" | "en" | "ja" = "zh") {
   const posts: Post[] = [], shown: string[] = [], told: (readonly [string, string])[] = [], kept = new Map<string, string>(), heard = new Map<string, (event: object) => void>();
   let answer: (() => void) | undefined, lost = false;
   const context = createContext({ console, setTimeout, clearTimeout, crypto, window: {}, location: { pathname: "/coding" }, Element: El, HTMLElement: El, HTMLTextAreaElement: Field,
-    document: { documentElement: { lang: "zh" }, activeElement: null, hasFocus: () => true, createElement: () => ({ append() {} }) },
+    document: { documentElement: { lang: locale }, activeElement: null, hasFocus: () => true, createElement: () => ({ append() {} }) },
     sessionStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) },
     molisWorkRequest: Object.assign(async (url: string, options: { readonly method: string; readonly body: Post[1] }) => { if (options.method !== "POST") return {}; posts.push([url, options.body]); if (lost) throw new Error("connection lost"); return { verdict: { status: options.body.action, notes: options.body.notes } }; }, { show: (_place: unknown, error: unknown) => shown.push(String(error)), text: String }) });
-  runInContext(pageTextScript("zh", "coding"), context);
+  runInContext(pageTextScript(locale, "coding"), context);
   const { mountVerdict, verdictHtml } = runInContext(codingModule("main/step-verdict"), context) as typeof import("../plugins/native/coding/src/browser/main/step-verdict.js");
   const work = { generation: 2, ended: "succeeded" as const, commands: [], files: [] }, task = { id: STEP, title: "补闰年", state: "done", generation: 2 } as AgentBoardTask;
   const s = beside({ current: "A", stepSaying: STEP, stepWork: { step: "k", revision: "1", work } as { step: string; revision?: string; work: typeof work & { verdict?: { status: string; notes: string } } }, allRuns: [], recovery: false, checkpointBusy: false, sendingSessions: new Set(), lastRun: { ref: { run_id: "r" }, phase: "running" },
@@ -34,7 +34,7 @@ function record() {
   const field = Object.assign(new Field(), { value: "还差闰年" }), place = { setAttribute() {}, removeAttribute() {}, querySelector: () => field } as never;
   kept.set(DRAFT("A"), field.value);
   mountVerdict(page, place, () => ({ task, work: s.stepWork.work as never }), () => {});
-  return { s, posts, shown, told, kept, html: (tasks = [task]) => { s.board.state.view.tasks = tasks; return verdictHtml(page, task, s.stepWork.work as never); },
+  return { s, posts, shown, told, kept, html: (tasks = [task], unknown = false) => { s.board.state.view.tasks = tasks; return verdictHtml(page, task, s.stepWork.work as never, unknown); },
     lose: () => { lost = true; }, press: (act: string) => heard.get("click")!({ target: Object.assign(new El(), { closest: () => ({ dataset: { stepVerdict: act } }) }) }), submit: () => heard.get("submit")!({ preventDefault() {} }), arrive: async () => { await setImmediate(); answer!(); for (let turn = 0; turn < 5; turn++) await setImmediate(); } };
 }
 
@@ -75,6 +75,18 @@ test("what was begun and put away is kept when the AI is told something else", a
   at.press("fix");
   await at.arrive();
   assert.deepEqual([at.told.map(([, words]) => words), at.kept.get(DRAFT("A"))], [["「补闰年」：没做成，接着做。"], "还差闰年"]);
+});
+
+test("Coding B7: an unconfirmed outcome can be sent back but cannot be accepted until checked", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const at = record(locale);
+    at.s.stepSaying = "";
+    const waiting = at.html(undefined, true);
+    assert.ok(waiting.includes(pageText(locale, "coding")("coding.board.state.unknown-outcome")));
+    assert.match(waiting, /data-step-verdict="say"/);
+    assert.doesNotMatch(waiting, /data-step-verdict="accepted"/);
+    assert.match(at.html(), /data-step-verdict="accepted"/);
+  }
 });
 
 test("a step that was done again since is judged where that was, by its place on the board", () => {

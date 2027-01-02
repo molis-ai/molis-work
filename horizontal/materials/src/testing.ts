@@ -1,5 +1,5 @@
 /** Tests check single readers, address rules and bounds the Host never calls by themselves through this entry. */
-export { createMaterialExtractor, extractMaterialText, readMaterialDocuments, type HomeMaterialOptions } from "./material-extraction.js";
+export { createMaterialExtractor, extractMaterialText, readMaterialDocuments, readMaterialFile, type HomeMaterialOptions } from "./material-extraction.js";
 export { decodePageText } from "./material-text-core.js";
 export { ORIGINAL_RANGE_MAX_BYTES, type MaterialOriginPorts } from "./material-origins.js";
 export { type MaterialSourceOptions } from "./material-source-providers.js";

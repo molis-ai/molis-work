@@ -171,7 +171,7 @@ async function afterGuidanceWrite(actions: BoundActionClient) {
 
 /**
  * The project settings' guidance section (contract-design §9): read it, add an entry (`POST /api/project-guidance`), edit, stop or
- * restore one (`POST /api/project-guidance/<id>`), or accept or dismiss a proposal (`POST /api/project-guidance/proposals/<id>`), as the
+ * restore an entry or undo the latest change (`POST /api/project-guidance/<id>`), or accept or dismiss a proposal (`POST /api/project-guidance/proposals/<id>`), as the
  * person at this machine. The page request is the `user_action`; a plugin's page cannot write the person's guidance.
  */
 export async function handleProjectGuidanceHttp(request: IncomingMessage, response: ServerResponse, url: URL,
@@ -202,10 +202,13 @@ export async function handleProjectGuidanceHttp(request: IncomingMessage, respon
         ? readWorkbenchText("workbench.project-guidance.confirmation.edit")
         : body.action === "deactivate"
           ? readWorkbenchText("workbench.project-guidance.confirmation.deactivate")
-          : readWorkbenchText("workbench.project-guidance.confirmation.restore");
+          : body.action === "undo"
+            ? readWorkbenchText("workbench.project-guidance.confirmation.undo")
+            : readWorkbenchText("workbench.project-guidance.confirmation.restore");
       const result = guidanceId
         ? await actions.invoke(guidanceActions.update, {
           ...common, guidance_id: guidanceId, action: String(body.action ?? "") as UpdateProjectGuidanceInput["action"],
+          undo_revision_id: body.undo_revision_id == null ? undefined : String(body.undo_revision_id),
           kind: body.kind == null ? undefined : String(body.kind) as UpdateProjectGuidanceInput["kind"],
           content: body.content == null ? undefined : String(body.content),
           confirmation_summary: confirmationSummary,

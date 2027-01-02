@@ -5,6 +5,8 @@ import type { CommentCommandResult } from "./comment-side-client.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import type { PagesRecord } from "./contract.js";
 import { commentBlock, focusComment } from "./editor-ui.js";
+import { pagesRangeText } from "./focus.js";
+import { pageAnnotations } from "./schema.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
 
@@ -31,21 +33,21 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
     const id = state.selected.id;
     try {
       if (state.dirty) await persistCurrent();
-      if (state.selected?.id !== id) return;
-      const excerpts: string[] = [];
-      if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
-      const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
+      if (state.selected?.id !== id || state.unshowable || !state.editor) return;
+      const excerpt = markId ? pageAnnotations(state.editor.view.state.doc.toJSON()).get(markId)?.excerpt ?? "" : "";
+      const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt } };
       state.messages.send({ type: 'molis:side-open', ...detail });
-    } catch (error) { showFailure(error); }
+    } catch (error) { if (state.selected?.id === id) showFailure(error); }
   };
   workbench.querySelector('[data-pages-comments-open]')?.addEventListener('click', () => { void commentOpen(null); });
   const commentsCommand = async (message: CommentCommand) => {
     const context = message.context, command = message.command;
-    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== '94020ba8-1177-4976-a21a-f2ee58b702e2' || context.object_ref?.id !== state.selected.id || !command?.request_id) return;
+    if (!state.selected || !state.editor || state.unshowable || context?.plugin_id !== PAGES_PLUGIN_ID || context.object_ref?.kind !== 'pages_document' || context.object_ref.id !== state.selected.id || !command?.request_id) return;
     const answer: CommentAnswer = { type: 'molis:side-context-result', object_id: state.selected.id, request_id: command.request_id };
     try {
       if (command.kind === 'draft') {
-        answer.text = state.editor.view.state.doc.textBetween(0, state.editor.view.state.doc.content.size, '\n\n');
+        const { doc } = state.editor.view.state;
+        answer.text = pagesRangeText(doc, 0, doc.content.size, '\n\n');
         answer.version = state.selected.version;
       } else if (command.kind === 'notes') {
         const notes: NonNullable<CommentAnswer["notes"]> = [];

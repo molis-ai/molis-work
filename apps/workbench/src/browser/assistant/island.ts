@@ -28,7 +28,7 @@ import { createMaterials } from "./materials.js";
 import { createPageMessages } from "./page-messages.js";
 import { createReceipts, requireSendReceipt } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
-import { createRender, createSidePath, createSummary, problemOf, viewProblem } from "./render.js";
+import { createRender, createSidePath, createSummary } from "./render.js";
 import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
@@ -39,10 +39,11 @@ import { createSubtaskEntry, type AssistantTaskPage } from "./subtask-entry.js";
 import { createTerminalPane } from "./terminal.js";
 import { createThreadReply } from "./thread-reply.js";
 import { createTurnActs } from "./turn-acts.js";
-import type { Api, Display, Editor, Host, Problem, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
+import type { Api, Display, Editor, Host, Project, Round, Selection, Session, Store, Subject, Tray, View } from "./types.js";
+import { createViewLifecycle } from "./view-lifecycle.js";
 import { hasTasks, taskBoard, taskRecords } from "./work-objects.js";
 import { openWindows } from "./windows.js";
-import { boardOf, readingPlaces, workRoute } from "./work-stream.js";
+import { boardOf, readingPlaces, workProjectRoute, workRoute } from "./work-stream.js";
 import { conversationDirectory, createPresentation, createWorkItem, createWorks } from "./works.js";
 import { forgetFirstTask } from "../first-task.js";
 import { createHomeStart } from "./home-start.js";
@@ -135,51 +136,6 @@ function createEffectAnnouncer(thread: HTMLElement, panel: HTMLElement, session:
       flights.tasks(work.work_id, session.view?.delegated ?? [], announcing);
     },
   };
-}
-
-function createViewLifecycle(
-  session: Session, readText: Host["translate"], claimOrder: (next: View) => boolean,
-  callbacks: { render(): void; syncFollower(): void; streaming(): boolean; resetPages(): void; reopenReading(): void; readRole(): void; renderRecords(): void; drawBoard(): void; showWork(id: string | null): Promise<void>; release(id: string): void },
-) {
-  let transientProblem: { work: string; rounds: number; problem: Problem } | null = null;
-  let handingOff: string | null = null, deferredRemoval: string | null = null;
-  const clearTransient = () => { transientProblem = null; };
-  const showError = (next: unknown) => { if (session.signal.aborted) return; transientProblem = null; session.problem = problemOf(next); callbacks.render(); };
-  const removeNow = (id: string) => { if (id !== session.curId || session.signal.aborted) return; session.works = session.works.filter(work => work.work_id !== id); void callbacks.showWork(null); callbacks.release(id); showError(new Error(readText("workbench.assistant-stream.closed"))); };
-  const removed = (id: string) => { if (id !== session.curId || session.signal.aborted) return; if (handingOff === id) { deferredRemoval = id; return; } removeNow(id); };
-  const snapshot = (reopened = false) => {
-    if (transientProblem && (session.problem !== transientProblem.problem || !session.view || session.view.work.work_id !== transientProblem.work || (!session.view.problem && !session.view.rounds.at(-1)?.awaiting_input.some(q => q.parked)) || session.view.rounds.length > transientProblem.rounds)) {
-      if (session.problem === transientProblem.problem) session.problem = null; transientProblem = null;
-    }
-    if (reopened) { callbacks.reopenReading(); callbacks.resetPages(); }
-    callbacks.readRole(); callbacks.render(); callbacks.renderRecords(); callbacks.drawBoard();
-  };
-  const adoptView = (workId: string, next: View, surfaceProblem = false) => {
-    if (session.curId !== workId || session.signal.aborted || next.work.work_id !== workId) return false;
-    if (callbacks.streaming()) {
-      const shown = session.view, parked = shown?.rounds.at(-1)?.awaiting_input.some(q => q.parked);
-      // The stream can be ahead of the answer to the person's own press. It only says that the next round has not begun; why comes with
-      // that answer, and holds until one begins.
-      const waits = shown && (shown.work.revision <= next.work.revision ? shown.problem || parked : shown.problem && !parked);
-      if (surfaceProblem && next.problem && (!shown || (shown.work.work_id === workId && shown.rounds.length <= next.rounds.length && waits))) {
-        const problem = viewProblem(next.problem); transientProblem = { work: workId, rounds: next.rounds.length, problem }; session.problem = problem; callbacks.render();
-      }
-      return true;
-    }
-    if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
-    if (!claimOrder(next)) return false;
-    session.view = next; snapshot(); callbacks.syncFollower(); return true;
-  };
-  const handoffFlight = {
-    begin(source: string) { handingOff = source; deferredRemoval = null; },
-    end(source: string, succeeded: boolean) {
-      if (handingOff !== source) return false; handingOff = null;
-      if (deferredRemoval !== source) return false; deferredRemoval = null;
-      if (succeeded || source !== session.curId) { session.works = session.works.filter(work => work.work_id !== source); callbacks.release(source); return false; }
-      removeNow(source); return true;
-    },
-  };
-  return { clearTransient, showError, showWorkError: (id: string, next: unknown) => { if (session.curId === id) showError(next); }, removed, snapshot, adoptView, handoffFlight };
 }
 
 function createIslandObservers(
@@ -308,7 +264,8 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const conversation = createConversation({ nightly, terminal, paintJump: (state) => { reading.align(state); heading.paintJump(); }, reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll, render: () => renderer.render(), reload, refresh, input, showWorkError, connection, api, readText, reading: reports => acts.reading(reports), openGiven: (subject, trigger) => acts.open(subject, trigger, "given"),
     // What the person is writing, and what waits with it, stays in the box.
     readAgain: (material, title) => { if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request")); else void composer.say(globalThis.t.text("workbench.assistant-source.read-this-message", { title }), { written_by: "page", materials: [{ ...material, explicit: true }] }); },
-    objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() }, inPartition, fold: () => makeWay(),
+    objects: { row: (subject) => acts.row(subject), peek: (subject, trigger) => acts.peek(subject, trigger), here: () => acts.canPeek() },
+    inPartition: (project, path) => workProjectRoute(project, session, host.route, path), fold: () => makeWay(),
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit, session });
   session.signal.addEventListener("abort", mountTurnIndex(thread, {
     label: readText("common.conversation.index"),
@@ -328,12 +285,13 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const children = createSubtaskEntry({ readText, side, reviews, island, host, showError, page, base: () => { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const cardRoom = roomForCard(panel, lifetime.signal);
   const stripPanel = createStrip({ arrive: cardRoom.arrive, kit, readText, when, conversation, thread, island, getWork, display, session, isLive: assistantRoundOpen, panel, layout, WAITING, workLabel, ringState });
-  const records = taskRecords({ api, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
+  const records = taskRecords({ api, openOnItsPage: conversation.openOnItsPage, endTerminal: () => { void terminal.end(); }, island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo, release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(), show: () => { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } } });
   const doneWhen = createDoneWhen({ island, session, targeting, newDraftKey, api, readText, host, adoptView, layout, signal: lifetime.signal });
   const board = taskBoard({ openDoneWhen: doneWhen.open, source: task => receipts.source(thread, task), api, terminal, island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({ terminal, readText, blocks, switchTo, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel, reload: refresh, session, api, adoptView, host, kit, WAITING });
-  const memories = notedAnswers({ reload: async () => { await nightly.reload(); await refresh(); }, find: id => [...session.view?.memory_changes ?? [], ...nightly.kept()].find(one => one.change_id === id),
+  const memories = notedAnswers({ conversation: () => lifetime.signal.aborted ? null : session.curId, kept: () => session.view?.memory_changes,
+    nightly: nightly.kept, reload: async () => { renderer.render(); await Promise.all([nightly.reload(), refresh()]); },
     post: (path, body) => molisWorkRequest(workRoute(session.view!.work.scope.project_id, session, host.route, "/api/memory" + path), { body }) });
   memories.listen(thread, lifetime.signal);
   // The memories an answer was given are read once its line is opened.

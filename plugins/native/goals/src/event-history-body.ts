@@ -3,7 +3,7 @@ import { acknowledgementReferenceTitle } from "./event-history-map.js";
 type Acknowledgement = Extract<GoalEventSystemPayload, { operation: "input_acknowledged" }>;
 type Translate = GoalsDocumentUiPrimitives["translate"];
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import { format, listArg, escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, dateArg, listArg, escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload, GoalWorkEventRecord } from "./contract/goals.js";
 import type { GoalHistoryReadResult } from "./stage-action.js";
 import { goalRelationLabel, type GoalsDecisionEvent } from "./view-models.js";
@@ -41,7 +41,7 @@ export function renderHistoryItemBody(
 ): string {
   const { translate: readText, escapeHtml } = primitives;
   if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgement);
-  if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
+  if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, item.original_id, readText, escapeHtml, item.relation);
   const fallbackType = isHistoryType(item.type_key) ? historyTypeLabel(item.type_key, uiText.text) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
 }
@@ -101,7 +101,7 @@ function renderSystemPayload(
     case "user_decision": {
       const effects = payload.effects.map((item) => effectLabel(item.kind, readText) + (item.action ? uiText.text("common.punctuation.in-parens", { value: item.action }) : ""));
       const option = payload.selected_option_id ? `<p>${uiText("goals.event-history-body.selected-option")} ${escapeHtml(payload.selected_option_id)}</p>` : "";
-      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}<p>${uiText("goals.event-history-body.effect", { effects: listArg(effects) })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
+      return `${heading}<p>${escapeHtml(payload.conclusion)}</p>${option}${effects.length ? `<p>${uiText("goals.event-history-body.effect", { effects: listArg(effects) })}</p>` : ""}${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
     }
     case "decision_cited":
       return `${heading}<p>${uiText("goals.event-history-body.referenced-decision", { id: payload.decision_id })}</p>${renderScope(payload.scope, readText, escapeHtml, requirementNames)}</article>`;
@@ -143,7 +143,7 @@ function renderScope(
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
   requirementNames: Readonly<Record<string, string>> = {},
 ): string {
-  const requirements = format.list(scope.requirement_ids.map((id) => requirementNames[id] || id));
+  const requirements = format.list(scope.requirement_ids.map((id) => Object.hasOwn(requirementNames, id) ? requirementNames[id] : id));
   const events = scope.event_ids.map((id) => `<button type="button" class="mw-btn mw-btn--link" data-locate-event="${escapeHtml(id)}">${uiText("goals.event-history-body.related-event")}</button>`).join(" ");
   const parts = [
     requirements ? `${uiText.text("goals.event-history-body.requirement")} ${requirements}` : "",
@@ -154,7 +154,7 @@ function renderScope(
   return parts.length ? `<p>${uiText("goals.event-history-body.scope")}${uiText.text("common.punctuation.label-separator")}${parts.join(" · ")}</p>` : "";
 }
 
-function renderJournal(event: JournalDetail, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
+function renderJournal(event: JournalDetail, recordId: string, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
   if (relationInfo) {
     const relation = relationInfo;
     const status = relation.removed ? uiText.text("goals.event-history-body.removed") : uiText.text("goals.event-history-body.established");
@@ -162,9 +162,9 @@ function renderJournal(event: JournalDetail, _readText: GoalsDocumentUiPrimitive
     return `<article class="event event-relation"><header><span class="history-state" data-tone="${relation.removed ? "muted" : "positive"}">${relation.removed ? "−" : "+"} ${status}</span><h2>${uiText("goals.event-history-body.goal-relationship-change")}</h2></header>
       <p class="event-meta">${escapeHtml(event.actor_id)} · ${escapeHtml(formatEventTime(event.at))}</p>
       <div class="history-relation-flow"><button type="button" data-select-goal="${escapeHtml(relation.from_id)}">${escapeHtml(relation.from_title)}</button><span class="history-relation-link">${escapeHtml(relationLabel)}<span aria-hidden="true">↓</span></span><button type="button" data-select-goal="${escapeHtml(relation.to_id)}">${escapeHtml(relation.to_title)}</button></div>
-      ${relation.type === "depends_on" ? `<p class="form-note">${uiText("goals.event-history-body.goal-above-needs-goal-below-finish-before-can")}</p>` : ""}
+      ${!relation.removed && relation.type === "depends_on" ? `<p class="form-note">${uiText("goals.event-history-body.goal-above-needs-goal-below-finish-before-can")}</p>` : ""}
       <h3>${uiText("goals.event-history-body.change-reason")}</h3><p>${escapeHtml(event.reason || uiText.text("goals.event-history-body.no-reason-given"))}</p>
-      <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(event.object_id)}</code></details></article>`;
+      <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(recordId)}</code></details></article>`;
   }
   const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
     ? event.payload as Record<string, unknown>
@@ -175,16 +175,13 @@ function renderJournal(event: JournalDetail, _readText: GoalsDocumentUiPrimitive
   const sentence = event.reason?.trim() || relation || uiText.text("goals.event-history-body.record-keeps-what-happened-time");
   const typeName = isHistoryType(event.type) ? historyTypeLabel(event.type, uiText.text) : uiText.text("goals.event-history-body.capture");
   return `<article class="event"><h2>${escapeHtml(sentence)}</h2><p class="event-meta">${escapeHtml(typeName)} · ${escapeHtml(event.actor_id)} · ${escapeHtml(formatEventTime(event.at))}</p>
-    <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(event.object_id)}</code></details>
+    <details class="form-disclosure"><summary>${uiText("goals.event-history-body.show-original-record-identifier")}</summary><code>${escapeHtml(recordId)}</code></details>
   </article>`;
 }
 
 export function formatEventTime(value: string): string {
   if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return uiText.text("common.generated.formatted", { value: dateArg(value, "datetime") });
 }
 
 /** The owner presents each cited object's name and availability through the generic object-row slot. */

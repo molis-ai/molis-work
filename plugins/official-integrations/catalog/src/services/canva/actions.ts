@@ -28,8 +28,9 @@ const read = serviceAction("canva.design.read", {
   title: "Read Canva design details", description: "Read the title, timestamps and available page count for a Canva design.",
   title_text: { key: "canva.design.read" }, description_text: { key: "canva.design.read.description" },
   account, effect: "read", input: objectSchema({ design_id: segment }), output: design,
-}, async ({ design_id }, { request }) => {
+}, async ({ design_id }, { request, refuse }) => {
   const { data } = await request(`/rest/v1/designs/${encodeURIComponent(design_id)}`, { response: objectSchema({ design }) });
+  if (data.design.id !== design_id) return refuse("upstream");
   return metadata(data.design);
 });
 

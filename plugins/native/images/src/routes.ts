@@ -10,12 +10,14 @@ export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] 
     allowEmptyBody: false,
     invalidBody: () => imagesErrors.invalid("Image request body must be a JSON object", { key: "common.error.invalid" }),
   });
+  const revision = (fields: Readonly<Record<string, unknown>>) => fields.read_revision === undefined ? {} : { read_revision: fields.read_revision };
   const imageInput = (request: PluginRouteRequest) => ({ id: request.params.id!, image_id: request.params.image_id! });
   const image = route(imagesActions.image, imageInput);
   const start = route(imagesActions.start, body);
   const paged = (request: PluginRouteRequest) => ({ cursor: null, ...page(request) });
-  return [route(imagesActions.models, () => ({})), route(imagesActions.list, paged), route(imagesActions.get, id), route(imagesActions.cancel, id), route(imagesActions.delete, id),
-    route(imagesActions.editCopy, (request, input) => ({ id: request.params.id, prompt: input.prompt })),
+  return [route(imagesActions.models, () => ({})), route(imagesActions.list, paged), route(imagesActions.get, id), route(imagesActions.cancel, id),
+    route(imagesActions.delete, request => ({ ...id(request), ...revision(request.query) })),
+    route(imagesActions.editCopy, (request, input) => ({ ...id(request), prompt: input.prompt, ...revision(input) })),
     { ...start, async handle(request) { const result = await start.handle(request); return result.status === 200 ? { ...result, status: 202 } : result; } },
     { ...image, async handle(request) {
       const result = await image.handle(request);

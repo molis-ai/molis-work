@@ -13,7 +13,8 @@ export const ISSUES_STYLES = `
 .issues-bar:has(.issues-tip.is-error){flex-wrap:wrap}
 .issues-tip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
 .issues-tip.is-error{color:var(--red);flex-basis:100%;order:1;white-space:normal;overflow-wrap:anywhere}
-.issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty{display:none}
+.issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty,.issues-shots:empty+[data-issue-model-use] span{display:none}
+[data-issue-model-use]{overflow-wrap:anywhere}
 .issues-shots figure{position:relative;margin:0}
 .issues-shots figure>button:first-child{display:block;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-soft);cursor:zoom-in}
 .issues-shots img{display:block;width:64px;height:64px;object-fit:cover}
@@ -38,12 +39,12 @@ export const ISSUES_STYLES = `
 .issues-detail{flex:1;min-height:0;display:flex;flex-direction:column}
 .issues-detail-bar{display:flex;align-items:center;gap:4px;padding:8px 8px 0}.issues-detail-bar>span{flex:1}
 .issues-detail-bar svg{width:16px;height:16px}
-.issues-page h1{font-size:17px;line-height:1.45;font-weight:var(--weight-title);letter-spacing:-.01em;margin:6px auto 12px;overflow-wrap:anywhere}
+.issues-page h1{font-size:17px;line-height:1.45;font-weight:var(--weight-title);letter-spacing:-.01em;margin:6px auto 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-prose{font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-issue-source]{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
 .issues-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .issues-editor .mw-toggle-group{justify-self:start;max-width:100%;flex-wrap:wrap}
-.issues-editor textarea{min-height:120px}
+.issues-editor textarea[name=description]{min-height:120px}
 .issues-editor .issues-bar{flex-wrap:wrap;padding-block:8px}
 [data-issue-side] .issues-home{padding:8px 12px 24px}
 [data-issue-side] .issues-composer{background:var(--control-fill);border-color:var(--line);border-radius:16px}

@@ -18,6 +18,7 @@ export interface GoalPresentationRow {
 
 export interface GoalSearchSummaryRow {
   goal_id: string;
+  can_record: boolean;
   work_status: GoalEventWorkStatus;
   has_pending_decision: boolean;
   has_blocking_concern: boolean;
@@ -26,6 +27,7 @@ export interface GoalSearchSummaryRow {
 
 export interface GoalCollectionStateRow {
   goal_id: string;
+  is_current: boolean;
   has_owner: boolean;
   owner_adopted_by: string | null;
   work_status: GoalEventWorkStatus;
@@ -131,6 +133,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
             g.goal_id,
             COALESCE(ws.work_status, 'open') AS work_status,
             EXISTS(SELECT 1 FROM goal_event_decision_requests dr WHERE dr.goal_id = g.goal_id AND dr.status = 'pending') AS has_pending_decision,
+            g.archived_at IS NULL AND g.trashed_at IS NULL AND EXISTS(SELECT 1 FROM goal_event_state_owners o WHERE o.goal_id = g.goal_id) AS can_record,
             EXISTS(SELECT 1 FROM goal_event_concerns c WHERE c.goal_id = g.goal_id AND c.status = 'open' AND c.blocks_closure = 1) AS has_blocking_concern,
             (
               SELECT s.summary_text
@@ -150,6 +153,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
             goal_id: goalId,
             work_status: rowText(row.work_status) as GoalEventWorkStatus,
             has_pending_decision: Number(row.has_pending_decision) === 1,
+            can_record: Number(row.can_record) === 1,
             has_blocking_concern: Number(row.has_blocking_concern) === 1,
             progress_summary: row.progress_summary == null ? null : rowText(row.progress_summary),
           });
@@ -169,6 +173,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
         const rows = db.prepare(`
           SELECT
             base.goal_id,
+            base.is_current,
             base.has_owner,
             base.owner_adopted_by,
             base.work_status,
@@ -184,6 +189,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
           FROM (
             SELECT
               g.goal_id,
+              CASE WHEN g.trashed_at IS NULL AND g.archived_at IS NULL THEN 1 ELSE 0 END AS is_current,
               CASE WHEN o.goal_id IS NOT NULL THEN 1 ELSE 0 END AS has_owner,
               o.adopted_by AS owner_adopted_by,
               COALESCE(ws.work_status, 'open') AS work_status,
@@ -236,6 +242,7 @@ export function createGoalsPresentationBatchReader(db: GoalsSqliteDatabase): Goa
           const goalId = rowText(row.goal_id);
           result.set(goalId, {
             goal_id: goalId,
+            is_current: Number(row.is_current) === 1,
             has_owner: Number(row.has_owner) === 1,
             owner_adopted_by: row.owner_adopted_by == null ? null : rowText(row.owner_adopted_by),
             work_status: rowText(row.work_status) as GoalEventWorkStatus,

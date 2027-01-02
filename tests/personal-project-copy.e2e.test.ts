@@ -24,6 +24,7 @@ test("PCSYNC-OPT-15 project copy shows the scope before sending only the project
     { project_id: "first", display_name: "同名  <A> 📝" },
     { project_id: "second", display_name: "同名  <B> 📝" },
     { project_id: "other", display_name: "Outside" },
+    { project_id: "same", display_name: "同名  <B> 📝" },
   ];
   await page.viewport(390, 830);
   await page.command("Emulation.setEmulatedMedia", { features:[{ name:"prefers-reduced-motion", value:"reduce" }] });
@@ -42,8 +43,21 @@ test("PCSYNC-OPT-15 project copy shows the scope before sending only the project
         if (path === "/api/sync/copy/projects") return {projects};
         if (!path.startsWith("/api/sync")) return fallback(path,options);
         copyCalls.push([path, options.method, options.headers["x-molis-sync-space"], structuredClone(options.body)]);
-        if (path === "/api/sync/copy/preview") return {projects:projects.filter(p=>options.body.projectIds.includes(p.project_id)),
-          preview:{fingerprint:"draft-"+copyCalls.length}};
+        if (path === "/api/sync/copy/preview") {
+          if (globalThis.deferCopy) await new Promise((resolve,reject) => {
+            globalThis.finishPreview = fail => {
+              globalThis.deferCopy = false;
+              globalThis.finishPreview = undefined;
+              if (fail) reject(Error("outdated preview"));
+              else resolve();
+            };
+          });
+          return {projects:projects.filter(p=>options.body.projectIds.includes(p.project_id)),preview:{fingerprint:"draft-"+copyCalls.length}};
+        }
+        if (path === "/api/sync/copy/execute" && globalThis.interruptCopy) {
+          globalThis.interruptCopy = false;
+          throw Error("response lost");
+        }
         if (path === "/api/sync/copy/execute") return {status:"local_ready_pending_sync"};
         throw Error(path);
       },fallback);
@@ -51,14 +65,15 @@ test("PCSYNC-OPT-15 project copy shows the scope before sending only the project
     })()`);
     for (const count of [1, 2]) {
       await click("[data-sync-copy-local]");
-      await page.wait(`document.querySelectorAll("${dialog} label").length===3`);
+      await page.wait(`document.querySelectorAll("${dialog} label").length===${projects.length}`);
       assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${dialog} label")].map(el=>el.textContent)`),projects.map(p=>p.display_name));
       const projectIds = projects.slice(0,count).map(p=>p.project_id);
       for (const id of projectIds) await click(dialog+" input[value="+id+"]");
       await click(dialog+" footer button:first-child");
-      await page.wait(`document.querySelectorAll("[data-sync-dialog]").length===1 && document.querySelector("${dialog} .mw-form__body > p.settings-muted")`);
+      await page.wait(`document.querySelectorAll("[data-sync-dialog]").length===1 && document.querySelector("${dialog} .mw-form__body p.settings-muted")`);
       const summary = text("workbench.settings-sync.copy-summary",{projects:count});
-      assert.equal(await page.evaluate(`document.querySelector("${dialog} .mw-form__body > p.settings-muted").textContent`),summary);
+      assert.equal(await page.evaluate(`document.querySelector("${dialog} .mw-form__body p.settings-muted").textContent`),summary);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${dialog} li")].map(el=>el.textContent)`),projects.slice(0,count).map(p=>p.display_name));
       assert.equal(await page.evaluate(`document.querySelector("${dialog} footer button").textContent`),text("workbench.settings-sync.copy-confirm"));
       assert.ok(await page.evaluate(`[...document.querySelectorAll("${dialog} footer, ${dialog} .mw-form__body")].every(el=>el.scrollWidth<=el.clientWidth+1)`));
       assert.equal(await page.evaluate("copyCalls.length"),count);
@@ -76,5 +91,36 @@ test("PCSYNC-OPT-15 project copy shows the scope before sending only the project
         assert.deepEqual(await page.evaluate("copyCalls.at(-1)"),["/api/sync/copy/execute","POST","personal",{projectIds,fingerprint:"draft-2",operationId}]);
       }
     }
+
+    await click("[data-sync-copy-local]");
+    const tick = (id: string) => click(dialog+" input[value="+id+"]");
+    const submit = () => click(dialog+" footer button:first-child");
+    await tick("first");
+    await tick("second");
+    const projectIds = ["second","same"];
+    for (const back of [false,true]) {
+      await page.evaluate("globalThis.deferCopy = true");
+      await submit();
+      await page.wait("typeof globalThis.finishPreview==='function'");
+      await tick(back ? "same" : "first");
+      await tick("same");
+      await page.evaluate(`finishPreview(${back})`);
+      await page.wait(`document.querySelector("${dialog} [role=alert]:not([hidden])")`);
+      assert.equal(await page.evaluate(`document.querySelector("${dialog} [role=alert]:not([hidden])").textContent`),text("workbench.settings-sync.copy-selection-changed"));
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${dialog} input:checked")].map(el=>el.value)`),projectIds);
+    }
+    assert.deepEqual(await page.evaluate("copyCalls.slice(3)"), [["first","second"],projectIds].map(ids=>["/api/sync/copy/preview","POST","personal",{projectIds:ids}]));
+    await submit();
+    await page.wait(`document.querySelectorAll("${dialog} li").length===2`);
+    assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${dialog} li")].map(el=>el.textContent)`),["同名  <B> 📝","同名  <B> 📝"]);
+    await page.evaluate("globalThis.interruptCopy = true");
+    await submit();
+    await page.wait(`document.querySelector("${dialog} [role=alert]:not([hidden])")`);
+    await submit();
+    await page.wait('!document.querySelector("[data-sync-dialog]")');
+    const operationId = await page.evaluate("copyCalls.at(-1)[3].operationId");
+    assert.ok(operationId);
+    const sent = ["/api/sync/copy/execute","POST","personal",{projectIds,fingerprint:"draft-6",operationId}];
+    assert.deepEqual(await page.evaluate("copyCalls.slice(5)"), [["/api/sync/copy/preview","POST","personal",{projectIds}],sent,sent]);
   }
 });

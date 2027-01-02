@@ -10,6 +10,7 @@ import {
   type MemoryBoard, type MemoryCandidate, type MemoryCategory, type MemoryConversation, type MemoryListResponse, MemoryNamed, MemoryNameGiven,
   type MemoryOperationsPage, type MemoryPageResponse, type MemoryReaderCards, type MemoryReadersView, type MemoryKeptHere, type MemoryNightCalls, type MemoryRound, type MemoryTidied,
 } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory-cards";
 import { conversationActions } from "@molis-ai/molis-work-contracts/services/conversations";
 import { localizeActionErrorResponse, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import {
@@ -205,9 +206,7 @@ async function handleMemoryGet(ctx: HttpRouteContext, parts: string[]): Promise<
       (call(memoryActions.candidates, {}) as Promise<{ candidates: MemoryBoard["waiting"] }>).then(one => one.candidates, error => { if (abort.signal.aborted) throw error; return null; }),
       host.projectNames(),
     ]);
-    return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(item => ({ memory_id: item.memory_id, version: item.version, text: item.text, cards: item.cards, spaces: item.spaces, kind: item.kind,
-      source: item.source, basis: item.basis, state: item.state, state_reason: item.state_reason, expires_at: item.expires_at, ...(item.pattern ? { pattern: item.pattern } : {}), ...(item.check_first ? { check_first: true as const } : {}), ...(item.always ? { always: true as const } : {}), looked_at: item.looked_at,
-      character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null, said: item.evidence.find(one => one.kind === "said")?.text ?? null })) } satisfies MemoryBoard };
+    return { status: 200, body: { categories, waiting, projects, characters, rows: items.map(memoryBoardRow) } satisfies MemoryBoard };
   }
   if (parts.length === 1 && parts[0] === "tidied") {
     const [{ changes }, { pairs }] = await Promise.all([call(memoryActions.changes, { limit: 30, not_mine: true }) as Promise<Pick<MemoryTidied, "changes">>, call(memoryActions.pairs, {}) as Promise<Pick<MemoryTidied, "pairs">>]);

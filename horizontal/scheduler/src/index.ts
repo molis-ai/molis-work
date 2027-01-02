@@ -6,7 +6,7 @@ import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platf
 import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { type DueEntryOwner, type DueEntryRecord, type DueEntrySource, type DueExpiredRecord, type DueSubscription, type DueWatch, OBJECT_STATE_WORD, type ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isCalendarDate, isTimeZone, nextRecurrenceTimes, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import {
   openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult,
 } from "@molis-ai/molis-work-storage";
@@ -68,6 +68,12 @@ CREATE TABLE IF NOT EXISTS due_done (
 );
 CREATE INDEX IF NOT EXISTS due_done_at ON due_done (done_at);
 CREATE INDEX IF NOT EXISTS due_done_expired ON due_done (due_at, install_id, partition_id, entry_key, source) WHERE outcome = 'expired';
+CREATE TABLE IF NOT EXISTS due_unmissed (
+  install_id TEXT NOT NULL,
+  partition_id TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  PRIMARY KEY (install_id, partition_id, entry_key)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS due_waits (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   install_id TEXT NOT NULL,
@@ -184,9 +190,12 @@ export function openDueRegistry(home: string, options: { now?: () => Date } = {}
 }
 
 const iso = (value: string): string => {
-  const at = Date.parse(value);
-  if (!/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:?\d{2})$/u.test(value) || Number.isNaN(at)) throw new ActionError("actions.input_invalid", "Due time must include a time zone", { text_key: "common.error.invalid" });
-  return new Date(at).toISOString();
+  const at = new Date(value), year = at.getUTCFullYear();
+  if (typeof value !== "string" || !isCalendarDate(value.slice(0, 10)) || !/^T.+(?:Z|[+-]\d{2}:?\d{2})$/u.test(value.slice(10)) ||
+    !Number.isFinite(year) || year < 0 || year > 9999) {
+    throw new ActionError("actions.input_invalid", "Due time must be a valid date with a time zone and a four-digit UTC year", { text_key: "common.error.invalid" });
+  }
+  return at.toISOString();
 };
 const rowOf = (row: Record<string, unknown>): DueEntryRecord => ({ install_id: String(row.install_id), plugin_id: String(row.plugin_id),
   partition_id: String(row.partition_id), entry_key: String(row.entry_key), due_at: String(row.due_at), source: row.source as DueEntrySource,
@@ -194,12 +203,25 @@ const rowOf = (row: Record<string, unknown>): DueEntryRecord => ({ install_id: S
 /** From when an entry may be handed over: its own time, or the end of what held it back. */
 const READY = "max(due_at, COALESCE(held_until, ''))";
 const readyAt = (entry: Pick<DueEntryRecord, "due_at" | "held_until">): string => entry.held_until !== undefined && entry.held_until > entry.due_at ? entry.held_until : entry.due_at;
+// A finite rule can have time left but none after an active hold. Keep its next occurrence internally
+// until release, without advertising a wake. One-time work with held_until is still handed over.
+type RepeatSlot = Pick<DueEntryRecord, "due_at" | "held_until">;
+const VISIBLE = "(repeat_json IS NULL OR held_until IS NULL)";
+// A delayed scan (for instance during wake backoff) must not leave a missed entry undoable.
+// Use the same effective time, hold exclusions and strict grace boundary as dueNow.
+const UNSCANNED_MISS = `EXISTS (SELECT 1 FROM due_entries e
+  WHERE e.install_id = due_unmissed.install_id AND e.partition_id = due_unmissed.partition_id
+    AND e.source = 'plugin' AND e.entry_key = due_unmissed.entry_key AND ${VISIBLE} AND ${READY} < ?
+    AND e.entry_key <> ? AND NOT EXISTS (SELECT 1 FROM due_waits w
+      WHERE w.install_id = e.install_id AND w.partition_id = e.partition_id AND w.entry_key = e.entry_key))`;
+const missedBefore = (now: Date) => new Date(now.getTime() - RUN_MISSED_GRACE_MS).toISOString();
 const isInterval = (repeat: DueRepeat): repeat is DueInterval => "every_minutes" in repeat;
 /** Its first time after `after`. */
 function nextTime(repeat: DueRepeat, after: number): string | null {
   if (!isInterval(repeat)) return nextRecurrenceTimes(repeat, after)[0]?.at ?? null;
   const from = Date.parse(repeat.from), step = repeat.every_minutes * 60_000;
-  return new Date(from > after ? from : from + (Math.floor((after - from) / step) + 1) * step).toISOString();
+  const next = new Date(from > after ? from : from + (Math.floor((after - from) / step) + 1) * step);
+  return next.getUTCFullYear() <= 9999 ? next.toISOString() : null;
 }
 /** Why a rule or interval cannot be kept, or null. `never`: it is well formed and simply has no time. */
 function repeatProblem(repeat: DueRepeat): string | null {
@@ -218,7 +240,7 @@ export class DueRegistry {
     const due_at = iso(entry.due_at), kept = this.kept(owner, entry.entry_key, source);
     // The same time again changes nothing, as with a rule: an owner says what it keeps each time it starts, and one held back keeps its hold.
     if (kept && !kept.repeat && kept.due_at === due_at && kept.work === entry.work && !this.watchOf(kept)) return kept;
-    return this.put(owner, entry.entry_key, due_at, source, undefined, entry.work);
+    return this.put(owner, entry.entry_key, source, { due_at, ...(entry.work ? { work: entry.work } : {}) });
   }
 
   /** What one owner has registered here, as it is, into the registry of another Home, where a copy of it runs. */
@@ -239,20 +261,25 @@ export class DueRegistry {
     const kept = this.kept(owner, entryKey);
     if (kept?.repeat && canonicalJsonText(kept.repeat) === canonicalJsonText(timing)) return kept;
     const next = problem ? null : this.nextHeld(owner.partition_id, timing, this.now().getTime());
-    if (next !== null) return this.put(owner, entryKey, next, "plugin", timing);
-    this.cancel(owner, entryKey);
+    if (next !== null) {
+      const row = this.put(owner, entryKey, "plugin", { ...next, repeat: timing });
+      return next.held_until ? null : row;
+    }
+    // Replaying a finite rule after a hold can find no future time. That is not an explicit cancellation.
+    this.removeEntry(owner, entryKey, "plugin", false);
     return null;
   }
 
   private kept(owner: DueEntryOwner, entryKey: string, source: DueEntrySource = "plugin"): DueEntryRecord | null {
-    const row = this.db.prepare("SELECT * FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?").get(owner.install_id, owner.partition_id, source, entryKey);
+    const row = this.db.prepare(`SELECT * FROM due_entries WHERE ${VISIBLE} AND install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?`).get(owner.install_id, owner.partition_id, source, entryKey);
     return row ? rowOf(row) : null;
   }
 
-  private put(owner: DueEntryOwner, entryKey: string, dueAt: string, source: DueEntrySource, repeat?: DueRepeat, work?: true): DueEntryRecord {
+  private put(owner: DueEntryOwner, entryKey: string, source: DueEntrySource,
+    { due_at: dueAt, repeat, work, held_until }: Pick<DueEntryRecord, "due_at" | "repeat" | "work" | "held_until">): DueEntryRecord {
     return this.write(() => {
       if (source === "plugin") this.forget(owner, entryKey);
-      const until = work ? this.heldUntil(owner.partition_id) : null, held = until !== null && dueAt < until ? until : null;
+      const until = work ? this.heldUntil(owner.partition_id) : held_until ?? null, held = until !== null && dueAt < until ? until : null;
       this.db.prepare(`INSERT INTO due_entries (install_id, plugin_id, partition_id, entry_key, due_at, source, registered_at, repeat_json, work, held_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT (install_id, partition_id, source, entry_key) DO UPDATE SET due_at = excluded.due_at, plugin_id = excluded.plugin_id, registered_at = excluded.registered_at, repeat_json = excluded.repeat_json,
           work = excluded.work, held_until = excluded.held_until`)
@@ -270,10 +297,27 @@ export class DueRegistry {
     const until = this.lastHold(partitionId)?.until;
     return until !== undefined && until > this.now().toISOString() ? until : null;
   }
-  /** A rule's next time after `after`, and not before the hold of its partition is over. */
-  private nextHeld(partitionId: string, repeat: DueRepeat, after: number): string | null {
+  /** Keep a rule until its last occurrence, even when the person may need to resume it early to use it. */
+  private nextHeld(partitionId: string, repeat: DueRepeat, after: number): RepeatSlot | null {
     const until = this.heldUntil(partitionId);
-    return nextTime(repeat, until === null ? after : Math.max(after, Date.parse(until) - 1));
+    const due_at = nextTime(repeat, until === null ? after : Math.max(after, Date.parse(until) - 1));
+    if (due_at !== null) return { due_at };
+    if (!until) return null;
+    const held = nextTime(repeat, after);
+    return held ? { due_at: held, held_until: until } : null;
+  }
+
+  /** A change of system clock (no partition) only moves rules tied to this computer’s zone. */
+  private reschedule(partition: string | null, now: Date): void {
+    const query = `SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND ${READY} > ?`;
+    const rows = partition === null ? this.db.prepare(query).all(now.toISOString())
+      : this.db.prepare(query + " AND partition_id = ?").all(now.toISOString(), partition);
+    for (const raw of rows) {
+      const row = rowOf(raw);
+      if (partition === null && !followsClock(row.repeat!)) continue;
+      const next = this.nextHeld(row.partition_id, row.repeat!, now.getTime());
+      if (next?.due_at !== row.due_at || next.held_until !== row.held_until) this.advance(row, next);
+    }
   }
 
   /** Holds back what a partition does by itself until `until`, or lets it go on again (`null`). What is due already, or under way, is left as it is. */
@@ -285,12 +329,7 @@ export class DueRegistry {
       if (to === null) this.db.prepare("UPDATE due_holds SET until = ? WHERE partition_id = ? AND until > ?").run(at, partitionId, at);
       else this.db.prepare(`INSERT INTO due_holds (partition_id, since, until) VALUES (?, ?, ?)
         ON CONFLICT (partition_id) DO UPDATE SET since = CASE WHEN until > excluded.since THEN since ELSE excluded.since END, until = excluded.until`).run(partitionId, at, to);
-      const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
-      const drop = this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
-      for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE partition_id = ? AND due_at > ? AND repeat_json IS NOT NULL").all(partitionId, at)) {
-        const row = rowOf(raw), key = [row.install_id, row.partition_id, row.source, row.entry_key] as const, next = this.nextHeld(partitionId, row.repeat!, now.getTime());
-        if (next === null) drop.run(...key); else move.run(next, ...key);
-      }
+      this.reschedule(partitionId, now);
       // One whose own time went by while it was held runs now that it may, and is not missed.
       this.db.prepare(`UPDATE due_entries SET held_until = CASE WHEN due_at < ? THEN ? WHEN held_until IS NOT NULL AND due_at <= ? THEN ? END
         WHERE partition_id = ? AND source = 'plugin' AND repeat_json IS NULL AND (${READY} > ?) AND (work = 1 OR EXISTS
@@ -303,17 +342,7 @@ export class DueRegistry {
   /** Entries that follow this computer's clock are put on their next time again: the computer may have moved to another zone since. One already due stays due. */
   followClock(): void {
     const now = this.now();
-    this.write(() => {
-      const move = this.db.prepare("UPDATE due_entries SET due_at = ? WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
-      const drop = this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?");
-      for (const raw of this.db.prepare("SELECT * FROM due_entries WHERE repeat_json IS NOT NULL AND due_at > ?").all(now.toISOString())) {
-        const row = rowOf(raw);
-        if (!followsClock(row.repeat!)) continue;
-        const next = this.nextHeld(row.partition_id, row.repeat!, now.getTime());
-        if (next === null) drop.run(row.install_id, row.partition_id, row.source, row.entry_key);
-        else if (next !== row.due_at) move.run(next, row.install_id, row.partition_id, row.source, row.entry_key);
-      }
-    });
+    this.write(() => this.reschedule(null, now));
   }
 
   /** Keeps an entry that falls due once `subject` changed from now on. The same again changes nothing; another object lets go of what was still to be heard of the first. */
@@ -458,11 +487,45 @@ export class DueRegistry {
     return watched;
   }
 
+  /** A local, positive receipt. Absence of a recent history row never proves a time was not missed. */
+  trackUntilMissed(owner: DueEntryOwner, entryKey: string): void {
+    checkOwner(owner);
+    checkKey(entryKey);
+    this.db.prepare("INSERT OR IGNORE INTO due_unmissed (install_id, partition_id, entry_key) VALUES (?, ?, ?)")
+      .run(owner.install_id, owner.partition_id, entryKey);
+  }
+
+  /** A missed time observed before the next scan must stay missed even if the clock moves back. */
+  confirmUnmissed(owner: DueEntryOwner, entryKey: string): boolean {
+    checkOwner(owner);
+    checkKey(entryKey);
+    const key = [owner.install_id, owner.partition_id, entryKey] as const;
+    return this.write(() => {
+      this.db.prepare(`DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ? AND ${UNSCANNED_MISS}`)
+        .run(...key, missedBefore(this.now()), OVERVIEW_REFRESH_ENTRY_KEY);
+      return !!this.db.prepare("SELECT 1 FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?").get(...key);
+    });
+  }
+
+  private stopTracking(owner: DueEntryOwner, entryKey: string): void {
+    this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ? AND entry_key = ?")
+      .run(owner.install_id, owner.partition_id, entryKey);
+  }
+
   cancel(owner: DueEntryOwner, entryKey: string, source: DueEntrySource = "plugin"): boolean {
     checkOwner(owner);
-    if (source === "plugin" && this.write(() => this.forget(owner, entryKey))) return true;
-    return Number(this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?")
-      .run(owner.install_id, owner.partition_id, source, entryKey).changes) > 0;
+    return this.removeEntry(owner, entryKey, source, true);
+  }
+
+  private removeEntry(owner: DueEntryOwner, entryKey: string, source: DueEntrySource, explicit: boolean): boolean {
+    return this.write(() => {
+      if (source === "plugin") {
+        if (explicit) this.stopTracking(owner, entryKey);
+        if (this.forget(owner, entryKey)) return true;
+      }
+      return Number(this.db.prepare("DELETE FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ?")
+        .run(owner.install_id, owner.partition_id, source, entryKey).changes) > 0;
+    });
   }
 
   /**
@@ -523,6 +586,7 @@ export class DueRegistry {
     const sql = partitionId === undefined ? "install_id = ?" : "install_id = ? AND partition_id = ?";
     const parameters = partitionId === undefined ? [installId] : [installId, partitionId];
     return this.write(() => {
+      this.db.prepare(`DELETE FROM due_unmissed WHERE ${sql} AND ${UNSCANNED_MISS}`).run(...parameters, missedBefore(this.now()), OVERVIEW_REFRESH_ENTRY_KEY);
       for (const table of ["due_done", "due_waits"]) this.db.prepare(`DELETE FROM ${table} WHERE ${sql}`).run(...parameters);
       return Number(this.db.prepare(`DELETE FROM due_entries WHERE ${sql}`).run(...parameters).changes);
     });
@@ -540,9 +604,15 @@ export class DueRegistry {
   /** Clears a partition's entries, when it is deleted. */
   clearPartition(partitionId: string): number {
     return this.write(() => {
-      for (const table of ["due_done", "due_waits", "due_changes", "due_changes_let_go", "due_holds"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
+      for (const table of ["due_done", "due_waits", "due_changes", "due_changes_let_go", "due_holds", "due_unmissed"]) this.db.prepare(`DELETE FROM ${table} WHERE partition_id = ?`).run(partitionId);
       return Number(this.db.prepare("DELETE FROM due_entries WHERE partition_id = ?").run(partitionId).changes);
     });
+  }
+
+  /** Like its creation receipt this mark belongs to retained local data. Disabling the instance only drops pending wakes. */
+  forgetUnmissed(installId: string, partitionId?: string): void {
+    if (partitionId === undefined) this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ?").run(installId);
+    else this.db.prepare("DELETE FROM due_unmissed WHERE install_id = ? AND partition_id = ?").run(installId, partitionId);
   }
 
   /** Whether this time of an entry was missed, for an owner that was not there to be told: not when it waits still, or fell into the last hold and was moved on. */
@@ -551,7 +621,7 @@ export class DueRegistry {
     if (this.db.prepare("SELECT 1 FROM due_done WHERE install_id = ? AND partition_id = ? AND source = 'plugin' AND entry_key = ? AND due_at = ? AND outcome = 'expired'").get(...key, dueAt)) return true;
     const kept = this.kept(owner, entryKey);
     if (kept?.due_at === dueAt) return runIsMissed(readyAt(kept), this.now().getTime());
-    return !kept || !this.db.prepare("SELECT 1 FROM due_holds WHERE partition_id = ? AND ? BETWEEN since AND until").get(owner.partition_id, dueAt);
+    return !this.db.prepare("SELECT 1 FROM due_holds WHERE partition_id = ? AND ? BETWEEN since AND until").get(owner.partition_id, dueAt);
   }
 
   /** When an entry of the owner's own is handed over next, or null when there is none. */
@@ -566,19 +636,21 @@ export class DueRegistry {
   }
 
   entries(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource } = {}, reader = "scheduler"): Page<DueEntryRecord> {
-    const filters: string[] = [], values: string[] = [];
+    const filters = [VISIBLE], values: string[] = [];
     for (const column of ["partition_id", "install_id", "source"] as const) {
       if (query[column] !== undefined) {
         filters.push(`${column} = ?`);
         values.push(query[column]);
       }
     }
-    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_entries WHERE ${filters.join(" AND ") || "1"}`, values, DUE_ORDER, reader, ["due.entries", query.partition_id, query.install_id, query.source]);
+    const page = readSqliteKeysetPage(this.db, query, `SELECT * FROM due_entries WHERE ${filters.join(" AND ")}`, values, DUE_ORDER, reader, ["due.entries", query.partition_id, query.install_id, query.source]);
     return { ...page, items: page.items.map(rowOf) };
   }
 
   expired(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource; readonly entry_key?: string } = {}, reader = "scheduler"): Page<DueExpiredRecord> {
-    const filters = ["outcome = 'expired'"], values: string[] = [];
+    // A quiet Home may have had no writes to prune the previous month's plugin receipts.
+    const filters = ["outcome = 'expired'", "(source <> 'plugin' OR due_at >= ?)"];
+    const values = [new Date(this.now().getTime() - MISSED_KEPT_MS).toISOString()];
     for (const column of ["partition_id", "install_id", "source", "entry_key"] as const) {
       if (query[column] === undefined) continue;
       filters.push(`${column} = ?`);
@@ -603,6 +675,8 @@ export class DueRegistry {
       const due: DueEntryRecord[] = [], expired: DueExpiredRecord[] = [];
       for (const raw of page.items) {
         const row = rowOf(raw);
+        // Nothing survived the hold and it was never shortened. Do not run or expire a skipped occurrence.
+        if (row.repeat && row.held_until) { this.advance(row, null); continue; }
         if (taken.has(dueKey(row))) continue;
         if (row.source === "plugin" && this.watchOf(row)) { due.push({ ...row, change: this.changeOf(row)! }); continue; }
         if ((row.source === "plugin" && row.entry_key === OVERVIEW_REFRESH_ENTRY_KEY) || !runIsMissed(readyAt(row), now.getTime())) {
@@ -632,7 +706,7 @@ export class DueRegistry {
             missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
           }
         }
-        this.advance(row, missed);
+        this.advance(row, missed ? { due_at: missed } : this.nextHeld(row.partition_id, row.repeat, now.getTime()));
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });
       }
       return { due, expired, next_cursor: page.next_cursor };
@@ -641,7 +715,7 @@ export class DueRegistry {
 
   /** A previous wake in the same page may have allowed the owner to reschedule or cancel this entry. */
   stillDue(entry: DueEntryRecord): boolean {
-    return !!this.db.prepare("SELECT 1 FROM due_entries WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ? AND plugin_id = ?")
+    return !!this.db.prepare(`SELECT 1 FROM due_entries WHERE ${VISIBLE} AND install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ? AND plugin_id = ?`)
       .get(entry.install_id, entry.partition_id, entry.source, entry.entry_key, entry.due_at, entry.plugin_id);
   }
 
@@ -684,14 +758,15 @@ export class DueRegistry {
   }
 
   /** Puts an entry on its next time, or takes it off when it has none. */
-  private advance(row: DueEntryRecord, next: string | null): void {
+  private advance(row: DueEntryRecord, next: RepeatSlot | null): void {
     const where = "WHERE install_id = ? AND partition_id = ? AND source = ? AND entry_key = ? AND due_at = ?";
     const key = [row.install_id, row.partition_id, row.source, row.entry_key, row.due_at] as const;
     if (next === null) this.db.prepare(`DELETE FROM due_entries ${where}`).run(...key);
-    else this.db.prepare(`UPDATE due_entries SET due_at = ? ${where}`).run(next, ...key);
+    else this.db.prepare(`UPDATE due_entries SET due_at = ?, held_until = ? ${where}`).run(next.due_at, next.held_until ?? null, ...key);
   }
 
   private note(entry: DueEntryRecord, outcome: "woken" | "expired", at: string): void {
+    if (entry.source === "plugin" && outcome === "expired") this.stopTracking(entry, entry.entry_key);
     // A plugin's own woken entry is never read again. Its missed ones are, for a while. An overview note lives as long as its reminder is in the table (`replaceOverview`).
     if (entry.source === "overview" || outcome === "expired") {
       this.db.prepare("INSERT OR REPLACE INTO due_done VALUES (?, ?, ?, ?, ?, ?, ?, ?)")

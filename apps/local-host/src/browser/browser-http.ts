@@ -464,7 +464,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
             fs.writeFileSync(target, bytes, { mode: 0o600 });
           }
           assertWorkbench();
-          await page.chooseFiles(String(body.chooser_id ?? ""), written);
+          await page.chooseFiles(String(body.chooser_id ?? ""), written, assertWorkbench);
         } catch (error) {
           // The page did not take the copy. One it took is the page's until it closes (`BrowserPage.chooseFiles`).
           for (const file of written) browser.removeUpload(path.dirname(file));

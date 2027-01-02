@@ -1,12 +1,12 @@
 import { dropHoveredGroup, dropSelectedBlock, duplicateHoveredGroup, hoverKey, hoveredGroup, nudgeEditor } from "./editor-block-menu.js";
-import { baseKeymap, chainCommands, setBlockType } from "prosemirror-commands";
+import { baseKeymap, chainCommands } from "prosemirror-commands";
 import { redo, undo } from "prosemirror-history";
 import { undoInputRule } from "prosemirror-inputrules";
 import { confirmCodeFence } from "./input-rules.js";
 import { keymap } from "prosemirror-keymap";
 import { splitListItem } from "prosemirror-schema-list";
-import { TextSelection } from "prosemirror-state";
-import type { Command, EditorState, Plugin, Transaction } from "prosemirror-state";
+import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
+import type { Command, Plugin, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { applyHeading, applyListSelection, clearInlineMarks, clearSpanMarks, collapseEmptyColumn, collapseSelectedBlock, commentAt, continueBeforeStart, continuePastEnd, duplicateEnclosingRow, enterHeading, enterInToggle, exitWrappedBlock, hardBreakAtSpanEnd, headingLevelAt, indentListItem, indentUnderPrevious, insertAfterSelectedBlock, insertAfterSpan, insertCodeIndent, insertHardBreak, leaveCodeDown, leaveCodeUp, leaveEmptyCodeLine, linkAt, listKindAt, markCovers, moveColumnEdge, moveSelectedBlock, outdentFromContainer, outdentListItem, removeCodeIndent, selectBlockThenAll, selectNeighborAtom, toggleInlineMark, toggleSpanMark, toggleTaskChecked, toggleTaskGroup, turnGroup, turnRowInto, unwrapAtStart } from "./commands.js";
 import { openFind } from "./editor-plugins.js";
@@ -256,6 +256,28 @@ function tabKey(dir: -1 | 1): Command {
     if (view && !view.hasFocus()) return false;
     if (view && cellNav(view, dir)) return true;
     if (code(state, dispatch)) return true;
+    if (view && state.selection instanceof NodeSelection) {
+      const { type } = state.selection.node;
+      const group = hoveredGroup(view);
+      if (group && (type === pagesSchema.nodes.list_item || type === pagesSchema.nodes.task_item)) {
+        const { doc } = state;
+        const { anchor, head } = group;
+        if (!doc.resolve(anchor).sameParent(doc.resolve(head))) return true;
+        // A block selection sits on just the last item. Pass the full range to the list command
+        // using the first paragraph in each item, then restore the block selection in one edit.
+        const selection = TextSelection.create(doc, anchor + 2, head + 2);
+        list(EditorState.create({ doc, selection }), tr => {
+          const row = (pos: number) => {
+            const at = tr.doc.resolve(tr.mapping.map(pos + 2));
+            return at.node(-1).type === type ? at.before(-1) : at.before();
+          };
+          const span = { anchor: row(anchor), head: row(head) };
+          tr.setSelection(NodeSelection.create(tr.doc, span.head));
+          dispatch?.(tr.setMeta(hoverKey, { span, pos: -1 }).scrollIntoView());
+        });
+        return true;
+      }
+    }
     if (list(state, dispatch)) return true;
     const hover = view ? hoverKey.getState(view.state) : null;
     const changed = nest(state, hover && hover.anchor >= 0 ? hover.anchor : -1, hover && hover.head >= 0 ? hover.head : -1);
@@ -271,7 +293,14 @@ function headingCommand(level: 1 | 2 | 3): Command {
       dispatch?.(grouped);
       return true;
     }
-    return setBlockType(pagesSchema.nodes.heading, { level })(state, dispatch);
+    // Esc can select a whole container. Preserve the note and identity of each text block inside it.
+    const tr = state.tr;
+    for (const { $from, $to } of state.selection.ranges) {
+      tr.setBlockType($from.pos, $to.pos, pagesSchema.nodes.heading, block => ({ ...block.attrs, level }));
+    }
+    if (!tr.docChanged) return false;
+    dispatch?.(tr.scrollIntoView());
+    return true;
   };
 }
 

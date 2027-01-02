@@ -133,7 +133,7 @@ export interface CanonicalAgreementChange {
 
 export function normalizeAgreementChange(raw: GoalEventAgreementChange | undefined): CanonicalAgreementChange {
   const input = raw ?? {};
-  assertAllowedKeys(input, CHANGE_KEYS, "agreement change");
+  assertAllowedKeys(input, CHANGE_KEYS, "agreement change", { key: "goals.error.event-agreement.outcome-only" });
   return { outcome: input.outcome == null ? null : requiredText(input.outcome, "goals.event_agreement.outcome_required", "Agreement outcome is empty", { key: "goals.error.event-agreement.outcome-required" }).trim() };
 }
 
@@ -353,10 +353,11 @@ export function assertAllowedKeys(
   value: object,
   allowed: Set<string>,
   label: string,
+  text: ActionErrorText = { key: "goals.error.event-config.unsupported-property" },
 ): void {
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) {
-      throw goalErrors["goals.event_config.unsupported_property"](`Unsupported property on ${label}`, { key: "goals.error.event-config.unsupported-property" });
+      throw goalErrors["goals.event_config.unsupported_property"](`Unsupported property on ${label}`, text);
     }
   }
 }

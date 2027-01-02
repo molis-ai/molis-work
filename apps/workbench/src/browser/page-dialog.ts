@@ -1,6 +1,5 @@
 import { declaredUnsaved, editedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountTransition, TransitionPurpose } from "./account-transition.js";
 import { outerWindow } from "./outer-window.js";
 
@@ -73,10 +72,11 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     const accept = page.createElement("button");
     cancel.type = "button";
     cancel.className = "mw-btn mw-btn--ghost";
-    cancel.textContent = options.cancelLabel || uiText.text("common.control.cancel");
+    // A page or frame installs its own language after the dialog module can load.
+    cancel.textContent = options.cancelLabel || globalThis.t.text("common.control.cancel");
     accept.type = "submit";
     accept.className = options.tone === "danger" ? "mw-btn mw-btn--danger" : "mw-btn mw-btn--primary";
-    accept.textContent = options.confirmLabel || uiText.text("common.control.confirm");
+    accept.textContent = options.confirmLabel || globalThis.t.text("common.control.confirm");
     let finished = false;
     let release: (() => void) | void;
     const dismiss = () => finish(null);
@@ -100,6 +100,7 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
       dismiss();
     });
     dialog.addEventListener("keydown", event => {
+      if (inputEl && (event.isComposing || event.keyCode === 229)) return;
       if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         form.requestSubmit(accept);
@@ -280,12 +281,12 @@ export function desktopQuit(confirm = openPageDialog) {
     const ask = (slow: boolean, signal: AbortSignal) => {
       attempt.state = "ask";
       return confirm({
-        title: slow ? uiText.text("workbench.quit.waiting") : uiText.text("workbench.quit.unsaved"),
-        ...(ownsHost ? { body: uiText.text("workbench.quit.also-stop") } : {}),
-        confirmLabel: uiText.text("workbench.quit.anyway"),
-        cancelLabel: uiText.text("workbench.native-tray.quit-confirm-cancel"),
+        title: slow ? globalThis.t.text("workbench.quit.waiting") : globalThis.t.text("workbench.quit.unsaved"),
+        ...(ownsHost ? { body: globalThis.t.text("workbench.quit.also-stop") } : {}),
+        confirmLabel: globalThis.t.text("workbench.quit.anyway"),
+        cancelLabel: globalThis.t.text("workbench.native-tray.quit-confirm-cancel"),
         tone: "danger",
-      }, { signal, ...(slow ? { waitLabel: uiText.text("workbench.quit.wait") } : {}) });
+      }, { signal, ...(slow ? { waitLabel: globalThis.t.text("workbench.quit.wait") } : {}) });
     };
     // The native window can also show a standalone page without an account transition.
     const saving = (async () => {
@@ -322,7 +323,7 @@ export function desktopQuit(confirm = openPageDialog) {
       attempt.state = "stay";
       if (!current()) return;
       const toast = document.querySelector<HTMLElement>("[data-toast], .toast");
-      if (toast) globalThis.molisWorkRequest.toast(toast, null, uiText.text("workbench.quit.failed"));
+      if (toast) globalThis.molisWorkRequest.toast(toast, null, globalThis.t.text("workbench.quit.failed"));
     });
     return attempt.state;
   };

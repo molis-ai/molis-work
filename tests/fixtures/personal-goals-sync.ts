@@ -16,7 +16,7 @@ import type { SyncMutation, SyncEvent } from '@molis-ai/molis-work-contracts/pla
 import type { SpaceSyncPolicy } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 
 export const approvalSelections = [projectApprovalSyncSelection, selection];
-const sequenceFields = ['journal_seq', 'based_on_cursor', 'support_valid_after_seq', 'observed_event_cursor', 'goal_event_cursor', 'event_list_next_cursor', 'event_cursor', 'next_cursor', 'base_event_cursor'];
+const sequenceFields = ['journal_seq', 'based_on_cursor', 'previous_cursor', 'support_valid_after_seq', 'observed_event_cursor', 'goal_event_cursor', 'event_list_next_cursor', 'event_cursor', 'next_cursor', 'base_event_cursor'];
 export const comparable = (value: unknown) => mapReplicaSequences(value, sequenceFields, () => 0);
 
 export async function fixture(t: TestContext) {

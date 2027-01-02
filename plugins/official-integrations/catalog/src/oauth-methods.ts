@@ -115,7 +115,8 @@ const FLOWS: Readonly<Record<string, Flow>> = {
   sentry: code("https://sentry.io/oauth/authorize/", "https://sentry.io/oauth/token/", {
     scopes: ["org:read", "project:read", "event:read"], pkce: "S256",
     keep: [{ key: "oauth_user_id", pointer: "/user/id", required: true }],
-    identity: { url: "{service}/api/0/organizations/", list: { min_by: "/id" }, label: ["identity:/name", "identity:/slug"], keep: [{ key: "org", pointer: "/slug" }] },
+    identity: { url: "{service}/api/0/organizations/", list: { min_by: "/id" }, label: ["identity:/name", "identity:/slug"],
+      keep: [{ key: "org_id", pointer: "/id", required: true }] },
   }),
   supabase: code("https://api.supabase.com/v1/oauth/authorize", "https://api.supabase.com/v1/oauth/token", {
     scopes: [], client_auth: "basic", pkce: "S256", note: { key: "supabase.oauth.note" },

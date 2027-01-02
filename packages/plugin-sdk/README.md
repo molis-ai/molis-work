@@ -18,7 +18,7 @@ Per Decision 102, manifest `hue` is retired from `UiViewDeclaration` and no long
 | `/digest` | `sha256Hex`: SHA-256 of raw bytes or UTF-8 text |
 | `/ui` | `mountPluginStage(host.root, …)`; HTML parts (`icon`, `renderButton`, `renderAlert`, `renderComposer`, `renderPresentationForm`); text/locale tools (`t`, `say`, `format`, `parseLocalePack`, `resolveManifestText`) |
 | `/browser` | DOM tools with a self-contained default entry (bundlers targeting the browser can select individual modules through the `browser` condition): `placeFloating`, `followScroll`, `afterPress`, `requiredQuery`, `pluginRequest`, `jsonComparisonText`, `stepOf`, `isAbort`, `createFailureToast`, `openAgentWork(host, open)`. Always pass failures to `molisWorkRequest.show` / `createFailureToast` (never render raw `error.message`). |
-| `/page-drafts` | `DraftStore`, `formDraft`, `saveOnDraftFlush`: `host.drafts` + `molis-work:draft-flush` (10s confirm; text drafts only, never passwords/hidden fields) |
+| `/page-drafts` | `DraftStore` keeps a page's values in `host.drafts`. A `DraftChanged` error means another view changed the draft. Explain that retrying replaces that draft. Pass the reason shown to `retry(reason)` so a later conflict gets its own warning. Use `formDraft` for named text fields (never passwords or hidden fields) and `saveOnDraftFlush` to finish deferred saves before leaving. |
 | `/page-work` | `createPageWork`, `followSave`: live-editing save flow, latest selection, title save line |
 | `/refresh` | `createRefreshHandlers`: bridges `host.onRefresh` / `host.invalidate` (merges by visibility; aborts on revoke/uninstall) |
 | `/open-record` | `createOpenRecordHandler`, `markRecordText`: `open-record` navigation and search hit highlights |

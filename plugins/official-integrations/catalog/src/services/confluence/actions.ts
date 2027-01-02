@@ -28,8 +28,9 @@ const read = serviceAction("confluence.page.read", {
   title_text: { key: "confluence.page.read" }, description_text: { key: "confluence.page.read.description" },
   account: { ...account, scopes: ["read:page:confluence"] }, effect: "read",
   input: objectSchema({ page_id: segment }), output: objectSchema({ id: str, title: str, spaceId: str, version: { type: "integer" }, content: { type: "string" } }),
-}, async ({ page_id }, { request }) => {
+}, async ({ page_id }, { request, refuse }) => {
   const { data } = await request(`/wiki/api/v2/pages/${encodeURIComponent(page_id)}?body-format=storage`, { response: page });
+  if (data.id !== page_id) return refuse("upstream");
   return { id: data.id, title: data.title, spaceId: data.spaceId, version: data.version.number, content: data.body.storage.value };
 });
 

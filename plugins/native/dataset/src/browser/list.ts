@@ -5,8 +5,6 @@ import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { appendMoreButton, textCell, uiText } from "./page.js";
 import type { DatasetPage, Summary } from "./types.js";
 
-const firstLine = (value: string) => value.trim().split("\n")[0]!.trim();
-
 /** The directory of tables: its rows, which one is open, and loading and failing to load it. */
 export function installList(page: DatasetPage): void {
   const { el, s } = page;
@@ -18,7 +16,7 @@ export function installList(page: DatasetPage): void {
     row: record => ({
       title: datasetDisplayTitle(record),
       cells: [
-        textCell("plugin-stage-meta dataset-list-about", firstLine(record.description)),
+        textCell("plugin-stage-meta dataset-list-about", record.description),
         textCell("plugin-stage-fact", record.column_count ? uiText.text("dataset.list.size", { columns: record.column_count, rows: record.row_count }) : uiText.text("dataset.list.empty-table")),
         textCell("plugin-stage-meta", formatDirectoryDate(record.updated_at, uiText)),
       ],
@@ -79,6 +77,7 @@ export function installList(page: DatasetPage): void {
 
   // Report unreadable lists in place, with retry; the normal note lives in the editor.
   page.listFailed = error => showListFailure(el.rowsEl, error, {
-    empty: el.empty, title: uiText.text("dataset.list.failed-title"), hint: uiText.text("dataset.list.failed-hint"), signal: page.scope.signal, load: () => page.loadList(),
+    empty: el.empty, title: uiText.text("dataset.list.failed-title"), hint: uiText.text("dataset.list.failed-hint"),
+    retryLabel: uiText.text("dataset.action.reload"), signal: page.scope.signal, load: () => page.loadList(),
   });
 }

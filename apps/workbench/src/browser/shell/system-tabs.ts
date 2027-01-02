@@ -11,7 +11,7 @@ import { MATTER_HASH } from "../../place-hash.js";
 import { toastFailure } from "../browser-utils.js";
 import { mountAttention } from "./attention.js";
 import type { Shell } from "./initialization.js";
-import type { Tab, TabOps, Workspace, WorkspaceState } from "./ports.js";
+import { restoreTabHistory, savedOpenRecords, type Tab, type TabOps, type Workspace, type WorkspaceState } from "./ports.js";
 import { placeLayoutMenu } from "./tab-workspace-menus.js";
 
 /** System-owned views share the tab layout without pretending to be installed plugins: the owner named by a
@@ -386,8 +386,7 @@ type WorkItemLayoutWorkspace = Pick<
   | "host"
   | "currentWorkItemId"
   | "openingSource"
-  | "readItemLayouts"
-  | "storageKey"
+  | "readLayout"
   | "tabHistory"
   | "HISTORY_LIMIT"
   | "openRecords"
@@ -444,30 +443,11 @@ function restoreWorkItemLayout(
   } catch {
     /* ignore */
   }
-  const savedEntry = nextId ? workspace.readItemLayouts()[nextId] : null;
+  const savedEntry = workspace.readLayout(nextId);
   workspace.openingSource = Boolean(savedEntry?.openingSource);
-  const savedState = nextId
-    ? savedEntry?.state
-    : (() => {
-        try {
-          return JSON.parse(localStorage.getItem(workspace.storageKey) || "null");
-        } catch {
-          return null;
-        }
-      })();
-  workspace.tabHistory.clear();
-  if (savedEntry?.history && typeof savedEntry.history === "object") {
-    for (const [pid, h] of Object.entries(savedEntry.history as Record<string, { stack: string[]; index: number }>)) {
-      if (Array.isArray(h?.stack))
-        workspace.tabHistory.set(pid, {
-          stack: h.stack.slice(-workspace.HISTORY_LIMIT),
-          index: Math.max(-1, Math.min(Number(h.index) || 0, h.stack.length - 1)),
-        });
-    }
-  }
-  workspace.openRecords =
-    savedEntry?.openRecords && typeof savedEntry.openRecords === "object" ? { ...savedEntry.openRecords } : {};
-  const saved = workspace.panes.readSaved(savedState);
+  restoreTabHistory(workspace.tabHistory, savedEntry?.history, workspace.HISTORY_LIMIT);
+  workspace.openRecords = savedOpenRecords(savedEntry?.openRecords);
+  const saved = workspace.panes.readSaved(savedEntry?.state);
   if (saved) {
     workspace.state = workspace.ops.normalizeLayout(saved);
     workspace.panes.apply();

@@ -105,25 +105,20 @@ export function createProjectGuidanceDocumentRenderer(ports: {
   return renderProjectGuidanceDocument;
 }
 
-type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escapeHtml" | "icon" | "projectDeletionLabels">;
+type ProjectManagerPrimitives = Pick<SettingsRenderPrimitives, "escapeHtml" | "icon" | "projectDeletionLabels">;
 type ProjectFolds = ReturnType<typeof createProjectSettingsFolds>;
-
-function projectKindShort(): string {
-  return uiText.text("workbench.settings-project-manager.local-project");
-}
 
 function renderProjectDetail(project: WebSettingsProject, selected: boolean, primitives: ProjectManagerPrimitives, folds: ProjectFolds, team: MolisWorkSettingsView["team_projects"]): string {
   const { escapeHtml } = primitives;
   const id = project.project_id;
   const grant = team?.grants.find(row => row.projectId === id && !row.deleted);
+  const canManage = !team || grant?.role === "manager" && !team.readOnly;
   const safe = escapeHtml(id);
   const href = `/projects/${encodeURIComponent(id)}`;
   return `<article class="project-manager-detail" data-project-pane="${safe}" data-route-prefix="${href}"${selected ? "" : " hidden"} aria-labelledby="project-pane-title-${safe}">
     ${folds.renderProjectSettingsHero(project, { headingTag: "h2", showOpenTree: true, hint: renderHint({ id: `settings-hint-project-${project.project_id}`, label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work") }) })}
     ${renderProjectSharing(id, team && grant && { teamId: team.teamId, role: grant.role, readOnly: team.readOnly })}
-    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderGeneralBody(project) : ""}
-    ${!team || grant?.role === "manager" && !team.readOnly ? folds.renderDanger() : ""}
-    ${folds.renderProjectDeleteDialog(project)}
+    ${canManage ? folds.renderGeneralBody(project) + folds.renderRemoval(project) : ""}
   </article>`;
 }
 
@@ -132,13 +127,13 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
   const team = settingsView.team_projects;
   const view = { ...settingsView, projects: settingsView.projects.filter(project => project.project_id !== PERSONAL_SPACE_PROJECT_ID &&
     (!team || team.grants.some(g => g.projectId === project.project_id && !g.deleted))) };
-  const { readText, escapeHtml, icon } = primitives;
-  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
+  const { escapeHtml, icon } = primitives;
+  const folds = createProjectSettingsFolds({ escapeHtml, icon, projectDeletionLabels: primitives.projectDeletionLabels });
   const selectedId = view.projects[0]?.project_id ?? "create";
   const rows = view.projects.map((project) => {
     const safe = escapeHtml(project.project_id);
     const checked = project.project_id === selectedId ? " checked" : "";
-    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><span><strong>${escapeHtml(project.display_name)}</strong><small>${projectKindShort()}</small></span></label>`;
+    return `<label class="project-manager-row" data-project-row="${safe}"><input type="radio" name="project-focus" value="${safe}"${checked}><strong data-project-name-for="${safe}">${escapeHtml(project.display_name)}</strong></label>`;
   }).join("");
   const creationDenied = view.can_create_project === false;
   const createChecked = selectedId === "create" ? " checked" : "";
@@ -147,7 +142,7 @@ export function renderProjectSettings(settingsView: MolisWorkSettingsView, primi
     <aside class="project-manager-index">
       <header class="project-manager-index-chrome">
         <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-project-manager.project")}</h1></div>
-        <p>${uiText("workbench.settings-project-manager.count-count-device", { count: view.projects.length })}</p>
+        <p>${uiText("workbench.settings-project-manager.project-count", { count: view.projects.length })}</p>
       </header>
       <div class="project-manager-list">
         <div class="project-manager-rows" role="radiogroup" aria-label="${uiText("workbench.settings-project-manager.choose-project-configure")}">
@@ -204,7 +199,7 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   const { renderProjectSettingsNavigation } = ports.navigation;
   const THEME_BOOTSTRAP_SCRIPT = ports.themeBootstrapScript;
   const VISUAL_FOUNDATION_CLIENT_SCRIPT = ports.visualFoundationClientScript;
-  const folds = createProjectSettingsFolds({ readText, escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
+  const folds = createProjectSettingsFolds({ escapeHtml, icon, projectDeletionLabels: ports.projectDeletionLabels });
   const renderGuidance = createProjectGuidanceDocumentRenderer({ escapeHtml, icon, formatDate: ports.formatDate });
 
   function renderHubSection(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId): string {

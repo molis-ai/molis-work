@@ -33,16 +33,20 @@ const badPage = (reason: "page_size" | "cursor"): never => {
   throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
 };
 
+/** A row can omit a cell. Column ids are caller supplied, so a property inherited from Object is never a cell. */
+export const cellValue = (cells: DatasetRow["cells"] | undefined, id: string): string | undefined =>
+  cells && Object.hasOwn(cells, id) ? cells[id] : undefined;
+
 /** Only filled cells are stored, so a new column costs nothing per row and an empty cell stays distinct from a zero. */
 const packCells = (columns: readonly DatasetColumn[], cells: Readonly<Record<string, string>>): string =>
-  JSON.stringify(Object.fromEntries(columns.flatMap(({ id }) => cells[id] ? [[id, cells[id]]] : [])));
+  JSON.stringify(Object.fromEntries(columns.flatMap(({ id }) => cellValue(cells, id) ? [[id, cells[id]]] : [])));
 
 /** Every row a caller reads has a cell for every current column. */
 const readRow = (columns: readonly DatasetColumn[]) => (row: RowDb): DatasetRow => {
   const cells = JSON.parse(row.cells_json) as Record<string, string>;
   return {
     id: row.id,
-    cells: Object.fromEntries(columns.map(({ id }) => [id, cells[id] ?? ""])),
+    cells: Object.fromEntries(columns.map(({ id }) => [id, cellValue(cells, id) ?? ""])),
     added_at_version: row.added_at_version,
     changed_at_version: row.changed_at_version,
     ...(row.source_item_key === null ? {} : { source_item_key: row.source_item_key }),
@@ -184,7 +188,7 @@ export class DatasetRows {
       const rows = this.select(`SELECT ${ROW_COLUMNS} FROM dataset_rows WHERE dataset_id = ? AND (row_order, id) > (?, ?) ORDER BY row_order, id LIMIT ?`, [table, ...after, SCAN_CHUNK]);
       for (const row of rows) {
         const cells = JSON.parse(row.cells_json) as Record<string, string>;
-        if (columns.some(({ id }) => cells[id]?.toLowerCase().includes(query))) found.push(row.id);
+        if (columns.some(({ id }) => cellValue(cells, id)?.toLowerCase().includes(query))) found.push(row.id);
       }
       const last = rows.at(-1);
       if (!last || rows.length < SCAN_CHUNK) return found;

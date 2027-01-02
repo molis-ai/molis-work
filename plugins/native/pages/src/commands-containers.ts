@@ -1,7 +1,8 @@
 // Commands for lists, nested wrappers, headings, tasks, and columns.
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
-import { pagesSchema, safePagesColumnShare } from "./schema.js";
-import { Fragment, Node, ResolvedPos } from "prosemirror-model";
+import { withNote } from "./convert.js";
+import { adjustedColumnShares, pagesSchema, safePagesColumnShare } from "./schema.js";
+import { Fragment, Node, type NodeType, ResolvedPos } from "prosemirror-model";
 import { chainCommands, lift, setBlockType, splitBlock, splitBlockAs } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
 import { spanRoots } from "./reorder.js";
@@ -28,9 +29,10 @@ function peelWrapper(state: EditorState, dispatch: ((tr: ReturnType<EditorState[
     const from = $from.before($from.depth - 1);
     const to = $from.after($from.depth - 1);
     const container = $from.node($from.depth - 2);
-    if (!container.canReplace($from.index($from.depth - 2), $from.index($from.depth - 2) + 1, Fragment.from($from.parent))) return false;
+    const child = withNote($from.parent, wrapper.attrs.note);
+    if (!child || !container.canReplace($from.index($from.depth - 2), $from.index($from.depth - 2) + 1, Fragment.from(child))) return false;
     if (dispatch) {
-      const tr = state.tr.replaceWith(from, to, $from.parent);
+      const tr = state.tr.replaceWith(from, to, child);
       dispatch(tr.setSelection(TextSelection.create(tr.doc, Math.min(from + 1, tr.doc.content.size))).scrollIntoView());
     }
     return true;
@@ -46,14 +48,12 @@ function emptyColumn(): Node {
 export function nudgeColumnShare(state: EditorState, listPos: number, index: number, delta: number) {
   const list = listPos >= 0 && listPos <= state.doc.content.size ? state.doc.nodeAt(listPos) : null;
   if (!list || list.type !== pagesSchema.nodes.column_list) return null;
-  if (!Number.isFinite(delta) || index < 0 || index >= list.childCount - 1) return null;
+  if (!Number.isInteger(listPos) || !Number.isInteger(index) || !Number.isFinite(delta) || index < 0 || index >= list.childCount - 1) return null;
   const left = list.child(index);
   const right = list.child(index + 1);
   const leftShare = safePagesColumnShare(left.attrs.width);
   const rightShare = safePagesColumnShare(right.attrs.width);
-  const sum = leftShare + rightShare;
-  const nextLeft = Math.max(0.2, Math.min(sum - 0.2, Math.round((leftShare + delta) * 100) / 100));
-  const nextRight = Math.round((sum - nextLeft) * 100) / 100;
+  const [nextLeft, nextRight] = adjustedColumnShares(leftShare, rightShare, delta);
   if (nextLeft === leftShare && nextRight === rightShare) return null;
   let leftPos = listPos + 1;
   for (let i = 0; i < index; i += 1) leftPos += list.child(i).nodeSize;
@@ -71,13 +71,25 @@ export function addColumn(state: EditorState, pos: number) {
   return tr.setSelection(TextSelection.near(tr.doc.resolve(at + 1)));
 }
 
+/** Like a quote or toggle, a removed column frame leaves its note with the first remaining block. */
+function unwrappedColumns(layout: Node, emptyIndex?: number): Node[] | null {
+  const blocks: Node[] = [];
+  layout.forEach((column, _pos, index) => {
+    if (index !== emptyIndex) column.forEach(child => blocks.push(child));
+  });
+  if (!blocks.length) return null;
+  const first = withNote(blocks[0], layout.attrs.note);
+  if (!first) return null;
+  blocks[0] = first;
+  return blocks;
+}
+
 /** Drop the column frame and leave each column's blocks in order. */
 export function unwrapColumns(state: EditorState, pos: number) {
   const node = pos >= 0 && pos <= state.doc.content.size ? state.doc.nodeAt(pos) : null;
   if (node?.type !== pagesSchema.nodes.column_list) return null;
-  const blocks: Node[] = [];
-  node.forEach((column) => column.forEach((child) => blocks.push(child)));
-  if (!blocks.length) return null;
+  const blocks = unwrappedColumns(node);
+  if (!blocks) return null;
   const $pos = state.doc.resolve(pos);
   if (!$pos.parent.canReplace($pos.index(), $pos.index() + 1, Fragment.from(blocks))) return null;
   const tr = state.tr.replaceWith(pos, pos + node.nodeSize, blocks);
@@ -129,6 +141,23 @@ export function listKindAt(state: EditorState): "bullet_list" | "ordered_list" |
   return kind ?? null;
 }
 
+/** When no item stays in the list, the list's note goes with the first paragraph, just as on drag. */
+function liftRows(type: NodeType): Command {
+  const lift = liftListItem(type);
+  return (state, dispatch) => lift(state, dispatch && (tr => {
+    const { $from, $to } = state.selection;
+    const range = $from.blockRange($to, node => node.firstChild?.type === type);
+    if (range?.parent.attrs.note && range.startIndex === 0 && range.endIndex === range.parent.childCount) {
+      // The first item starts at range.start. Map its paragraph through the lift, including when still nested.
+      const pos = tr.mapping.map(range.start + 1);
+      const first = tr.doc.nodeAt(pos);
+      const kept = first && withNote(first, range.parent.attrs.note);
+      if (kept && kept !== first) tr.setNodeAttribute(pos, "note", kept.attrs.note);
+    }
+    dispatch(tr);
+  }));
+}
+
 /**
  * Format-bar lists toggle. The same kind lifts the current item back to a
  * paragraph. Another kind converts just that item, and siblings stay put.
@@ -137,7 +166,7 @@ export function applyList(state: EditorState, id: "bullet_list" | "ordered_list"
   if (activeList(state) === id) {
     const item = id === "task_list" ? pagesSchema.nodes.task_item : pagesSchema.nodes.list_item;
     let lifted: Transaction | null = null;
-    const ok = liftListItem(item)(state, (tr) => { lifted = tr; });
+    const ok = liftRows(item)(state, (tr) => { lifted = tr; });
     return ok ? lifted : null;
   }
   return turnRowInto(state, id);
@@ -145,7 +174,8 @@ export function applyList(state: EditorState, id: "bullet_list" | "ordered_list"
 
 /**
  * Backspace in a column whose only block is empty removes that column.
- * With two columns left, the frame goes away and the other column's blocks stay.
+ * A block with a note stays in reading order, even when its last word is gone.
+ * With two columns left, the frame goes away as well.
  */
 export const collapseEmptyColumn: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
@@ -158,24 +188,31 @@ export const collapseEmptyColumn: Command = (state, dispatch) => {
   if (list.childCount < 2) return false;
   const columnIndex = $from.index(frame.listDepth);
   if (!dispatch) return true;
+  const noted = $from.parent.attrs.note ? $from.parent : null;
+  const bias = columnIndex === 0 ? 1 : -1;
   if (list.childCount === 2) {
-    const other = list.child(columnIndex === 0 ? 1 : 0);
-    const blocks: Node[] = [];
-    other.forEach((child) => blocks.push(child));
+    const blocks = unwrappedColumns(list, noted ? undefined : columnIndex);
+    if (!blocks) return false;
     const listFrom = $from.before(frame.listDepth);
     const $list = state.doc.resolve(listFrom);
     if (!$list.parent.canReplace($list.index(), $list.index() + 1, Fragment.from(blocks))) return false;
     const tr = state.tr.replaceWith(listFrom, $from.after(frame.listDepth), blocks);
     const size = blocks.reduce((total, block) => total + block.nodeSize, 0);
-    const pos = columnIndex === 0 ? listFrom + 1 : Math.min(listFrom + size, tr.doc.content.size);
-    const bias = columnIndex === 0 ? 1 : -1;
+    const kept = noted?.nodeSize ?? 0;
+    const pos = columnIndex === 0 ? listFrom + kept + 1 : listFrom + size - kept;
     dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(pos), bias)).scrollIntoView());
     return true;
   }
   const from = $from.before(frame.columnDepth);
   const tr = state.tr.delete(from, $from.after(frame.columnDepth));
-  const bias = columnIndex === 0 ? 1 : -1;
-  dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size)), bias)).scrollIntoView());
+  let pos = from;
+  if (noted) {
+    // At the start of the next column, or at the end of the previous one. Leave the caret by the surviving text.
+    const edge = from + bias;
+    tr.insert(edge, noted);
+    pos = columnIndex === 0 ? edge + noted.nodeSize : edge;
+  }
+  dispatch(tr.setSelection(TextSelection.near(tr.doc.resolve(pos), bias)).scrollIntoView());
   return true;
 };
 
@@ -184,10 +221,10 @@ export const unwrapAtStart: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset !== 0) return false;
   const s = pagesSchema;
-  if ($from.parent.type === s.nodes.heading) return setBlockType(s.nodes.paragraph)(state, dispatch);
+  if ($from.parent.type === s.nodes.heading) return setBlockType(s.nodes.paragraph, { note: $from.parent.attrs.note })(state, dispatch);
   const grand = $from.depth > 1 ? $from.node($from.depth - 1) : null;
-  if (grand?.type === s.nodes.list_item) return liftListItem(s.nodes.list_item)(state, dispatch);
-  if (grand?.type === s.nodes.task_item) return liftListItem(s.nodes.task_item)(state, dispatch);
+  if (grand?.type === s.nodes.list_item) return liftRows(s.nodes.list_item)(state, dispatch);
+  if (grand?.type === s.nodes.task_item) return liftRows(s.nodes.task_item)(state, dispatch);
   return peelWrapper(state, dispatch, false);
 };
 
@@ -430,8 +467,8 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   if (!run) return null;
   const only = run.nodes.length === 1 ? run.nodes[0] : null;
   if (only?.type === pagesSchema.nodes.toggle && only.childCount === 1 && only.firstChild?.type === pagesSchema.nodes.paragraph) {
-    const summary = only.firstChild;
-    if (!run.parent.canReplace(run.start, run.start + 1, Fragment.from(summary))) return null;
+    const summary = withNote(only.firstChild, only.attrs.note);
+    if (!summary || !run.parent.canReplace(run.start, run.start + 1, Fragment.from(summary))) return null;
     const tr = state.tr.replaceWith(run.from, run.to, summary);
     return selectionIn(tr, Math.max(1, state.selection.from - 1));
   }
@@ -443,8 +480,9 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   const wrapperIndex = $from.index($from.depth - 1);
   if (wrapper.type === pagesSchema.nodes.toggle && run.start === 0) {
     if (wrapper.childCount !== 1 || run.nodes.length !== 1) return null;
-    if (!grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(run.nodes[0]))) return null;
-    const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, run.nodes[0]);
+    const summary = withNote(run.nodes[0], wrapper.attrs.note);
+    if (!summary || !grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(summary))) return null;
+    const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, summary);
     return selectionIn(tr, Math.min(wrapperPos + (state.selection.from - run.from), tr.doc.content.size));
   }
   const kept: Node[] = [];
@@ -455,6 +493,11 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   const pieces: Node[] = [];
   if (kept.length) pieces.push(wrapper.type.create(wrapper.attrs, kept));
   pieces.push(...run.nodes);
+  if (!kept.length && wrapper.attrs.note) {
+    const first = withNote(pieces[0], wrapper.attrs.note);
+    if (!first) return null;
+    pieces[0] = first;
+  }
   if (!grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(pieces))) return null;
   const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, pieces);
   const newPos = kept.length ? wrapperPos + pieces[0].nodeSize : wrapperPos;
@@ -462,70 +505,25 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   return selectionIn(tr, newPos + (origin - run.from));
 }
 
-/** Tab nesting has to cover to-do items too, not just bullet and numbered lists. */
-function listItemSpan(state: EditorState) {
-  const { from, to } = state.selection;
-  const $from = state.doc.resolve(from);
-  let listDepth = 0;
-  for (let depth = $from.depth; depth > 0; depth -= 1) {
-    const name = $from.node(depth).type.name;
-    if (name === "bullet_list" || name === "ordered_list" || name === "task_list") {
-      listDepth = depth;
-      break;
-    }
-  }
-  if (!listDepth) return null;
-  const list = $from.node(listDepth);
-  const listPos = $from.before(listDepth);
-  const items: { index: number; pos: number; node: Node }[] = [];
-  list.forEach((node, offset, index) => {
-    const pos = listPos + 1 + offset;
-    const end = pos + node.nodeSize;
-    const hit = from === to ? pos < from && end > from : pos < to && end > from;
-    if (hit) items.push({ index, pos, node });
+/** Let ProseMirror map both ends of the selection through the move, also for task lists. */
+function moveItemGroup(state: EditorState, command: (type: NodeType) => Command): Transaction | "blocked" | null {
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, parent => {
+    const type = parent.firstChild?.type;
+    return type === pagesSchema.nodes.list_item || type === pagesSchema.nodes.task_item;
   });
-  if (items.length < 2) return null;
-  for (let i = 1; i < items.length; i += 1) {
-    if (items[i].index !== items[i - 1].index + 1) return null;
-  }
-  return { list, listPos, items };
+  if (!range || range.endIndex - range.startIndex < 2) return null;
+  let moved: Transaction | null = null;
+  command(range.parent.firstChild!.type)(state, tr => { moved = tr; });
+  return moved ?? "blocked";
 }
 
-/** Nest a run of sibling items under the item above them. The first item of a list cannot move. */
-export function indentItemGroup(state: EditorState): Transaction | "blocked" | null {
-  const found = listItemSpan(state);
-  if (!found) return null;
-  const { list, listPos, items } = found;
-  if (items[0].index === 0) return "blocked";
-  let prevPos = listPos + 1;
-  for (let i = 0; i < items[0].index - 1; i += 1) prevPos += list.child(i).nodeSize;
-  const prev = list.child(items[0].index - 1);
-  const children: Node[] = [];
-  prev.forEach((child) => children.push(child));
-  const last = children[children.length - 1];
-  const taken = items.map((item) => item.node);
-  if (last && last.type === list.type) {
-    const merged: Node[] = [];
-    last.forEach((child) => merged.push(child));
-    merged.push(...taken);
-    children[children.length - 1] = last.type.create(last.attrs, merged);
-  } else {
-    const attrs = list.type.name === "ordered_list" ? { order: 1 } : null;
-    children.push(list.type.create(attrs, taken));
-  }
-  const nextPrev = prev.type.create(prev.attrs, children);
-  const end = items[items.length - 1].pos + items[items.length - 1].node.nodeSize;
-  const tr = state.tr.replaceWith(prevPos, end, nextPrev);
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(prevPos + 1, tr.doc.content.size)), 1));
+export function indentItemGroup(state: EditorState) {
+  return moveItemGroup(state, sinkListItem);
 }
 
-/** Lift a run of items out of a nested list, back beside their parent item. */
-export function outdentItemGroup(state: EditorState): Transaction | "blocked" | null {
-  const found = listItemSpan(state);
-  if (!found) return null;
-  let lifted: Transaction | null = null;
-  liftListItem(found.items[0].node.type)(state, (tr) => { lifted = tr; });
-  return lifted ?? "blocked";
+export function outdentItemGroup(state: EditorState) {
+  return moveItemGroup(state, liftRows);
 }
 
 export const indentListItem: Command = (state, dispatch) => {
@@ -550,8 +548,8 @@ export const outdentListItem: Command = (state, dispatch) => {
     return true;
   }
   return chainCommands(
-    liftListItem(pagesSchema.nodes.list_item),
-    liftListItem(pagesSchema.nodes.task_item),
+    liftRows(pagesSchema.nodes.list_item),
+    liftRows(pagesSchema.nodes.task_item),
   )(state, dispatch);
 };
 

@@ -14,8 +14,8 @@ import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions
 import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { applySqliteBaseline, LocalSqliteStorage, openPartitionLibrary, PLUGIN_JOURNAL_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
-import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
-import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { acceptanceRequirementTarget, openAcceptance, projectDecisionVoucher, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
+import { ACCEPTANCE_PROVIDER_ID, acceptanceRequestId, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceReading, GoalHungRequirement } from "@molis-ai/molis-work-plugin-goals/contract";
 import {
   createGoalsApplication, createGovernanceEventDecisions, GOALS_PLUGIN_ID, GoalInputBindings, GoalsModule, GovernanceCollaborationModule, governanceProvenance, readMolisWorkSnapshot,
@@ -124,7 +124,7 @@ export class GoalProjectApplication {
     let service = this.acceptances.get(projectId);
     // As the Host opens it (`acceptance-library.ts`): a person's decision counts once this library holds its trusted-decision record.
     if (!service) this.acceptances.set(projectId, service = openAcceptance(this.store.db, projectId, { now: () => this.clock().toISOString(),
-      vouched: id => projectReviewDecisions(this.store.db, projectId).findCommitted(id) !== null }));
+      vouched: projectDecisionVoucher(projectId, projectReviewDecisions(this.store.db, projectId).findCommitted) }));
     return service;
   }
   /** The platform's view of a Goal's requirements. */
@@ -163,9 +163,14 @@ export class GoalProjectApplication {
     const decisionId = randomUUID(), at = this.clock().toISOString();
     return this.store.db.transaction(() => this.acceptanceOf(projectId).decide(personCaller(projectId), input, decisionId, () => {
       const owner = { scope: "project", project_id: projectId, provider_id: ACCEPTANCE_PROVIDER_ID } as const, key = `fixture-acceptance:${decisionId}`;
+      const requestId = acceptanceRequestId(input.subject);
+      const requirements = [...input.accepts, ...input.returns].map(({ id, version }) => ({
+        id, version: String(version), disposition: accepts.includes(id) ? "accepted" as const : "returned" as const, evidence: [],
+        target: acceptanceRequirementTarget(projectId, requestId, id, version, view.requirements.find(item => item.id === id)!.stands_on),
+      }));
       projectReviewDecisions(this.store.db, projectId).commit({ reference: { owner: { kind: "trusted-decision", ...owner }, id: key, version: input.version }, choice_id: "apply", request_key: key },
         { actor_id: "web-user", source: { kind: "person", actor_id: "web-user", entry: { source: "web", conversation_ref: "fixture", message_ref: key } } },
-        input, { review: { target: { owner: { kind: "system", ...owner }, subject: goalSubject(goalId).subject, version: input.version }, requirements: [] } },
+        input, { review: { target: { owner: { kind: "system", ...owner }, subject: { kind: "acceptance_subject", id: requestId }, version: input.version }, requirements } },
         at, () => undefined, decisionId);
     })).immediate();
   }

@@ -131,6 +131,21 @@ test("S-44 a redirect from a local page is held to the same rules, so a page can
   assert.deepEqual(target.hits, [], "no redirect reached a server the rules refuse");
 });
 
+test("S-44 adjoining text is refused before any lookup, permission dispatch or contact with the local page", async t => {
+  const page = await listen(t), url = `http://localhost:${page.port}/page`;
+  const calls: string[] = [];
+  const lookup = async () => { calls.push("lookup"); return [{ address: "127.0.0.1", family: 4 }]; };
+  const beforeDispatch = () => { calls.push("send"); };
+  for (const address of [url + "\nNotes", url + "\tPrivate", url + " draft", url + "\u001bprivate", url.replace("://", ":")]) {
+    await assert.rejects(readMaterialLocalPage(address, { lookup, beforeDispatch }), { code: "material.url" });
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(page.hits, []);
+  await readMaterialLocalPage(url + "%20one", { lookup, beforeDispatch });
+  assert.deepEqual(calls, ["lookup", "send"]);
+  assert.deepEqual(page.hits, ["/page%20one"]);
+});
+
 test("S-44 localhost is connected only at loopback addresses its resolver returns, and any other answer refuses the page", async t => {
   const page = await listen(t), url = `http://localhost:${page.port}/page`;
   for (const answers of [[{ address: "192.168.1.9", family: 4 }], [{ address: "127.0.0.1", family: 4 }, { address: "10.1.2.3", family: 4 }], [{ address: "::ffff:127.0.0.1", family: 6 }], [{ address: "localhost", family: 4 }], []]) {

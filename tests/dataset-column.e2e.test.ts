@@ -62,6 +62,11 @@ test("Dataset names a column in the open table, sharing edits across languages a
     }
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-dataset-stage-workspace]').hidden`);
     assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent.trim()"), words("dataset.fixed.save"));
+    assert.equal(await evaluate("document.querySelector('[data-column-name]').getAttribute('aria-label')"), words("dataset.column.edit", { n: 1, name: "PRIVATE_COLUMN" }));
+    assert.equal(await evaluate("document.querySelector('[data-column-type]').closest('label').firstChild.textContent.trim()"), words("dataset.column.kind"));
+    assert.equal(await evaluate("document.querySelector('[data-column-remove]').textContent.trim()"), words("dataset.column.remove"));
+    assert.equal(await evaluate("document.querySelector('[data-row-actions]').getAttribute('aria-label')"), words("dataset.row.actions", { row: 1 }));
+    assert.equal(await evaluate("document.querySelector('[data-row-remove]').textContent.trim()"), words("dataset.row.remove", { row: 1 }));
     assert.equal(await evaluate("document.querySelector('[data-dataset-snapshot]').textContent.trim()"), words("dataset.version.save"));
     assert.equal(await evaluate("!!document.querySelector('label > [data-dataset-ai-prompt]')"), true);
     assert.equal(await evaluate("document.querySelector('[data-dataset-generate]').closest('label')"), null);
@@ -235,20 +240,71 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
     assert.ok(await evaluate(`document.querySelector('[data-dataset-table-empty] [data-dataset-${button}]').checkVisibility()`));
   }
   assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
+  const quotes = "[data-dataset-restore-quotes]";
+  assert.equal(await evaluate("document.querySelector('[data-dataset-table-empty] [data-dataset-restore-quotes]').checked"), false);
+  await click(".dataset-starter " + quotes);
+  assert.equal(await evaluate("document.querySelector('.dataset-import [data-dataset-restore-quotes]').checked"), true);
+  await click(".dataset-starter " + quotes);
+  assert.equal(await evaluate("document.querySelector('.dataset-import [data-dataset-restore-quotes]').checked"), false);
+  await click(".dataset-starter " + quotes);
   await click(".dataset-starter [data-dataset-paste-open]");
   await waitFor("document.activeElement.matches('[data-dataset-csv]')");
-  assert.equal(await evaluate("document.querySelector('.dataset-panel-heading h1').textContent"), "导入 CSV");
-  await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
+  const words = pageTextForPacks("zh", [shippedPagePack("dataset", "zh")]);
+  assert.equal(await evaluate("document.querySelector('.dataset-panel-heading h1').textContent"), words("dataset.import.summary"));
+  await frameCommand("Input.insertText", { text: "'=Total\n''@team\nB\nC\nD\nE\nF\nG\nH" });
   await waitFor("document.querySelector('.dataset-preview')?.checkVisibility()");
-  assert.equal(await evaluate("document.querySelector('.dataset-preview tbody tr').textContent"), "A");
-  assert.ok(await evaluate("document.querySelector('[data-preview-effect]').textContent.includes('所有行和列')"));
+  assert.equal(await evaluate("document.querySelector('.dataset-preview tbody tr').textContent"), "'@team");
+  assert.equal(await evaluate("document.querySelector('[data-preview-effect]').textContent"), words("dataset.import.effect"));
   await click("[data-dataset-import]");
   await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-confirm]').open"), false, "an import is undone, not confirmed first");
+  assert.equal(await evaluate("document.querySelector('[data-column-name]').value"), "=Total");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), "'@team");
+  assert.equal(await evaluate("[...document.querySelectorAll('[data-dataset-restore-quotes]')].some(input => input.checked)"), false);
+  // Clear the field before the earlier no-matches reply arrives.
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await request(url, init);
+      if (new URL(url, "http://plugin.invalid").searchParams.get("query") === "ZZ") {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => { window.returnRows = resolve; });
+      }
+      return reply;
+    }, request);
+  })()`);
   await click("[data-dataset-filter]");
+  await frameCommand("Input.insertText", { text: "ZZ" });
+  await waitFor("typeof window.returnRows === 'function'");
+  await evaluate(`(async () => {
+    const filter = document.querySelector("[data-dataset-filter]");
+    filter.value = "";
+    filter.dispatchEvent(new Event("input", { bubbles: true }));
+    window.returnRows();
+    await new Promise(requestAnimationFrame);
+  })()`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-dataset-row]').length"), 8);
   await frameCommand("Input.insertText", { text: "ZZ" });
   await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的行");
+  await evaluate(`(() => { const filter = document.querySelector("[data-dataset-filter]");
+    filter.value = ""; filter.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await waitFor("document.querySelectorAll('[data-dataset-row]').length === 8");
+
+  // DPRV-03 The host still receives Undo when the column name alone is longer than its toast.
+  const name = "数".repeat(4001);
+  await click("[data-column-name]");
+  await waitFor("document.activeElement.matches('[data-column-draft]')");
+  await frameCommand("Input.insertText", { text: name });
+  await click(".dataset-column-editor [type=submit]");
+  await waitFor("document.querySelector('[data-column-name]')?.value === " + JSON.stringify(name));
+  await click("[data-column-name]");
+  await click("[data-column-remove]");
+  await waitFor("document.querySelector('[data-dataset-table-empty]').checkVisibility()");
+  await browser.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  await browser.click("[data-toast-action]");
+  await waitFor("document.querySelector('[data-column-name]')?.value === " + JSON.stringify(name));
+  assert.equal(await evaluate("document.querySelector('[data-dataset-row] [data-cell]').value"), "'@team");
 });
 
 test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {
@@ -370,6 +426,7 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const save = init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith('/datasets/${dataset.id}');
       if (save) window.saves++;
+      if (save && window.offline) throw Object.assign(new Error('offline'), { code: 'fixture.unknown', recovery: 'check_result' });
       const answer = await original(url, init);
       if (save && window.loseAnswer) throw Object.assign(new Error('no answer'), { code: 'fixture.unknown', recovery: 'check_result' });
       return answer;
@@ -405,17 +462,47 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
   assert.equal(await evaluate("window.saves"), 1);
   await evaluate("window.loseAnswer = false");
 
-  // A filter pages through its matches; a new row goes under the last one, with nothing filtered out.
+  // A write which never reached the Host is sent once after the check.
+  await evaluate("window.offline = true");
+  await click(first);
+  await write("10");
+  await waitFor(`${status}.dataset.mwState === 'failed'`);
+  assert.equal(Object.values((await stored()).rows[0]!.cells)[2], "9");
+  await evaluate("window.offline = false");
+  await click("[data-save-retry]");
+  await waitFor(`${foot}.includes('533')`);
+  assert.equal(await evaluate("window.saves"), 3);
+  assert.equal(Object.values((await stored()).rows[0]!.cells)[2], "10");
+
+  // DPRV-05 The original page cannot be turned while its replacement is in transit.
+  await evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const answer = await original(url, init);
+      if (new URL(url, 'http://plugin.invalid').searchParams.get("query") === "夜场") {
+        window.molisWorkRequest = original;
+        await new Promise(resolve => { window.releaseMatches = resolve; });
+      }
+      return answer;
+    }, original);
+  })()`);
   await click("[data-dataset-filter]");
   await frameCommand("Input.insertText", { text: "夜场" });
+  await waitFor("typeof window.releaseMatches === 'function'");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-next]').disabled"), true);
+  await evaluate("window.releaseMatches()");
   await waitFor(`${range} === '1–50 / 60'`);
   assert.ok(await evaluate(`${foot}.includes(${JSON.stringify(words("dataset.total.label-all", { count: "120" }))})`));
+  await click("[data-dataset-next]");
+  await waitFor(`${range} === '51–60 / 60' && document.querySelector('[data-dataset-next]').disabled`);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-dataset-row]')].map(row => row.querySelectorAll('[data-cell]')[3].value)"), Array(10).fill("夜场"));
+  // A new row goes under the last one, with nothing filtered out.
   await click("[data-dataset-toolbar] [data-dataset-add-row]");
   await waitFor(`${range} === '101–121 / 121' && document.activeElement.matches('[data-dataset-row]:last-child [data-cell]')`);
   await frameCommand("Input.insertText", { text: "何川" });
   await waitFor(`${status}.dataset.mwState === 'saved'`);
   const table = await stored();
-  assert.deepEqual([table.rows.length, Object.values(table.rows.at(-1)!.cells), Object.values(table.rows[0]!.cells)], [121, ["何川", "", "", ""], ["青禾社区放映志愿者小组联络处", "2026-12-18", "9", "夜场"]]);
+  assert.deepEqual([table.rows.length, Object.values(table.rows.at(-1)!.cells), Object.values(table.rows[0]!.cells)], [121, ["何川", "", "", ""], ["青禾社区放映志愿者小组联络处", "2026-12-18", "10", "夜场"]]);
 });
 
 test("Dataset edits one field, inserts across a page boundary and previews history before restoring it", { timeout: 100_000 }, async t => {

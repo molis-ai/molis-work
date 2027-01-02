@@ -7,7 +7,7 @@ use crate::desktop_config::keep_running;
 use crate::host_port;
 use crate::native_language::{text, words};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use tauri::Url;
 use tauri_plugin_autostart::ManagerExt;
 
@@ -23,6 +23,22 @@ pub(crate) struct RuntimeState {
     /// Soft reconnect is allowed only when the recovered Host proves the same `process_id` so in-memory
     /// `WebSessions` cookies/proofs remain valid; a restarted Host process triggers a full navigation reload.
     pub(crate) loaded_host_pid: AtomicU32,
+    window_request: AtomicU64,
+}
+
+impl RuntimeState {
+    // Each desktop owns one main window. Full-screen exit and Host startup both finish later.
+    pub(crate) fn request_window_visibility(&self) -> u64 {
+        self.window_request
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1)
+    }
+
+    pub(crate) fn finish_window_visibility(&self, request: u64, apply: impl FnOnce()) {
+        if self.window_request.load(Ordering::Relaxed) == request {
+            apply();
+        }
+    }
 }
 
 /// 设置 › 运行与更新 (its 运行 section) in the main window, on the proved origin.
@@ -38,16 +54,25 @@ pub(crate) fn running_settings_source(label: &str, url: Option<&Url>) -> bool {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct RunningSettings {
-    launch_at_login: bool,
+    launch_at_login: Option<bool>,
     keep_running: bool,
 }
 
-fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
-    RunningSettings {
-        // The system's own answer, read each time (the person may have changed it in System Settings).
-        launch_at_login: app.autolaunch().is_enabled().unwrap_or(false),
-        keep_running: keep_running(&crate::web_service::molis_work_home()),
+impl RunningSettings {
+    fn from_system<E>(launch_at_login: Result<bool, E>, keep_running: bool) -> Self {
+        Self {
+            // The login item may have changed in System Settings. A failed read leaves its state unknown.
+            launch_at_login: launch_at_login.ok(),
+            keep_running,
+        }
     }
+}
+
+fn running_settings(app: &tauri::AppHandle) -> RunningSettings {
+    RunningSettings::from_system(
+        app.autolaunch().is_enabled(),
+        keep_running(&crate::web_service::molis_work_home()),
+    )
 }
 
 /// What a runtime command does, run only for 设置 › 运行与更新 in the main window (RES-11): the check comes
@@ -116,6 +141,45 @@ fn change_running_setting(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fullscreen_close_can_finish_while_another_desktop_opens() {
+        let first = RuntimeState::default();
+        let other = RuntimeState::default();
+        let close = first.request_window_visibility();
+        other.request_window_visibility();
+        let mut visible = true;
+        first.finish_window_visibility(close, || visible = false);
+        assert!(!visible);
+    }
+
+    #[test]
+    fn reopening_while_leaving_fullscreen_cancels_only_the_old_hide() {
+        let desktop = RuntimeState::default();
+        let close = desktop.request_window_visibility();
+        let open = desktop.request_window_visibility();
+        desktop.finish_window_visibility(close, || panic!("hid a reopened window"));
+        let mut shown = false;
+        desktop.finish_window_visibility(open, || shown = true);
+        assert!(shown);
+        desktop.request_window_visibility();
+        desktop.finish_window_visibility(open, || panic!("late startup took focus back"));
+    }
+
+    #[test]
+    fn unknown_login_item_does_not_mean_off_or_hide_the_window_setting() {
+        for (answer, expected) in [
+            (Ok(true), Some(true)),
+            (Ok(false), Some(false)),
+            (Err(()), None),
+        ] {
+            let settings = RunningSettings::from_system(answer, true);
+            assert_eq!(
+                serde_json::to_value(settings).unwrap(),
+                serde_json::json!({ "launch_at_login": expected, "keep_running": true })
+            );
+        }
+    }
 
     // RES-08 / S-14: both commands go through `from_running_settings`; a refused caller runs nothing.
     #[test]

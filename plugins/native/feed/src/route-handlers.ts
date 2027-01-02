@@ -58,7 +58,7 @@ async function directoryItems<T>(first: Page<T>, next: (cursor: string) => Promi
 }
 
 const ITEM_ACTIONS = new Set(["read", "inbox", "save", "archive", "restore", "undo-ignore", "promote"]);
-const SOURCE_ACTIONS = new Set(["pause", "resume", "sync", "disconnect"]);
+const SOURCE_ACTIONS = new Set(["pause", "resume", "sync", "retry", "disconnect"]);
 
 /**
  * The page's requests, each bound to a route of Feed's Manifest (served under /api/plugins/<plugin_id>/):
@@ -100,9 +100,11 @@ export function createFeedRouteHandlers(options: FeedRouteHandlerPorts): Record<
       }
       return { status: 200, body: await invoke(feedRuleActions.evaluate, { item_ids: ids }) };
     },
-    "feed.out-rules.list": async () => {
-      const first = await invoke(feedRuleActions.list, {});
-      return { status: 200, body: { rules: await directoryItems(first, cursor => invoke(feedRuleActions.list, { cursor })) } };
+    "feed.out-rules.list": async ({ request }) => {
+      const request_id = request.query.get("request_id");
+      const filter = request_id === null ? {} : { request_id };
+      const first = await invoke(feedRuleActions.list, filter);
+      return { status: 200, body: { rules: await directoryItems(first, cursor => invoke(feedRuleActions.list, { ...filter, cursor })) } };
     },
     "feed.out-rules.create": async ({ request }) => ({ status: 201, body: await invoke(feedRuleActions.create, parseFeedOutRuleWrite(request.body)) }),
     "feed.out-rules.update": async ({ params, request }) => ({
@@ -146,6 +148,7 @@ export function createFeedRouteHandlers(options: FeedRouteHandlerPorts): Record<
       if (!SOURCE_ACTIONS.has(action)) throw feedErrors.request_invalid("Unknown Feed source action", { key: "common.error.invalid" });
       const result = action === "pause" || action === "resume" ? await invoke(feedSourceActions.enabled, { source_id: sourceId, enabled: action === "resume" })
         : action === "disconnect" ? await invoke(feedSourceActions.disconnect, { source_id: sourceId })
+        : action === "retry" ? await invoke(feedSourceActions.retry, { source_id: sourceId })
           : await invoke(feedSourceActions.sync, {
             source_id: sourceId,
             ...(typeof request.body.idempotency_key === "string" ? { idempotency_key: request.body.idempotency_key } : {}),

@@ -3,7 +3,7 @@ import { composerKey, createFailureToast, isAbort, pluginRequest, stepOf } from 
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { installCapture, installDetail, installReturns, installReview, isPending, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
+import { installCapture, installDetail, installReturns, installReview, isPending, leaveRemovedIssue, reportUnreadable, retainDraft, returnToSavedIssue } from "./detail.js";
 import { installImages, required } from "./images.js";
 import { installList } from "./list.js";
 import { issueNoteText, type IssueNote } from "./note.js";
@@ -66,7 +66,7 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   const el = {
     root, home: $("home"), detail: $("detail"), composer, editor, list: $("list"), gone: $("gone"),
     desc: required<HTMLTextAreaElement>(composer, 'textarea[name="description"]'),
-    titleInput: required<HTMLInputElement>(editor, 'input[name="title"]'),
+    titleInput: required<HTMLTextAreaElement>(editor, 'textarea[name="title"]'),
     detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
   };
   const state = initialState();
@@ -75,7 +75,14 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   const api = issuesRequest(host, scope);
   const failureToast = createFailureToast(root, scope);
   const toast = (text: string, undo?: () => Promise<void>) => host.showToast(text, undo ? { undo: () => page.run(undo) } : undefined);
-  const values = (): EditorData => ({ title: el.titleInput.value.trim(), type: editor.dataset.type ?? "", description: el.detailInput.value, images: state.edits });
+  // Textareas expose LF even for CRLF input. An edit to another field must not send a rewritten copy over a newer save.
+  const asEntered = (input: HTMLTextAreaElement, original = "") => input.value === original.replace(/\r\n?/gu, "\n") ? original : input.value;
+  const values = (): EditorData => {
+    const { current } = state;
+    const title = isPending(current) ? current.card?.title : current?.title;
+    const description = isPending(current) ? current.text : current?.description;
+    return { title: asEntered(el.titleInput, title), type: editor.dataset.type ?? "", description: asEntered(el.detailInput, description), images: state.edits };
+  };
   const changed = () => {
     const now = values();
     const base: Record<string, unknown> = { ...state.current };
@@ -103,7 +110,9 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
       box.hidden = !text && !failure;
       if (ask) box.dataset.tone = "ask"; else delete box.dataset.tone;
       if (failure) {
+        const waiting = state.current;
         molisWorkRequest.show(box, failure, text, {
+          check_result: isPending(waiting) ? () => page.run(() => page.checkCapture(waiting)) : undefined,
           retry: () => page.run(async () => {
             const item = state.current;
             if (isPending(item)) await page.redo(item); else await page.reviewIssue();
@@ -141,7 +150,7 @@ async function onClick(page: IssuesPage, event: Event) {
   const is = (key: string) => button.hasAttribute("data-issue-" + key);
   const current = state.current;
   if (button.dataset.issueId) await page.open(button.dataset.issueId);
-  else if (button.dataset.type) { page.pick(button.dataset.type); page.flag(); }
+  else if (button.dataset.type) { page.pick(button.dataset.type); retainDraft(page); page.flag(); }
   else if (is("back")) await page.back();
   else if (is("edit") && current && !isPending(current)) { state.editing = true; page.fill(current); page.mode(); el.titleInput.focus(); }
   else if (is("cancel") && current) {
@@ -153,8 +162,7 @@ async function onClick(page: IssuesPage, event: Event) {
     const target = current;
     if (!await page.confirm(t.text("issues.editor.delete-title"), target.title + "\n\n" + t.text("issues.editor.delete-text"), t.text("issues.detail.delete"),
       () => page.api("delete", { id: target.id }))) return;
-    state.rows = state.rows.filter((row) => row.id !== target.id);
-    if (state.current === target) await page.back();
+    await leaveRemovedIssue(page, target.id);
     page.toast(t.text("issues.editor.deleted"));
   }
   else if (is("more")) await page.loadMore();
@@ -217,7 +225,7 @@ function listenToKeys(page: IssuesPage) {
     const target = event.target;
     if (target === el.desc) { page.fit(el.desc); page.ready(); }
     if (target === el.detailInput || target === el.titleInput) retainDraft(page);
-    if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
+    if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(target);
   });
 }
 

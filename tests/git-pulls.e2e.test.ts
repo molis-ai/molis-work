@@ -47,9 +47,11 @@ test("115-9 pull requests replace the list on Git's page and keep what was read 
     store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
   });
   await refresh("document.querySelectorAll('.pr-row').length === 3");
-  const list = await said(), title = pageText("zh", "git")("git.pulls.title");
+  const text = pageText("zh", "git"), list = await said(), title = text("git.pulls.title");
   assert.ok(list.includes(title), list);
-  assert.match(list.slice(list.indexOf(title) + title.length), /^\s*6[\s\S]*加上外带窗口[\s\S]*1 项检查未通过 · 1 条未处理讨论[\s\S]*待你评审[\s\S]*可以合并[\s\S]*2 个等待他人处理 · 1 个近期已合并/u);
+  const rest = `${text("git.pulls.waiting", { count: 2 })} · ${text("git.pulls.merged", { count: 1 })}`;
+  assert.ok(list.includes(rest), list);
+  assert.match(list.slice(list.indexOf(title) + title.length, list.indexOf(rest)), /^\s*6[\s\S]*加上外带窗口[\s\S]*1 项检查未通过 · 1 条未处理讨论[\s\S]*待你评审[\s\S]*可以合并/u);
 
   Object.assign(world.pulls[0]!, { labels: { nodes: [{ name: "pickup" }] } });
   await frame.click(pressed("row:18"));
@@ -98,7 +100,10 @@ test("115-9 pull requests replace the list on Git's page and keep what was read 
   await frame.click("[data-pull-do=overview]");
 
   world.offline = true;
-  await refresh("document.querySelector('.pr-group > .git-note')?.innerText.includes('无法连接 GitHub')");
+  await refresh("document.querySelector('.pr-group > .git-note [data-pull-do=list]')?.checkVisibility()");
+  const [before, after] = text("git.pulls.stale", { time: "{time}" }).split("{time}");
+  const warning = await frame.evaluate<string>("document.querySelector('.pr-group > .git-note').innerText");
+  assert.ok(warning.includes(before!) && warning.indexOf(after!) > warning.indexOf(before!) + before!.length, warning);
   assert.match(await said(), /加上外带窗口[\s\S]*店里打烊前半小时/u, "what was read stays on show");
   // Pressed from the keyboard, "try again" goes once it worked, and the focus stays with the pull request that is open.
   await frame.evaluate("document.querySelector('[data-pull-do=list]').focus()");
@@ -107,7 +112,8 @@ test("115-9 pull requests replace the list on Git's page and keep what was read 
   await frame.waitFor("!document.querySelector('.pr-group > .git-note')");
   assert.equal(await frame.evaluate("document.activeElement.dataset.pullAnchor"), "row:18");
   world.answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
-  await refresh("document.querySelector('.pr-none')?.innerText.includes('linwan 无权访问 corner-coffee/shop-site')");
+  const denied = text("git.pulls.denied", { account: "linwan", repository: "corner-coffee/shop-site" });
+  await refresh(`document.querySelector('.pr-none')?.innerText.includes(${JSON.stringify(denied)})`);
   world.answer = () => new Response("", { status: 401 });
   await refresh("document.querySelector('[data-pull-do=connect]')?.innerText.includes('重新登录')");
   git("remote", "set-url", "origin", "git@gitlab.example.com:corner/shop.git");

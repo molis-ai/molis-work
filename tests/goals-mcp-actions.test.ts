@@ -49,7 +49,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
   try {
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, c => c.bindRuntimeContext({ context, project_id: project.project_id, actor_id: "user" }));
-    // The history MCP must replay is written through the action client. The typed door is the local person.
+    // Use the same MCP session to write the original receipt through the action client.
     const input = { goal_id: "HISTORICAL-GOAL", title: "迁移前目标", outcome: "保留回执", idempotency_key: "historical-create" };
     const sessionCaller = { actor_id: clientId, audit_actor_id: auditActor, runtime_session_id: session,
       audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
@@ -111,7 +111,8 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     const forgedCall = await sdk.callTool({ name: aliases.note, arguments: { ...newInput, body: "" } });
     assert.equal(forgedCall.isError, true);
     const refusedText = (forgedCall.content as Array<{ text: string }>)[0]!.text;
-    const refusedCallId = /"call_id":"([0-9a-f-]{36})"/.exec(refusedText)?.[1];
+    const { call_id: refusedCallId, code } = JSON.parse(refusedText) as { call_id?: string; code: string };
+    assert.equal(code, "actions.input_invalid");
     assert.match(String(refusedCallId), UUID, refusedText);
     assert.notEqual(refusedCallId, noteCallId, "every tool call is an operation of its own");
     const refusedRow = host.callLog!.find(refusedCallId!)[0];

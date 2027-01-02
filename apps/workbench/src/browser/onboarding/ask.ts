@@ -1,5 +1,5 @@
 import type { BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { bar, btn, chip, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
+import { bar, btn, chip, costNote, errorLine, esc, glyph, layer, layerHead, layerRow, opens, pick, picks, primary, say, sideCard, size, spoken, token, type Step } from "./parts.js";
 import { directories, directory, included, sourceIcons, sourceName, type Sources } from "./selection.js";
 import { packList } from "./setups.js";
 import { failureText, native, type Page, type Progress, type Selection, type Source, type Space } from "./state.js";
@@ -45,6 +45,24 @@ function broughtChip(host: AskHost, source: Source): string {
   return chip({ label, html, icon: sourceIcons[source.kind], remove: { label: say("workbench.context-onboarding.remove-source", { name: label }), attrs: { "data-remove": source.kind } } });
 }
 
+export function sessionsNote(selection: Selection): string {
+  const counts = selection.sessions;
+  if (counts?.error) return say("workbench.arrange.source.sessions-failed");
+  return counts?.allowed ? say("workbench.context-onboarding.sessions-n", { n: counts.readable }) : say("workbench.arrange.source.sessions-note");
+}
+
+/** Querying the count again does not change the project's permission or select a source. */
+export function sessionCountIssue({ selection, sources }: AskHost) {
+  const source = selection.source("sessions"), counts = selection.sessions;
+  return source?.selected && counts && !sources.ready(source) && (counts.error || counts.allowed) ? counts : null;
+}
+
+export function sessionNotice(counts: ReturnType<typeof sessionCountIssue>): string {
+  if (!counts) return "";
+  const status = counts.error ? errorLine(failureText(counts.error)) : `<p role="status">${esc(say("workbench.context-onboarding.sessions-none"))}</p>`;
+  return `<div class="ob-page-text">${status}${btn({ label: say("workbench.arrange.source.sessions-retry"), size: "sm", attrs: { "data-action": "sessions-refresh" } })}</div>`;
+}
+
 function sourceMenu({ selection, sources }: AskHost): string {
   const mail = selection.source("mail"), connected = sources.mailConnections(mail).length > 0;
   const folders = native ? directories.map(kind => layerRow({
@@ -57,8 +75,7 @@ function sourceMenu({ selection, sources }: AskHost): string {
       attrs: { "data-bring": "mail", disabled: !connected && !sources.mailConfigured(mail) } }),
     layerRow({ icon: "globe", label: say("workbench.arrange.source.page"), note: say("workbench.arrange.source.page-note"), attrs: { "data-bring": "browser" } }),
     layerRow({ icon: "message", label: say("workbench.context-onboarding.chat-history"), note: say("workbench.arrange.source.chat-note"), attrs: { "data-choose": "chat" } }),
-    ...(selection.existing() ? [layerRow({ icon: "history", label: say("workbench.arrange.source.sessions"), note: selection.sessions?.allowed
-      ? say("workbench.context-onboarding.sessions-n", { n: selection.sessions.readable }) : say("workbench.arrange.source.sessions-note"), attrs: { "data-bring": "sessions" } })] : []),
+    ...(selection.existing() ? [layerRow({ icon: "history", label: say("workbench.arrange.source.sessions"), note: sessionsNote(selection), attrs: { "data-bring": "sessions" } })] : []),
   ];
   return layer("ob-sources", say("workbench.arrange.bring"),
     layerRow({ icon: "file", label: say("workbench.arrange.source.files"), attrs: { "data-choose": "files" } }) + folders.join("") + layerHead(say("workbench.arrange.source.more")) + more.join(""));
@@ -73,14 +90,18 @@ const sessionsPermit = () => `<div class="ob-page-text"><p>${esc(say("workbench.
   btn({ label: say("workbench.context-onboarding.sessions-permit-allow"), icon: "shield", size: "sm", attrs: { "data-action": "sessions-permit" } })}</div>`;
 
 /** A large folder is counted first; how far, and a way to stop with what is there. */
-function counting({ progress: { counting: now, pausedScan, pausedUploads }, selection }: AskHost, paused: Source | null): string {
+function counting({ progress: { counting: now, pausedUploads }, selection }: AskHost, paused: Source | null): string {
   if (now?.saving) return `<p class="ob-quiet" role="status">${esc(say("workbench.context-onboarding.list-large-being-saved"))}</p>`;
   if (now) return `<div class="ob-count" role="status">${now.nativeDir ? "" : bar(now.done, now.total, say("workbench.context-onboarding.count"))}<p class="ob-quiet">${esc(say(now.nativeDir ? "workbench.context-onboarding.counting-folder-progress" : "workbench.context-onboarding.seen-done-total-keeping-kept-size",
     { done: now.done, total: now.total, kept: now.kept, size: size(now.bytes) }))}</p>${btn({ label: say("workbench.context-onboarding.stop-counting"), size: "sm", attrs: { "data-action": "stop-scan" } })}</div>`;
-  const upload = [...pausedUploads.keys()].find(kind => selection.source(kind)?.selected);
-  if (!pausedScan && !paused && !upload) return "";
-  return `<div class="ob-count"><p class="ob-quiet">${esc(say("workbench.context-onboarding.partial-scan-saved-note"))}</p>${btn({ label: say("workbench.context-onboarding.continue-counting"), size: "sm",
-    attrs: { "data-action": "continue-scan", "data-kind": pausedScan?.kind ?? paused?.kind ?? upload } })}</div>`;
+  const pending = [...pausedUploads.keys()].filter(kind => selection.source(kind)?.metadata?.cancelled);
+  if (paused) pending.push(paused.kind);
+  if (!pending.length) return "";
+  const buttons = pending.map(kind => {
+    const name = kind === "files" ? say("workbench.arrange.source.files") : kind === "chat" ? sourceName(kind) : folderName(selection, selection.source(kind)!);
+    return btn({ label: say("workbench.context-onboarding.continue-counting", { name }), size: "sm", attrs: { "data-action": "continue-scan", "data-kind": kind } });
+  });
+  return `<div class="ob-count"><p class="ob-quiet">${esc(say("workbench.context-onboarding.partial-scan-saved-note"))}</p>${buttons.join("")}</div>`;
 }
 
 export function askView(host: AskHost, pausedFolder: Source | null): Step {
@@ -94,15 +115,16 @@ export function askView(host: AskHost, pausedFolder: Source | null): Step {
     tidy ? "" : `<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-slot="button" aria-label="${esc(say("workbench.arrange.bring"))}" title="${esc(say("workbench.arrange.bring"))}"${Object.entries(opens("ob-sources")).map(([key, value]) => value === true ? " " + key : ` ${key}="${value}"`).join("")}>${glyph("plus")}</button>${
       brought.length ? "" : `<span class="ob-quiet ob-hint">${esc(say("workbench.arrange.ask.hint"))}</span>`}`}<span class="ob-grow"></span>${
     primary(say("workbench.arrange.start"), "begin", { disabled: !ready || page.busy || !!progress.counting })}</div></div>`;
-  const side = page.adding === "browser" && browser ? pageField(browser) : selection.sessions && !selection.sessions.allowed && !selection.sessions.error && selection.source("sessions")?.selected ? sessionsPermit() : "";
+  const side = page.adding === "browser" && browser ? pageField(browser) : selection.sessions && !selection.sessions.allowed && !selection.sessions.error && selection.source("sessions")?.selected ? sessionsPermit() : sessionNotice(sessionCountIssue(host));
   const pending = journey.oauth_status === "pending" ? `<div class="ob-notice" role="status"><span>${esc(say("workbench.context-onboarding.finish-mail-authorization-browser", { provider: sources.mailAccountTitle(selection.source("mail")) }))}</span>${
     btn({ label: say("workbench.arrange.source.mail-skip"), size: "sm", attrs: { "data-action": "skip-auth" } })}</div>` : "";
   const resume = selection.config.resume && selection.config.resume.id !== journey.id && !wish && !brought.length ? `<p class="ob-resume">${glyph("history")}<span>${esc(selection.config.resume.title
     ? say("workbench.arrange.resume-named", { title: selection.config.resume.title }) : say("workbench.arrange.resume"))}</span>${btn({ variant: "link", size: "sm", label: say("workbench.arrange.resume-go"), attrs: { "data-action": "resume" } })}</p>` : "";
-  const quick = tidy ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, start: true, attrs: { "data-wish": words } }))) : "";
+  const quick = tidy && !wish ? picks(heading, [say("workbench.arrange.tidy.finish"), say("workbench.arrange.tidy.next"), say("workbench.arrange.tidy.slim")].map(words => pick({ label: words, on: false, small: true, start: true, attrs: { "data-wish": words } }))) : "";
   // A folder opened as the project is another way to begin, so it stands with the sentence and not among the scenes.
   const folder = tidy || existing || document.body.dataset.onboardingMode === "first_run" ? "" : `<button type="button" class="su-folder" data-open-folder ${native ? 'data-bring="custom"' : 'data-choose="directory"'}>${glyph("folder")}<span>${esc(say("workbench.arrange.or-folder"))}</span></button>`;
-  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
+  const cost = selection.config.ai_available && (tidy || ready) ? costNote() : "";
+  const left = spoken(esc(heading), tidy ? say("workbench.arrange.ask.tidy-sub") : "", compose + cost + folder + quick + side + counting(host, pausedFolder) + pending + errorLine(page.error ? failureText(page.error) : "") + resume)
     + (tidy ? "" : sourceMenu(host) + (native ? "" : picker("directory")) + picker("files") + picker("chat"));
   return { id: "ask", view: tidy ? "tidy" : "ask", left, still: Boolean(page.sorting), right: tidy ? stateCard(host) : packList(host), back: document.body.dataset.onboardingMode === "first_run" && !existing };
 }

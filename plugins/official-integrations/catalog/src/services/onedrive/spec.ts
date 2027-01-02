@@ -5,8 +5,7 @@ import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
 const DRIVE = "https://graph.microsoft.com/v1.0/me/drive";
 const FIELDS = "$select=id,name,file,deleted,webUrl,lastModifiedDateTime,lastModifiedBy";
 
-const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item({
-  externalId: `onedrive-${text(row.id)}`,
+const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item("onedrive", text(row.id), {
   title: text(row.name) || catalogFallback("catalog.fallback.untitled-file", undefined, ctx.locale),
   url: nestedText(asRecord(row), ["webUrl"]) || undefined,
   occurredAt: text(row.lastModifiedDateTime),
@@ -32,9 +31,9 @@ export default spec("onedrive", "OneDrive", "files", { key: "onedrive.connection
         const position = more || text(answer?.["@odata.deltaLink"]);
         return { position: position.startsWith("https://graph.microsoft.com/v1.0/") ? position : "", more: Boolean(more) };
       },
-      read: (json, ctx) => mapList(json, "onedrive", row => row.file && !row.deleted ? entry(row, ctx) : null),
+      read: (json, ctx) => mapList(asRecord(json)?.value, "onedrive", row => row.file && !row.deleted ? entry(row, ctx) : null),
       listing: ctx => get(`${DRIVE}/root/children?$top=50&$orderby=lastModifiedDateTime%20desc&${FIELDS}`, bearer(ctx)),
-      listed: (json, ctx) => mapList(json, "onedrive", row => entry(row, ctx)),
+      listed: (json, ctx) => mapList(asRecord(json)?.value, "onedrive", row => entry(row, ctx)),
     },
   },
 });

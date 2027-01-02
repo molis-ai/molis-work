@@ -10,9 +10,9 @@ interface Notes { view: NotesView | null; error: unknown; asking: AbortControlle
 const known = new WeakMap<GitPage, Notes>();
 
 /** Whether what the person writes on their pull requests is gone by here: a row of the box Git's own settings are in, with the platform's card under it while it is being turned on. */
-function rowHtml({ view, asking }: Notes): string {
+function rowHtml({ view, asking, error }: Notes): string {
   const name = uiText.text("git.notes.title");
-  if (!view) return renderSettingRow({ name, hint: uiText.text("git.notes.reading") });
+  if (!view) return error ? renderSettingRow({ name }) : renderSettingRow({ name, hint: uiText.text("git.notes.reading") });
   const { on, account, executor, stopped } = view, ready = account !== null && executor !== null;
   const hint = account === null ? uiText.text("git.notes.no-account") : executor === null ? uiText.text("git.fix.error.nobody") : on ? uiText.text("git.notes.on", { account, executor }) : uiText.text("git.notes.off", { account });
   const detail = stopped ? `<span class="git-seal" data-no>${uiText(stopped === "taken" ? "git.notes.stopped-taken" : "git.notes.stopped-account")}</span>` : "";

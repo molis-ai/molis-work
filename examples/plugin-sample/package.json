@@ -5,6 +5,7 @@
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "files": [
+    "build.mjs",
     "index.mjs",
     "client.mjs",
     "manifest.json",

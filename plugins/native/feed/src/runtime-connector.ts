@@ -42,18 +42,22 @@ interface RuntimeConnectorSyncPorts {
 const unavailable = (): never => { throw pluginErrors.integration_unavailable("Direct connector access is unavailable in the Feed runtime", { key: "common.error.unavailable" }); };
 
 /** A connector host that pulls through the platform: `invoke` is the only part a listener uses. */
-function platformConnector(services: RuntimeConnectorServices, source: FeedSourceRecord, slot: string, integration_id: string, signal: AbortSignal | undefined): ConnectorHostApi {
+function platformConnector(services: RuntimeConnectorServices, source: FeedSourceRecord, slot: string, integration_id: string, signal: AbortSignal | undefined) {
   // Gmail's range is the source's own setting; the account, its tokens and everything else about it are the platform's.
   const settings = source.sync_kind === "gmail" && typeof source.config.scope === "string" ? { scope: source.config.scope } : undefined;
-  return {
+  const target = { slot_id: slot, integration_id, record_key: source.source_id, ...(settings ? { settings } : {}) };
+  let deliveryScope: string | undefined;
+  const connector: ConnectorHostApi = {
     registerDriver: unavailable, connect: unavailable, test: unavailable, revoke: unavailable,
     async invoke(input) {
       const sync_mode = typeof input.intent?.sync_mode === "string" ? input.intent.sync_mode : undefined;
-      const receipt = await services.connector.pull({ slot_id: slot, integration_id, record_key: source.source_id, cursor: input.cursor,
-        ...(sync_mode ? { intent: { sync_mode } } : {}), ...(settings ? { settings } : {}) }, signal ? { signal } : undefined);
+      deliveryScope = undefined;
+      const receipt = await services.connector.pull({ ...target, cursor: input.cursor, ...(sync_mode ? { intent: { sync_mode } } : {}) },
+        { signal, onDeliveryScope: scope => { deliveryScope = scope; } });
       return { ...receipt, connection_id: input.connection_id };
     },
   };
+  return { connector, account: { scope: () => deliveryScope, verify: (delivery_scope: string) => services.connector.verifyDelivery({ ...target, delivery_scope }) } };
 }
 
 /** `FeedConnectorSync` over the platform: the listener, the adapter and the account's name all come from the connector service. */
@@ -83,12 +87,18 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
       if (described.display_name) labels.set(source.source_id, described.display_name);
       const raw: FeedRawEventAdapter = { adapter, toSignalDraft: (event, context) =>
         services.connector.adapt({ slot_id: slot, integration_id, record_key: context.source_id, event }) };
-      return {
-        run: (operationId, mode, execution) => new ListenerHost(ports.sql, platformConnector(services, source, slot, integration_id, execution?.signal), ports.signals, {
+      const listener = (signal?: AbortSignal) => {
+        const { connector, account } = platformConnector(services, source, slot, integration_id, signal);
+        return new ListenerHost(ports.sql, connector, ports.signals, {
+          account,
           commit: checked ?? ports.commit,
           ownsSourceLease: true,
           afterSignalAccepted: (event, receipt) => afterAccepted(providerItemOf(event.payload), receipt.signal, event.occurred_at),
-        }).run({ ...execution, project_id: projectId, source_id: source.source_id, connection_id: `source:${source.source_id}`, operation_id: operationId,
+        });
+      };
+      return {
+        retry: beforeEffect => listener().retry(projectId, source.source_id, raw, beforeEffect),
+        run: (operationId, mode, execution) => listener(execution?.signal).run({ ...execution, project_id: projectId, source_id: source.source_id, connection_id: `source:${source.source_id}`, operation_id: operationId,
           adapter: raw, intent: { sync_mode: mode } }),
         checkpoint: () => readListenerCheckpoint(ports.sql, projectId, source.source_id),
       };

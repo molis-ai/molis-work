@@ -41,6 +41,8 @@ export interface Ability {
   readonly icon?: string;
   readonly owner: string;
   readonly effect: EffectClass;
+  /** Set only when the provider declares usage charges. Absence makes no promise about cost. */
+  readonly metered?: true;
   readonly subject_kinds: readonly string[];
   readonly fields: readonly AbilityField[];
   readonly gives: readonly HandedValue[];
@@ -66,7 +68,10 @@ function plain(schema: Schema | undefined): Schema {
   if (!schema) return {};
   const branches = schema.anyOf ?? schema.oneOf;
   if (branches && !schema.properties) return { ...plain(branches.find(branch => branch.type !== "null")), ...(schema.title ? { title: schema.title } : {}) };
-  return schema.allOf ? schema.allOf.map(plain).reduce((all, one) => ({ ...all, ...one, properties: { ...all.properties, ...one.properties } }), schema) : schema;
+  return schema.allOf ? schema.allOf.map(plain).reduce((all, one) => ({
+    ...all, ...one, properties: { ...all.properties, ...one.properties },
+    required: [...(Array.isArray(all.required) ? all.required : []), ...(Array.isArray(one.required) ? one.required : [])],
+  }), schema) : schema;
 }
 
 function typeOf(schema: Schema): ValueType {
@@ -159,6 +164,7 @@ export function unavailableReason(view: ActionView): string | undefined {
 export function abilityOf(view: ActionView): Ability {
   const reason = unavailableReason(view), job = view.action.background_job;
   return { action: actionReferenceOf(view), title: view.action.title, description: view.action.description, group: view.provider.title, ...(view.provider.icon ? { icon: view.provider.icon } : {}), owner: ownerOf(view), effect: view.action.effect,
+    ...(view.action.execution?.cost === "metered" ? { metered: true } : {}),
     subject_kinds: view.action.subject_kinds, fields: fieldsOf(view), gives: job ? [] : handedOn(view.action.output_schema as Schema | undefined), lists: listsOf(view),
     from: view.action.account ? "service" : view.provider.kind === "system" ? "platform" : "plugin", ...(view.action.account ? { service: view.action.account.service_id } : {}),
     available: reason === undefined, ...(reason === undefined ? {} : { reason }) };
@@ -183,7 +189,7 @@ export function objectSourcesOf(directory: readonly ActionView[]): ObjectSource[
 }
 
 /** A published rule a judge step can decide by, with the answers it can give. */
-export interface JudgeRule { readonly action: ExactActionReference; readonly title: string; readonly description: string; readonly choices: readonly string[]; readonly available: boolean; readonly reason?: string }
+export interface JudgeRule { readonly action: ExactActionReference; readonly title: string; readonly description: string; readonly choices: readonly string[]; readonly metered?: true; readonly available: boolean; readonly reason?: string }
 
 export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
   return directory.flatMap(view => {
@@ -193,6 +199,7 @@ export function judgeRulesOf(directory: readonly ActionView[]): JudgeRule[] {
     if (!choices.length) return [];
     const { availability } = view;
     return [{ action: actionReferenceOf(view), title: view.action.title, description: view.action.description, choices, available: availability.available,
+      ...(view.action.execution?.cost === "metered" ? { metered: true as const } : {}),
       ...(availability.available ? {} : { reason: refusalReason(availability, "workflows.ready.rule-unavailable") }) }];
   });
 }
@@ -223,7 +230,7 @@ export function abilityGap(step: AbilityStep, ability: Ability | undefined): Ste
   if (ability.unconnected) return { why: "account" };
   if (!ability.available) return { why: "off", ...(ability.reason ? { reason: ability.reason } : {}) };
   for (const field of ability.fields) {
-    const source = step.input[field.name], fixed = source && !isStepValue(source) && "value" in source ? source.value : undefined;
+    const source = Object.hasOwn(step.input, field.name) ? step.input[field.name] : undefined, fixed = source && !isStepValue(source) && "value" in source ? source.value : undefined;
     if (field.required && (!source || fixed === "" || fixed === null)) return { why: "blank", field: field.name, title: field.title };
     if (fixed === undefined || fixed === null) continue;
     const type = Array.isArray(fixed) ? "list" : typeof fixed === "object" ? "object" : typeof fixed === "string" ? "text" : typeof fixed;

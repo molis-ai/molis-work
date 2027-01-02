@@ -76,6 +76,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
       <p>${uiText("shelf.settings-ui.these-settings-only-change-how-shelf-works-device")}</p>
     </header>
     <p class="shelf-settings-line" data-shelf-settings-error role="alert" hidden></p>
+    <p class="shelf-settings-line" data-shelf-apply-error role="alert" hidden></p>
     <div class="shelf-settings-body">
       ${(Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).map((id) => renderSettingsSection({
         // POLISH-29/30: the same layout as every settings page: the title outside, one card under it, no paragraph between them.
@@ -178,7 +179,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
     </div>
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.where-lives")}</h3>
-      <p class="shelf-settings-line">${p.escape(model.storage_path ?? "~/.molis-work/shelf")}</p>
+      ${model.storage_path ? `<p class="shelf-settings-line">${p.escape(model.storage_path)}</p>` : ""}
       <p class="settings-hint">${uiText("shelf.settings-ui.copies-results-live-here-deleting-copy")}</p>
     </div>`;
 }

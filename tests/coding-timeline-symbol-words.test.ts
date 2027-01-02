@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { materialLabels } from "../plugins/native/coding/dist/words.js";
 import { buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
+import { createRoundReading } from "../plugins/native/coding/dist/page/round-reading.js";
 import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createCodingExecutionReport } from "../plugins/native/coding/dist/report.js";
@@ -39,6 +41,96 @@ test("91-2: the timeline names the child and the execution report distinguishes 
       read("coding.timeline.no-result"), read("coding.timeline.no-result")];
     assert.equal(new Set(labels).size, 4);
     for (const [index, word] of labels.entries()) assert.ok(report.body_markdown.includes(child.verb + " · role-" + index + " · " + word));
+  });
+});
+
+const reportInput = (): Parameters<typeof createCodingExecutionReport>[0] => ({
+  session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+  run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity: [], awaiting_input: [], command_outputs: [],
+    frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
+      mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+    usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+    started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" },
+});
+
+test("B7: a reported success with an unknown command outcome still needs checking in the execution report", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput();
+    const step = { id: "step-1", title: "Verify page", acceptance: "Load the page" };
+    input.run.frozen.execution_plan = { source: { version_uuid: "plan" }, title: "Plan", steps: [step] };
+    const build = (pending: boolean) => {
+      const node = { id: step.id, title: step.title, state: "succeeded" as const, reports: [{ note: "Started preview", at_ms: 123 }],
+        ...(pending ? { unknown_outcome: true as const } : {}) };
+      const board = { taskboard_id: "board", plan: 1, version: pending ? 1 : 2, terminal: !pending, nodes: [node] };
+      return createCodingExecutionReport({ ...input, run: { ...input.run, step_board: board }, steps: { board, verdicts: {} } });
+    };
+    const pending = build(true), confirmed = build(false);
+    assert.equal(pending.steps?.board?.nodes[0]?.state, "succeeded");
+    assert.ok(pending.steps?.board?.nodes[0]?.unknown_outcome);
+    assert.ok(pending.body_markdown.includes("Started preview"));
+    assert.ok(pending.body_markdown.includes(read("coding.board.state.unknown-outcome")), locale);
+    assert.ok(!pending.body_markdown.includes(read("coding.report.doc.step-state.succeeded")));
+    assert.ok(!pending.body_markdown.includes(read("coding.report.doc.remaining-none")));
+    assert.ok(confirmed.body_markdown.includes(read("coding.report.doc.step-state.succeeded")));
+    assert.ok(confirmed.body_markdown.includes(read("coding.report.doc.remaining-none")));
+    assert.ok(!confirmed.body_markdown.includes(read("coding.board.state.unknown-outcome")));
+  });
+});
+
+test("B9: an action left waiting for approval did not run, while a failed action still did", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput(), words = codingTimelineWords(read);
+    const write = { name: "write", activity_kind: "file-change" as const, state: "failed" as const, at: null, summary: "" };
+    const waiting = { ...write, target: "pending.ts", call_id: "w", ended_by: "round-ended" as const };
+    input.run.phase = "stopped";
+    input.run.activity = [waiting, { ...write, target: "broken.ts", call_id: "b" }];
+    const page = createRoundReading(words).read(input.run, { newest: true, goesOn: false, planOpen: false, writing: false, commits: false,
+      children: new Map(), answers: new Map(), lines: null, checksHref: "/settings/my-checks" });
+    const notRun = read("common.reading.step-not-run");
+    assert.ok(words.subtaskActivity(waiting, false).includes(notRun));
+    assert.equal(page.process?.steps[0]?.note, notRun, locale);
+    assert.equal(page.process?.steps[0]?.state, undefined);
+    assert.equal(page.process?.steps[1]?.state, "failed");
+    assert.deepEqual(page.results.filter(row => row.mark === "failed").map(row => row.name), [read("coding.call.write") + " broken.ts"]);
+    const report = createCodingExecutionReport(input);
+    assert.ok(report.body_markdown.includes("write · pending.ts · " + notRun), locale);
+    assert.ok(report.body_markdown.includes("write · broken.ts · " + read("coding.report.doc.activity-failed")));
+  });
+});
+
+test("B9: the execution report distinguishes verified writes from those that still lack a result", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput(), at = "2026-09-21T00:02:00Z";
+    const write = { name: "write", activity_kind: "file-change" as const, state: "unknown" as const, at: null, summary: "" };
+    input.run.activity = [
+      { ...write, target: "ok.ts", call_id: "w1", settled: { outcome: "completed", at } },
+      { ...write, target: "bad.ts", call_id: "w2", settled: { outcome: "failed", at, by: "board" } },
+      { ...write, target: "pending.ts", call_id: "w3" },
+    ];
+    const report = createCodingExecutionReport(input);
+    assert.ok(report.body_markdown.includes(read("coding.reading.checked-done", { what: "write · ok.ts" })), locale);
+    assert.ok(report.body_markdown.includes(read("coding.reading.checked-failed", { what: "write · bad.ts" })));
+    assert.ok(report.body_markdown.includes("write · pending.ts · " + read("coding.report.doc.activity-unknown")));
+  });
+});
+
+test("B10: a pasted task is readable as written and cannot consume the next report sections", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), input = reportInput();
+    const missing = reportHtml(createCodingExecutionReport(input));
+    assert.ok(missing.includes(`<p>${read("coding.turn.request-unavailable")}</p>`));
+    const task = "请看 **这里**\n```ts\nconst x = 1", answer = "**Reviewed**";
+    input.run.original_input = { ref: { session_id: "s1", input_id: "task", version: 1 }, written_by: "person", text: task, occurred_at: "2026-09-21T00:00:00Z" };
+    input.run.turns = [{ turn_id: "reply", kind: "assistant", text: answer, at: null }];
+    const report = createCodingExecutionReport(input), html = reportHtml(report);
+    assert.equal(report.task, task);
+    assert.ok(report.body_markdown.includes(task));
+    assert.ok(html.includes(task), locale);
+    assert.equal(report.model_answer, answer);
+    assert.ok(html.includes("<strong>Reviewed</strong>"));
+    for (const key of ["coding.report.doc.answer-heading", "coding.report.doc.commands-heading", "coding.report.doc.usage-heading"]) {
+      assert.ok(html.includes(`<h2>${read(key)}</h2>`), locale + " " + key);
+    }
   });
 });
 

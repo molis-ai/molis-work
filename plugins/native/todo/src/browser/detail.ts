@@ -2,9 +2,9 @@ import { createImeGuard, isAbort, parseClockTime, setHtmlIfChanged, statusOf } f
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
-import { showsText } from "../shared.js";
+import { isMailAddress, showsText } from "../shared.js";
 import { STATUS_RINGS, dateOf, installWorks, paintDraft, renderHistory, renderLinks, renderSources, renderWorks, sourceTitleOf, todayOf } from "./detail-panels.js";
-import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, showAfterChange, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
+import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, showAfterChange, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -64,9 +64,9 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
     quick.append(button);
   };
   if (name === "remind") {
-    choice(uiText.text("todo.date.tonight"), today, "20:00");
+    if (Date.parse(`${today}T20:00`) > Date.now()) choice(uiText.text("todo.date.tonight"), today, "20:00");
     choice(uiText.text("todo.date.tomorrow-morning"), plus(today, 1), "09:00");
-    if (due && due >= today) choice(uiText.text("todo.date.due-day-morning"), due, "09:00");
+    if (due && Date.parse(`${due}T09:00`) > Date.now()) choice(uiText.text("todo.date.due-day-morning"), due, "09:00");
   } else if (name === "since") {
     choice(uiText.text("todo.date.today"), today);
     choice(uiText.text("todo.date.yesterday"), plus(today, -1));
@@ -90,7 +90,7 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
   page.$("[data-todo-date-clear]").hidden = !date || name === "since";
 }
 
-function paintPopLinks(page: TodoPage, host: HTMLElement, linkSearch: HTMLInputElement, nextLinkPage: string | null, loadMore: (cursor: string) => void): void {
+function paintPopLinks(page: TodoPage, linkSearch: HTMLInputElement, nextLinkPage: string | null, loadMore: (cursor: string) => void): void {
   const item = page.state.selected, box = page.$("[data-todo-link-list]"), query = linkSearch.value.trim().toLowerCase();
   box.replaceChildren();
   if (!item) return;
@@ -114,7 +114,10 @@ function paintPopLinks(page: TodoPage, host: HTMLElement, linkSearch: HTMLInputE
     more.addEventListener("click", () => loadMore(nextLinkPage));
     box.append(more);
   } else if (!pool.length) box.append(make("p", "todo-none", uiText.text(query ? "todo.link.no-match" : "todo.link.nothing-to-link")));
-  host.querySelectorAll<HTMLElement>("[data-todo-link-relation]").forEach(button => {
+}
+
+function paintRelation(page: TodoPage): void {
+  page.el.workspace.querySelectorAll<HTMLElement>("[data-todo-link-relation]").forEach(button => {
     const on = button.dataset.todoLinkRelation === page.state.linkRelation;
     button.classList.toggle("is-current", on);
     button.setAttribute("aria-checked", String(on));
@@ -149,21 +152,31 @@ function installPops(page: TodoPage): void {
     anchor.setAttribute("aria-expanded", "false");
     if (focusBack) anchor.focus();
   };
-  const readPool = async (signal?: AbortSignal, cursor?: string) => {
+  const linkError = page.$("[data-todo-link-error]");
+  const readPool = async (signal?: AbortSignal, cursor?: string, fromPicker = false) => {
     const selected = state.selected, ticket = ++poolRead;
     if (!selected) return;
     const query = new URLSearchParams({ view: "all", q: linkSearch.value.trim() });
     if (cursor) query.set("cursor", cursor);
-    const data = await page.request<ListPayload>("GET", "/items?" + query, undefined, signal);
-    if (signal?.aborted || ticket !== poolRead || state.selected?.id !== selected.id || open?.name !== "link") return;
+    const current = () => !page.host.scope.signal.aborted && !signal?.aborted && ticket === poolRead && state.selected?.id === selected.id && open?.name === "link";
+    linkError.hidden = true;
+    let data: ListPayload;
+    try { data = await page.request<ListPayload>("GET", "/items?" + query, undefined, signal); }
+    catch (error) {
+      if (!current() || isAbort(error)) return;
+      linkError.hidden = false;
+      molisWorkRequest.show(linkError, error, uiText.text("todo.result.unavailable"), { retry: () => { if (current()) loadChoices(cursor); } });
+      place();
+      if (!fromPicker) throw error;
+      return;
+    }
+    if (!current()) return;
     state.linkPool = cursor ? state.linkPool.concat(data.items) : [...data.items];
     nextLinkPage = data.next_cursor;
-    paintPopLinks(page, host, linkSearch, nextLinkPage, loadChoices);
+    paintPopLinks(page, linkSearch, nextLinkPage, loadChoices);
     place();
   };
-  const loadChoices = (cursor?: string) => {
-    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted && !isAbort(error)) page.detailFailure(error); });
-  };
+  const loadChoices = (cursor?: string) => { void readPool(page.host.scope.signal, cursor, true); };
   page.refreshLinkPool = async signal => { if (open?.name === "link") await readPool(signal); };
   const show = (anchor: HTMLElement) => {
     const name = anchor.dataset.todoPopOpen ?? "", again = open?.anchor === anchor;
@@ -171,7 +184,7 @@ function installPops(page: TodoPage): void {
     if (again || !state.selected) return;
     const pop = page.$(`[data-todo-pop="${CSS.escape(name in DATE_NAMES ? "date" : name)}"]`);
     if (name in DATE_NAMES) { const at = civil(dateOf(page, name).date || todayOf(page)); month = { year: at.getFullYear(), month: at.getMonth() }; paintPopDate(page, datePop, calendar, timeInput, month, name); }
-    else if (name === "link") { linkSearch.value = ""; state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }
+    else if (name === "link") { paintRelation(page); linkSearch.value = ""; state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }
     open = { pop, anchor, name };
     pop.hidden = scrim.hidden = false;
     anchor.setAttribute("aria-expanded", "true");
@@ -187,7 +200,7 @@ function installPops(page: TodoPage): void {
     if (!open.pop.contains(target)) { page.closePop(); return false; }
     const { name } = open;
     const relation = target.closest<HTMLElement>("[data-todo-link-relation]");
-    if (relation) { state.linkRelation = relation.dataset.todoLinkRelation ?? "related"; paintPopLinks(page, host, linkSearch, nextLinkPage, loadChoices); return true; }
+    if (relation) { state.linkRelation = relation.dataset.todoLinkRelation ?? "related"; paintRelation(page); return true; }
     if (!(name in DATE_NAMES)) return false;
     const { date, time } = dateOf(page, name);
     const quick = target.closest<HTMLElement>("[data-todo-date-quick]");
@@ -214,10 +227,10 @@ function installPops(page: TodoPage): void {
     writePopDate(page, open.name, typed ? date || todayOf(page) : date, typed);
     paintPopDate(page, datePop, calendar, timeInput, month, open.name);
   }, listenerOptions);
-  timeInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); timeInput.blur(); page.closePop(true); } }, listenerOptions);
-  linkSearch.addEventListener("input", () => { state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }, listenerOptions);
   const popIme = createImeGuard();
   popIme.bind(host, signal);
+  timeInput.addEventListener("keydown", (event) => { if (event.key === "Enter" && !popIme.isActive(event)) { event.preventDefault(); timeInput.blur(); page.closePop(true); } }, listenerOptions);
+  linkSearch.addEventListener("input", () => { state.linkPool = []; nextLinkPage = null; page.$("[data-todo-link-list]").replaceChildren(); loadChoices(); }, listenerOptions);
   host.addEventListener("keydown", (event) => { if (event.key === "Escape" && open && !popIme.isActive(event)) { event.stopPropagation(); page.closePop(true); } }, listenerOptions);
   host.addEventListener("focusin", (event) => { if (open && event.target instanceof Node && !open.pop.contains(event.target) && !open.anchor.contains(event.target)) page.closePop(); }, listenerOptions);
   page.$("[data-todo-scroll]").addEventListener("scroll", place, signal ? { passive: true, signal } : { passive: true });
@@ -242,17 +255,20 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
   };
 }
 
-/**
- * The address goes along only when it was changed here: with another name and no word about the address, the old one was not theirs.
- * One half written is not sent yet: the field says so itself, and the rest of the wait is saved.
- */
-const addressPatch = (field: HTMLInputElement) => field.validity.valid ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
+// A textarea exposes CRLF as LF. A date or address edit must not rename the person or rewrite the wait.
+function waitingText(page: TodoPage, name: "who" | "what"): string {
+  const saved = page.state.selected?.waiting?.[name] ?? "", value = page.field("waiting." + name).value;
+  return value === saved.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? saved : value.trim();
+}
+
+// Only editing the address makes it part of the change. A new name cannot inherit the previous person's address.
+const addressPatch = (address: string) => ({ contact: address ? { channel: "email", address } : null });
 
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const name of page.state.dirtyKeys) {
-    if (name.startsWith("waiting.")) patch.waiting ??= { who: page.field("waiting.who").value.trim(), what: page.field("waiting.what").value.trim(), follow_up_on: page.field("waiting.follow_up_on").value || null,
-      ...(page.state.dirtyKeys.has("waiting.address") ? addressPatch(page.field("waiting.address") as HTMLInputElement) : {}), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
+    if (name.startsWith("waiting.")) patch.waiting ??= { who: waitingText(page, "who"), what: waitingText(page, "what"), follow_up_on: page.field("waiting.follow_up_on").value || null,
+      ...(page.state.dirtyKeys.has("waiting.address") ? addressPatch(page.field("waiting.address").value.trim()) : {}), ...(page.field("waiting.since").value ? { since: page.field("waiting.since").value } : {}) };
     else if (name === "important") patch.important = (page.field("important") as HTMLInputElement).checked;
     else if (name === "remind_at") patch.remind_at = fromLocalInput(page.field("remind_at").value);
     else if (name === "title" || name === "notes") patch[name] = page.field(name).value;
@@ -280,6 +296,16 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
     if (!target || !state.dirtyKeys.size) return;
     if (state.dirtyKeys.has("title") && !showsText(title.value)) { titleError(true); throw new Error(uiText.text("todo.error.title-empty")); }
     titleError(false);
+    if (state.dirtyKeys.has("waiting.address")) {
+      const address = page.field("waiting.address") as HTMLInputElement;
+      const invalid = !address.validity.valid || (!!address.value.trim() && !isMailAddress(address.value.trim()));
+      address.setAttribute("aria-invalid", String(invalid));
+      if (invalid) {
+        const message = uiText.text("todo.error.contact-invalid");
+        page.detailHint(message);
+        throw new Error(message);
+      }
+    }
     const patch = patchFromEditor(page), read = state.read ?? { revision: target.revision, title: target.title, notes: target.notes }, sent = new Set(state.dirtyKeys);
     state.dirtyKeys = new Set();
     const run = async () => {
@@ -383,9 +409,11 @@ export function installDetail(page: TodoPage): void {
     page.field("waiting.follow_up_on").value = item.waiting?.follow_up_on ?? "";
     page.field("waiting.since").value = item.waiting?.since ?? "";
     page.field("waiting.address").value = item.waiting?.contact?.address ?? "";
+    page.field("waiting.address").removeAttribute("aria-invalid");
     titleError(false); fitArea(title); fitArea(notes);
     if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; state.worksError = null; }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
+    if (item.status === "waiting") { fitArea(page.field("waiting.who")); fitArea(page.field("waiting.what")); }
     page.detailHint(""); page.paintSave();
     el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach(row => row.classList.toggle("is-current", row.dataset.todoRow === item.id));
   };
@@ -404,7 +432,8 @@ export function installDetail(page: TodoPage): void {
   };
   page.openDetail = async (id, keepEdits) => {
     const payload = await readForOpen(id);
-    if (!payload) return;
+    // An autosave can finish while this read of the same editor is still in flight.
+    if (!payload || (state.selected?.id === id && payload.item.revision < state.selected.revision)) return;
     if (state.selected && (state.dirtyKeys.size || state.saving)) {
       if (keepEdits && state.selected.id === id) state.selected = adoptDetail(payload);
       page.paintSave();
@@ -457,7 +486,7 @@ export function installDetail(page: TodoPage): void {
   };
   page.flush = () => flushDetail(page, title, notes, titleError, readItem);
   page.queueSave = (name) => {
-    state.dirtyKeys.add(name); page.paintSave(); clearTimeout(state.saveTimer);
+    state.dirtyKeys = new Set(state.dirtyKeys).add(name); page.paintSave(); clearTimeout(state.saveTimer);
     state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, name === "title" || name === "notes" || name.startsWith("waiting.") ? 600 : 50);
   };
   page.paintOtherEdits = () => paintOtherEdits(page);
@@ -474,7 +503,9 @@ export function installDetail(page: TodoPage): void {
   page.setStatus = async (id, status) => {
     const payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
     const titleText = payload.item.title;
-    await showAfterChange(page, status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) }), undoOf(payload), [id]);
+    const result = status === "done" ? completedNote(payload) : status === "open" ? uiText.text("todo.note.reopened", { title: titleText }) : uiText.text("todo.note.status-now", { title: titleText, status: page.statusName(status) });
+    await showAfterChange(page, result, { ids: [id], undo: undoOf(payload) });
+    if (!page.host.scope.alive) return;
     if (state.selected?.id === id) {
       if (status === "waiting") page.field("waiting.who").focus();
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));

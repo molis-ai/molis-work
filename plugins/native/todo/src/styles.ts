@@ -10,7 +10,7 @@ export const TODO_STYLES = `
     .todo-review-toggle { grid-column: 1 / -1; }
   }
   @media (pointer: coarse) {
-    .todo-views .mw-toggle { min-height: 44px; min-width: 44px; }
+    .todo-views .mw-toggle, .todo-archived-only { min-height: 44px; min-width: 44px; }
   }
   .todo-list > .mw-page-head { margin-block-end: 6px; }
 
@@ -32,6 +32,10 @@ export const TODO_STYLES = `
   .todo-chip-remove svg { width: 12px; height: 12px; }
   .todo-quick-hint, .todo-hint, .todo-muted { font-size: 12px; color: var(--muted); margin: 0; }
 
+  .todo-archived-only { align-self: flex-start; }
+  .todo-archived-only[hidden] { display: none; }
+  .todo-archived-mark { display: grid; place-items: center; color: var(--muted); }
+  .todo-archived-mark svg { width: 16px; height: 16px; }
   .todo-summary { white-space: pre-line; margin: 0; padding: 0 4px; font-size: 13px; color: var(--ink-soft); }
   .todo-reminders { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--r-card, 12px); box-shadow: var(--lift-1); }
   .todo-reminders[hidden] { display: none; }
@@ -50,6 +54,7 @@ export const TODO_STYLES = `
   .todo-dock { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; pointer-events: none; }
   .todo-dock > * { pointer-events: auto; }
   .todo-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); font-size: 13px; color: var(--ink-soft); }
+  [data-todo-note-text], [data-todo-toast-text] { min-width: 0; overflow-wrap: anywhere; }
   .todo-note[hidden] { display: none; }
   .todo-note.is-error { color: var(--red, var(--ink)); }
   .todo-loading { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
@@ -174,9 +179,10 @@ export const TODO_STYLES = `
   .todo-candidate-kind--suggestion, .todo-candidate-unverified { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
   .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: var(--r-tag); font-size: 11px; line-height: 18px; }
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
+  .todo-candidate-existing, .todo-candidate-protected > span { white-space: pre-wrap; overflow-wrap: anywhere; }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }
-  .todo-candidate-evidence { margin: 0; padding: 2px 10px; border-left: 2px solid var(--line-strong); font-size: 12px; color: var(--ink-soft); }
+  .todo-candidate-evidence { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 2px 10px; border-left: 2px solid var(--line-strong); font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-evidence small { color: var(--faint); }
   .todo-candidate-protected { font-size: 12px; }
   .todo-candidate-suggest { padding: 0; height: auto; font-size: 12px; }
@@ -293,7 +299,7 @@ export const TODO_STYLES = `
 
   /* Sources: one framed card each; a todo the person wrote down has only a line. */
   .todo-sources { display: grid; gap: 8px; }
-  .todo-source { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
+  .todo-source { display: grid; min-width: 0; overflow-wrap: anywhere; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
   .todo-source-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .todo-source-head > :is(strong, .mw-btn--link) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
   .todo-source-head > .mw-btn--link { color: var(--accent-strong); }

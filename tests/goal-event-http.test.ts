@@ -669,7 +669,7 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   }
 });
 
-test("HTTP event-agree rejects unknown fields with no write; a closure that leaves out the agreement version is taken (BP goals closure versions optional)", async t => {
+test("HTTP event-agree ignores unknown fields and returns the previous agreement; closure accepts an omitted agreement version", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "HTTP 事件", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return created; });
@@ -832,8 +832,9 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
     });
     assert.equal(again.status, 200, await again.clone().text());
     const stalePage = await readGoalPage(projectOrigin, BOARD, goalId);
-    assert.match(stalePage, /已经变化/);
-    assert.match(stalePage, /刷新或重新请求/);
+    const changedOutcome = pageText("zh", "goals")("goals.event-forms-decision.result-requirement-request-was-based-has-changed-so");
+    assert.ok(!freshPage.includes(changedOutcome));
+    assert.ok(stalePage.includes(changedOutcome));
     const beforeStale = app.goalEvents.readState(BOARD, goalId);
     const staleApproval = await fetchProject(`${origin}/api/project-approvals/decide`, {
       method: "POST",
@@ -1120,6 +1121,12 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     item.state === "active",
   );
   assert.ok(relation);
+  const mismatched = () => app.goalTreeSubmission.submitGoalTreeProposal({
+    project_id: BOARD, actor_id: "runtime:test:session", summary: "关系方向错误", idempotency_key: "wrong-direction",
+    items: [{ item_id: "wrong-relation", kind: "relation", operation: "deactivate", confidence: 1,
+      payload: { relation_id: relation.relation_id, from_goal_id: parent.goal.goal_id, to_goal_id: child.goal.goal_id, type: "part_of" } }],
+  });
+  assert.throws(mismatched, { code: "goals.goal_tree_proposal.relation_required", text_key: "goals.error.relation-mismatch" });
   const submitted = app.goalTreeSubmission.submitGoalTreeProposal({
     project_id: BOARD,
     actor_id: "runtime:test:session",
@@ -1131,9 +1138,6 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
       operation: "deactivate",
       payload: {
         relation_id: relation.relation_id,
-        from_goal_id: child.goal.goal_id,
-        to_goal_id: parent.goal.goal_id,
-        type: "part_of",
         reason: "准备解除这条关系",
       },
       source_refs: ["runtime"],
@@ -1143,6 +1147,11 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     }],
     idempotency_key: "rel-conflict-propose",
   });
+  const text = pageText("zh", "goals");
+  const previewPage = await readGoalPage(served.origin + "/projects/" + encodeURIComponent(BOARD), BOARD, child.goal.goal_id);
+  const endpoints = { child: child.goal.title, parent: parent.goal.title };
+  assert.ok(previewPage.includes(text("goals.proposal-ui.remove-parent", endpoints)));
+  assert.ok(!previewPage.includes(text("goals.proposal-ui.goal-child-becomes-child-parent", endpoints)));
   app.goals.commands.deactivateRelation(BOARD, {
     relation_id: relation.relation_id,
     reason: "提案外已经解除这条关系",
@@ -1163,8 +1172,8 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
     const page = await readGoalPage(projectOrigin, BOARD, child.goal.goal_id);
-    assert.match(page, /下方已预填退回原因，可直接提交或补充修改意见/);
-    assert.match(page, /已根据下方问题预填退回理由，可直接提交或修改后提交/);
+    assert.ok(page.includes(text("goals.proposal-ui.current-goal-tree-stays-unchanged-rejection-reason-prefilled")));
+    assert.ok(page.includes(text("goals.proposal-ui.prefilled-issues-below-submit-rewrite")));
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);
     const decisionForm = page.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<\/form>/)?.[0];
     assert.ok(decisionForm, "必须实际渲染方案决定表单");
@@ -1173,7 +1182,7 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     assert.doesNotMatch(decisionForm, /<textarea name="reason"[^>]*required/);
     assert.doesNotMatch(decisionForm, /补充说明[\s\S]*可选/);
     const prefilled = decisionForm.match(/<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
-    assert.match(prefilled, /不能安全写入|不一致/);
+    assert.ok(prefilled.includes(text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")));
     const path = "/api/project-approvals/decide";
     const post = (route: string, body: object) => fetchProject(`${origin}${route}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });

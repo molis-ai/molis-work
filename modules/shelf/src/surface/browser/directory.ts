@@ -77,7 +77,8 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-clip-more]")) {
     event.preventDefault();
     page.clipExpanded = !page.clipExpanded;
-    paintLists(page);
+    if (!page.clipExpanded) clearShelfSelection(page);
+    else paintLists(page);
     return true;
   }
   return false;
@@ -91,9 +92,13 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
   const { shelfItem, shelfClip } = row.dataset;
   const id = shelfItem || shelfClip || "";
   const what = action.dataset.shelfRowAction ?? action.dataset.shelfFileAction;
+  const item = shelfItem && itemById(page, shelfItem);
   if (what === "delete" && !await page.host.confirm({
     title: shelfItem ? uiText.text("shelf.rows.delete-copy-prompt", { name: row.dataset.shelfName! }) : uiText.text("shelf.rows.delete-clips", { count: 1 }),
-    ...(shelfItem ? { body: uiText.text(row.dataset.shelfGroup === "result" ? "shelf.rows.delete-copy-result" : "shelf.rows.delete-copy-material") } : {}),
+    ...(item ? { body: item.reference_only ? uiText.text("shelf.rows.delete-reference")
+      : item.status === "failed" ? uiText.text("shelf.rows.delete-failure")
+      : item.sensitive ? uiText.text("shelf.rows.delete-sensitive")
+      : item.group === "result" ? uiText.text("shelf.rows.delete-copy-result") : uiText.text("shelf.rows.delete-copy-material") } : {}),
     tone: "danger", confirmLabel: action.getAttribute("aria-label") ?? action.textContent!,
   })) return;
   page.stickyHint = "";
@@ -164,7 +169,7 @@ function openItem(page: ShelfPage, id: string): void {
 
 async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void> {
   const itemRow = closest(event, "[data-shelf-item]");
-  if (itemRow?.dataset.shelfItem && !closest(event, "[data-shelf-row-action]")) {
+  if (itemRow?.dataset.shelfItem && !itemRow.dataset.shelfChild && !closest(event, "[data-shelf-row-action]")) {
     event.preventDefault();
     openItem(page, itemRow.dataset.shelfItem);
     return;

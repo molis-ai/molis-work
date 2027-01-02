@@ -5,6 +5,7 @@ import type { AssistantMemoryCandidate } from "@molis-ai/molis-work-contracts/se
 import type { MemoryBoard, MemoryItem, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -145,6 +146,23 @@ test("accepting just the words keeps the current limits, including a role and ex
     saved.push([item.text, item.expires_at, item.character_id, item.applies, item.spaces]);
   }
   assert.deepEqual(saved, [[suggestion, expires, writer.id, applies, spaces], ["周五开会", null, null, applies, spaces]]);
+});
+
+test("turning off project memory blocks the confirmation and dismissing it later changes no original", async t => {
+  const f = await fixture(t), decision = { expected_version: f.proposed.version, expected_target_version: f.first.version };
+  const root = "/api/memory/candidates/" + f.proposed.candidate_id;
+  const toggle = (enabled: boolean) => changeMemoryPrefsByPage((path, body) => body ? f.web.post(path, body) : f.web.get(path),
+    "project", { enabled }, "/projects/" + f.project_id);
+  await toggle(false);
+  await assert.rejects(f.web.post(root + "/accept", decision), { code: "memory.off" });
+  await toggle(true);
+  assert.deepEqual((await f.board()).waiting?.map(one => one.candidate_id), [f.proposed.candidate_id, f.other.candidate_id]);
+  await f.edit(later);
+  await f.web.post(root + "/discard", { expected_version: f.proposed.version });
+  await assert.rejects(f.web.post(root + "/accept", decision), { code: "memory.invalid" });
+  const board = await f.board();
+  assert.deepEqual(board.waiting?.map(one => one.candidate_id), [f.other.candidate_id]);
+  assert.deepEqual(board.rows.map(row => row.text), [later]);
 });
 
 test("an automatic correction still shows both texts when its original changed but no longer offers an update", () => {

@@ -64,7 +64,7 @@ export interface GitWorktreePort {
   /** Exact Git status shown at removal preparation; ignored files count as uncommitted data too. */
   removalStatus(worktree: WriterWorktree): Promise<string>;
   /** Only after review approval; force is permitted only for the dirty state the review named. Branch and origin stay. */
-  remove(writer: PluginVcsWriteClient, worktree: WriterWorktree, force?: boolean): Promise<void>;
+  remove(writer: PluginVcsWriteClient, worktree: WriterWorktree, force?: boolean, reviewedStatus?: string): Promise<void>;
 }
 
 /** Fails when a repository file relies on a content filter: a worktree would check out raw filter pointers as working source files. */
@@ -197,10 +197,13 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       await noFilters(vcs, directory);
       return gitNoHooks(vcs, directory, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"]);
     },
-    async remove(writer, worktree, force = false) {
+    async remove(writer, worktree, force = false, reviewedStatus) {
       const tree = await owned(worktree), place = derived(workspaceId, tree.worktree_id);
       await noFilters(writer, place);
-      if (!force && await gitNoHooks(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
+      // Ownership and attribute checks can take time. Check the same Git status again immediately before removal.
+      const status = await gitNoHooks(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"]);
+      if (reviewedStatus !== undefined && status !== reviewedStatus) throw gitRefusal("Worktree status changed during removal", { key: "git.error.worktree-remove-changed" }, gitWriterErrors.changed);
+      if (!force && status) {
         throw gitWorktreeErrors.dirty("Cannot remove a dirty worktree", { key: "git.error.worktree-dirty" });
       }
       await orUncertain(gitNoHooks(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", tree.worktree_id]), "Worktree removal outcome is unknown", { key: "git.error.uncertain-worktree-remove", args: { branch: tree.branch } });
@@ -457,16 +460,18 @@ export async function prepareWriterRemoval(platform: GitPlatform, input: WriterR
     proposal_fingerprint: proposalFingerprint([input, caller.calling_install_id ?? null, tree, status]),
     document: {
       shape: "operation", action_text: gitText("git.review.remove-worktree.action"),
-      boundary_text: gitText(status ? "git.review.remove-worktree.dirty" : "git.review.remove-worktree.clean"),
+      // The Host owns the final discard warning. Explain what Git status can and cannot establish beside the list.
+      ...(!status ? { boundary_text: gitText("git.review.remove-worktree.clean") } : {}),
       fields: [{ label_text: gitText("git.review.field.branch"), value: tree.branch },
-        ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") }] : [])],
+        ...(status ? [{ label_text: gitText("git.review.field.uncommitted"), value: status.replaceAll("\0", "\n") },
+          { label_text: gitText("git.review.field.removal-scope"), value_text: gitText("git.review.remove-worktree.dirty") }] : [])],
     },
   }, {
     check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
       if (!vcs) throw vcsUnavailable();
       await check(vcs);
-      await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status));
+      await createGitWorktreePort(vcs, input.workspace_id).remove(vcs, tree, Boolean(status), status);
     },
   });
   // Write metadata only after `reviews().prepare` accepts the proposal (S-50): a colliding `operation_id` from another plugin cannot hijack ownership.
@@ -500,7 +505,7 @@ export async function prepareIntegration(platform: GitPlatform, input: Integrati
     },
     async execute({ vcs }) {
       if (!vcs) throw vcsUnavailable();
-      await platform.writableFolder(output.workspace_id);
+      await platform.writableFolder(output.workspace_id, vcs);
       await prepared.execute(vcs);
     },
   }));

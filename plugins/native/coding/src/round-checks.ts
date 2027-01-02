@@ -77,7 +77,9 @@ export const pendingWords = ({ cut_off }: NonNullable<RoundChecks["pending"]>): 
 
 /** Text of somebody else's, marked off from the words around it whatever it has in it. */
 export function quoted(value: string): string {
-  const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));
+  let width = 3;
+  for (const [marks] of value.matchAll(/`+/gu)) width = Math.max(width, marks.length + 1);
+  const fence = "`".repeat(width);
   return `${fence}\n${value}\n${fence}`;
 }
 

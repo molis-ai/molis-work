@@ -4,7 +4,9 @@ import test, { type TestContext } from "node:test";
 import { editedBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
-import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
+
+const words = pageTextForPacks("zh", chinesePagePacks("pages"));
 
 interface FakeNode {
   hidden: boolean;
@@ -76,7 +78,7 @@ function click(targetSelector: string, dataset: Record<string, string>) {
     target: {
       nodeType: 1,
       closest(selector: string) {
-        return selector === targetSelector ? { dataset } : null;
+        return selector === targetSelector ? { dataset, closest: () => null } : null;
       },
     },
     preventDefault() {},
@@ -592,7 +594,7 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
     assert.equal(lastEditable?.(), false);
     assert.equal(titleInput.disabled, true);
     assert.equal(goal.disabled, true);
-    assert.equal(statusEl.textContent, "只读");
+    assert.equal(statusEl.textContent, words("pages.realtime.read-only"));
     assert.equal(statusEl.dataset.mwState, undefined);
 
     version = 2;
@@ -604,7 +606,7 @@ test("P1-59: 只读团队文档收到外部刷新后保持锁定与只读状态�
     assert.equal(lastEditable?.(), false, "remember() keeps ProseMirror read-only");
     assert.equal(titleInput.disabled, true, "remember() keeps title input disabled");
     assert.equal(goal.disabled, true, "remember() keeps goal select disabled");
-    assert.equal(statusEl.textContent, "只读", "remember() preserves read-only status instead of fake Saved");
+    assert.equal(statusEl.textContent, words("pages.realtime.read-only"), "remember() preserves read-only status instead of fake Saved");
     assert.equal(statusEl.dataset.mwState, undefined);
   } finally {
     restoreText();
@@ -773,7 +775,11 @@ test("Pages 卸载时断开 ResizeObserver 并停止捕获 document scroll 回�
 });
 
 /** A mounted Pages page over stored documents: the frame elements it finds, an editor whose body is one string, and its timers in hand. */
-async function openStage(t: TestContext, documents: Map<string, Stored>, options: { refuse?(id: string, method: string): Response | undefined; confirm?: string } = {}) {
+async function openStage(t: TestContext, documents: Map<string, Stored>, options: {
+  refuse?(id: string, method: string): Response | undefined;
+  confirm?: string;
+  goals?: { enabled: boolean; read(): Promise<unknown> };
+} = {}) {
   const parts = new Map<string, FakeNode>(), posts: Array<{ path: string; body: Record<string, unknown> }> = [], timers = new Map<number, () => void>();
   const workbench = element(), windowEvents = new EventTarget(), unreadable: string[] = [], questions: string[] = [], downloads: Array<{ name: string; blob: Blob }> = [];
   const part = (selector: string) => parts.get(selector) ?? parts.set(selector, element()).get(selector)!;
@@ -781,6 +787,8 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
     dispatchEvent: (event: CustomEvent<{ itemId: string }>) => { if (event.type === "molis-work:item-unreadable") unreadable.push(event.detail.itemId); return true; } });
   const saved = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout, fetch: globalThis.fetch, document: globalThis.document, window: globalThis.window };
   let editorBody = "", change = () => {}, timerId = 0;
+  let project = "original", destroyed = 0;
+  const life = fakeLifetime();
   Object.assign(globalThis, {
     setTimeout: (fn: () => void) => { timers.set(++timerId, fn); return timerId; },
     clearTimeout: (id?: number) => { if (id) timers.delete(id); },
@@ -790,6 +798,7 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
       editor: {
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => "", canShow: () => true, endPagesTransients() {},
         mount: (_host: unknown, mounted: { doc: string; onChange: () => void }) => { editorBody = mounted.doc; change = mounted.onChange; return { id: "editor" }; },
+        destroy() { destroyed += 1; },
         setDoc: (_editor: unknown, doc: string) => { editorBody = doc; }, getDoc: () => editorBody, editedBlocks: (body: string, base: string) => body === base ? null : [],
         toMarkdown: (body: string) => body, absorb: (_editor: unknown, _from: string, to: string) => { editorBody = to; },
       },
@@ -811,7 +820,8 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
       if (!id) return json({ items: [...documents.values()], next_cursor: null });
       const current = documents.get(id);
       if (!current) return json({ error: "missing", code: "pages.not_found" }, 404);
-      if (method === "POST") documents.set(id, { ...current, ...(body.title !== undefined ? { title: body.title.trim() } : {}), ...(body.body !== undefined ? { body: body.body } : {}), version: current.version + 1 });
+      if (method === "POST") documents.set(id, { ...current, ...(body.title !== undefined ? { title: body.title.trim() } : {}), ...(body.body !== undefined ? { body: body.body } : {}),
+        ...(body.goal_id !== undefined ? { goal_id: body.goal_id } : {}), version: current.version + 1 });
       return json({ document: documents.get(id) });
     },
   });
@@ -826,11 +836,17 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
     return true;
   };
   part("[data-pages-leave]").querySelector = part as unknown as FakeNode["querySelector"];
-  mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined, confirmBox,
+  mountPagesClient(pagesHost(life, { root: workbench, projectId: () => project, confirmBox,
+    surfaceFor: (kind: string) => kind === "goal" && options.goals?.enabled ? { plugin_id: "goals" } : null,
+    invokeAction: async ({ capability_id }: { capability_id: string }) => {
+      assert.equal(capability_id, "goals.collection.read");
+      return options.goals!.read();
+    },
     download: async (blob: Blob, name: string) => { downloads.push({ name, blob }); return true; } }));
   await flush();
   return {
     part, posts, workbench, windowEvents, unreadable, questions, downloads, options, title: part("[data-pages-title]"), body: () => editorBody,
+    switchProject(id: string) { project = id; }, unload: () => life.unload(), destroyed: () => destroyed,
     press: async (selector: string, dataset: Record<string, string> = {}) => { await workbench.listeners.click(click(selector, dataset)); await flush(); },
     select: async (itemId: string) => { workbench.listeners["molis-work:select-item"](new CustomEvent("molis-work:select-item", { detail: { itemId } })); await flush(); },
     write: (body: string) => { editorBody = body; change(); },
@@ -841,6 +857,138 @@ async function openStage(t: TestContext, documents: Map<string, Stored>, options
 
 interface Stored { id: string; title: string; body: string; goal_id: string; fixed_ordinal: number; version: number }
 const stored = (...ids: string[]) => new Map(ids.map(id => [id, { id, title: id, body: id + " stored", goal_id: "", fixed_ordinal: 0, version: 1 }]));
+
+test("retrying a failed goal list keeps the linked goal and unsaved edits, then offers current goals only", async t => {
+  const documents = stored("A");
+  documents.get("A")!.goal_id = "V1";
+  const response = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const stage = await openStage(t, documents, { goals: { enabled: true, async read() {
+    if (++reads < 3) throw new Error("unavailable");
+    return response.promise;
+  } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  await stage.press("[data-pages-more]");
+  const retry = stage.part("[data-pages-goals-retry]"), goal = stage.part("[data-pages-goal]");
+  assert.equal(reads, 1);
+  assert.equal(retry.hidden, false);
+  assert.equal(goal.value, "V1");
+  assert.equal(goal.children.at(-1)?.disabled, true);
+  stage.typeTitle("计划  第二版 ");
+  stage.write("第一行\n第二行");
+  await retry.listeners.click({});
+  assert.equal(reads, 2);
+  assert.equal(retry.hidden, false);
+  assert.equal(goal.value, "V1");
+  const loading = retry.listeners.click({});
+  await flush();
+  const repeated = retry.listeners.click({});
+  stage.write("第一行\n第二行\n继续写");
+  response.resolve({ goals: [{ goal: { goal_id: "V1", title: "原目标" } }, { goal: { goal_id: "V2", title: "另一个目标" } }],
+    archived_goals: [{ goal: { goal_id: "V3", title: "已归档" } }] });
+  await Promise.all([loading, repeated]);
+  assert.equal(reads, 3);
+  assert.equal(retry.hidden, true);
+  assert.equal(goal.value, "V1");
+  assert.deepEqual(goal.children.map(option => [option.value, option.textContent, option.disabled]),
+    [["", words("pages.goal.none"), false], ["V1", "原目标", false], ["V2", "另一个目标", false]]);
+  assert.equal(stage.title.value, "计划  第二版 ");
+  assert.equal(stage.body(), "第一行\n第二行\n继续写");
+  assert.equal(stage.posts.length, 0);
+  goal.value = "V2";
+  goal.listeners.change({});
+  await flush();
+  assert.equal(stage.posts.length, 1);
+  assert.equal(documents.get("A")?.goal_id, "V2");
+  assert.equal(documents.get("A")?.body, stage.body());
+  assert.equal(documents.get("A")?.title, "计划  第二版");
+});
+
+test("a goal retry does not undo a pending unlink or retry a failed save", async t => {
+  const documents = stored("A");
+  documents.get("A")!.goal_id = "V1";
+  let reads = 0, saves = 0;
+  const stage = await openStage(t, documents, {
+    goals: { enabled: true, async read() {
+      if (++reads === 1) throw new Error("unavailable");
+      return { goals: [{ goal: { goal_id: "V1", title: "原目标" } }] };
+    } },
+    refuse(id, method) {
+      if (id === "A" && method === "POST") { saves++; return json({ error: "保存失败" }, 500); }
+    },
+  });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  const goal = stage.part("[data-pages-goal]");
+  goal.value = "";
+  goal.listeners.change({});
+  await flush();
+  const note = stage.part("[data-pages-note]");
+  assert.equal(note.hidden, false);
+  const error = note.textContent;
+  await stage.part("[data-pages-goals-retry]").listeners.click({});
+  assert.equal(reads, 2);
+  assert.equal(saves, 1);
+  assert.equal(note.hidden, false);
+  assert.equal(note.textContent, error);
+  assert.equal(goal.value, "");
+  assert.equal(goal.children.at(-1)?.textContent, "原目标");
+  assert.equal(documents.get("A")?.goal_id, "V1");
+});
+
+test("a goal retry finishes against the currently open document", async t => {
+  const documents = stored("A", "B");
+  documents.get("B")!.goal_id = "B-goal";
+  const response = Promise.withResolvers<unknown>();
+  let reads = 0;
+  const stage = await openStage(t, documents, { goals: { enabled: true, async read() {
+    if (++reads === 1) throw new Error("unavailable");
+    return response.promise;
+  } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  const loading = stage.part("[data-pages-goals-retry]").listeners.click({});
+  await flush();
+  await stage.press("button[data-page-id]", { pageId: "B" });
+  stage.write("只属于 B");
+  response.resolve({ goals: [{ goal: { goal_id: "B-goal", title: "B 的目标" } }] });
+  await loading;
+  assert.equal(reads, 2);
+  assert.equal(stage.part("[data-pages-goal]").value, "B-goal");
+  assert.equal(stage.part("[data-pages-goal]").children.at(-1)?.textContent, "B 的目标");
+  assert.equal(stage.body(), "只属于 B");
+  assert.equal(stage.posts.length, 0);
+});
+
+for (const enabled of [true, false]) test("an empty goal list needs no retry, Goals enabled: " + enabled, async t => {
+  let reads = 0;
+  const stage = await openStage(t, stored("A"), { goals: { enabled, async read() { reads++; return { goals: [] }; } } });
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  await stage.press("[data-pages-more]");
+  assert.equal(reads, enabled ? 1 : 0);
+  assert.equal(stage.part("[data-pages-goals-retry]").hidden, true);
+  assert.equal(stage.part("[data-pages-goal-field]").hidden, !enabled);
+  assert.deepEqual(stage.part("[data-pages-goal]").children.map(option => option.value), [""]);
+  assert.equal(stage.posts.length, 0);
+});
+
+test("a queued draft stays with its original project and expires on unmount", async t => {
+  const stage = await openStage(t, stored("A"));
+  await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.write("未发出的第一稿");
+  stage.switchProject("another");
+  await stage.pause();
+  assert.equal(stage.posts.length, 0);
+  assert.equal(stage.part("[data-pages-note]").textContent, words("pages.error.project-changed"));
+  assert.equal(stage.body(), "未发出的第一稿");
+  stage.switchProject("original");
+  stage.write("仅发给原项目");
+  await stage.pause();
+  assert.deepEqual(stage.posts.map(post => [post.path, post.body.body]), [["A", "仅发给原项目"]]);
+  stage.write("还有改动");
+  stage.unload();
+  assert.equal(stage.destroyed(), 1);
+  await stage.pause();
+  assert.equal(stage.posts.length, 1);
+});
 
 test("a pause after a space in the title keeps the space, and what is saved next does not send the title again", async t => {
   const documents = stored("A"), stage = await openStage(t, documents);
@@ -862,11 +1010,16 @@ const refuseA = (id: string, method: string) => id === "A" && method === "POST" 
 
 test("a save that is refused does not hold the person in the document: they stay, take the words along or give them up, and are asked once", async t => {
   const documents = stored("A", "B"), stage = await openStage(t, documents, { refuse: refuseA });
+  // The frame's reload check includes typed fields even after their editor is hidden.
+  let titleKept: boolean | undefined;
+  Object.assign(stage.title, { toggleAttribute(name: string, kept: boolean) { if (name === "data-draft-kept") titleKept = kept; } });
   await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.typeTitle("A report");
   stage.write("A edited");
   await stage.press("button[data-page-id]", { pageId: "B" });
   assert.deepEqual(stage.questions, ["正文太大"], "the reason is in the question");
   assert.equal(stage.body(), "A edited", "staying keeps the draft in the editor");
+  assert.equal(titleKept, false, "staying still warns before reload");
 
   stage.options.confirm = "discard";
   await stage.press("[data-pages-new]");
@@ -875,12 +1028,14 @@ test("a save that is refused does not hold the person in the document: they stay
   assert.equal(documents.get("A")?.body, "A stored");
 
   await stage.press("button[data-page-id]", { pageId: "A" });
+  stage.typeTitle("A report");
   stage.write("A again");
   stage.options.confirm = "ok";
   await stage.press("[data-pages-back]");
   assert.equal(stage.part("[data-pages-stage-workspace]").hidden, true, "back to the list");
-  assert.equal(stage.downloads[0]?.name, "A.md");
+  assert.equal(stage.downloads[0]?.name, "A report.md");
   assert.match(await stage.downloads[0]!.blob.text(), /A again/u);
+  assert.equal(titleKept, true, "after taking the file home the closed editor no longer warns");
 });
 
 test("a document deleted elsewhere is kept as a new one, and its failure is never put on the document being opened", async t => {

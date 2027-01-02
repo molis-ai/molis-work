@@ -1,6 +1,7 @@
 import { MarkSpec, Node, NodeSpec, Schema } from "prosemirror-model";
 import { heldPictures, pictureAddress } from "./picture-refs.js";
-import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
+import type { PagesBody } from "./contract.js";
+import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, inlineLeafText, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 640;
@@ -12,6 +13,15 @@ export function safePagesColumnShare(value: unknown): number {
   const raw = typeof value === "number" ? value : Number(String(value ?? "").trim());
   if (!Number.isFinite(raw) || raw <= 0) return 1;
   return Math.max(MIN_COLUMN_SHARE, Math.min(MAX_COLUMN_SHARE, Math.round(raw * 100) / 100));
+}
+
+/** Preview and commit both respect each column's bounds and the initial total. */
+export function adjustedColumnShares(left: number, right: number, delta: number): [number, number] {
+  const total = left + right;
+  const min = Math.max(MIN_COLUMN_SHARE, total - MAX_COLUMN_SHARE);
+  const max = Math.min(MAX_COLUMN_SHARE, total - MIN_COLUMN_SHARE);
+  const share = safePagesColumnShare(Math.max(min, Math.min(max, left + delta)));
+  return [share, safePagesColumnShare(total - share)];
 }
 
 function columnTracks(node: Node): string {
@@ -69,7 +79,7 @@ const nodes = {
     content: "inline*",
     group: "block",
     attrs: noted(),
-    parseDOM: [{ tag: "p", getAttrs: (dom) => ({ note: (dom as HTMLElement).getAttribute("data-pages-note") || "" }) }],
+    parseDOM: [{ tag: "p" }],
     toDOM: (node) => ["p", domAttrs(node), 0],
   } satisfies NodeSpec,
   heading: {
@@ -117,7 +127,7 @@ const nodes = {
     content: "task_item+",
     group: "block",
     attrs: noted(),
-    parseDOM: [{ tag: "ul[data-pages-tasks]" }],
+    parseDOM: [{ tag: "ul[data-pages-tasks]", priority: 60 }],
     toDOM: (node) => ["ul", domAttrs(node, { "data-pages-tasks": "1", class: "pages-task-list" }), 0],
   } satisfies NodeSpec,
   task_item: {
@@ -125,7 +135,7 @@ const nodes = {
     content: "paragraph block*",
     defining: true,
     parseDOM: [{
-      tag: "li[data-pages-task]",
+      tag: "li[data-pages-task]", priority: 60,
       getAttrs: (dom) => ({ checked: (dom as HTMLElement).getAttribute("data-checked") === "true" }),
     }],
     toDOM: (node) => ["li", {
@@ -144,7 +154,6 @@ const nodes = {
       getAttrs: (dom) => ({
         tone: (dom as HTMLElement).getAttribute("data-pages-callout") || "cyan",
         icon: safePagesCalloutIcon((dom as HTMLElement).getAttribute("data-pages-icon")),
-        note: (dom as HTMLElement).getAttribute("data-pages-note") || "",
       }),
     }],
     toDOM: (node) => ["aside", domAttrs(node, {
@@ -213,6 +222,7 @@ const nodes = {
   column_list: {
     group: "block",
     content: "column column+",
+    attrs: noted(),
     parseDOM: [{ tag: "div[data-pages-columns]" }],
     toDOM: (node) => ["div", domAttrs(node, {
       class: "pages-columns",
@@ -511,7 +521,17 @@ const BLOCK_IDENTITY = {
 } satisfies NodeSpec["attrs"];
 
 function identified<T extends Record<string, NodeSpec>>(specs: T): T {
-  return Object.fromEntries(Object.entries(specs).map(([name, spec]) => [name, spec.group === "block" ? { ...spec, attrs: { ...spec.attrs, ...BLOCK_IDENTITY } } : spec])) as T;
+  return Object.fromEntries(Object.entries(specs).map(([name, spec]) => {
+    if (spec.group !== "block") return [name, spec];
+    const parseDOM = !spec.attrs?.note ? spec.parseDOM : spec.parseDOM?.map((rule) => ({
+      ...rule,
+      getAttrs(dom: HTMLElement) {
+        const attrs = rule.getAttrs ? rule.getAttrs(dom) : rule.attrs;
+        return attrs === false ? false : { ...attrs, note: dom.getAttribute("data-pages-note") ?? "" };
+      },
+    }));
+    return [name, { ...spec, parseDOM, attrs: { ...spec.attrs, ...BLOCK_IDENTITY } }];
+  })) as T;
 }
 
 export const pagesSchema = new Schema({ nodes: identified(nodes), marks });
@@ -526,6 +546,33 @@ function withoutUnsetIdentity(json: unknown): unknown {
   const { attrs, content, ...rest } = json as { attrs?: Record<string, unknown>; content?: unknown };
   const kept = attrs && Object.fromEntries(Object.entries(attrs).filter(([key, value]) => !((key === "id" || key === "copy_of") && value === null)));
   return { ...rest, ...(kept ? { attrs: kept } : {}), ...(Array.isArray(content) ? { content: content.map(withoutUnsetIdentity) } : {}) };
+}
+
+/** The side panel and the stored quote use the same marked words. Preserve
+ * paragraph boundaries, including empty paragraphs, without copying unmarked text. */
+export function pageAnnotations(body: PagesBody): Map<string, { text: string; excerpt: string }> {
+  const marks = new Map<string, { text: string; excerpt: string }>();
+  const lastBlock = new Map<string, number>();
+  let block = 0;
+  const visit = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    const node = value as {
+      type: string; text?: string; attrs?: Node["attrs"]; content?: unknown[];
+      marks?: Array<{ type: string; attrs?: { id?: string; text?: string } }>;
+    };
+    if (pagesSchema.nodes[node.type]?.isTextblock) block++;
+    for (const mark of node.marks ?? []) if (mark.type === "comment" && mark.attrs?.id) {
+      const id = mark.attrs.id;
+      const separator = "\n".repeat(block - (lastBlock.get(id) ?? block));
+      const words = node.text ?? inlineLeafText(node.type, node.attrs);
+      const excerpt = (marks.get(id)?.excerpt ?? "") + separator + words;
+      marks.set(id, { text: String(mark.attrs.text ?? ""), excerpt });
+      lastBlock.set(id, block);
+    }
+    node.content?.forEach(visit);
+  };
+  visit(body);
+  return marks;
 }
 
 export function emptyDoc(): unknown {

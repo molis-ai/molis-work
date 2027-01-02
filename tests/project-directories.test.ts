@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import {
   projectOutputWorkspaceId,
   ProjectsModule,
 } from "@molis-ai/molis-work-module-projects";
+import { localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 
 /** A Home in a temporary directory, with `projects/` and an `outputs/` that is not made yet, and folders outside it to link. */
@@ -235,6 +237,30 @@ test("SSC-03 a folder is linked once, in several projects, may be made the defau
   });
 });
 
+test("SSC-03 only the newly linked folder in this project is offered for undo across revisions", () => {
+  withHome(env => {
+    const project_id = env.create("Team"), another = env.create("Personal");
+    const a = folder(env, "A first"), b = folder(env, "B second");
+    const read = () => env.projects.query.projectDirectories(project_id);
+    const expected_revision = read().revision;
+    const addFromEarlierRead = () => env.projects.commands.changeDirectories({
+      project_id, actor_id: LOCAL_PERSON_ACTOR_ID, change: { kind: "add", workspace_path: b }, expected_revision,
+    });
+    change(env, another, { kind: "add", workspace_path: b });
+    change(env, project_id, { kind: "add", workspace_path: a });
+    const added = addFromEarlierRead();
+    const directory = read().directories.find(item => item.canonical_path === b)!;
+    assert.equal(added.added_workspace_id, directory.workspace_id);
+    assert.equal(addFromEarlierRead().added_workspace_id, undefined);
+    assert.equal(read().added_workspace_id, undefined);
+    const removed = change(env, project_id, { kind: "remove", workspace_id: added.added_workspace_id });
+    assert.equal(removed.added_workspace_id, undefined);
+    assert.deepEqual(read().directories.filter(item => !item.default).map(item => item.canonical_path), [a]);
+    assert.equal(env.projects.query.projectDirectories(another).directories.find(item => !item.default)?.canonical_path, b);
+    assert.ok(existsSync(a) && existsSync(b));
+  });
+});
+
 test("SSC-03 removing a folder: the default directory is not removed until another is chosen; any other folder goes", () => {
   withHome(env => {
     const id = env.create("甲");
@@ -353,6 +379,47 @@ test("SSC-27 a folder for another device's directory may not be in the Home, hol
     const freshInHome = join(env.home, "fresh");
     mkdirSync(freshInHome);
     assert.throws(() => change(env, id, { kind: "repair", workspace_id: awayId, workspace_path: freshInHome }), refusedWith("actions.input_invalid"));
+  });
+});
+
+test("SSC-27 mapping a folder treats a name starting with two dots as a complete path segment", () => {
+  withHome(env => {
+    const project = env.create("目录映射");
+    const name = "..notes";
+    const privateFolder = join(env.home, name);
+    mkdirSync(privateFolder);
+    const original = env.projects.query.projectDirectories(project);
+    const map = (workspace_path: string) => personChange(env, project, {
+      kind: "map_source",
+      source_workspace_id: "workspace-from-laptop",
+      target: { workspace_path },
+    });
+    assert.throws(() => map(privateFolder), error => {
+      const key = "workbench.projects.error.folder-overlaps-data";
+      refusedWith("actions.input_invalid", key)(error);
+      const responses = ["zh", "en", "ja"].map(locale => {
+        const { body, status } = localizeActionErrorResponse(error, locale);
+        assert.equal(status, 400);
+        assert.equal(body.error, readWorkbenchText(key, locale));
+        assert.ok(!body.error.includes(env.home));
+        return body.error;
+      });
+      assert.equal(new Set(responses).size, responses.length);
+      return true;
+    });
+    assert.deepEqual(env.projects.query.projectDirectories(project), original);
+
+    const outside = folder(env, name);
+    const linked = map(outside);
+    const workspace_id = linked.source_links[0]!.workspace_id;
+    assert.equal(linked.directories.find(item => item.workspace_id === workspace_id)?.canonical_path, outside);
+    rmSync(outside, { recursive: true });
+    assert.throws(() => personChange(env, project, {
+      kind: "repair",
+      workspace_id,
+      workspace_path: privateFolder,
+    }), refusedWith("actions.input_invalid", "workbench.projects.error.folder-overlaps-data"));
+    assert.equal(env.projects.query.projectDirectories(project).revision, linked.revision);
   });
 });
 

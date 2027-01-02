@@ -178,6 +178,20 @@ test("D-16 undo is create with the deleted rule's content: same key, new id, sam
   assert.equal(rules.list().length, 0);
 });
 
+test("D-16 sample undo restores the person's exact label and rejects mixed sample sources", async t => {
+  const { rules, invoke, rule, service } = await fixture(t, "label");
+  const id = rule().id;
+  const body = { label: "Sample 1", input: "My input" };
+  const { samples } = await invoke(authoring.addSample, { id, ...body });
+  const removed = await service.invoke(caller("user"), authoring.removeSample, { id, sample_id: samples[0]!.id }) as { function: JudgmentRuleRecord; removed: typeof body };
+  const restored = await invoke(authoring.addSample, undoInput(authoring.removeSample, authoring.addSample, removed));
+  assert.deepEqual(restored.samples.map(({ input, label }) => ({ input, label })), [body]);
+  for (const input of [{ id, sample: body, input: "Other" }, { id, sample: body, label: "Other" }, { id, sample: { input: "Incomplete" } }]) {
+    await assert.rejects(invoke(authoring.addSample, input), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(rules.get(id).samples, restored.samples);
+});
+
 test("D-16 a trial is optional, and an edit during the model call means its result is returned but not kept on the rule", async t => {
   let during: (() => void) | undefined;
   const { rules, invoke, rule, trials } = await fixture(t, "preview", async () => { during?.(); });
@@ -193,7 +207,12 @@ test("D-16 a trial is optional, and an edit during the model call means its resu
   assert.equal(rules.get(record.id).last_preview, null, "a trial of what the rule no longer says is not kept");
   // A rename leaves what the rule decides as it was, so the trial stays.
   const renamed = await invoke(authoring.preview, { id: record.id, input: "Third" });
-  assert.equal(rules.update(record.id, { name: "Renamed" }).last_preview?.input, renamed.last_preview?.input);
+  const current = rules.update(record.id, { name: "Renamed" });
+  assert.equal(current.last_preview?.input, renamed.last_preview?.input);
+  await assert.rejects(invoke(authoring.preview, { id: record.id, input: "Fourth", expected_updated_at: renamed.updated_at }),
+    { code: "functions.version_conflict" });
+  assert.equal(trials(), 3, "a stale preview cannot call the model, even when the wording did not change");
+  assert.deepEqual(rules.get(record.id), current);
 });
 
 test("AIC-15: a sample that is gone is sample_not_found, not the rule being gone", async t => {

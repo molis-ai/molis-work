@@ -24,14 +24,19 @@ export const calendarTopics = ["self", "overview", "search", "home", "mainline"]
 export type JellyRefreshUi = Pick<PluginUiClient, "invalidate">;
 
 /** A category deletion or an undo can change several kinds, or skip every row. Publish the committed subset. */
-export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows): void {
+export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows, reason?: "category-deleted"): void {
   const subjects: ActionSubject[] = [];
   for (const item of rows.items ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: item.id });
   for (const series of rows.series ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: series.id });
   const topics = subjects.length ? calendarTopics : ["self"] as const;
   for (const category of rows.categories ?? []) subjects.push({ kind: JELLY_CATEGORY_SUBJECT_KIND, id: category.id });
-  if (subjects.length) ui.invalidate({ topics, subjects });
+  // The store already reported the removed category and the changed entries separately.
+  // Do not replace its "gone" notice with "changed" when refreshing the pages together.
+  if (subjects.length) ui.invalidate({ topics, subjects, ...(reason === "category-deleted" ? { objects: "same" } : {}) });
 }
+
+export const clockLabel = (minutes: number | null): string =>
+  minutes === null ? "" : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
 export const JELLY_STYLES = `
   [data-jelly="workbench"] { --plugin-tint: var(--ink-soft); position: relative; }
@@ -224,6 +229,13 @@ export const JELLY_STYLES = `
 
   /* By the pane's width, not the window's: Jelly beside another page is as narrow as it is on a phone. */
   /* The agenda keeps the workbench form column. A day fits beside it only when that margin is free. */
+  @media (pointer: coarse) {
+    /* Give selection and completion separate 44px targets, visible before the first pick. */
+    .jelly-listing .jelly-row { display: grid; grid-template-columns: 44px 44px minmax(0, 1fr); gap: 0; min-height: 44px; padding-inline-start: 0; }
+    .jelly-pick { opacity: 1; position: relative; justify-self: center; &::before { content: ""; position: absolute; inset: -15px; } }
+    .jelly-listing .jelly-check { margin-inline: 0; justify-self: center; }
+    .jelly-batch-move .mw-input { min-height: 44px; }
+  }
   @container plugin-stage (min-width: 1104px) {
     .jelly-listing { flex: 0 0 var(--measure-form, 760px); padding-inline: 0; margin-inline-start: var(--mw-form-start, max(24px, 50% - 380px)); }
     .jelly-listing + .jelly-side { container: jelly-margin / inline-size; flex: 1; margin-inline-start: 20px; min-width: 0; }
@@ -261,6 +273,13 @@ export const JELLY_STYLES = `
     dialog.jelly-sheet[data-jelly-panel] { border: 0; inset-block-start: 0; height: 100%; }
   }
   @container plugin-stage (max-width: 639px) {
+    .jelly-listing .mw-selection-bar:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+    .jelly-listing .mw-selection-bar__actions { grid-area: 2 / 1 / auto / -1; flex-wrap: wrap; }
+    .jelly-batch-move {
+      flex: 1 1 260px; flex-wrap: wrap; min-width: 0;
+      > :is(.mw-input, .mw-date-wrap) { flex: 1 1 176px; min-width: 0; }
+      .mw-input { min-width: 0; }
+    }
     .jelly-head { min-height: 52px; gap: 5px; }
     .jelly-search { flex-basis: 138px; }
     .jelly-period { font-size: 18px; }

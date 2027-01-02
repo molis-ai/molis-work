@@ -6,7 +6,7 @@ import { PRESENTATION_FORM_KINDS, SURFACE_SLOT_KINDS, type FormKind } from "@mol
 import type { SurfaceCorrectionInput, SurfaceCorrectionResult, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { identifier, nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
-import { isValidTimestamp } from "./ports.js";
+import { invalidInput, isValidTimestamp } from "./ports.js";
 
 export const SURFACE_CORRECTIONS_SCHEMA_SQL = `
   CREATE TABLE surface_corrections (
@@ -79,11 +79,14 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, c
     async correct(input: SurfaceCorrectionInput, control: WriteControl, now: () => string): Promise<SurfaceCorrectionResult> {
       if (!directHuman) throw new ActionError("actions.forbidden", "Only the person may change their surface corrections", { text_key: "common.error.forbidden" });
       const key = slotKey(input.slot);
+      const { correction, form, position } = input;
+      const kind = input.subject?.kind ?? "", id = input.subject?.id ?? "";
       return runWriteTransaction(database, control, assertCurrent => {
         const found = database.prepare<[string, string], { revision: number | null }>(`
           SELECT MAX(revision) AS revision FROM surface_corrections WHERE actor_id = ? AND slot_key = ?
         `).get(actorId, key)?.revision ?? 0;
         const revision = found + 1;
+        if (!Number.isSafeInteger(revision)) throw invalidInput("Surface correction revision is out of range");
         const recordedAt = now();
         assertCurrent();
         database.prepare(`
@@ -91,8 +94,7 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, c
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (actor_id, slot_key, subject_kind, subject_id, correction) DO UPDATE SET
             form = excluded.form, position = excluded.position, revision = excluded.revision, recorded_at = excluded.recorded_at
-        `).run(actorId, key, input.subject?.kind ?? "", input.subject?.id ?? "", input.correction,
-          input.form ?? null, input.position ?? null, revision, recordedAt);
+        `).run(actorId, key, kind, id, correction, form ?? null, position ?? null, revision, recordedAt);
         return { corrections_revision: String(revision) };
       });
     },
@@ -149,13 +151,14 @@ export function surfaceConfigOwner(db: ReplicaDatabase, projectId: string, actor
       }
       const current = new Map(db.prepare("SELECT slot_key, MAX(revision) AS revision FROM surface_corrections WHERE actor_id=? GROUP BY slot_key")
         .all(actor).map(row => [row.slot_key, Number(row.revision)]));
-      db.prepare("DELETE FROM surface_corrections WHERE actor_id=?").run(actor);
-      const insert = db.prepare(`INSERT INTO surface_corrections (actor_id,${correctionColumns}) VALUES (?,?,?,?,?,?,?,?,?)`);
-      for (const row of rows) {
+      const accepted = rows.map(row => {
         const revision = Number(row.revision) + (current.get(row.slot_key as string) ?? 0);
         if (!Number.isSafeInteger(revision)) throw syncInvalid();
-        insert.run(actor, ...correctionFields.map(field => field === "revision" ? revision : row[field] as SQLInputValue));
-      }
+        return correctionFields.map(field => field === "revision" ? revision : row[field] as SQLInputValue);
+      });
+      db.prepare("DELETE FROM surface_corrections WHERE actor_id=?").run(actor);
+      const insert = db.prepare(`INSERT INTO surface_corrections (actor_id,${correctionColumns}) VALUES (?,?,?,?,?,?,?,?,?)`);
+      for (const row of accepted) insert.run(actor, ...row);
     },
   };
 }

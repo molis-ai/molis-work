@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,6 +35,15 @@ import { conversation, holds, read } from "./fixtures/ai-conversation.js";
 const SECRET = "年终奖按三个月发放";
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const kept = (error: unknown): boolean => error instanceof ActionError && error.code === "knowledge.excluded" && error.text_key === "workbench.knowledge.error.excluded";
+
+function assertExcludedReply(reply: unknown, title: string) {
+  const why = readWorkbenchText("workbench.knowledge.error.excluded", "zh");
+  const key = "workbench.assistant.error.material-unread";
+  assert.partialDeepStrictEqual(reply, {
+    code: "assistant.invalid", details: { source_code: "knowledge.excluded" },
+    text_key: key, text_args: { title, why }, error: readWorkbenchText(key, "zh", textArgs({ title, why })),
+  });
+}
 
 /** A plugin whose own action reads a document on the way, as itself (`dependencies`) or by handing the call on (`directory`). */
 function goBetween(road: "dependencies" | "directory") {
@@ -332,7 +343,8 @@ test("what quotes a kept piece is read by AI without the quote: a conclusion's s
   const day = new Date().toISOString().slice(0, 10);
   const { series } = await run<{ series: { id: string } }>(person, "jelly.series.create", { series: { title: "每周谈薪", notes: SECRET, start_date: day, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] } } });
   await keep({ kind: "jelly_item", id: series.id });
-  await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "delete" }), kept);
+  await assert.rejects(run(agent, "jelly.entries.change", { entries: [`${series.id}@${day}`], change: "complete" }), kept);
+  await assert.rejects(run(agent, "jelly.entries.delete", { entries: [`${series.id}@${day}`] }), kept);
   assert.ok(JSON.stringify(await run(person, "jelly.calendar.list", { start: day, end: day })).includes(SECRET), "the person's day is as it was");
   assert.ok(!JSON.stringify(await run(agent, "jelly.calendar.list", { start: day, end: day })).includes(SECRET));
 });
@@ -534,7 +546,7 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   await exclude(true);
   const picked = await send({ materials: [await hit(secret.id)] });
   assert.equal(picked.status, 400, JSON.stringify(picked.body));
-  assert.ok(picked.body.error?.includes("薪酬方案") && picked.body.error.includes("这份资料已禁止 AI 读取"), `the person is told which one and why: ${JSON.stringify(picked.body)}`);
+  assertExcludedReply(picked.body, "薪酬方案");
   const opened = await send(beside(subject, "薪酬方案"));
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   await done(opened.body.work!.work_id);
@@ -763,7 +775,7 @@ test("P1-2: Assistant @ pick refuses an excluded summary-only search source with
   });
   const reply = await response.json() as { error?: string };
   assert.equal(response.status, 400, JSON.stringify(reply));
-  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("这份资料已禁止 AI 读取"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
+  assertExcludedReply(reply, "绝密摘要");
   assert.equal(model.allRequests.length, 0, "summary-only excluded hit must never fall back to snippet or reach the model");
 });
 

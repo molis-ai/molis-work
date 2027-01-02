@@ -3,7 +3,7 @@ import { createDetailReader, readPosition, keepPosition } from "./details.js";
 import { answersDecision, keepNote, shareNote } from "../decision-note.js";
 import { format, icon, numberArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { WorkLineEvent, WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { MainlineResult, WorkLineEvent, WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
   renderAwayFoot, renderAwayGroups, renderMatterCheck, renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderMenuPath, renderPath, renderPathRail, renderPathStrip,
@@ -717,7 +717,17 @@ export function createMatters(host: MattersHost) {
     draw();
   };
   const change = async (to: string, body: Record<string, unknown>, focus?: string): Promise<boolean> => {
-    try { await host.call(to, body); await host.view.refresh(); unpressed(() => draw(focus)); return true; }
+    try {
+      let applied = true;
+      if (to === "/api/mainline/items/complete") {
+        const { mainline } = await host.call<MainlineResult>(to, body);
+        applied = mainline.items.some(item => item.item_id === body.item_id);
+        if (!applied) host.toast(t.text("workbench.mainline.error.item-missing"), true);
+      } else await host.call(to, body);
+      await host.view.refresh();
+      unpressed(() => draw(focus));
+      return applied;
+    }
     catch (error) { host.toast(error, true); unpressed(() => draw(focus)); return false; }
   };
   const ports = (): ListPorts => ({
@@ -760,7 +770,16 @@ export function createMatters(host: MattersHost) {
     for (const id of new Set(visible)) if (id && view().resolved[id]) void load(id);
     if (related.itemId && !visible.includes(related.itemId)) related.load();
   };
-  const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
+  const openThing = (id: string, { subject, open }: MainlineContentEntryView) => {
+    if (!open) return void host.openObject(subject);
+    const step = path().now.find(one => {
+      if (one.item_id !== id || one.subject.kind !== subject.kind || one.subject.id !== subject.id) return false;
+      const place = placeOf(one);
+      return place?.surface === open.surface && place.id === open.id;
+    });
+    if (step) goTo(step);
+    else host.openPlace({ kind: "item", ...open });
+  };
   /** Whether there is more to a matter than the things in it, from what is known now: opening one waits for nobody. */
   const bears = (id: string) => view().mainline.orders.some(({ first, then }) => first === id || then === id) || Boolean(relations.read().found?.relations.some(({ a, b }) => a.item_id === id || b.item_id === id));
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.shown && state.face === "line" && state.open === key && !bears(id) ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };
@@ -808,7 +827,7 @@ export function createMatters(host: MattersHost) {
     if (!from.isConnected) return;
     openChoices({ from, within: document.body, title: t.text("workbench.discussion.which-matter"), groups: [
       view().mainline.groups.flatMap(group => group.items).map(({ item_id }) => ({ label: itemName(view(), item_id), note: "", pick: () => void changeMatterContents(host, subject, { item_id }) })),
-      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, name => void changeMatterContents(host, subject, { name })) }]].filter(group => group.length) });
+      [{ label: t.text("workbench.discussion.new-matter"), note: "", pick: () => nameMatterForObject(from, (name, request_id) => changeMatterContents(host, subject, { name, request_id })) }]].filter(group => group.length) });
   };
   const ctrl: MattersControls = { host, state, path: viewedPath, draw, park, holdCalm, ports, goTo, leave, wide, keep, drawBeside, load, reloadDetails, closeRelated: () => related.close(), openThing, unfold, showItem, chooseDay, finish, leaveOpen, note, change,
     link(id) {

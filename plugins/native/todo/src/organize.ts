@@ -8,7 +8,7 @@ import { activeUiIntlLocale, activeUiLocale, format, listArg, tryUiText, t as ui
 import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision, type TodoRevertInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoBatch, type TodoBatchMaterial, type TodoBatchNoteEntry, type TodoCandidate, type TodoItem, type TodoMaterialFailure, type TodoRawReply, type TodoSourceInput } from "./contract.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, replyFlags, type TodoModelCall, type TodoOrganizeReply } from "./date-reading.js";
-import { organizeCandidates, organizeParts, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
+import { organizeCandidates, organizeCalls, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
 import { TODO_BATCH_SUBJECT_KIND, actionFor, batchNoteRef, todoReplyLabel } from "./shared.js";
 import { todoRequestKey, type TodoAccess, type TodoFields, type TodoSql, type TodoStore, type TodoStores } from "./store.js";
 
@@ -36,6 +36,8 @@ function fingerprint({ existing, title, kind, owner, waiting, due_date, due_time
 
 const rank = { conflict: 5, update: 4, reopen: 3, maybe_done: 2, same: 1 };
 function combine(first: TodoCandidateDraft, next: TodoCandidateDraft): TodoCandidateDraft {
+  // A split call can repeat the same new task without seeing its source. Keep only the grounded draft.
+  if (!first.existing && !next.existing && Boolean(first.evidence.length) !== Boolean(next.evidence.length)) return first.evidence.length ? first : next;
   const replace = first.existing && next.existing && rank[next.existing.relation] > rank[first.existing.relation];
   const [chosen, other] = replace ? [next, first] : [first, next];
   // A passage about the task cannot verify a different claim that it changed or was completed.
@@ -269,7 +271,8 @@ export class TodoOrganizer {
     }
     const here = this.db.get("SELECT * FROM todo_batches WHERE batch_id = ?", [id]) as BatchRow | undefined;
     if (here) {
-      if (sameCarriedRecord(batchRecord(here), batchRecord({ ...row, batch_id: id }))) return this.get(id, { actor: "other", actorId: "" });
+      if (sameCarriedRecord(batchRecord(here), batchRecord({ ...row, batch_id: id }),
+        { json: ["body_json"] })) return this.get(id, { actor: "other", actorId: "" });
       throw todoErrors.conflict("Destination has a different version of the batch", { key: "todo.error.batch-destination-conflict" });
     }
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
@@ -312,7 +315,7 @@ export class TodoOrganizer {
           const fields: TodoFields = {
             title: edits.title ?? candidate.title, notes: edits.notes ?? candidate.why,
             due_date: edits.due_date !== undefined ? edits.due_date : candidate.due_date,
-            due_time: edits.due_time !== undefined ? edits.due_time : candidate.due_time,
+            due_time: edits.due_time !== undefined ? edits.due_time : edits.due_date === null ? null : candidate.due_time,
             planned_date: edits.planned_date !== undefined ? edits.planned_date : null,
             waiting: candidate.kind === "waiting" && candidate.waiting ? { who: candidate.waiting.who, what: candidate.waiting.what, follow_up_on: null,
               contact: candidate.waiting.address ? { channel: "email", address: candidate.waiting.address } : null, since: candidate.waiting.since ?? undefined } : undefined,
@@ -434,6 +437,11 @@ export const todoOnboardingActions = {
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, WRITE, ["user"], { invalidates: [] }),
 };
 
+const EXISTING_ACTIONS = {
+  same: "todo.onboarding.related-existing", conflict: "todo.onboarding.existing-conflict", update: "todo.onboarding.existing-update",
+  maybe_done: "todo.onboarding.existing-complete", reopen: "todo.onboarding.existing-reopen",
+} as const;
+
 const ONBOARD_KIND_KEYS = { request: "todo.onboarding.kind-request", commitment: "todo.onboarding.kind-commitment", waiting: "todo.onboarding.kind-waiting", suggestion: "todo.onboarding.kind-suggestion" } as const;
 const ONBOARD_STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["state"]> = { request: "answer", commitment: "running", waiting: "waiting", suggestion: "idle" };
 const textArg = (name: string, value: string): TextArg => ({ name, kind: "text", text: value });
@@ -450,7 +458,7 @@ function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
       const meta: TextRef[] = [
         ...(dateArg ? [candidate.due_phrase ? { key: "todo.onboarding.due-written", args: [dateArg, textArg("phrase", candidate.due_phrase)] } : { key: "todo.onboarding.due", args: [dateArg] }] : []),
         ...(candidate.kind === "waiting" && candidate.waiting ? [{ key: "todo.onboarding.waiting-who", args: [textArg("who", candidate.waiting.who)] }] : candidate.owner.stated ? [] : [{ key: "todo.onboarding.owner-unclear" }]),
-        ...(candidate.existing ? [{ key: "todo.onboarding.related-existing" }] : []),
+        ...(candidate.existing ? [{ key: EXISTING_ACTIONS[candidate.existing.relation], args: [textArg("title", candidate.existing.title)] }] : []),
         ...(candidate.unverified ? [{ key: "todo.onboarding.unverified" }] : []),
       ];
       return { candidate_id: candidate.candidate_id, title: candidate.title, selected: candidate.selected,
@@ -521,20 +529,24 @@ const LABELS: Record<string, [string, string]> = {
   request: ["todo.review.kind-request", "Action needed"], commitment: ["todo.review.kind-commitment", "Your commitment"],
   waiting: ["todo.review.kind-waiting", "Waiting on"], suggestion: ["todo.review.kind-suggestion", "Suggestion"],
   added: ["todo.review.done-added", "Added"], merged: ["todo.review.done-merged", "Merged"],
+  same: ["todo.batch.relation-same", "Same to-do"], conflict: ["todo.batch.relation-conflict", "Conflicts with your edits"],
+  update: ["todo.batch.relation-update", "Suggested update"], maybe_done: ["todo.batch.relation-maybe-done", "May be complete"], reopen: ["todo.batch.relation-reopen", "Suggested reopening"],
   updated: ["todo.review.done-updated", "Updated"], ignored: ["todo.review.done-ignored", "Ignored"],
 };
 const labelOf = (key: string) => { const entry = Object.hasOwn(LABELS, key) ? LABELS[key]! : null; return (entry ? tryUiText(entry[0]) : undefined) ?? entry?.[1] ?? key; };
 
 /** Plain text of a batch for readers (the Assistant's work view, search). */
 export function batchText(batch: TodoBatch): string {
-  const statusLabel = batch.status === "open" ? (tryUiText("todo.batch.status-open") ?? "Awaiting review") : (tryUiText("todo.batch.status-done") ?? "Completed");
+  const statusLabel = batch.status === "open" ? (tryUiText("todo.batch.status-open") ?? "Awaiting review") : (tryUiText("todo.batch.status-done") ?? "Closed");
   const lines = [tryUiText("todo.context.status-line", { status: statusLabel }) ?? `Status: ${statusLabel}`,
     ...batch.notes.map(note => tryUiText("todo.context.notes-line", { notes: note }) ?? `Note: ${note}`)];
   for (const candidate of batch.candidates) {
+    const due = [candidate.due_date, candidate.due_time].filter(Boolean).join(" ");
+    const relation = candidate.existing ? labelOf(candidate.existing.relation) : "";
     const parts = [
       `[${labelOf(candidate.kind)}] ${candidate.title}${candidate.decision ? ` (${labelOf(candidate.decision.action)})` : ""}`,
-      ...(candidate.due_date ? [tryUiText("todo.batch.due-inline", { date: candidate.due_date }) ?? `due ${candidate.due_date}`] : []),
-      ...(candidate.existing ? [tryUiText("todo.batch.existing-relation-line", { title: candidate.existing.title, relation: candidate.existing.relation }) ?? `existing "${candidate.existing.title}": ${candidate.existing.relation}`] : []),
+      ...(candidate.due_date ? [tryUiText("todo.batch.due-inline", { date: due }) ?? `due ${due}`] : []),
+      ...(candidate.existing ? [tryUiText("todo.batch.existing-relation-line", { title: candidate.existing.title, relation }) ?? `existing "${candidate.existing.title}": ${relation}`] : []),
     ];
     lines.push(`- ${parts.length > 1 ? (activeUiLocale() ? format.list.text(parts) : new Intl.ListFormat(activeUiIntlLocale()).format(parts)) : parts[0]}`);
     for (const entry of candidate.evidence) {
@@ -578,9 +590,9 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     const byId = new Map(existing.map(item => [item.id, item])), today = ports.today?.() ?? localDate();
     const drafts: TodoCandidateDraft[] = [], reference: TodoBatch["reference_only"][number][] = [], rawReplies: TodoRawReply[] = [];
     const basic = "todo.organize.basic", organizer = input.method === "organizer", method = organizer ? "todo.organize.organizer" : basic;
-    const parts = organizeParts(input.materials), organized = new Set<number>(), unorganized = new Map<number, TodoMaterialFailure>(), validators: Array<() => void> = [];
+    const parts = organizeCalls(input.materials), organized = new Set<number>(), unorganized = new Map<number, TodoMaterialFailure>(), validators: Array<() => void> = [];
     let failure: unknown;
-    for (const [part, pieces] of parts.entries()) {
+    for (const [part, { pieces, evidence }] of parts.entries()) {
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
       const kept = caller.kept_from_ai?.([
@@ -606,7 +618,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today);
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, evidence, visibleById, today, new Set(visiblePieces.map(piece => piece.index + 1)));
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;

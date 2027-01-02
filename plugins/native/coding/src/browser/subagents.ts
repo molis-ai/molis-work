@@ -1,8 +1,9 @@
 import { type FailureFacts, codingComposerLabels, codingText as text, roleNames } from "../words.js";
+import { codingTimelineWords } from "../page/timeline-words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { agentUsageFieldCoverage, type AgentActivityKind, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentUsageFieldCoverage, type AgentToolActivity, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -10,7 +11,7 @@ import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/pla
 import { hostRequest } from "./main/helpers.js";
 import type { CodingHost } from "./main/helpers.js";
 
-interface Activity { readonly name: string; readonly activity_kind?: AgentActivityKind; readonly state: string; readonly target?: string; readonly at?: string | null }
+type Activity = Pick<AgentToolActivity, "name" | "activity_kind" | "state" | "surface" | "settled" | "ended_by"> & { readonly target?: string; readonly at?: string | null };
 
 /** What a subagent used; `usageSummary` words it. */
 export type ChildUsage = AgentRunUsage;
@@ -66,13 +67,15 @@ interface Panel {
   readonly ports: SubagentPorts;
   readonly region: HTMLElement;
   readonly compare: string[];
-  readonly pending: Set<string>;
+  readonly pending: Map<string, { edited: boolean }>;
   readonly stateText: (state: string) => string;
+  readonly subtaskActivity: ReturnType<typeof codingTimelineWords>["subtaskActivity"];
   /** Draws the panel again from the last groups. */
   readonly redraw: () => void;
 }
 
-const draftKey = (id: string) => "coding-subagent-feedback:" + location.pathname + ":" + id;
+const childKey = (session: string, group: SubagentGroup, child: Child) => JSON.stringify([session, group.run_id, child.subagent_id]);
+const draftKey = (key: string) => "coding-subagent-feedback:" + location.pathname + ":" + key;
 
 const edits = (child: Child) => [...new Set((child.activity || []).filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target as string))];
 
@@ -95,7 +98,9 @@ const button = (panel: Panel, label: string, action: () => unknown, disabled?: b
   node.type = "button";
   node.className = "mw-btn";
   node.disabled = Boolean(disabled);
-  panel.ports.lifetime.listen(node, "click", () => void action());
+  panel.ports.lifetime.listen(node, "click", () => {
+    if (!node.disabled && panel.region.contains(node)) void action();
+  });
   return node;
 };
 
@@ -167,8 +172,9 @@ const assignment = (_panel: Panel, child: Child, opened: ReadonlySet<string | un
 /** The person's verdict on a subagent, or a request to stop it, then the session read again. */
 const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child, action: "stop" | "accepted" | "needs-work" | "retry" | "extend-budget", notes = "") => {
   const { ports, pending } = panel, { lifetime, api, current, status, refresh } = ports;
-  if (pending.has(child.subagent_id)) return;
-  pending.add(child.subagent_id);
+  const key = childKey(id, group, child), request = { edited: false };
+  if (!lifetime.alive || current() !== id || pending.has(key)) return;
+  pending.set(key, request);
   panel.redraw();
   try {
     const payload = action === "extend-budget"
@@ -177,11 +183,13 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
         ? { action, request_id: crypto.randomUUID(), child_run: child.child_run }
         : { action, notes };
     await api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(group.run_id) + "/subagents/" + encodeURIComponent(child.subagent_id), "POST", payload);
-    if (action === "accepted" || action === "needs-work") {
-      writeStoredText(draftKey(child.subagent_id), null, "session");
+    // A second opinion can already be under way, even if the person typed the same words again.
+    if ((action === "accepted" || action === "needs-work") && !request.edited && readStoredText(draftKey(key), "session") === notes) {
+      writeStoredText(draftKey(key), null, "session");
     }
+    if (!lifetime.alive || current() !== id) return;
     if (action === "needs-work" && child.task) await ports.prepareRework(id, group.run_id, child, notes);
-    if (current() === id) {
+    if (lifetime.alive && current() === id) {
       status(action === "needs-work" ? child.task ? text("coding.sub.rework-saved") : text("coding.rework.task-unavailable") : action === "stop" ? text("coding.sub.stop-asked") : action === "extend-budget" ? text("coding.card.budget-extended") : action === "retry" ? text("coding.card.retry-asked") : text("coding.sub.verdict-saved"));
     }
   } catch (error) {
@@ -191,23 +199,25 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
     try {
       if (lifetime.alive && current() === id) await refresh();
     } finally {
-      pending.delete(child.subagent_id);
+      pending.delete(key);
       if (lifetime.alive && current() === id) panel.redraw();
     }
   }
 };
 
 /** The feedback box of a finished subagent, kept in the window while it is typed. */
-const feedback = (panel: Panel, child: Child) => {
+const feedback = (panel: Panel, key: string) => {
   const label = el("label"), input = el("textarea");
   label.className = "mw-field";
   label.append(el("span", text("coding.sub.feedback")));
   input.className = "mw-input";
   input.rows = 2;
-  input.dataset.feedback = child.subagent_id;
-  input.value = readStoredText(draftKey(child.subagent_id), "session") ?? "";
+  input.dataset.feedback = key;
+  input.value = readStoredText(draftKey(key), "session") ?? "";
   panel.ports.lifetime.listen(input, "input", () => {
-    writeStoredText(draftKey(child.subagent_id), input.value, "session");
+    const request = panel.pending.get(key);
+    if (request) request.edited = true;
+    writeStoredText(draftKey(key), input.value, "session");
   });
   label.append(input);
   return { label, input };
@@ -215,14 +225,14 @@ const feedback = (panel: Panel, child: Child) => {
 
 /** The buttons a subagent in its state is offered. */
 function offers(panel: Panel, row: HTMLElement, id: string, group: SubagentGroup, child: Child) {
-  const { pending } = panel, busy = pending.has(child.subagent_id);
+  const key = childKey(id, group, child), busy = panel.pending.has(key);
   if (child.state === "running" || child.queue_unconfirmed) row.append(button(panel, text("coding.sub.stop"), () => act(panel, id, group, child, "stop"), busy));
   if (["failed", "cancelled"].includes(child.state)) {
     if (child.budget?.exhausted) row.append(button(panel, text("coding.card.extend-budget"), () => act(panel, id, group, child, "extend-budget"), busy));
     else if (child.budget) row.append(button(panel, text("coding.card.retry"), () => act(panel, id, group, child, "retry"), busy));
   }
   if (child.state !== "completed") return;
-  const { label, input } = feedback(panel, child);
+  const { label, input } = feedback(panel, key);
   row.append(label);
   row.append(button(panel, text("coding.sub.accept"), () => act(panel, id, group, child, "accepted", input.value), busy), button(panel, text("coding.sub.rework"), () => act(panel, id, group, child, "needs-work", input.value), busy));
 }
@@ -262,7 +272,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
   if (child.result) row.append(resultBox(child));
   const failure = failureLine(panel, child);
   if (failure) row.append(failure);
-  for (const activity of child.activity || []) row.append(el("p", activity.name + " · " + activity.state));
+  for (const activity of child.activity || []) row.append(el("p", panel.subtaskActivity(activity, child.state === "running")));
   if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) }), "coding-sub-usage"));
   if (child.verdict) {
     const notes = child.verdict.notes || text("coding.sub.verdict.no-notes");
@@ -277,7 +287,7 @@ function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, 
   row.open = opened.has(child.subagent_id);
   const conversation = button(panel, text("coding.subtask.open-result"), () => panel.ports.openConversation(id, group.run_id, child.subagent_id).catch(error => panel.ports.status({ error })));
   conversation.classList.add("mw-btn--ghost"); conversation.dataset.codingChildConversation = child.subagent_id;
-  conversation.id = "coding-child-result-" + encodeURIComponent(JSON.stringify([id, group.run_id, child.subagent_id]));
+  conversation.id = "coding-child-result-" + encodeURIComponent(childKey(id, group, child));
   const { works_in: there } = child;
   row.append(summary, conversation, ...(there ? [button(panel, text("coding.sub.open-there", { plugin: there.title }), () => panel.ports.openThere(there, heading(panel, child)))] : []), assignment(panel, child, opened));
   if (child.state !== "running") row.append(compareToggle(panel, child));
@@ -290,14 +300,16 @@ function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, 
 export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   const { q } = ports, region = q("[data-coding-subagents]");
   let key = "", lastGroups: readonly SubagentGroup[] = [], lastId = "";
-  const compare: string[] = [], pending = new Set<string>();
+  const compare: string[] = [], pending: Panel["pending"] = new Map();
   // A finished subtask is only said to have ended, with its result still to be looked at.
   const stateText = (state: string) => state === "completed" ? text("coding.sub.state.completed") : runStateText(state);
-  const panel: Panel = { ports, region, compare, pending, stateText, redraw: () => update(lastId, lastGroups) };
+  const panel: Panel = { ports, region, compare, pending, stateText, subtaskActivity: codingTimelineWords(ports.translate).subtaskActivity, redraw: () => update(lastId, lastGroups) };
   const update = (id: string, groups: readonly SubagentGroup[]) => {
+    if (id && id !== ports.current()) return;
+    if (lastId !== id) compare.length = 0;
     lastGroups = groups;
     lastId = id;
-    const next = JSON.stringify([id, groups, [...pending], compare]);
+    const next = JSON.stringify([id, groups, [...pending.keys()], compare]);
     if (key === next) return;
     key = next;
     const opened = new Set([...region.querySelectorAll<HTMLElement>("details[open]")].map(node => node.dataset.child));
@@ -327,7 +339,7 @@ export function subagentGroups(ports: SubagentPorts): SubagentGroups {
   // A command can outlive a failed refresh. Invalidate the actual displayed group until a read replaces it.
   const stale = new WeakSet<SubagentGroup>();
   return { update, needsRead(group) {
-    if (group.children.some(child => pending.has(child.subagent_id))) stale.add(group);
+    if (group.children.some(child => pending.has(childKey(ports.current(), group, child)))) stale.add(group);
     return stale.has(group) || !!group.error || group.children.some(child => child.state === "running" || child.state === "reconcile-required");
   } };
 }

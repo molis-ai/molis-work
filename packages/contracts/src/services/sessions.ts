@@ -50,7 +50,6 @@ export const EXTERNAL_SESSION_PAGE_MAX_BYTES = 256 * 1024;
 export const EXTERNAL_SESSION_SCAN_MAX_BYTES = 32 * 1024 * 1024;
 /** L5-16: maximum size of an external session's buffered history file. */
 export const EXTERNAL_SESSION_FILE_MAX_BYTES = 64 * 1024 * 1024;
-export const EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS = 120;
 /** One request for suggestions: sessions of a directory are asked about together, and past this many directories the page asks again as it scrolls. */
 export const EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS = 100;
 export const EXTERNAL_SESSION_SUGGEST_MAX_GROUPS = 20;
@@ -158,8 +157,8 @@ export interface ExternalSessionSuggestion {
 }
 
 /**
- * Which project a session is filed under, and on what grounds. `confirmed` is the person's word; `automatic` follows a directory
- * relation the person made; `reported` is a tool's own binding, shown to the person and not counted for a project's AI until they
+ * Which project a session is filed under, and on what grounds. `manual` is the person's word; `auto` follows a directory
+ * relation the person made; `unfiled.reported` is a tool's own binding, shown to the person and not counted for a project's AI until they
  * confirm it. Filing a session grants no read: that is the read scope, and for a project's AI its permit as well.
  */
 export type ExternalSessionAttribution =
@@ -358,9 +357,10 @@ export type ExternalSessionScopeSource = Omit<ExternalSessionReadScope, "locatio
   connect_service_id: string | null;
 };
 
-/** The counts behind one project's row. `ai_readable`, `reported` and the `blocked` counts do not overlap, and `filed` is their sum. */
+/** Filed sessions are those within the read scope plus those blocked by source. A tool's unconfirmed report stays unfiled. */
 export interface ExternalSessionProjectCounts {
   filed: number;
+  /** How many filed sessions are in scope if project AI access is on. The switch itself is reported separately. */
   ai_readable: number;
   reported: number;
   /** By tool, because the row names the tool. Only tools read before and stopped since: a tool never allowed has no sessions to count. */
@@ -658,7 +658,7 @@ const handoffView = { type: "object", properties: { handoff_id: messageId, sessi
   required: ["handoff_id", "session_key", "project_id", "to", "original", "task", "carried", "whole", "message", "stage", "request_id", "target", "failure", "created_at"] };
 
 const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
-  reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
+  reason: text,
   evidence: { type: "array", items: { type: "object", properties: { kind: { enum: ["directory", "title", "message"] }, text }, required: ["kind", "text"] } },
   created_at: text }, required: ["status", "project", "alternatives", "reason", "evidence", "created_at"] };
 

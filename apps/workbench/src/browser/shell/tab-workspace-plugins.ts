@@ -1,16 +1,11 @@
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { accountTransition } from "../account-transition.js";
+import { beforeTabChange, sideRootOf } from "./tab-draft-save.js";
 import type { Pane, Tab, Workspace } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
 import { openHomeDestination, type SurfaceSelection } from "./tab-workspace-places.js";
 
 type OpeningsWorkspace = Workspace;
-
-const sideRootOf = (id: string) =>
-  document.querySelector<HTMLElement>(
-    '#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]',
-  );
 
 const openSettingsPageEvent = (plugin: string, scope = "global") =>
   document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin, scope } }));
@@ -230,37 +225,6 @@ function projectOwnSurfaceView(
   return true;
 }
 
-async function canReopenSurface(workspace: OpeningsWorkspace, pendingMoves: WeakSet<HTMLElement>, node: HTMLElement) {
-  if (pendingMoves.has(node)) return false;
-  pendingMoves.add(node);
-  const { state } = workspace,
-    pane = workspace.ops.focused(state),
-    { activeTabId, viewPlugin } = pane,
-    key = node.dataset.paneTab,
-    parent = node.parentElement;
-  try {
-    const saved = await accountTransition()
-      .saveBeforeMove(node)
-      .catch(() => false);
-    if (
-      !node.isConnected ||
-      node.parentElement !== parent ||
-      node.dataset.paneTab !== key ||
-      workspace.state !== state ||
-      state.exclusive ||
-      workspace.ops.focused(state) !== pane ||
-      pane.activeTabId !== activeTabId ||
-      pane.viewPlugin !== viewPlugin
-    )
-      return false;
-    if (!saved)
-      workspace.showToast?.(globalThis.t.text("common.parent.draft-could-not-be-saved-return-page-try"), true);
-    return saved;
-  } finally {
-    pendingMoves.delete(node);
-  }
-}
-
 function jumpToSurfaceRecord(
   workspace: OpeningsWorkspace,
   recordRoot: () => HTMLElement | null,
@@ -310,17 +274,14 @@ function jumpToSurfaceRecord(
   if (current()) root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
 }
 
-function createColumnMoveActions(workspace: OpeningsWorkspace, pendingMoves: WeakSet<HTMLElement>) {
+function createColumnMoveActions(workspace: OpeningsWorkspace) {
   return {
     async moveToSide(paneId: string, tabId?: string) {
       const tab = workspace.ops.movable(workspace.state, paneId, tabId);
       if (!tab) return;
-      if (!workspace.panes.canMove) {
-        const node = workspace.panesEl.querySelector<HTMLElement>(
-          '[data-tab-pane-body] > [data-pane-tab="' + CSS.escape(tab.id) + '"]',
-        );
-        if (node && !(await canReopenSurface(workspace, pendingMoves, node))) return;
-      }
+      const ready = beforeTabChange(workspace, state => workspace.ops.moveToSide(state, paneId, tab.id),
+        workspace.panes.canMove ? undefined : tab.id);
+      if (ready && !(await ready)) return;
       const moved = workspace.ops.moveToSide(workspace.state, paneId, tab.id);
       if (!moved) return;
       workspace.column = "side";
@@ -331,7 +292,9 @@ function createColumnMoveActions(workspace: OpeningsWorkspace, pendingMoves: Wea
     },
     async moveToMain(tabId: string) {
       const source = sideRootOf(tabId);
-      if (source && !workspace.panes.canMove && !(await canReopenSurface(workspace, pendingMoves, source))) return;
+      const ready = beforeTabChange(workspace, state => workspace.ops.moveToMain(state, tabId),
+        workspace.panes.canMove ? undefined : tabId);
+      if (ready && !(await ready)) return;
       const tab = workspace.ops.moveToMain(workspace.state, tabId);
       if (!tab) return;
       const node = workspace.panes.canMove && tab.id === tabId && source;
@@ -419,7 +382,7 @@ function forgetRecord(ws: OpeningsWorkspace, plugin: string) {
   return true;
 }
 
-function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string) {
+function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string, view?: string, title?: string) {
   const at = ws.ops.locate(ws.state, plugin, itemId);
   if (!at || at.paneId === ws.ops.focused(ws.state).id) return false;
   ws.showToast?.(
@@ -431,7 +394,18 @@ function recallOpening(ws: OpeningsWorkspace, plugin: string, itemId?: string) {
   );
   if (at.side) {
     ws.column = "side";
+    // A new mount reads the tab during open. A live frame only becomes visible again, so send it the new selection.
+    const tab = view !== undefined && ws.state.side.blocks.find(block => block.kind === "pane" && block.itemId === at.side);
+    const mounted = tab && sideRootOf(tab.id);
+    if (tab) {
+      tab.view = view;
+      if (title) tab.title = title;
+    }
     ws.sidePane?.open(at.side);
+    if (tab && itemId && mounted && mounted.dataset.workSurface === plugin && mounted === sideRootOf(tab.id)) {
+      mounted.dataset.paneView = view || "";
+      selectSurfaceItem(ws, mounted, itemId, view, "open");
+    }
     return true;
   }
   ws.state.focusedPaneId = at.paneId;
@@ -550,14 +524,13 @@ function openItemInWorkspace(
   const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
   if (ws.openInSide(plugin, itemId, title) || ws.openItemInSide(plugin, itemId, title, from)) return;
   const focus = typeof opened === "object" && opened?.focus;
-  if (recallOpening(ws, plugin, itemId)) {
-    const root = focus && recordRootOf(ws);
+  if (recallOpening(ws, plugin, itemId, view, title)) {
+    const root = view === undefined && focus && recordRootOf(ws);
     if (root && root.dataset.workSurface === plugin) selectSurfaceItem(ws, root, itemId, view, "open");
     return;
   }
   ws.column = "main";
-  const tab = ws.ops.openItem(ws.state, plugin, itemId, titleForItem(ws, plugin, itemId, title));
-  if (view !== undefined) ws.ops.writeView(ws.state, ws.ops.focused(ws.state).id, view, tab.id);
+  ws.ops.openItem(ws.state, plugin, itemId, view === undefined ? titleForItem(ws, plugin, itemId, title) : title, view);
   const pane = ws.ops.focused(ws.state);
   const current = paneSurfaceOf(ws, pane, plugin);
   if (current) {
@@ -714,7 +687,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
     topLevelSurface: (plugin: string) => topLevelSurface(workspace, plugin),
     jumpToRecord: (plugin: string, itemId: string, quiet?: boolean) =>
       jumpToRecordInWorkspace(workspace, plugin, itemId, quiet),
-    recall: (plugin: string, itemId?: string) => recallOpening(workspace, plugin, itemId),
+    recall: (plugin: string, itemId?: string, view?: string, title?: string) => recallOpening(workspace, plugin, itemId, view, title),
     titleForItem: (plugin: string, itemId: string, fallback?: string) =>
       titleForItem(workspace, plugin, itemId, fallback),
     openPlugin,
@@ -751,10 +724,10 @@ export function createOpenings(workspace: OpeningsWorkspace) {
       workspace.surfaceShows.set(plugin, "page");
       if (had) workspace.places.notePlace();
     },
-    openBeside(plugin: string, itemId?: string, title?: string) {
+    openBeside(plugin: string, itemId?: string, title?: string, view?: string) {
       if (workspace.openInSide(plugin, itemId, title)) return;
       if (workspace.panes.narrow()) {
-        if (itemId) openItem(plugin, itemId, title!);
+        if (itemId) openItem(plugin, itemId, title, view);
         else openPlugin(plugin);
         return;
       }
@@ -763,7 +736,8 @@ export function createOpenings(workspace: OpeningsWorkspace) {
         workspace.state,
         plugin,
         (itemId || null)!,
-        itemId ? titleForItem(workspace, plugin, itemId, title) : undefined,
+        itemId && view === undefined ? titleForItem(workspace, plugin, itemId, title) : title,
+        view,
       );
       workspace.panes.apply();
       workspace.panes.persist();
@@ -801,7 +775,7 @@ export function createOpenings(workspace: OpeningsWorkspace) {
         pane?.activeTabId === tab &&
         openHomeDestination(workspace, navActions, result, pane, false);
     },
-    ...createColumnMoveActions(workspace, new WeakSet<HTMLElement>()),
+    ...createColumnMoveActions(workspace),
     ...createViewAndRecordActions(workspace),
   };
 }

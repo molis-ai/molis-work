@@ -3,11 +3,14 @@
 import { SAFE_HTML_CONTENT_TAGS as CONTENT_TAGS, SAFE_HTML_NON_TEXT_TAGS as NON_TEXT_TAGS } from "@molis-ai/molis-work-contracts/platform/html-sanitize";
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PAGE_PRESS_HEADER, UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_TOAST_TEXT_LIMIT, type PAGE_PRESS_HEADER, type UiFailureSteps, type UiPluginClientHost, type UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isAbortError } from "../errors.js";
 
 export { isAbortError };
 export const isAbort = isAbortError;
+
+/** Choose the plugin's shorter sentence instead of cutting a title or losing the action on the toast. */
+export const toastText = (message: string, short: () => string) => message.length <= UI_TOAST_TEXT_LIMIT ? message : short();
 
 /**
  * A page's failure toast (`molisWorkRequest.toast`), in the same frame as its request and its own steps, so the diagnostic ID and the

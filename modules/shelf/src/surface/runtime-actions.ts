@@ -6,6 +6,7 @@ import { actionReferenceOf, objectSchema as object, createActionDefinition, bind
 import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { shelfErrors, type ShelfService } from "../index.js";
+import { isDirectShelfHuman } from "./search.js";
 
 interface ResultDocument { reference: ArtifactReference; title: string; saved_at: string; markdown: string }
 
@@ -98,26 +99,39 @@ export function shelfRuntimeActionHandlers(
     beforeEffect: () => caller.beforeEffect(),
     ...(caller.assert_authority_current ? { assert_authority_current: () => caller.assert_authority_current!() } : {}),
   });
-  const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
-    const control = controlOf(caller);
-    assertCallerCurrent(control);
-    const record = await refused(() => services?.artifacts?.read(ref));
+  const readableVersion = (ref: ArtifactReference) => {
+    const record = services?.artifacts?.read(ref);
     if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") {
       throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
     }
+    return record;
+  };
+  const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
+    const control = controlOf(caller);
+    assertCallerCurrent(control);
+    const record = await refused(() => readableVersion(ref));
+    // The producer can change its copy policy while the action directory or the document is being read.
+    const current = () => {
+      assertCallerCurrent(control);
+      const latest = readableVersion({ version_uuid: record.version_uuid });
+      if (latest.producer_plugin_id !== record.producer_plugin_id || latest.content_digest !== record.content_digest)
+        throw shelfErrors.conflict("Artifact changed during preview", { key: "shelf.error.artifact-changed" });
+    };
     if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
-    assertCallerCurrent(control);
+    current();
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const project = { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` };
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
       const document = checkedDocument(await refused(() => dependencies.invoke(actionReferenceOf(docAction), { reference: ref }, control)), ref);
+      current();
       return shelfCopyOf(record, document, project);
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
     if (previewAction) {
       const previewResult = await refused(() => dependencies.invoke<FileContent>(actionReferenceOf(previewAction), { artifact: record }, control));
+      current();
       return shelfCopyOf(record, documentFromPreview(record, previewResult), project);
     }
     throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "shelf.error.artifact-unreadable" });
@@ -125,19 +139,32 @@ export function shelfRuntimeActionHandlers(
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
       if (!dependencies || !caller.project_id) return { results: [] };
-      const listed = services?.artifacts?.listConsumable() ?? [];
-      if (!listed.length) return { results: [] };
       const readable = new Set((await refused(() => dependencies.discover())).filter(view => view.availability.available
         && (isArtifactDocumentAction(view.action) || isArtifactPreviewAction(view.action))).map(view => view.provider.plugin_id));
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      const listed = services?.artifacts?.listConsumable() ?? [];
       return { results: listed.filter(row => readable.has(row.producer_plugin_id))
         .map(row => ({ reference: { version_uuid: row.version_uuid }, version: row.version, title: row.title || row.artifact_id })) };
     }),
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
+      if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Receiving into the personal Shelf requires its owner", { key: "shelf.error.sensitive-read" }, { floor: "C-03" });
       const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
       if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
-      const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
+      const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source },
+        undefined, { signal: caller.signal, assertCurrent() {
+          caller.assert_authority_current?.();
+          // A queued Shelf write can outlive the producer's permission to copy this version.
+          const source = value.source, latest = services?.artifacts?.read(source.reference);
+          if (!latest || latest.availability !== "available" || latest.lifecycle_state !== "active" || latest.version_uuid !== source.reference.version_uuid) {
+            throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
+          }
+          if (latest.producer_plugin_id !== source.producer_plugin_id || sha256(latest.content_digest) !== source.content_hash) {
+            throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
+          }
+        } });
       return { item, snapshot: await shelf.snapshot() };
     }),
   ];

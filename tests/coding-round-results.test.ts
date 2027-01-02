@@ -236,15 +236,22 @@ test("a round that changed files with nothing looking at them says so, and only 
 
 test("the read-only check stays with its turn, and reading never counts as a new test pass", () => {
   const project = ended([wrote("a")]), previous = ended([wrote("a"), command("check", "npm test", 0), wrote("b")]);
-  for (const [locale, label] of [["zh", "只读检查"], ["en", "Read-only check"], ["ja", "読み取り専用チェック"]] as const) {
+  for (const [locale, label, result] of [
+    ["zh", "只读检查", "未运行测试命令，也未修改文件。"],
+    ["en", "Read-only check", "No test commands ran and no files were changed."],
+    ["ja", "読み取り専用チェック", "テストコマンドの実行もファイルの変更もしていません。"],
+  ] as const) {
     for (const run of [project, previous]) {
       const actions = (options = {}) => readRound(run, options, locale).results.flatMap(row => row.foot ?? []);
       assert.deepEqual(actions().map(item => item.label), [label]);
+      assert.ok(drawRound(run, {}, locale).after.includes(label));
       assert.equal(actions({ passive: true }).length, 0);
       assert.equal(actions({ goesOn: false }).length, run === project ? 0 : 1);
     }
     const inspected = ended([], { frozen: { role_id: "reader", text_materials: [{ material_id: "rerun-check" }] } });
-    assert.deepEqual(readRound(inspected, {}, locale).results.map(row => [row.name, row.mark, row.foot]), [[label, "idle", undefined]]);
+    assert.deepEqual(readRound(inspected, {}, locale).results.map(row => [row.name, row.meta, row.mark, row.foot]), [[label, result, "idle", undefined]]);
+    assert.ok(drawRound(inspected, {}, locale).after.includes(result));
+    assert.deepEqual(readRound(ended([], { frozen: { role_id: "reader", text_materials: [] } }), {}, locale).results, []);
   }
 });
 

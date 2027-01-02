@@ -388,17 +388,23 @@ test("VUX-33: one 120,000-character line in a normal diff (under the line-pair b
   assert.ok(spent < 1_000, `rendering ${html.length} characters took ${Math.round(spent)} ms`);
 });
 
-test("P1-9: Diff resets a stale chosen source to the remaining ready source and binds diff folds to lifetime.signal", async () => {
+test("P1-9: Diff keeps a file with its visible source until it becomes unavailable and binds folds to lifetime.signal", async () => {
   const lifetimeController = new AbortController();
   const visibleController = new AbortController();
   const bodyEvents = new EventTarget();
   const bodyListeners: Array<{ type: string; signal?: AbortSignal }> = [];
-  const rootClickListeners: Array<(event: { target: unknown }) => void> = [];
+  const listeners = new Map<string, (event: unknown) => void>();
   const refreshes: Array<(event: { signal?: AbortSignal }) => Promise<void>> = [];
   let lastHtml = "";
   const note = { textContent: "", append() {} };
   const refreshBtn = { disabled: false, matches: () => false };
-  const copyBtn = { disabled: false };
+  class CopyButton {
+    disabled = false;
+    matches() { return false; }
+    cloneNode() { return new CopyButton(); }
+    replaceWith(next: CopyButton) { copyBtn = next; }
+  }
+  let copyBtn = new CopyButton();
   const list = Object.assign(new EventTarget(), { scrollTop: 0 });
   const sourcesEl = { innerHTML: "", hidden: true };
   const body = {
@@ -429,28 +435,27 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
   };
 
   const snapView: DiffView = {
-    ...compareSnapshots([snapshotInput("old\n"), snapshotInput("new\n")]),
+    ...compareSnapshots([snapshotInput("first saved draft\n"), snapshotInput("revised draft\n")]),
     group: "snapshots",
   };
-  const changeSetView: DiffView = {
-    ...compareRunChangeSet({
-      content: {
-        scope: "run-frozen", run_id: "r1", applied: true, coverage: "text-reviews",
-        origin: { session_id: "s1", runtime_session_id: "r1", workspace_id: "ws-1", workspace_name: "Shop" },
-        files: [
-          { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v1", before_text: "a\n", after_text: "A\n", decision: "approved", execution: "applied" } },
-          { path: "b.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v2", before_text: "b\n", after_text: "B\n", decision: "approved", execution: "applied" } },
-        ],
-      },
-      source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1,
-    }, undefined, 0),
-    group: "change-set",
-  };
-
-  let changeSetReady = true;
+  const edits = [
+    { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v1", before_text: "a\n", after_text: "proposal one\n", decision: "rejected", execution: "not-applied" } },
+    { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v2", before_text: "a\n", after_text: "proposal two\n", decision: "approved", execution: "applied" } },
+    { path: "b.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v3", before_text: "b\n", after_text: "B\n", decision: "approved", execution: "applied" } },
+  ] as const;
+  let fileCount: number = edits.length, changeSetReady = true, snapshotsReady = true, newestSnapshot = false, copied = "";
+  const changeSetView = (index: number): DiffView => compareRunChangeSet({
+    content: {
+      scope: "run-frozen", run_id: "r1", applied: false, coverage: "text-reviews",
+      origin: { session_id: "s1", runtime_session_id: "r1", workspace_id: "ws-1", workspace_name: "Shop" },
+      files: edits.slice(0, fileCount),
+    },
+    source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1,
+  }, undefined, index);
+  let hold: Promise<void> | undefined;
   const requests: string[] = [];
   const sourcesNow = (): DiffSource[] => [
-    { group: "snapshots", ready: true, pinned: ["before", "after"], pinned_at: "2026-12-20T00:00:00.000Z" },
+    { group: "snapshots", ready: snapshotsReady, pinned: snapshotsReady ? ["before", "after"] : ["before"], pinned_at: newestSnapshot ? "2026-12-20T02:00:00.000Z" : "2026-12-20T00:00:00.000Z" },
     { group: "change-set", ready: changeSetReady, pinned: changeSetReady ? ["changeset"] : [], ...(changeSetReady ? { pinned_at: "2026-12-20T01:00:00.000Z" } : {}) },
   ];
   const request = Object.assign(async (url: string) => {
@@ -458,14 +463,16 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     const parsed = new URL(url, "http://diff.test");
     const group = parsed.searchParams.get("group");
     if (group === "change-set") {
-      return JSON.parse(JSON.stringify({ view: changeSetReady ? changeSetView : emptyDiff("change-set"), sources: sourcesNow() }));
+      const view = changeSetReady ? changeSetView(Number(parsed.searchParams.get("change_index"))) : emptyDiff("change-set");
+      return JSON.parse(JSON.stringify({ view, sources: sourcesNow() }));
     }
-    return JSON.parse(JSON.stringify({ view: snapView, sources: sourcesNow() }));
+    if (hold) await hold;
+    return JSON.parse(JSON.stringify({ view: snapshotsReady ? snapView : emptyDiff("snapshots"), sources: sourcesNow() }));
   }, { show: (_node: unknown, error: unknown) => { throw error; } });
 
   const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   const context = createContext({
-    window: { innerWidth: 1200 },
+    window: { innerWidth: 1200, molisCopy(_button: unknown, patch: string) { copied = patch; } },
     setTimeout, clearTimeout,
     AbortSignal,
     document: {
@@ -489,8 +496,8 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
         visible: true,
         signal: lifetimeController.signal,
         own() { return () => {}; },
-        listen(target: unknown, type: string, cb: (event: { target: unknown }) => void) {
-          if (target === root && type === "click") rootClickListeners.push(cb);
+        listen(target: unknown, type: string, cb: (event: unknown) => void) {
+          if (target === root) listeners.set(type, cb);
         },
         assertCurrent() { visibleController.signal.throwIfAborted(); },
         whenVisible(read: (signal: AbortSignal) => void) { read(visibleController.signal); return () => {}; },
@@ -502,21 +509,58 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     assert.equal(bodyListeners[0]?.type, "click");
     assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "the fold controls receive lifetime.signal");
 
-    // Initial load selects latest ready source (change-set); explicitly pick it and select file index 1.
+    // Before an explicit choice we follow the newest ready source.
     assert.match(lastHtml, /data-group="change-set"/);
     assert.equal(sourcesEl.hidden, false);
-    for (const click of rootClickListeners) {
-      click({ target: { closest: (sel: string) => sel === "[data-diff-source]" ? { dataset: { diffSource: "change-set" } } : null } });
-    }
-    await settle();
-    for (const click of rootClickListeners) {
-      click({ target: { closest: (sel: string) => sel === '[data-action="code.show-file"]' ? { dataset: { changeIndex: "1" } } : null } });
-    }
+    const refresh = () => refreshes[0]!({ signal: visibleController.signal });
+    newestSnapshot = true;
+    await refresh();
+    assert.match(lastHtml, /data-group="snapshots"/);
+    newestSnapshot = false;
+    await refresh();
+    const text = diffPageText("en");
+    assert.ok(lastHtml.includes("proposal one") && lastHtml.includes(text("diff.review.rejected")));
+    const click = (selector: string, dataset = {}) => listeners.get("click")!({
+      target: { closest: (sel: string) => sel !== selector ? null : selector === "[data-diff-copy]" ? copyBtn : { dataset } },
+    });
+    const secondFile = () => click('[data-action="code.show-file"]', { changeIndex: "1" });
+    const checkSecond = async () => {
+      await settle();
+      assert.ok(lastHtml.includes("proposal two") && lastHtml.includes(text("diff.review.applied")));
+      copied = "";
+      click("[data-diff-copy]");
+      assert.ok(copied.includes("+proposal two\n") && !copied.includes("proposal one"));
+    };
+    click('[data-action="code.show-file"]', { changeIndex: "2" });
     assert.equal(copyBtn.disabled, true, "the header must not offer the previous patch during a file switch");
     assert.ok(note.textContent.includes("b.ts"), "the page identifies the pending file");
     await settle();
     assert.equal(copyBtn.disabled, false, "the new file can be copied");
     assert.equal(note.textContent, "");
+    secondFile();
+    await checkSecond();
+    newestSnapshot = true;
+    await refresh();
+    await checkSecond();
+    click("[data-diff-source]", { diffSource: "change-set" });
+    await checkSecond();
+    listeners.get("molis-work:select-item")!({ detail: { view: "change-set" }, preventDefault() {} });
+    await checkSecond();
+    fileCount = 1;
+    await refresh();
+    assert.ok(lastHtml.includes("proposal one") && lastHtml.includes(text("diff.review.rejected")));
+    fileCount = edits.length;
+    await refresh();
+    const reply = Promise.withResolvers<void>();
+    hold = reply.promise;
+    click("[data-diff-source]", { diffSource: "snapshots" });
+    await settle();
+    assert.ok(lastHtml.includes("proposal one"));
+    hold = undefined;
+    secondFile(); // The change list is still on screen while the source switch is in flight.
+    await checkSecond();
+    reply.resolve();
+    await checkSecond();
 
     // Now change-set becomes unavailable while snapshots stays ready. Refreshing must clear stale chosen and load snapshots at index 0.
     changeSetReady = false;
@@ -529,6 +573,19 @@ test("P1-9: Diff resets a stale chosen source to the remaining ready source and 
     assert.equal(sourcesEl.hidden, true, "single remaining ready source hides switcher");
     assert.match(lastHtml, /data-group="snapshots"/, "falls back to remaining ready snapshots source");
     assert.match(lastHtml, /data-phase="ready"/, "not trapped on empty waiting page");
+
+    // No other source is ready. Return to the project's default on this refresh, with its specific next step.
+    changeSetReady = true;
+    snapshotsReady = false;
+    await refresh();
+    secondFile();
+    await checkSecond();
+    changeSetReady = false;
+    await refresh();
+    assert.ok(lastHtml.includes(text("diff.empty.need-after")));
+    snapshotsReady = true;
+    await refresh();
+    assert.ok(lastHtml.includes("first saved draft") && lastHtml.includes("revised draft"));
 
     // Aborting lifetime.signal removes the fold click listener on body.
     lifetimeController.abort();

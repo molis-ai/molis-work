@@ -13,11 +13,11 @@ import { seedBoard } from "./fixtures/goal-application.js";
 import { withBody } from "./fixtures/artifacts.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
-async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
+async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" | "ja" = "zh") {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return null;
   const target = `/projects/${b.projectId}/`;
-  const entry = language === "en" ? `/locale?lang=en&next=${encodeURIComponent(target)}` : target;
+  const entry = language === "zh" ? target : `/locale?lang=${language}&next=${encodeURIComponent(target)}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + entry }, b.sessionId));
   await b.waitFor("Boolean(document.querySelector('[data-knowledge-import-dialog]'))", 15_000);
   await b.evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files' } }))");
@@ -117,7 +117,9 @@ test("QEA-06 retry results follow the actual files and selecting during import d
   await b.evaluate("window.__releaseImport()"); await b.idle();
   assert.deepEqual(await b.rows(), [
     { name: "good.txt", failed: false, done: true }, { name: "large.txt", failed: false, done: true }, { name: "invalid.txt", failed: true, done: false },
-  ], "adding a file does not replace the running batch's result rows");
+    { name: "added.txt", failed: false, done: false },
+  ], "after the batch finishes, its results remain and the next file is visible before submission");
+  assert.deepEqual(b.records().map(row => row.title).sort(), ["good", "large"]);
   // Once the batch finishes, switching sources must keep the pending files for retry.
   await b.click(online);
   await b.waitFor("document.querySelector('[data-knowledge-import-source] option')");
@@ -375,6 +377,15 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
   await b.click("[data-knowledge-import-open]");
   await b.waitFor("!document.querySelector('[data-knowledge-import-submit]').disabled");
   assert.match(await b.evaluate<string>(result), /document transport unavailable/);
+  await b.click("[data-knowledge-import-submit]");
+  await b.waitFor("document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy')");
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.evaluate("window.__releaseOnline()"); await b.idle();
+  await b.click("[data-knowledge-import-open]");
+  await b.waitFor("!document.querySelector('[data-knowledge-import-submit]').disabled");
+  assert.match(await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent"), /document transport unavailable/);
+  await b.evaluate("document.querySelector('[data-knowledge-import-url]').dispatchEvent(new Event('input'))");
+  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-import-status]').textContent"), "");
   assert.equal(b.records().length, 0);
 });
 
@@ -547,6 +558,71 @@ test("refreshing materials follows fresh cursors only through pages already expa
   assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2", "c2", "d2", "f2", "g2", "g2", "h2"]);
 });
 
+for (const start of ["more", "states", "refresh"] as const) {
+  test(`materials keep the requested page depth during a concurrent refresh (${start} first)`, { timeout: 120_000 }, async t => {
+    const b = await openImport(t); if (!b) return;
+    await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+    const list = "document.querySelector('[data-side-files-list]')";
+    const ids = `[...${list}.querySelectorAll("[data-side-file]")].map(row => row.dataset.id)`;
+    const more = "[data-side-files-more=reports]", refresh = "[data-side-files-action=refresh]";
+    await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+    await b.evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      const item = id => ({ title: id, folder: [], subject: { id, kind: "attachment" } });
+      const state = window.__pages = { version: "a", reads: [] };
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const here = new URL(url, location.href);
+        if (here.pathname.endsWith("/api/side/files/sources")) {
+          const page = { entries: [item(state.version + "1")], next_cursor: state.version + "2" };
+          return { sources: [{ id: "reports", state: "ready", title: "Reports", page }] };
+        }
+        if (here.pathname.endsWith("/api/side/files/entries")) {
+          const cursor = here.searchParams.get("cursor");
+          state.reads.push(cursor);
+          if (cursor === "a2" && ${start === "more"}) await new Promise(resolve => { state.release = resolve; });
+          return { page: { entries: [item(cursor)], next_cursor: cursor.slice(0, 1) + "3" } };
+        }
+        if (here.pathname.endsWith("/api/knowledge/states")) {
+          const items = init.body.subjects;
+          const stale = items[0].id === "a2" && ${start === "states"};
+          if (stale || (items[0].id === "b1" && ${start === "refresh"})) {
+            await new Promise(resolve => { state.release = resolve; });
+          }
+          return { states: items.map(item => ({ ...item, state: "pending" })), model_ready: !stale };
+        }
+        return request(url, init);
+      }, request);
+    })()`);
+    await b.click(refresh);
+    await b.waitFor(`${ids}.includes("a1")`);
+    if (start !== "refresh") {
+      await b.click(more);
+      await b.waitFor("Boolean(window.__pages.release)");
+    }
+    await b.evaluate('window.__pages.version = "b"');
+    await b.click(refresh);
+    if (start === "refresh") {
+      await b.waitFor("Boolean(window.__pages.release)");
+      await b.click(more);
+    } else {
+      await b.waitFor(`${ids}.includes("b1")`);
+    }
+    await b.evaluate("window.__pages.release(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+    await b.waitFor(`${list}.getAttribute("aria-busy") === "false"`);
+    if (start === "states") {
+      await b.evaluate("document.querySelector('[data-side-files-filter]').dispatchEvent(new Event('input'))");
+      assert.equal(await b.evaluate(`${list}.querySelector('.side-files-state').textContent`),
+        await b.evaluate("globalThis.t.text('workbench.side-panel-files.sorting')"), "old page state cannot replace current model availability");
+    }
+    assert.deepEqual(await b.evaluate(ids), ["b1", "b2"], "a pending click uses the refreshed cursor exactly once");
+    assert.deepEqual(await b.evaluate("window.__pages.reads"), start === "refresh" ? ["b2"] : ["a2", "b2"]);
+    await b.evaluate('window.__pages.version = "c"');
+    await b.click(refresh);
+    await b.waitFor(`${ids}.includes("c1")`);
+    assert.deepEqual(await b.evaluate(ids), ["c1", "c2"], "the delayed page did not request an extra one");
+  });
+}
+
 test("a one-character content search reports failure separately and can be retried", async t => {
   const b = await openImport(t); if (!b) return;
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
@@ -614,4 +690,89 @@ test("file drops mark the receiving area and a failed binary preview can be retr
   await b.click("[data-side-files-body] button");
   // A file the reader cannot show says so in place, once the retry has read it.
   await b.waitFor("document.querySelector('[data-side-files-body] .side-files-note')");
+});
+
+test("online document retry keeps the selected account, even if connection order changes", { timeout: 90_000 }, async t => {
+  const b = await openImport(t, "en"); if (!b) return;
+  await b.evaluate(`(() => {
+    const original = molisWorkRequest;
+    const offer = { source: "docs", service_id: "docs", label_ref: {owner: "workbench", key: "workbench.side-panel-files.online-document"} };
+    globalThis.importedFrom = [];
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (url.endsWith("/api/artifacts/import/sources")) {
+        const accounts = [["a","b"],["c","b","a"],["c"]][Math.min(2, importedFrom.length)];
+        return { offered: [offer], sources: { docs: true },
+          connections: accounts.map(id => ({ service_id: "docs", connection_id: id, display_name: "Workspace", account_label: id.toUpperCase(), state: "connected" })) };
+      }
+      if (url.endsWith("/api/artifacts/import")) {
+        importedFrom.push(init.body.connection_id);
+        if (importedFrom.length === 3) return { reused: true, title: "Atlas", warnings: [
+          {owner: "workbench", key: "common.import.warning-notion-snapshot"},
+          {owner: "workbench", key: "common.import.warning-notion-unknown-blocks"},
+        ] };
+        throw new Error("Fixture: document unavailable");
+      }
+      return original(url, init);
+    }, original);
+  })()`);
+  await b.click('[data-knowledge-import-dialog] input[value="online"]');
+  const select = "document.querySelector('[data-knowledge-import-connection]')";
+  const submit = "document.querySelector('[data-knowledge-import-submit]')";
+  await b.waitFor(`${select}.querySelector('option[value=b]') !== null`);
+  assert.deepEqual(await b.evaluate(`[${select}.value, ${submit}.disabled, new Set([...${select}.options].filter(el => el.value).map(el => el.text)).size]`), ["", true, 2]);
+  await b.evaluate(`${select}.value = 'b'; ${select}.dispatchEvent(new Event("change", {bubbles:true}));
+    document.querySelector('[data-knowledge-import-url]').value = 'https://docs.example.test/test'`);
+  for (let i = 0; i < 2; i++) { await b.click("[data-knowledge-import-submit]"); await b.idle(); }
+  const observed = await b.evaluate(`[importedFrom, ${select}.value, ${submit}.disabled]`);
+  assert.deepEqual(observed, [["b", "b"], "", true]);
+  await b.evaluate(`${select}.value = 'c'; ${select}.dispatchEvent(new Event("change", {bubbles:true}))`);
+  await b.waitFor(`!${submit}.disabled`);
+  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.deepEqual(await b.evaluate("importedFrom"), ["b", "b", "c"]);
+  const result = await b.evaluate<string>("document.querySelector('[data-knowledge-import-status]').textContent");
+  assert.ok(result.includes("Atlas"));
+  for (const key of ["common.import.warning-notion-snapshot", "common.import.warning-notion-unknown-blocks"]) {
+    const warning = await b.evaluate<string>(`globalThis.t.text(${JSON.stringify(key)})`);
+    assert.ok(warning && warning !== key && result.includes(warning), result);
+  }
+});
+
+for (const [language, width] of [["zh", 1440], ["en", 1024], ["ja", 390]] as const) test(`keyboard navigation reaches both local file pickers, then cancel (${language})`, { timeout: 90_000 }, async t => {
+  const b = await openImport(t, language); if (!b) return;
+  await b.command("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, b.sessionId);
+  assert.equal(await b.evaluate(`(() => {
+    const d = document.querySelector('[data-knowledge-import-dialog]'), box = d.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && d.scrollWidth <= d.clientWidth;
+  })()`), true);
+  await b.evaluate("document.querySelector('[data-knowledge-import-dialog] input[value=files]').focus()");
+  const visited = [];
+  for (let i = 0; i < 3; i++) {
+    for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, b.sessionId);
+    visited.push(await b.evaluate(`(() => {
+      const el = document.activeElement;
+      if (el.matches("footer [data-knowledge-import-close]")) return "cancel";
+      if (el.matches("input[type=file]")) return el.webkitdirectory ? "folder" : "file";
+      return el.tagName;
+    })()`));
+  }
+  assert.deepEqual(visited, ["file","folder","cancel"]);
+});
+
+test("cancelling a pending folder drop excludes its files from the next import", { timeout: 90_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.evaluate(`(() => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    const entry = { isFile: true, name: "old.txt", file: ok => { window.releaseFile = () => ok(new File(["old"], "old.txt")); } };
+    Object.defineProperty(event, "dataTransfer", { value: { types: ["Files"], items: [{ webkitGetAsEntry: () => entry }] } });
+    document.querySelector("[data-knowledge-import-drop]").dispatchEvent(event);
+  })()`);
+  await b.waitFor("typeof releaseFile === 'function'");
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.click("[data-knowledge-import-open]");
+  const file = join(b.homeDirectory, "new.txt"); await writeFile(file, "New batch.");
+  await b.pick([file]);
+  await b.waitFor("document.querySelector('[data-knowledge-import-picked] li')");
+  await b.evaluate("releaseFile(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  await b.click("[data-knowledge-import-submit]"); await b.idle();
+  assert.deepEqual(b.records().map(row => row.title).sort(), ["new"]);
 });

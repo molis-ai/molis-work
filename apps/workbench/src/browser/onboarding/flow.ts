@@ -8,8 +8,8 @@ import { createSetups } from "./setups.js";
 import { heldOf } from "./materials.js";
 import { say, type Render } from "./parts.js";
 import type { PlanHost } from "./plan.js";
-import { directory, included, invalidateSource, type Sessions } from "./selection.js";
-import { api, contextPath, keepFailure, native, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
+import { directory, hasMaterials, invalidateSource, type Sessions } from "./selection.js";
+import { api, contextPath, keepFailure, native, sameJourney, type Journey, type Problem, type Requests, type Saves, type SourceKind, type Space, type Talk } from "./state.js";
 import { answersOf, canGoOn, lastRound, packQuestions, questionOf, type Asking, type TalkHost } from "./talk.js";
 import { stageFiles, type Directories, type UploadStore } from "./uploads.js";
 
@@ -96,12 +96,12 @@ function createFlowConversation(
   const folderOf = (kind: SourceKind) => selection.grants[kind]?.path?.split("/").filter(Boolean).pop() ?? "";
   function tell(text: string, purpose = false) {
     const message = { text, request_id: crypto.randomUUID(), ...(purpose && { purpose }) }, before = lastRound(state.talk)?.run_id ?? "";
-    const { id, project_id, arrangement } = journeyOf(), work = arrangement?.work_id;
+    const { id, project_id, arrangement } = journeyOf(), work = arrangement?.work_id, edits = page.wishEdits;
     // The first send may itself open the conversation. Only Retry asks the Assistant for the same receipt.
     const current = (journey = selection.journey) => journey?.id === id && journey.project_id === project_id && (!work || journey.arrangement?.work_id === work);
     async function send() {
       state.retrySend = undefined;
-      if (!current()) return;
+      if (!current() || page.wishEdits !== edits) return;
       state.sending = true; page.error = ""; page.decide = false; replies.clear(); render();
       try {
         const latest = await api<Journey>(requests.endpoint("say"), message);
@@ -117,12 +117,15 @@ function createFlowConversation(
     return send();
   }
   /** Sources change only while the round is being chosen. Going back to them keeps the conversation and what was read. */
-  async function reopen() {
-    if (journeyOf().phase === "selecting") return;
-    const { wish, project_title, sources: read } = journeyOf();
-    selection.journey = { ...await api<Journey>(requests.endpoint("reopen"), {}), project_title };
-    if (wish !== undefined) journeyOf().wish = wish;
+  async function reopen(): Promise<boolean> {
+    if (journeyOf().phase === "selecting") return true;
+    const { id, project_id, project_title, sources: read } = journeyOf();
+    const latest = await api<Journey>(requests.endpoint("reopen"), {});
+    if (!sameJourney(selection.journey, { id, project_id }) || !sameJourney(latest, { id, project_id })) return false;
+    const { wish } = journeyOf();
+    selection.journey = { ...latest, project_title, ...(wish !== undefined ? { wish } : {}) };
     for (const kind of sources.kinds) if (!selection.source(kind)) journeyOf().sources.push(read.find(one => one.kind === kind) ?? { kind, selected: false, days: 30 });
+    return true;
   }
   async function toMaterials() {
     page.folder = null;
@@ -132,11 +135,11 @@ function createFlowConversation(
     journeyOf().previewed = true;
     page.at = "materials";
   }
-  async function saveChoice(withoutMaterials = adoption.openPlan) {
+  async function saveChoice() {
     const hasMaterials = selection.picked().length > 0;
     if (hasMaterials) await toMaterials();
     await saves.save();
-    if (!hasMaterials) await withoutMaterials();
+    if (!hasMaterials) await adoption.openPlan();
   }
   async function afterReading() {
     if (heldOf({ ...host, packs: () => state.packs, space: () => state.space, words: () => "", planAhead }).length) { page.at = "materials"; return; }
@@ -145,8 +148,10 @@ function createFlowConversation(
   async function read() {
     page.at = "talk"; state.retrySend = undefined; render();
     if (journeyOf().phase === "selecting") {
-      if (selection.picked().some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
-      for (const source of selection.picked()) if (source.metadata && !included(source).length) source.selected = false;
+      const chosen = selection.picked().filter(hasMaterials);
+      if (!chosen.length) { page.at = "materials"; return; }
+      if (chosen.some(source => !sources.previewReady(source))) throw new Error(say("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
+      for (const source of selection.picked()) if (!chosen.includes(source)) source.selected = false;
       await stageFiles(selection, progress, render, requests.endpoint);
       await saves.save();
     }
@@ -157,6 +162,7 @@ function createFlowConversation(
   /** Past the materials: the model if a sentence has to be understood and there is none, then what was brought, then the conversation. */
   async function onward() {
     const journey = journeyOf();
+    if (page.at === "materials" && journey.phase === "selecting" && !selection.picked().some(hasMaterials)) return;
     page.error = ""; page.unticked.clear();
     if (!planAhead() && !selection.config.ai_available) { page.at = "model"; return; }
     if (journey.phase === "selecting" && selection.picked().length) return read();
@@ -199,18 +205,32 @@ function createFlowConversation(
   }
   async function begin() {
     page.error = "";
-    if (journeyOf().phase === "failed") await reopen();
+    const { id, project_id, wish } = journeyOf(), edits = page.wishEdits;
+    const current = () => sameJourney(selection.journey, { id, project_id });
+    const edited = () => page.wishEdits !== edits || journeyOf().wish !== wish;
+    const review = () => { page.at = "ask"; page.error = say("workbench.arrange.ask.changed"); };
+    if (journeyOf().phase === "failed" && !await reopen()) return;
     const journey = journeyOf();
     // Their own words take the place of the scene picked before, and of where it was to go. In a conversation the Host drops it as it takes them.
     const same = !journey.pick && !!proposal();
     if (journey.pick || journey.phase === "selecting" && !same) choices.personal = null;
     if (journey.phase !== "selecting") return openPlanOrTalk(same);
     delete journey.pick;
+    const selected = selection.picked().length > 0;
     if (same) journey.previewed = true;
-    return saveChoice(same ? adoption.openPlan : onward);
+    if (selected) await toMaterials();
+    await saves.save();
+    if (!current()) return;
+    if (edited()) {
+      review();
+      if (selected) { journeyOf().previewed = false; await saves.save(); }
+      else await saves.flush();
+      return;
+    }
+    if (!selected) return same ? adoption.openPlan() : onward();
   }
   async function choosePack(id: string) {
-    await reopen();
+    if (!await reopen()) return;
     journeyOf().pick = { scene_id: id }; page.error = ""; adoption.clearPlanned(); choices.personal = null; choices.left.clear(); replies.clear();
     if (asking()) { await saves.save(); page.at = "talk"; return; }
     return saveChoice();

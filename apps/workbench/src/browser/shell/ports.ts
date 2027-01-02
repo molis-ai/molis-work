@@ -70,7 +70,7 @@ export interface MarketHost extends PageHost {
   setMobileView(view: string): void;
   openPlugin(plugin: string): void;
 }
-export interface SearchHost extends PageHost {
+export interface SearchHost extends Pick<PageHost, "route" | "projectId"> {
   home?: boolean;
   itemTabs: string[];
   records?: Records;
@@ -84,9 +84,7 @@ export interface SearchHost extends PageHost {
   createProject?(name: string): void;
   showToast?: ShowToast;
   setMobileView(view: string): void;
-  noteSearchActivity(delay?: number): void;
   openTabItem?: OpenItem;
-  expandDirectory?(id: string): void;
 }
 export interface PlacementHost {
   translate: ReadText;
@@ -134,12 +132,12 @@ export interface DirectoryListHost {
   open(): boolean;
   places(): { home: DirectoryPlace; personal: DirectoryPlace[]; groups: DirectoryPlace[] };
   /** The page and the object in the focused pane. */
-  front(): { plugin: string | null; item: string | null };
+  front(): { plugin: string | null; item: string | null; view?: string };
   openPlace(surface: string, beside: boolean): void;
   openGroupView(plugin: string, view: string, panel?: string, directory?: DirectoryPageQuery): void;
   openRow(
     plugin: string,
-    row: { id: string; title: string; collection: boolean },
+    row: { id: string; title: string; collection: boolean; view?: string },
     how: "here" | "behind" | "beside",
   ): void;
   /** Something was chosen: where the list floats over the page it steps aside. */
@@ -290,6 +288,7 @@ export interface SideOps {
 }
 export interface SideHost {
   ops: SideOps;
+  showToast?: ShowToast;
   getState(): Pick<WorkspaceState, "side" | "exclusive">;
   save?(): void;
   remember?: (record: ClosedTab, reopen: () => boolean) => void;
@@ -340,9 +339,9 @@ export interface TabOps extends SideOps {
   splitDirection(state: WorkspaceState): string;
   turnSplit(state: WorkspaceState): void;
   openPlugin(state: WorkspaceState, plugin: string): Tab;
-  openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string): Tab;
-  openBeside(state: WorkspaceState, plugin: string, itemId?: string, title?: string): Tab;
-  openBehind(state: WorkspaceState, plugin: string, itemId: string, title?: string, paneId?: string): void;
+  openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string, view?: string): Tab;
+  openBeside(state: WorkspaceState, plugin: string, itemId?: string, title?: string, view?: string): WorkspaceState;
+  openBehind(state: WorkspaceState, plugin: string, itemId: string, title?: string, paneId?: string, view?: string): Tab;
   closePane(state: WorkspaceState, paneId: string): void;
   closeTab(state: WorkspaceState, paneId: string, tabId: string): void;
   togglePinned(state: WorkspaceState, paneId: string, tabId: string): void;
@@ -392,6 +391,7 @@ export interface Workspace {
   state: WorkspaceState;
   readonly windowStorageKey: string;
   currentWorkItemId: string | null;
+  readonly readLayout: (item: string | null) => { state?: unknown; openingSource?: boolean; openRecords?: unknown; history?: unknown } | undefined;
   readonly readItemLayouts: () => Record<string, SavedItemLayout>;
   openingSource: boolean;
   openRecords: Record<string, string>;
@@ -587,6 +587,22 @@ export function collapseSurfaceStage(topLevelSurface: (plugin: string) => HTMLEl
   });
 }
 
+/** A restored window and an in-window switch read the same per-item records and history. */
+export function savedOpenRecords(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]));
+}
+
+export function restoreTabHistory(history: Workspace["tabHistory"], value: unknown, limit: number) {
+  history.clear();
+  if (!isRecord(value)) return;
+  for (const [paneId, entry] of Object.entries(value)) {
+    if (!isRecord(entry) || !Array.isArray(entry.stack)) continue;
+    const stack = entry.stack.filter((id): id is string => typeof id === "string").slice(-limit);
+    if (stack.length) history.set(paneId, { stack, index: Math.max(-1, Math.min(Number(entry.index) || 0, stack.length - 1)) });
+  }
+}
+
 export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: number) {
   const storageKey = "molis-work-tab-workspace:" + (projectId || "board");
   const itemsStorageKey = storageKey + ":by-item";
@@ -594,13 +610,17 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
   const windowStorageKey = storageKey + ":window";
   const recordsKey = "molis-work-plugin-records:" + (projectId || "board");
   const historyKey = "molis-work-tab-history:" + (projectId || "board");
+  function read(get: () => string | null): unknown {
+    try { return JSON.parse(get() || "null"); } catch { return null; }
+  }
   const readItemLayouts = (): Record<string, SavedItemLayout> => {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(itemsStorageKey) || "{}");
-      return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
-    } catch {
-      return {};
-    }
+    const parsed = read(() => localStorage.getItem(itemsStorageKey));
+    return isRecord(parsed) ? parsed as Record<string, SavedItemLayout> : {};
+  };
+  const readLayout: Workspace["readLayout"] = id => id ? readItemLayouts()[id] : {
+    state: read(() => localStorage.getItem(storageKey)),
+    openRecords: read(() => localStorage.getItem(recordsKey)),
+    history: read(() => sessionStorage.getItem(historyKey)),
   };
   const windowLayout = (() => {
     try {
@@ -623,34 +643,13 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
           return null;
         }
       })();
-  let openRecords: Record<string, string> = {};
-  try {
-    const saved = JSON.parse(localStorage.getItem(recordsKey) || "{}");
-    if (isRecord(saved))
-      openRecords = Object.fromEntries(
-        Object.entries(saved as Record<string, string>).filter(([, id]) => typeof id === "string" && id),
-      );
-  } catch {
-    /* Ignore unavailable or corrupt open-record storage. */
-  }
+  const layout = readLayout(currentWorkItemId);
   const tabHistory: Workspace["tabHistory"] = new Map();
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(historyKey) || "null") as Record<
-      string,
-      { stack: string[]; index: number }
-    >;
-    if (saved && typeof saved === "object")
-      for (const [paneId, entry] of Object.entries(saved)) {
-        const stack = Array.isArray(entry?.stack)
-          ? entry.stack.filter((id) => typeof id === "string").slice(-historyLimit)
-          : [];
-        if (stack.length)
-          tabHistory.set(paneId, { stack, index: Math.max(-1, Math.min(Number(entry.index) || 0, stack.length - 1)) });
-      }
-  } catch {
-    /* Ignore unavailable or corrupt session tab history. */
-  }
+  const openRecords = savedOpenRecords(layout?.openRecords);
+  restoreTabHistory(tabHistory, layout?.history, historyLimit);
   return {
+    readLayout,
+    layout,
     storageKey,
     itemsStorageKey,
     activeItemStorageKey,
@@ -668,6 +667,15 @@ export function loadInitialTabWorkspaceStorage(projectId: string, historyLimit: 
 export function stripDuplicateIds(rootNode: HTMLElement) {
   if (rootNode.id) rootNode.removeAttribute("id");
   rootNode.querySelectorAll<HTMLElement>("[id]").forEach((el) => el.removeAttribute("id"));
+}
+
+/** A missing version needs its explanation and way back, but cannot satisfy an embed. */
+export function showArtifactDetail(shell: HTMLElement | null, detail: HTMLElement) {
+  const selected = Boolean(detail.querySelector("[data-artifact-id]"));
+  const expanded = selected || Boolean(detail.querySelector("[data-artifact-missing]"));
+  shell?.setAttribute("data-expanded", String(expanded));
+  if (detail.parentElement) detail.parentElement.hidden = !expanded;
+  return selected;
 }
 
 export async function loadArtifactCloneView(
@@ -714,11 +722,7 @@ export async function loadArtifactCloneView(
       stripDuplicateIds(detail);
     }
     detail.dataset.artifactFragmentPath = path;
-    const selected = Boolean(detail.querySelector<HTMLElement>("[data-artifact-id]"));
-    const shellNode = surface.querySelector<HTMLElement>("[data-artifact-stage-shell]") || surface;
-    shellNode.setAttribute("data-expanded", String(selected));
-    if (detail.parentElement) detail.parentElement.hidden = !selected;
-    return selected;
+    return showArtifactDetail(surface.querySelector<HTMLElement>("[data-artifact-stage-shell]") || surface, detail);
   } catch (error) {
     if (requests.get(surface) !== controller || !surface.isConnected) return false;
     if (controller.signal.aborted || isAbortError(error)) return false;

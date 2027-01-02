@@ -18,7 +18,7 @@ export interface ScheduleRunView {
 }
 /** A row of the one table: what is to be done, when, and how the last time went. */
 export interface ScheduleItem extends ScheduleTiming {
-  id: string; title: string; next_at: string | null;
+  id: string; revision: string; title: string; next_at: string | null;
   /** `ended`: no time is left. */
   state: "on" | "paused" | "ended"; updated_at: string;
   /** Paused after a stop during setup. Only the person can turn it on after reviewing it. */
@@ -38,7 +38,7 @@ export interface ScheduleWritten { item: ScheduleItem; lets?: boolean; change_id
 const nullable = <S extends ActionSchema>(schema: S) => ({ anyOf: [schema, { type: "null" }] }) as const;
 const problem = nullable({ type: "object" });
 const run = object({ due_at: text, state: { enum: ["running", "waiting", "succeeded", "failed", "missed", "gone"] }, work_id: nullable(text), problem, reply: nullable(text) });
-const item = object({ id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
+const item = object({ id, revision: id, title: text, run_at: nullable(text), repeat: nullable(timing.repeat), next_at: nullable(text), state: { enum: ["on", "paused", "ended"] }, updated_at: text,
   needs_review: { type: "boolean", description: "Setup was interrupted. Leave it paused for the person to review and turn on." }, instructions: text, subject: nullable(object({ kind: id, id })), set_by: nullable(id), hand_to: nullable(handTo), runs: { type: "array", items: run } });
 
 const READ = ["schedule:read"], WRITE = ["schedule:write"];
@@ -60,15 +60,15 @@ const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent"
 const written = object({ item, lets: { type: "boolean", description: "Only where the task has hand_to: false when the person does not let the Assistant's work go there, so its times only read for now." }, ...changeId }, ["item"]);
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
-  list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "定时列表",
-    "List what is set to run in this project: the person's tasks for the Assistant, the soonest first, each with its last run. With subject, list only the tasks about that object, with their recent runs and the last reply.", "query",
+  list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "查看定时任务列表",
+    "List scheduled tasks in this project by next run time, with the most recent run for each task. Pass a subject to limit results to related tasks and include recent runs and the last reply when permitted.", "query",
     listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   // The page's way to what the others run: the platform's one table, asked as the person (`actions:delegate`). Anyone but the page asks the platform.
-  others: define<AutomaticReadResult>()("others.read", "别处会自己跑的事", "Read what everyone else in this project runs by itself, for the Schedule page.", "query", automaticActions.read.action.input_schema!, automaticActions.read.action.output_schema!, PAGE_ONLY),
-  stopOther: define<{ stopped: true }>()("others.stop", "停下别处的一件", "Stop one of them from running by itself, for the Schedule page. Its owner turns it on again.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
-  hold: define<{ held_until: string | null }>()("others.hold", "一起停一阵", "Hold back all this project does by itself until a time, or let it go on, for the Schedule page.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
-  running: defineSelfRunningAction("schedule.tasks.running", "会自己跑的定时", READ),
-  get: define<{ item: ScheduleItem }>()("tasks.get", "查看一个定时", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
+  others: define<AutomaticReadResult>()("others.read", "其他插件的自动任务", "List automatic tasks from other plugins in this project.", "query", automaticActions.read.action.input_schema!, automaticActions.read.action.output_schema!, PAGE_ONLY),
+  stopOther: define<{ stopped: true }>()("others.stop", "停用其他插件的自动任务", "Turn off an automatic task. Re-enable it in its own plugin.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, { ...PAGE_ONLY, ...OTHERS }),
+  hold: define<{ held_until: string | null }>()("others.hold", "暂停所有自动任务", "Pause this project’s automatic tasks until the specified time, or resume them early.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, ...OTHERS, invalidates: upcoming.invalidates }),
+  running: defineSelfRunningAction("schedule.tasks.running", "已启用的定时任务", READ),
+  get: define<{ item: ScheduleItem }>()("tasks.get", "查看定时任务", "Read a scheduled task by ID and its recent runs, including missed runs. Include the last conversation’s reply when permitted.", "query", object({ id }), object({ item })),
   created: define<{ item: ScheduleItem | null }>()("tasks.created", "核对已添加的任务", "Find the current task created by this page request. Return null only if there is no receipt.",
     "query", object({ request_id: id }), object({ item: nullable(item) }), PAGE_ONLY),
   takers: define<{ takers: readonly ScheduleTaker[] }>()("takers.list", "谁能动手改", "List the plugins that can make the changes a scheduled task needs in this project (hand_to), with their folders and whether the person already lets the Assistant's work go there.", "query", object({}, []),
@@ -81,15 +81,15 @@ export const scheduleActions = {
     object({ id, enabled: { type: "boolean" }, ...reviewedTask }, ["id", "enabled"]), object({ item, ...changeId, reviewed: { const: true, description: "This call completed the interrupted setup." } }, ["item"]), { ...upcoming, ...undo }),
   run: define<{ item: ScheduleItem }>()("tasks.run", "现在跑一次", "Carry out a scheduled task once now, in a conversation of its own. Its schedule stays as it is. A task with unfinished setup cannot run.", "local_write", object({ id }), object({ item }), { ...ran, scheduling: "concurrent", execution: { cost: "metered" } }),
   remove: define<{ deleted: true; change_id: string; title: string }>()("tasks.delete", "删除定时", "Delete a scheduled task and the list of its runs. The conversations it opened stay. schedule.tasks.revert puts it back within 30 days.", "local_write",
-    object({ id }), object({ deleted: { const: true }, ...changeId, title: text }), { invalidates: upcoming.invalidates, removes_subject: true, deletes: true, ...undo }),
-  revert: define<{ reverted: true }>()("tasks.revert", "撤销对定时的改动", "Take back one creation, edit, switch or deletion of a scheduled task by its change_id. Refused when the task changed or a new one ran since.", "local_write",
+    object({ id, expected_revision: id }, ["id"]), object({ deleted: { const: true }, ...changeId, title: text }), { invalidates: upcoming.invalidates, removes_subject: true, deletes: true, ...undo }),
+  revert: define<{ reverted: true }>()("tasks.revert", "撤销对定时的改动", "Take back one creation, edit, switch or deletion of a scheduled task by its change_id. Refused when the task changed or a new one ran or missed a time.", "local_write",
     object({ change_id: id }), object({ reverted: { const: true } }), { invalidates: upcoming.invalidates, result_subject: false }),
   entries: defineSearchEntriesAction("schedule.search.entries", [{ kind: "schedule_task", title: "Scheduled task", title_text: { key: "schedule.search.task-kind" }, surface: SCHEDULE_PLUGIN_ID, glyph: "workflow", watchable: true }], "scheduled tasks", READ),
   subject: { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } },
 };
 
 /** A time came: the platform wakes Schedule, and Schedule does what is due inside an action of its own, so that it is recorded and may call others. */
-export const scheduleWakeAction = createActionDefinition<InferActionInput<typeof wakeInput>, { taken: true }>("schedule.times.wake", "local_write", { title: "到点办事", description: "The platform woke Schedule for one of its times: carry out what is due then.",
+export const scheduleWakeAction = createActionDefinition<InferActionInput<typeof wakeInput>, { taken: true }>("schedule.times.wake", "local_write", { title: "执行到期任务", description: "Run the scheduled task when the platform signals that it is due.",
   audiences: ["plugin"], permissions: [...WRITE, "notifications:write"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: ["self", "overview"], input_schema: wakeInput, output_schema: object({ taken: { const: true } }) });
 export const SCHEDULE_ACTIONS: readonly ActionDefinition[] = [...Object.values(scheduleActions), scheduleWakeAction];
 
@@ -113,7 +113,7 @@ const SCHEDULE_SCHEMA = `
   );
   -- What a change to a task replaced, kept a while so the person can take it back (single use). No before: it made the task. No after: it deleted it.
   CREATE TABLE schedule_changes (
-    change_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, before_json TEXT, after_json TEXT, hand_json TEXT, runs_json TEXT NOT NULL, created_at TEXT NOT NULL
+    change_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, created_by TEXT, before_json TEXT, after_json TEXT, hand_json TEXT, runs_json TEXT NOT NULL, created_at TEXT NOT NULL
   );
   CREATE TABLE schedule_pending_notifications (key TEXT PRIMARY KEY, payload_json TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
@@ -313,7 +313,7 @@ export const scheduleManifest: PluginManifest = {
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   prompts: schedulePrompts,
   name: "Schedule", name_text: { key: "schedule.directory.name" },
-  summary: "Have the Assistant do something at a set time, once or repeating.", summary_text: { key: "schedule.directory.summary" },
+  summary: "Schedule one-time or recurring Assistant tasks and manage automatic tasks from other plugins.", summary_text: { key: "schedule.directory.summary" },
   market: { category: "automate" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -340,7 +340,7 @@ export const scheduleManifest: PluginManifest = {
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [
     { group_id: "tasks", title: "定时", title_text: { key: "schedule.read-group.tasks.title" },
-      description: "本项目定好要办的事、写给助理的原话，以及每次办得怎样", description_text: { key: "schedule.read-group.tasks.description" },
+      description: "当前空间的定时任务、给助理的指令原文，以及最近的执行结果", description_text: { key: "schedule.read-group.tasks.description" },
       actions: [scheduleActions.list.capability_id, scheduleActions.get.capability_id, scheduleActions.entries.capability_id, scheduleActions.subject.capability_id] },
   ],
   background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "启动时核对上次中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "notifications:write"] }] },
@@ -348,14 +348,14 @@ export const scheduleManifest: PluginManifest = {
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: SCHEDULE_PLUGIN_ID, project: true, record: 2 } },
-      tracking: scheduleTracking, title: "定时", schema_version: 1, requires: [] }] },
+      tracking: scheduleTracking, title: "定时任务", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   notifications: { channels: [
     { channel_id: "done", name: "任务完成", name_text: { key: "schedule.notification.kind-done" }, description: "定时任务执行完成时通知你", description_text: { key: "schedule.notification.kind-done-about" }, recommended: "gentle" },
     { channel_id: "failed", name: "任务异常", name_text: { key: "schedule.notification.kind-failed" }, description: "任务执行失败或错过执行时间时通知你", description_text: { key: "schedule.notification.kind-failed-about" }, recommended: "gentle" },
   ] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
+  ui: { style_features: ["recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",
       topics: [{

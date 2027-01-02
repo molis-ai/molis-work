@@ -1,6 +1,7 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { editable, historyShortcut } from "../browser-utils.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 import { closeAsked, goesWith } from "./close-working.js";
 import type { Pane, Tab, Workspace, WorkspaceState } from "./ports.js";
 
@@ -131,7 +132,9 @@ function visitWorkspacePlace(
   }
 }
 
-function closeTabBackInWorkspace(workspace: PlacesWorkspace, paneId: string, tabId?: string) {
+async function closeTabBackInWorkspace(workspace: PlacesWorkspace, paneId: string, tabId?: string) {
+  const ready = beforeTabChange(workspace, state => workspace.ops.closeTab(state, paneId, tabId!));
+  if (ready && !(await ready)) return false;
   const pane = workspace.panes.paneById(paneId);
   const plugin = pane?.tabs.find((tab) => tab.id === tabId && tab.kind === "plugin")?.plugin || "";
   let back = null;
@@ -381,6 +384,10 @@ export function createPlaces(workspace: PlacesWorkspace) {
             : pane.viewPlugin === detail.surface || pane.tabs.some((tab) => tab.plugin === detail.surface))),
     );
   });
+  async function closeTabAndFocus(paneId: string, tabId?: string, from = document.activeElement, focus = workspace.strip.focusActiveTab) {
+    if ((await closeTabBackInWorkspace(workspace, paneId, tabId)) === false) return;
+    if (!document.activeElement || document.activeElement === document.body || document.activeElement === from) focus();
+  }
   /** What the person closes: asked about first where work would stop with it. `apply` is the same close, on the arrangement it is given. */
   const closing = (apply: (state: WorkspaceState) => unknown, close: () => void) =>
     closeAsked(() => goesWith(workspace.state, apply), { route: workspace.host.route, say: (words, failed) => workspace.showToast?.(words, failed) }, close);
@@ -388,6 +395,7 @@ export function createPlaces(workspace: PlacesWorkspace) {
     coverLabel,
     leaveCoverDirectory,
     closeTabBack: (paneId: string, tabId?: string) => closeTabBackInWorkspace(workspace, paneId, tabId),
+    closeTabAndFocus,
     closing,
     /** The person's own close of a tab. `after`: once it is closed, unless they went on somewhere else while its work was being stopped. */
     closeByPerson(paneId: string, tabId: string | undefined, after?: () => void) {
@@ -397,8 +405,8 @@ export function createPlaces(workspace: PlacesWorkspace) {
         () => {
           // It can have been moved to the other half meanwhile.
           const pane = workspace.state.panes.find((one) => one.tabs.some((tab) => tab.id === tabId));
-          closeTabBackInWorkspace(workspace, pane?.id ?? paneId, tabId);
-          if (!document.activeElement || document.activeElement === document.body || document.activeElement === from) after?.();
+          if (after) void closeTabAndFocus(pane?.id ?? paneId, tabId, from, after);
+          else void closeTabBackInWorkspace(workspace, pane?.id ?? paneId, tabId);
         },
       );
     },

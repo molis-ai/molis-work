@@ -91,10 +91,12 @@ export function paintDraft(page: TodoPage): void {
   complete.hidden = closed;
   complete.className = `mw-btn mw-btn--${needsYou ? "secondary" : "primary"}`;
   page.$("[data-todo-reopen]").hidden = !closed;
-  page.$("[data-todo-archive-here]").hidden = item.status !== "done" || Boolean(item.archived_at);
   const archivable = closed || Boolean(item.archived_at);
+  const archiveLabel = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
+  page.$("[data-todo-archive-here]").hidden = !archivable;
+  page.$("[data-todo-archive-here-label]").textContent = archiveLabel;
   page.$<HTMLButtonElement>("[data-todo-archive-menu]").disabled = !archivable;
-  page.$("[data-todo-archive-label]").textContent = uiText.text(item.archived_at ? "todo.action.restore" : "todo.action.archive");
+  page.$("[data-todo-archive-label]").textContent = archiveLabel;
   page.$("[data-todo-archive-hint]").textContent = uiText.text(item.archived_at ? "todo.archive.restore-hint" : archivable ? "todo.archive.hint" : "todo.archive.needs-closed");
   page.$("[data-todo-waiting]").hidden = item.status !== "waiting";
   const follow = dateOf(page, "follow").date;
@@ -117,7 +119,7 @@ export function paintDraft(page: TodoPage): void {
 
 interface Opens { readonly surface: string; readonly id: string }
 const FIELD_KEYS: Record<string, string> = {
-  title: "todo.field.title-name", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
+  title: "todo.field.title-name", other_title: "todo.field.title-name", notes_marks: "todo.field.notes", notes: "todo.field.notes", source_added: "todo.field.sources", source_removed: "todo.field.sources", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
   planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting", repeat: "todo.field.repeat",
 };
 const RESULT_STATE_KEYS: Record<string, string> = { changed: "todo.result.changed", missing: "todo.result.missing", unavailable: "todo.result.unavailable", moved: "todo.result.moved" };
@@ -198,7 +200,7 @@ export function installWorks(page: TodoPage): void {
   const { state } = page;
   let sequence = 0, latest = Promise.resolve(false);
   const read = async (item: TodoItem, ticket: number, signal?: AbortSignal): Promise<boolean> => {
-    const current = () => !signal?.aborted && state.selected?.id === item.id;
+    const current = () => page.host.scope.alive && !signal?.aborted && state.selected?.id === item.id;
     let found: AssistantWork[];
     try { found = (await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true }, { readOnly: true })).works; }
     catch (error) {
@@ -273,6 +275,7 @@ function describeChange(page: TodoPage, change: TodoChange): string {
   // The reminder each next todo starts with is kept in the repeat; only another rule is a change of the repeat to the person.
   const ruleOf = (fields: Readonly<Record<string, unknown>> | null) => JSON.stringify((fields?.repeat as TodoItem["repeat"] | undefined)?.rule);
   const names = Object.keys(change.after).filter(key => key !== "repeat" || ruleOf(change.before) !== ruleOf(change.after)).map(key => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
+  if (!names.length) return uiText.text("todo.history.updated", { actor });
   return uiText.text("todo.history.changed", { actor, fields: listArg([...new Set(names)]) });
 }
 

@@ -5,18 +5,32 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ } from "../run-prompts.js";
 
+export type ReportChange = NonNullable<AgentStepBoard["nodes"][number]["reports"][number]["change"]>;
+
+/** Join a person's report to its display facts by the SDK cell, actor and instant. A single change can write
+ * several reports at the same instant. The order of the board writes distinguishes them, never the words. */
+export interface StepMessage {
+  readonly cell: string;
+  readonly actor: string;
+  readonly at_ms: number;
+  readonly version: number;
+  readonly change: Exclude<ReportChange, { kind: "handover" | "followup" }>;
+}
+
 /**
  * The person's amendments and the step holder's intermediate progress, recorded by the Host. Step metrics and
  * reconcile state are read from these facts. Report notes are for reading.
  * `reported`: a board report at `at_ms` records a reconcile decision (otherwise the projection shows one for it).
  */
-export type StepFact =
+export type StepFact = (
   | { kind: "insert"; at_ms: number; insertion: NonNullable<AgentStepBoard["nodes"][number]["inserted"]> }
   | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
   | { kind: "unblock"; at_ms: number; note: string; reported: true }
   | { kind: "skip" | "remove-scope"; at_ms: number }
   | { kind: "estimate"; at_ms: number; story_points: AgentStoryPoints | null; reason?: string; /** The plan's own, carried to the step that took its place; left out, it is the person's. */ source?: AgentEstimateSource }
-  | { kind: "progress"; at_ms: number; progress: number; basis?: string };
+  | { kind: "progress"; at_ms: number; progress: number; basis?: string }
+  | { kind: "reports"; at_ms: number }
+) & { readonly messages?: readonly StepMessage[] };
 
 /** A plan's step facts by step id, oldest first. */
 export type StepFactLog = Record<string, StepFact[]>;

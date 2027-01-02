@@ -33,6 +33,7 @@ export function renderGoalEventDocument(
   const owned = isEventStateOwner(item, doc);
   const state = doc?.state;
   const rows = goalRequirementRows(doc);
+  const unreadable = Boolean(doc && !doc.acceptance);
   const judgment = currentJudgment(state, doc?.acceptance ?? null, rows, readText);
   const stale = state?.progress_summary?.stale
     ? `<span class="overview-timestamp">${uiText("goals.event-document-ui.summary-has-not-caught-up-latest-updates")}</span>`
@@ -61,7 +62,8 @@ export function renderGoalEventDocument(
   const date = updated ? uiText("goals.reading.updated", { date: format.date(updated, "datetime-numeric") })
     : goal.created_at ? uiText("goals.event-document-ui.created-on", { date: format.date(goal.created_at, "month-day") }) : "";
   const done = rows.filter(row => row.satisfied).length;
-  const progress = doc?.acceptance && rows.length ? uiText("goals.reading.met", { done, total: rows.length })
+  const progress = unreadable ? uiText("goals.event-document-ui.requirements-unavailable")
+    : doc?.acceptance && rows.length ? uiText("goals.reading.met", { done, total: rows.length })
     : rows.length ? uiText("goals.event-document-ui.count", { count: rows.length }) : uiText("goals.event-document-ui.not-defined");
   const request = judgment.form === "decision" ? state?.pending_decisions[0] : undefined;
   const compare = request && request.purpose !== "agreement_change" && request.options.length
@@ -86,7 +88,7 @@ export function renderGoalEventDocument(
   const childList = children.length
     ? `<section class="goal-doc-section goal-doc-children" aria-labelledby="goal-children-${goalId}"><header><h2 id="goal-children-${goalId}">${uiText("goals.event-document-ui.child-goals")}</h2><small>${children.some((child) => child.done)
       ? uiText("goals.event-document-ui.child-count-done", { count: children.length, done: children.filter((child) => child.done).length })
-      : children.length}</small></header><ul>${children.map((child) => `<li><a href="#" class="goal-doc-child" data-goal-open="${escapeHtml(child.goal_id)}"${child.done ? " data-dimmed" : ""}><span>${escapeHtml(child.title)}</span>${child.status_html}</a></li>`).join("")}</ul></section>`
+      : children.length}</small></header><ul>${children.map((child) => `<li><a href="#" class="goal-doc-child" data-goal-open="${escapeHtml(child.goal_id)}"${child.dimmed ? " data-dimmed" : ""}><span>${escapeHtml(child.title)}</span>${child.status_html}</a></li>`).join("")}</ul></section>`
     : "";
   const bound = (item.input_bindings ?? []).filter((binding) => binding.state !== "inactive" && [GOAL_PLUGIN_OBJECT_SOURCE, GOAL_MATERIAL_SNAPSHOT_SOURCE].includes(binding.source_type));
   // What the assistant or a workflow linked waits for the person, so the closed row says how many do.
@@ -150,7 +152,7 @@ export function renderGoalEventDocument(
               <a href="#goal-factor-tab-relations-${goalId}" class="mw-btn mw-btn--link">${uiText("goals.reading.edit-links")}</a>
             </div>
             ${renderDescription(doc, item, context, escapeHtml)}
-            ${renderRequirements(doc, item, context, readText, escapeHtml, owned)}
+            ${renderRequirements(doc, item, context, readText, escapeHtml, owned, rows)}
           </div>
         </section>
         ${owned && doc ? forms.renderTypeForm() : ""}
@@ -158,8 +160,8 @@ export function renderGoalEventDocument(
         ${owned && doc ? doc.types.map((type) => forms.renderReportForm(doc, type)).join("") : ""}
         ${owned && state ? forms.renderAgreementForm(state) : ""}
         ${owned && state ? forms.renderProgressForm(state) : ""}
-        ${owned && state ? forms.renderConcernForm(state, rows) : ""}
-        ${owned && state ? forms.renderDecisionForm(state, rows) : ""}
+        ${owned && state ? forms.renderConcernForm(state, rows, unreadable) : ""}
+        ${owned && state ? forms.renderDecisionForm(state, rows, unreadable) : ""}
         ${owned && state ? forms.renderClosureForm(state) : ""}
         ${owned && doc ? forms.renderResumeForm(doc) : ""}
         ${owned ? forms.renderNoteForm(doc) : ""}
@@ -189,6 +191,7 @@ function currentJudgment(state: GoalEventStateView | undefined, acceptance: Goal
   const unmet = state.closure && !state.closure.completion_applied ? state.closure.unmet_reasons[0] : null;
   if (unmet) return { lead: unmetReasonText(unmet), action: review, reader: "requirements" };
   // What stands for each requirement is the platform's; the person accepts or returns it on the platform's own card.
+  if (!acceptance) return { lead: uiText.text("goals.event-document-ui.requirements-not-read"), action: review, reader: "requirements" };
   const returned = rows.find((item) => item.person === "returned");
   if (returned) return { lead: uiText.text("goals.event-document-ui.did-not-accept-text", { text: returned.statement }), action: review, reader: "requirements" };
   const human = rows.find((item) => item.person === "pending" && item.satisfied === false);
@@ -204,13 +207,13 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
   if (!items.length) return `<p class="no-results">${uiText("goals.event-document-ui.no-timeline-points-yet-they-appear-after-intent")}</p>`;
   const groups = new Map<string, GoalHistoryIndexItem[]>();
   for (const item of items) {
-    const day = item.received_at ? format.date(item.received_at, "date") : uiText.text("goals.event-document-ui.no-date");
+    const day = item.received_at && Number.isFinite(Date.parse(item.received_at)) ? format.date(item.received_at, "date") : uiText("goals.event-document-ui.no-date");
     groups.set(day, [...(groups.get(day) ?? []), item]);
   }
-  return [...groups.entries()].map(([day, rows]) => `<div class="day-label">${escapeHtml(day)}</div>${rows.map((item) => {
+  return [...groups.entries()].map(([day, rows]) => `<div class="day-label">${day}</div>${rows.map((item) => {
     const current = false;
     const kind = item.lane && item.lane !== "other" ? item.lane : "";
-    const time = item.received_at ? format.date(item.received_at, "time") : "--:--";
+    const time = item.received_at && Number.isFinite(Date.parse(item.received_at)) ? format.date(item.received_at, "time") : "--:--";
     const isDecisionRequest = item.type_key === "decision_requested";
     const pending = isDecisionRequest ? state?.pending_decisions.find((request) => request.event_id === item.event_id) : undefined;
     const typeKey = item.type_key;
@@ -223,7 +226,7 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
       ? pending ? uiText.text("goals.event-document-ui.needs-decision") : uiText.text("goals.event-document-ui.handled")
       : historyStatusLabel(item.status_key, uiText.text) ?? item.status_label;
     return `<button type="button" class="timeline-entry${kind ? ` is-${kind}` : ""}" data-timeline-item="${escapeHtml(item.item_id)}" data-event-id="${escapeHtml(item.event_id ?? "")}" data-source="${escapeHtml(item.source)}" data-original-id="${escapeHtml(item.original_id)}" data-lane="${escapeHtml(item.lane)}" aria-current="${current ? "true" : "false"}" aria-expanded="${current ? "true" : "false"}">
-      <time datetime="${escapeHtml(item.received_at)}">${escapeHtml(time)}</time>
+      <time datetime="${escapeHtml(item.received_at)}">${time}</time>
       <span class="timeline-dot" aria-hidden="true"><span class="timeline-mark">${item.relation ? "↗" : kind === "result" ? "✓" : kind === "decision" ? "◇" : kind === "problem" ? "!" : "·"}</span></span>
       <span class="timeline-copy"><strong>${escapeHtml(title)}</strong><small><b class="timeline-type">${escapeHtml(typeLabel)}</b> <span class="timeline-actor">${escapeHtml(item.actor_id)}</span></small>${statusLabel ? `<em class="history-state">${escapeHtml(statusLabel)}</em>` : ""}</span>
     </button>`;
@@ -297,9 +300,9 @@ function renderRequirements(
   context: GoalsDocumentContext,
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
-  owned = false,
+  owned: boolean,
+  rows: readonly GoalRequirementRow[],
 ): string {
-  const rows = goalRequirementRows(doc);
   const acceptance = doc?.acceptance ?? null;
   const original = item.goal.acceptance_criteria ?? [];
   // The page shows what stands and says what changed; accepting, returning and adding a requirement are the platform's column.
@@ -307,7 +310,7 @@ function renderRequirements(
     acceptance?.changed_after_completion ? uiText.text("goals.event-document-ui.requirements-changed-after-completion") : "",
     acceptance?.outcome_changed_after_acceptance ? uiText.text("goals.event-document-ui.outcome-changed-after-acceptance") : "",
     acceptance?.unhung.length ? uiText.text("goals.event-document-ui.requirements-not-hung", { count: acceptance.unhung.length }) : "",
-    !acceptance && rows.length ? uiText.text("goals.event-document-ui.requirements-not-read") : "",
+    doc && !acceptance ? uiText.text("goals.event-document-ui.requirements-not-read") : "",
   ].filter(Boolean).map((hint) => `<p class="form-note" data-acceptance-hint>${escapeHtml(hint)}</p>`).join("");
   const standing = (row: GoalRequirementRow) => row.satisfied === null ? ""
     : row.satisfied ? uiText.text("goals.event-document-ui.currently-satisfied")
@@ -318,7 +321,7 @@ function renderRequirements(
   return `<div class="event-reader-panel" id="goal-requirements-${escapeHtml(item.goal.goal_id)}" data-event-panel="requirements" hidden>
     <h3>${uiText("goals.event-document-ui.current-completion-requirements")}</h3>
     ${hints}
-    ${rows.length ? `<ul class="goal-requirements-list">${rows.map((requirement) => {
+    ${doc && !acceptance ? "" : rows.length ? `<ul class="goal-requirements-list">${rows.map((requirement) => {
       const boundType = owned ? escapeHtml(requirement.bound_type_ids[0] ?? "") : "";
       const words = standing(requirement);
       return `<li${requirement.satisfied ? " data-satisfied" : ""}>${boundType ? `<button type="button" class="mw-btn mw-btn--link" data-locate-event="" data-bound-type="${boundType}">${escapeHtml(requirement.statement)}</button>` : `<span>${escapeHtml(requirement.statement)}</span>`}${words ? `<small>${escapeHtml(words)}</small>` : ""}</li>`;

@@ -21,8 +21,7 @@ export default spec("stripe", "Stripe", "crm", { key: "stripe.connection.summary
       if (!last) throw new CatalogLiveError("provider", undefined, "Missing Stripe pagination event ID");
       return last;
     },
-    read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item({
-      externalId: `stripe-${text(row.id)}`,
+    read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item("stripe", text(row.id), {
       title: text(row.type) || catalogFallback("catalog.fallback.stripe-event", undefined, ctx.locale),
       occurredAt: unixTime(row.created, 1000),
     })),

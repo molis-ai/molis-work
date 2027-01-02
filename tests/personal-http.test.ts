@@ -190,6 +190,7 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
   };
   try{
     await login();const initial=await(await request('/api/sync')).json();
+    assert.equal(initial.space_kind, 'personal');
     assert.deepEqual(initial.device,{automatic:null});assert.equal(syncRequests,0);
     const projectsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1'&&c.selection.collection_id==='projects');
     const artifactsCol=initial.collections.find((c:{selection:{plugin_uuid:string;collection_id:string}})=>c.selection.plugin_uuid==='system.artifacts');
@@ -213,17 +214,22 @@ test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves
     const selectedStatus=await(await request('/api/sync')).json();assert.equal(selectedStatus.error,null,JSON.stringify(selectedStatus));
     const ns=JSON.stringify([historySelection.plugin_uuid,historySelection.collection_id]),query='?'+new URLSearchParams({namespace:ns,key:historyKey,revision:'2'});
     const listed=await(await request('/api/sync/history/keys?'+new URLSearchParams({namespace:ns}))).json();assert.equal(listed.items[0].key,historyKey);
-    assert.equal((await(await request('/api/sync/history'+query)).json()).items[0].revision,2);
+    const version = (await(await request('/api/sync/history'+query)).json()).items[0];
+    assert.equal(version.revision,2);
+    assert.equal(version.createdAt,1000,'the Host preserves the server timestamp in milliseconds for the settings page');
     const inspected=await(await request('/api/sync/history/version'+query)).json();assert.equal(inspected.value,null);assert.equal(inspected.currentRevision,1);
     const source={namespace:ns,key:historyKey,sourceRevision:2,revision:1};
     await request('/api/sync/history/restore','POST',{...source,operationId:'inspect-then-restore'});
     const beforePurge=syncRequests;
     const purge=(confirm:boolean)=>fetch(origin+'/api/sync/history/purge',{method:'POST',headers:{Cookie:cookie,Origin:origin,'content-type':'application/json','x-molis-work-control-token':token,'x-molis-work-idempotency-key':'history-purge-'+confirm,'x-molis-sync-space':spaceId},body:JSON.stringify({...source,confirm})});
     const refusedPurge=await purge(false);
-    assert.equal(refusedPurge.status,409);assert.match((await refusedPurge.json()).error,/确认后再执行永久清理/);assert.equal(syncRequests,beforePurge);
+    assert.equal(refusedPurge.status,409);
+    const purgeKey='common.error.sync-confirm-purge';
+    assert.deepEqual(await refusedPurge.json(),{code:'actions.conflict',text_key:purgeKey,error:say.text({owner:'workbench',key:purgeKey})});
+    assert.equal(syncRequests,beforePurge);
     assert.equal((await purge(true)).status,200);
     assert.deepEqual(historyWrites,[{...source,operationId:'inspect-then-restore',policyRevision:1},{...source,confirm:true}],'Host forwards the inspected revisions and only forwards purge after confirmation');
-    await request('/api/sync/device','PUT',{automatic:true});
+    assert.equal((await (await request('/api/sync/device','PUT',{automatic:true})).json()).space_kind,'personal');
     await request('/api/sync/run','POST');const enabled=syncRequests;assert.ok(enabled>=2);
     await request('/api/personal/logout'+await prepareLogout(),'POST');
     t.mock.timers.tick(60000);assert.equal(syncRequests,enabled,'ASR-10 explicit logout cancels the old timer');

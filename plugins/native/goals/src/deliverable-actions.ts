@@ -207,7 +207,7 @@ const pinInput = object({ goal_id: identifier, subject, reason }, ["goal_id", "s
 export const goalsDeliverableActions = {
   add: madeUndo(linking(goalAction<{ deliverable: GoalDeliverable; replayed: boolean; made?: LinkMade }>()("goals.deliverables.add", "记下目标的交付物", "Link an artifact version as a deliverable without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ deliverable, replayed: boolean, made: linkMade }, ["deliverable", "replayed"]))), "goals.deliverables.remove"),
-  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
+  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.deliverables.remove", "移除目标的交付物", "Only the person can unlink a confirmed deliverable or decline a proposal. Other callers may only withdraw their own pending proposals. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean, ended: linksEnded }, ["removed"])))),
   /** Takes back a removal of either kind of link. */
   restore: takenBack(linking(goalAction<{ restored: number }>()("goals.links.restore", "撤销移除目标的成果关联", "Put back artifact links that goals.deliverables.remove or goals.artifact_inputs.remove took off, using the ended value it returned. Refused when any was linked again since.", "local_write",
@@ -230,7 +230,7 @@ export function confirmedGoalDeliverables(ledger: ContextLedgerApi, projectId: s
 export const goalsArtifactInputActions = {
   add: madeUndo(linking(goalAction<{ input: GoalDeliverable; replayed: boolean; made?: LinkMade }>()("goals.artifact_inputs.add", "把成果作为目标的输入", "Link an artifact version as input without copying or editing it. The person can confirm a proposal or link the version directly. Other callers can propose the link with an optional reason. Repeating a proposal returns the existing record.", "local_write",
     addInput, object({ input: deliverable, replayed: boolean, made: linkMade }, ["input", "replayed"]))), "goals.artifact_inputs.remove"),
-  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw a pending proposal. The artifact is kept.", "local_write",
+  remove: endedUndo(linking(goalAction<{ removed: boolean; ended?: LinksEnded }>()("goals.artifact_inputs.remove", "移除目标的成果输入", "Only the person can unlink a confirmed artifact input or decline a proposal. Other callers may only withdraw their own pending proposals. The artifact is kept.", "local_write",
     removeInput, object({ removed: boolean, ended: linksEnded }, ["removed"])))),
   list: reading(withResultItems(goalAction<Page<GoalDeliverable>>()("goals.artifact_inputs.list", "目标的成果输入", "Lists confirmed artifact inputs and pending proposals for a goal.", "query", goalPage, pageSchema(deliverable)), handedOver)),
   /** 「固定这一版」 when a Goal takes an object as input (one entry for both kinds, artifact-positioning 五.1). */
@@ -317,6 +317,9 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
       const at = access(caller), linked = active(at, keyOf(goalId, ref)), proposal = active(at, keyOf(goalId, ref, role.proposal));
       if (recordedAt !== undefined && [linked, proposal].some(edge => edge && edge.recorded_at !== recordedAt)) throw undoChanged();
       // Others withdraw their proposals; only the person takes back a confirmed link or turns a proposal down.
+      if (!isDirectGoalHuman(caller) && proposal && proposal.actor_id !== at.actor_id) {
+        throw new ActionError("actions.forbidden", "Only the proposer or a direct user may withdraw this proposal", { text_key: "goals.error.proposal-owner" });
+      }
       if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, "Only a direct user action may remove a confirmed artifact link",
         { text_key: role === OUTPUT_ROLE ? "goals.error.deliverable-confirmed" : "goals.error.input-confirmed" });
       const ended = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)

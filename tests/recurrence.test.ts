@@ -141,8 +141,10 @@ test("quarter month and both end limits describe the dates the scheduler actuall
 
 function mountEditorMarkup(
   draft: RecurrenceDraft,
+  edits: readonly [string, string][] = [],
   preview?: (rule: RecurrenceRule) => { readonly rule: RecurrenceRule; readonly start: string },
 ): { rows: string; next: string; value: RecurrenceDraft; usable: boolean } {
+  const listeners = new Map<string, (event: unknown) => void>();
   const parts = new Map<string, { innerHTML: string; textContent: string }>();
   const part = (name: string) => {
     let slot = parts.get(name);
@@ -153,7 +155,7 @@ function mountEditorMarkup(
     classList: { add() {} },
     innerHTML: "",
     contains: () => false,
-    addEventListener() {},
+    addEventListener(name: string, receive: (event: unknown) => void) { listeners.set(name, receive); },
     querySelector: (selector: string) => {
       const match = /^\[data-rec-(\w+)\]$/u.exec(selector);
       return match ? part(match[1]!) : null;
@@ -166,6 +168,7 @@ function mountEditorMarkup(
   const controller = new AbortController();
   try {
     const editor = mountRecurrenceEditor(root as unknown as HTMLElement, { value: draft, signal: controller.signal, ...(preview ? { preview } : {}) });
+    for (const [rec, value] of edits) listeners.get("change")!({ target: { dataset: { rec }, value } });
     return { rows: part("rows").innerHTML, next: part("next").innerHTML, value: editor.value(), usable: editor.usable() };
   } finally {
     controller.abort();
@@ -187,6 +190,29 @@ test("opening a recurrence with two limits keeps whichever limit stops the serie
   assert.deepEqual(bounded, draft);
   const earlier = open({ ...draft, rule: { ...draft.rule, until: draft.start } });
   assert.deepEqual(next(earlier.rule, earlier.start), [draft.start]);
+});
+
+test("clearing an active recurrence field or typing an invalid count never saves the previous limit or a rounded one", () => {
+  const draft: RecurrenceDraft = {
+    rule: { unit: "day", every: 1, until: "2090-05-05", count: 3 }, start: "2090-05-01", time: "09:00", time_zone: "UTC",
+  };
+  for (const locale of ["zh", "en", "ja"] as const) withPagePacks(locale, [shippedPagePack("workbench", locale)], () => {
+    for (const [field, input] of [["time", ""], ["until", ""], ["until", "2090-04-30"], ["count", ""], ["count", "0"], ["count", "2.5"], ["count", "10001"]] as const) {
+      const edited = mountEditorMarkup(draft, [[field, input]]);
+      assert.equal(edited.usable, false, field + " " + input);
+      assert.ok(!edited.next.includes("<time "), "the last valid dates must not look like the new preview");
+    }
+    const fixed = mountEditorMarkup(draft, [["time", ""], ["count", ""], ["until", ""], ["time", "10:15"], ["count", "2"], ["until", "2090-05-03"]]);
+    assert.equal(fixed.usable, true);
+    assert.deepEqual(fixed.value, { ...draft, time: "10:15", rule: { ...draft.rule, count: 2, until: "2090-05-03" } });
+    assert.deepEqual(next(fixed.value.rule, draft.start), ["2090-05-01", "2090-05-02"]);
+    const byCount = mountEditorMarkup({ ...draft, time: null }, [["until", ""], ["end", "count"]]);
+    assert.equal(byCount.usable, true);
+    assert.deepEqual(byCount.value.rule, { unit: "day", every: 1, count: 3 });
+    const until = mountEditorMarkup(draft, [["count", ""], ["end", "until"]]);
+    assert.equal(until.usable, true);
+    assert.deepEqual(until.value.rule, { unit: "day", every: 1, until: "2090-05-05" });
+  });
 });
 
 test("recurrence editor orders weekday buttons and nth-weekday options by the active locale's first day of week", () => {
@@ -233,13 +259,14 @@ test("recurrence editor previews next occurrences using fields.zone rather than 
   assert.deepEqual(nextDates(tokyoPreview.next), ["2026-12-19", "2026-12-20", "2026-12-21"]);
 });
 
-test("P1-21 recurrence editor evaluates usable() against preview target so moving start past old until stays usable", () => {
+test("P1-21 recurrence editor evaluates usable() against preview target so moving start past old until stays usable", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2027-07-01T00:00:00Z") });
   const nextDates = (html: string) => [...html.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})">/gu)].map(match => match[1]);
   // Moving an occurrence from 2027-07-04 to 2027-07-10 when old until was 2027-07-08: Jelly's preview shifts until by +6 days to 2027-07-14.
   const shifted = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () =>
     mountEditorMarkup(
       { rule: { unit: "day", every: 1, until: "2027-07-08" }, start: "2027-07-10", time: "09:00", time_zone: "UTC" },
-      rule => ({ start: "2027-07-10", rule: rule.until ? { ...rule, until: addLocalDays(rule.until, 6) } : rule }),
+      [], rule => ({ start: "2027-07-10", rule: rule.until ? { ...rule, until: addLocalDays(rule.until, 6) } : rule }),
     ));
   assert.equal(shifted.usable, true, "previewed target has until >= start so confirm stays enabled");
   assert.deepEqual(nextDates(shifted.next), ["2027-07-10", "2027-07-11", "2027-07-12"]);
@@ -248,7 +275,7 @@ test("P1-21 recurrence editor evaluates usable() against preview target so movin
   const stillBefore = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () =>
     mountEditorMarkup(
       { rule: { unit: "day", every: 1, until: "2027-07-01" }, start: "2027-07-10", time: "09:00", time_zone: "UTC" },
-      rule => ({ start: "2027-07-10", rule: rule.until ? { ...rule, until: addLocalDays(rule.until, 6) } : rule }),
+      [], rule => ({ start: "2027-07-10", rule: rule.until ? { ...rule, until: addLocalDays(rule.until, 6) } : rule }),
     ));
   assert.equal(stillBefore.usable, false);
 
@@ -257,7 +284,7 @@ test("P1-21 recurrence editor evaluates usable() against preview target so movin
   const malformed = withPagePacks("en-US", [shippedPagePack("workbench", "en")], () =>
     mountEditorMarkup(
       { rule: { unit: "day", every: 0, until: "2027-02-30" }, start: "2027-07-10", time: "09:00", time_zone: "UTC" },
-      rule => { previewCalled = true; return { start: "2027-07-10", rule }; },
+      [], rule => { previewCalled = true; return { start: "2027-07-10", rule }; },
     ));
   assert.equal(malformed.usable, false);
   assert.equal(previewCalled, false);

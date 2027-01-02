@@ -257,7 +257,9 @@ test("P1-16 sync dialogs honor hasRemote=false and local_deletion!=true, hiding 
     "workbench.settings-sync-comparison.changed-fields": "{count} changed",
     "workbench.settings-sync-comparison.complete-versions": "Complete versions",
     "workbench.settings-sync-comparison.export-complete-version": "Export complete version",
-    "workbench.settings-sync.keep-local-version": "Keep local version",
+    "workbench.settings-sync-comparison.local-only": "Only a local version",
+    "workbench.settings-sync.restore-local": "Restore local version",
+    "workbench.settings-sync.restore-cloud": "Restore cloud version",
     "workbench.settings-sync.use-cloud-version": "Use cloud version",
     "workbench.settings-sync.compare-conflicting-versions": "Compare versions",
     "workbench.settings-sync.restore-retained-version": "Restore version",
@@ -273,7 +275,7 @@ test("P1-16 sync dialogs honor hasRemote=false and local_deletion!=true, hiding 
     molisWorkRequest: Object.assign(async () => ({}), { show() {} }),
   }) as {
     dialogs: (r: unknown, e: unknown, space: () => string) => unknown;
-    compareVersions: (page: unknown, views: unknown) => (col: unknown, item: unknown, recovery?: boolean) => Promise<void>;
+    compareVersions: (page: unknown, views: unknown) => (col: unknown, item: unknown, source: MiniNode, recovery?: boolean) => Promise<void>;
   };
 
   const openComparison = async (payload: Record<string, unknown>, recovery = false) => {
@@ -281,30 +283,32 @@ test("P1-16 sync dialogs honor hasRemote=false and local_deletion!=true, hiding 
     const views = dialogs(root, error, () => "space-1");
     const open = compareVersions({
       root, error, space: () => "space-1",
-      request: async () => payload,
+      read: async () => ({ key: "k1", ...(recovery ? { id: "r1", choice: "local" } : { state: "conflict", reason: "edit" }), ...payload }),
       act: async (fn: () => Promise<unknown>) => { await fn(); },
     }, views);
-    await open({ selection: { plugin_uuid: "p", collection_id: "c" }, title: "Notes" }, { key: "k1", id: "r1" }, recovery);
+    await open({ selection: { plugin_uuid: "p", collection_id: "c" }, title: "Notes" }, { key: "k1", id: "r1" }, root, recovery);
     return body.querySelector("dialog")!;
   };
 
-  // 1) hasRemote: false -> cloud side shows "Not present", no cloud export, no "Use cloud version" button.
+  // The recovery has only a local copy. No cloud restore, export, or deletion.
   const noRemote = await openComparison({ local: { title: "Local note" }, remote: null, hasRemote: false, revision: 3 }, true);
-  assert.ok(noRemote.textContent.includes("Not present"), "cloud side displays Not present");
+  assert.ok(noRemote.textContent.includes("Only a local version"));
+  assert.ok(!noRemote.textContent.includes("Cloud version"));
+  assert.ok(!noRemote.textContent.includes("Restore cloud version"));
   assert.equal(noRemote.textContent.includes("Deleted"), false, "cloud side must not display Deleted");
   assert.equal(noRemote.textContent.includes("Use cloud version"), false, "Use cloud version button hidden when hasRemote=false");
-  assert.equal(noRemote.textContent.includes("Keep local version"), true);
+  assert.equal(noRemote.textContent.includes("Restore local version"), true);
   const exportsNoRemote = noRemote.querySelectorAll("button").filter(b => b.textContent === "Export complete version");
   assert.equal(exportsNoRemote.length, 1, "only local export button shown when hasRemote=false");
 
   // 2) Conflict with local: null and no local_deletion -> local side displays "Not present" (not "Deleted"), cloud side shown.
-  const neverHadLocal = await openComparison({ local: null, remote: { title: "Cloud note" }, hasRemote: true, revision: 4 }, false);
+  const neverHadLocal = await openComparison({ local: null, remote: { title: "Cloud note" }, revision: 4 }, false);
   assert.ok(neverHadLocal.textContent.includes("Not present"));
   assert.equal(neverHadLocal.textContent.includes("Deleted"), false);
   assert.equal(neverHadLocal.textContent.includes("Use cloud version"), true);
 
   // 3) Conflict with local: null and local_deletion: true -> local side displays "Deleted".
-  const deletedLocally = await openComparison({ local: null, local_deletion: true, remote: { title: "Cloud note" }, hasRemote: true, revision: 5 }, false);
+  const deletedLocally = await openComparison({ local: null, local_deletion: true, remote: { title: "Cloud note" }, revision: 5 }, false);
   assert.ok(deletedLocally.textContent.includes("Deleted"));
   assert.equal(deletedLocally.textContent.includes("Use cloud version"), true);
 });

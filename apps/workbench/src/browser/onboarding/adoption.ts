@@ -16,7 +16,7 @@ import { openingWith } from "../../setup-parts.js";
 import type { AskHost, Pack } from "./ask.js";
 import { say, type Render } from "./parts.js";
 import { chosenParts, documentsKeeper, folderTaker, keptDrafts, type Adopting, type PlanHost } from "./plan.js";
-import { api, keepFailure, type Journey, type Requests, type Space } from "./state.js";
+import { api, keepFailure, sameJourney, type Journey, type Requests, type Saves, type Space } from "./state.js";
 import { packAnswer, packWords } from "./talk.js";
 import type { UploadStore } from "./uploads.js";
 
@@ -29,6 +29,7 @@ export interface AdoptionContext extends Pick<AskHost, "selection" | "page" | "p
   readonly choices: PlanHost["choices"];
   readonly render: Render;
   readonly requests: Requests;
+  readonly saves: Saves;
   readonly store: UploadStore;
   readonly packs: () => readonly Pack[];
   readonly space: () => Space | null;
@@ -112,9 +113,11 @@ function createLandingActions(
     if (stands) keepOpening(target.project_id, stands);
   };
   const putFirstTask = () => {
-    const task = page.tidy || journeyOf().adoption?.blank ? "" : readState().firstTask().trim();
+    const { firstTask, scene } = readState();
+    const task = page.tidy || journeyOf().adoption?.blank ? "" : firstTask().trim();
     if (handedOver()) forgetFirstTask();
     else if (task) keepFirstTask(landing(), task);
+    else if (!page.tidy && journeyOf().pick && scene?.ask && !scene.first_task && readFirstTask(landing())) forgetFirstTask();
   };
   const goIn = () => {
     const journey = journeyOf(), home = inProject(landing()) + "/";
@@ -179,12 +182,16 @@ export function createAdoption(ctx: AdoptionContext) {
     if (!picked && at?.source.kind !== "draft") throw new Error(say("workbench.arrange.plan.gone"));
     const source = picked?.source ?? at!.source;
     const part_ids = picked?.part_ids ?? (source.kind === "draft" ? (await api<{ draft: { blueprint: { parts: { part_id: string }[] } } }>((selection.existing() ? scenes() : "/api/blueprints/") + "draft?id=" + encodeURIComponent(source.draft_id))).draft.blueprint.parts.map(part => part.part_id) : []);
-    preview = await api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
+    return api<BlueprintAdoptionPreviewResult>(scenes() + "preview", { source, target: targetOf(), part_ids });
+  }
+  function usePreview(next: BlueprintAdoptionPreviewResult) {
+    preview = next;
     applyRequest = crypto.randomUUID();
   }
   async function showPlan() {
-    page.error = "";
-    try { await readPreview(); } catch (error) { preview = null; page.error = keepFailure(error); }
+    // A preview belongs to one destination. Never offer the previous one while the new one is loading or unavailable.
+    page.error = ""; preview = null; render();
+    try { usePreview(await readPreview()); } catch (error) { page.error = keepFailure(error); }
   }
   async function openPlan() {
     if (planAt() !== planned) {
@@ -194,7 +201,7 @@ export function createAdoption(ctx: AdoptionContext) {
       choices.firstTask = pick?.first_task ?? null;
       if (pick) choices.personal = pick.personal ?? null;
     }
-    page.at = "plan"; planned = planAt(); preview = null; render();
+    page.at = "plan"; planned = planAt();
     await showPlan();
   }
   /** From outside every project the first answer only makes the project; the scene is then carried out inside it, by the same request. */
@@ -237,15 +244,31 @@ export function createAdoption(ctx: AdoptionContext) {
   async function adopt() {
     page.error = "";
     if (!adopted) {
-      const target = targetOf();
-      if (adopting.state === "idle" && target.kind === "new_project" && preview!.target.kind === "new_project" && preview!.target.display_name !== target.display_name) await readPreview();
+      // Only a first confirmation can still be edited. A retry continues the request already in progress.
+      if (adopting.state === "idle") {
+        const { id, project_id, pick, phase } = journeyOf(), edits = page.planEdits;
+        if (pick && phase === "selecting") await ctx.saves.save();
+        if (!sameJourney(selection.journey, { id, project_id })) return;
+        const target = targetOf(), before = preview?.target;
+        const renamed = target.kind === "new_project" && before?.kind === "new_project" && before.display_name !== target.display_name;
+        if (page.planEdits === edits && renamed) {
+          const next = await readPreview();
+          if (!sameJourney(selection.journey, { id, project_id })) return;
+          if (page.planEdits === edits) usePreview(next);
+        }
+        if (page.planEdits !== edits) {
+          page.error = say("workbench.arrange.plan.changed");
+          if (pick && phase === "selecting") await ctx.saves.flush();
+          return;
+        }
+      }
       setting("scene", new Map()); keepUnderwayAdoption(journeyOf().id, preview, applyRequest, choices); render();
       try { adopted = await applyScene(); }
       catch (error) {
         leaving = false;
         if (made || !await canReplace(preview!, error)) { setting(made ? "stopped" : "unconfirmed"); throw error; }
         setting("idle", new Map()); dropUnderwayAdoption(journeyOf().id);
-        await readPreview().catch(() => { /* The first refusal is the one that is said. */ });
+        await readPreview().then(usePreview).catch(() => { /* The first refusal is the one that is said. */ });
         throw error;
       }
       putFirstTask(); putOpening();

@@ -476,6 +476,101 @@ test("a side choice previews on the left, shares each pending write and retries 
 });
 
 // ---- kernel ------------------------------------------------------------------------------------------------------
+test("the selection bar and More show the target action’s cost before use and preserve other providers and refusals", () => {
+  const { viewOf } = browserModule("contextual/view");
+  const render = (cost: "none" | "metered" | "unknown", language: "en" | "zh" | "ja", mine: string, available = true) => {
+    const actions = directory().map(item => item.capability_id === "pages.ai" ? view(pages, item.capability_id, { execution: { cost } }, available) : item);
+    const candidates = fragmentCandidates(actions, focus());
+    const plan = planContextualLayout({ focus: focus(), candidates });
+    const bar = viewOf({ plan, receipt: {} }, "judged", mine, pageText(language));
+    const key = keyOf(candidates, "explain");
+    const shown = bar.actions.find((item: { key: string }) => item.key === key);
+    const listed = bar.more.at(-1).items.find((item: { key: string }) => item.key === key);
+    return { shown, listed };
+  };
+  for (const language of ["zh", "en", "ja"] as const) {
+    const cost = pageText(language)("common.presentation.cost");
+    const { shown, listed } = render("metered", language, pages.provider_id);
+    assert.equal(shown.badge, cost);
+    assert.equal(listed.note, cost);
+    const other = render("metered", language, goals.provider_id);
+    assert.ok(other.shown.badge.includes(pages.title) && other.shown.badge.includes(cost));
+    assert.equal(other.listed.note, other.shown.badge);
+    for (const free of ["none", "unknown"] as const) assert.equal(render(free, language, pages.provider_id).shown.badge, "");
+    const refused = render("metered", language, goals.provider_id, false);
+    assert.equal(refused.shown, undefined);
+    assert.equal(refused.listed.disabled, true);
+    assert.equal(refused.listed.note, `${pages.title} 已停用`);
+  }
+});
+
+test("the Assistant can show the same charge before a starter runs, including for an open document without a selection", async () => {
+  const source = offers(pages, "pages.fragment.offers", [choice("summarize", "organize", "pages.ai", { granularities: ["object", "range"] })]);
+  for (const language of ["zh", "en", "ja"] as const) {
+    const text = pageText(language), document = new EventTarget(), replies: Array<{ key: string; kind?: string }[]> = [];
+    const planFor = (here: SurfaceFocus) => {
+      const candidates = fragmentCandidates([source, view(pages, "pages.ai", { execution: { cost: "metered" } })], here);
+      return planContextualLayout({ focus: here, candidates });
+    };
+    const { listenToStarters } = browserModule("contextual/choices", { t: { text }, document, CustomEvent });
+    document.addEventListener("molis:assistant-starters", event => replies.push((event as CustomEvent).detail.items));
+    const active = focus({ plugin_id: pages.provider_id });
+    let selected = true;
+    const calls: string[] = [];
+    listenToStarters(null, { candidates: async ({ focus }: { focus: SurfaceFocus }) => ({ plan: planFor(focus) }) },
+      { current: () => selected ? { focus: active } : null }, { plan: planFor(active) },
+      { chooseObject: (_: SurfaceFocus, candidate: ContextualCandidate) => calls.push(candidate.offer_id) }, assert.fail);
+    const context = { plugin_id: goals.provider_id, object: active.object };
+    const request = () => document.dispatchEvent(new CustomEvent("molis:assistant-starters-request", { detail: { context, request_id: "request" } }));
+    request();
+    assert.equal(replies[0]?.[0]?.kind, text("common.presentation.cost"));
+    selected = false;
+    const received = new Promise<CustomEvent>(resolve => document.addEventListener("molis:assistant-starters", e => resolve(e as CustomEvent), { once: true }));
+    request();
+    const { detail } = await received;
+    assert.ok(replies[1]?.[0]?.kind?.includes(text("common.presentation.cost")));
+    assert.ok(replies[1]?.[0]?.kind?.includes(pages.title));
+    assert.deepEqual(calls, []);
+    document.dispatchEvent(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: detail.object_key, key: replies[1]![0]!.key } }));
+    assert.deepEqual(calls, ["summarize"]);
+  }
+});
+
+test("the Assistant shows charges under a long command and will not act on a changed page or a newly metered offer", () => {
+  for (const language of ["zh", "en", "ja"] as const) {
+    const readText = pageText(language), document = Object.assign(new EventTarget(), { documentElement: { dataset: {} } });
+    const scope = new AbortController();
+    const { createStarters, createCatalog } = browserModule("assistant/catalog", { document, window: { setTimeout }, clearTimeout, crypto, CustomEvent, queueMicrotask });
+    const input = { value: "", focus() {} }, tray = { removed: new Set() };
+    const title = "A".repeat(200), calls: string[] = [], notices: string[] = [];
+    let id = "first", metered = false;
+    const materials = { pageCtx: () => ({ plugin_id: pages.provider_id, object: { id, kind: "doc" } }) };
+    const answer = (request_id: string) => document.dispatchEvent(new CustomEvent("molis:assistant-starters", { detail: {
+      request_id, object_key: id, items: [{ key: "sum", label: title, metered, kind: metered ? readText("common.presentation.cost") : undefined }],
+    } }));
+    let request = "";
+    document.addEventListener("molis:assistant-starters-request", event => { request = (event as CustomEvent).detail.request_id; answer(request); });
+    document.addEventListener("molis:assistant-starter-choose", event => calls.push((event as CustomEvent).detail.object_key));
+    const starters = createStarters({ signal: scope.signal, heading: { paintEmpty() {} }, input, tray, materials, readText, unavailable: () => notices.push(id) });
+    const catalog = createCatalog({ choices: { selectedPartition: () => "p" }, compose: new EventTarget(), session: {}, input, tray, materials, starters, readText });
+    const first = catalog.commands()[0];
+    id = "second";
+    first.run();
+    const free = catalog.commands()[0];
+    metered = true;
+    answer(request);
+    free.run();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(notices, ["second", "second"]);
+    const charged = catalog.commands()[0];
+    assert.equal(charged.label, title);
+    assert.ok(charged.hint.includes(readText("common.presentation.cost")));
+    charged.run();
+    assert.deepEqual(calls, ["second"]);
+    scope.abort();
+  }
+});
+
 test("candidates come only from the directory and fit granularity, role and availability", () => {
   const range = fragmentCandidates(directory(), focus());
   assert.deepEqual(range.map(item => item.offer_id).sort(), ["concise", "counter", "explain", "relate"]);
@@ -1000,28 +1095,30 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   const word = { request_id: "r1", fragment: { object: { kind: "feed_item", id: "f1", title: "周报" }, granularity: "word" as const, targets: [{ kind: "text_range" as const, text: " 转化率 " }] } };
   assert.deepEqual(prepareSearchFragmentOffers(word).map(offer => offer.input), [{ query: "转化率" }]);
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
-  const words = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\r\n\r\n  竞品普遍提供十四天试用。";
+  const first = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。需要对照首周访谈记录再核对。";
+  const second = "竞品普遍提供十四天试用。";
+  const words = `${first}\r\n\r\n  ${second}`;
   const { webWords } = browserModule("contextual/carry-web", { crypto });
   const page = webWords({ title: "留存分析", url: "https://example.com/retention" }, words);
   const [spark] = prepareLingguangFragmentOffers(fragmentOffersInput(page, "r2"));
   const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
-  assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
+  assert.equal(input.title, first);
   assert.equal(input.body, words, "body stays verbatim without appending 出自：...");
   assert.deepEqual(input.source, { kind: "web_page", id: "https://example.com/retention", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
-  assert.match(spark!.summary!, /Save to Lingguang:/);
+  assert.equal(spark!.summary, first, "without a UI locale the offer still identifies the idea");
 });
 
-for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => withPageText(locale, ["lingguang", "todo"], async () => {
+for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep selected words and localize offers in " + locale, async t => {
   const page = selectionPage(t, { kind: "pages_document", id: "d1", title: "Spec" });
   const words = "Follow up on launch checklist  \r\n\n  Attach the price list";
   page.select(words);
   await page.tick(120);
   const fragment = fragmentOffersInput(page.requests[0]!.body.focus, "loc-1");
-  const [spark] = prepareLingguangFragmentOffers(fragment);
+  const [spark] = withPageText(locale, ["lingguang"], () => prepareLingguangFragmentOffers(fragment));
   const todoOfferHandler = createTodoActionHandlers({} as never).find(h => h.capability_id === todoActions.fragmentOffers.capability_id)!;
-  const todoResult = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
+  const todoResult = await withPageText(locale, ["todo"], () => todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, fragment)) as { offers: Array<{ title: string; summary?: string; input: { notes: string; sources: { excerpt: string; reason: string }[] } }> };
   const [todo] = todoResult.offers;
   assert.ok(spark && todo);
   assert.deepEqual((spark.input as { source: unknown }).source, { kind: "pages_document", id: "d1", title: "Spec" });
@@ -1035,18 +1132,23 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo keep 
     assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
     assert.doesNotMatch(todo.input.sources[0]!.reason, /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
   }
-  assert.ok(spark.summary!.includes("Follow up"));
+  const text = pageText(locale, "lingguang");
+  const selected = "Follow up on launch checklist";
+  assert.equal((spark.input as { title: string }).title, selected);
+  assert.equal(spark.title, text("lingguang.intake.capture.verb"));
+  assert.equal(spark.summary, text("lingguang.offer.capture-summary", { title: selected }));
+  assert.ok(spark.summary!.includes(selected));
   assert.ok(todo.summary!.includes("Spec"));
   const title = "Confirm Friday's quote";
   const object = { kind: "inbox_entry", id: "inbox-quote", title };
-  const whole = await todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
+  const whole = await withPageText(locale, ["todo"], () => todoOfferHandler.handle({ actor_id: "user", project_id: "p1", audience: "user", permissions: [] } as never, {
     ...fragment, fragment: { ...fragment.fragment, object, targets: [{ kind: "text_range", text: title }] },
-  }) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
+  })) as { offers: Array<{ summary?: string; input: { sources: Array<{ title: string; subject: { id: string } }> } }> };
   const [offer] = whole.offers;
   assert.equal(offer!.summary, title, "the same title is shown just once");
   assert.equal(offer!.input.sources[0]!.title, title);
   assert.equal(offer!.input.sources[0]!.subject.id, object.id);
-}));
+});
 
 test("a surface that opens one kind is named from the plugins' search sources; an ambiguous surface is not, and its items are named by whose owner reads them", async () => {
   const source = (p: ActionView["provider"], id: string, kinds: { kind: string; surface: string }[]) =>
@@ -1400,6 +1502,10 @@ test("RAC-1669 灵光 titles a selection by its whole first line (decision 91)",
   const whole = offered(`${wide(300)}\n第二行`);
   assert.equal(whole.title, wide(300), "the whole first line is the title, not cut to 40");
   assert.equal(whole.body, `${wide(300)}\n第二行`, "the body keeps the whole selection");
+  for (const newline of ["\r\n", "\r"]) {
+    const text = "First line" + newline + "  第二行";
+    assert.deepEqual(offered(text), { title: "First line", body: text, source: { kind: "pages_document", id: "d1" }, request_id: "wide" });
+  }
 });
 
 test("RAC-1684 / B2 L1 灵光 keeps the whole body of a selection, however long (decision 70)", () => {

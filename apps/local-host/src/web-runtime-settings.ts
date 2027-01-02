@@ -99,13 +99,15 @@ export async function handleLocalRuntimeSettingsHttp(
         sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing service plan or decision", { text_key: "workbench.web.error.confirm-plan" }));
         return;
       }
-      const confirmation = await webService.confirmFromWeb({ plan_id: planId, decision }, serviceProcessId(), control.assertCurrent);
-      if (confirmation.afterResponse) {
+      let current = control.assertCurrent;
+      const { result, afterResponse } = await webService.confirmFromWeb({ plan_id: planId, decision }, serviceProcessId(), () => current());
+      if (afterResponse) {
         response.once("finish", () => {
-          void confirmation.afterResponse!().catch((error) => hostLog.error("web", "restart_failed", error));
+          current = control.assertAfterResponse;
+          void afterResponse().catch((error) => hostLog.error("web", "restart_failed", error));
         });
       }
-      sendJson(response, confirmation.result.status === "restarting" ? 202 : 200, confirmation.result);
+      sendJson(response, result.status === "restarting" ? 202 : 200, result);
     });
   }
   const runtimePlanMatch = url.pathname.match(/^\/api\/settings\/runtimes\/([^/]+)\/plan$/);

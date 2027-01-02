@@ -43,6 +43,7 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
     > .ppt-description { min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
     @media (pointer: coarse) { > .mw-input { min-height: 44px; } }
   }
+  [data-ppt=workbench] textarea.mw-input { resize: none; line-height: 1.5; }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
   .ppt-style > summary { width: fit-content; cursor: pointer; }
@@ -158,7 +159,7 @@ export const PPT_STYLES = `${RECORD_LIST_STYLES}
   dialog.mw-dialog.creative-confirm { width: min(360px, calc(100vw - 32px)); }
   .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }
   .creative-confirm-form p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
-  .creative-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .creative-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
   .ppt-outline-dialog .ppt-outline-text { min-height: 200px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; line-height: 1.6; }
   .ppt-outline-modes { margin: 12px 0 8px; }

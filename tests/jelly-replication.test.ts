@@ -8,8 +8,7 @@ import { join } from "node:path";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
-import type { JellyItem, JellySeries } from "@molis-ai/molis-work-plugin-jelly";
-import { JELLY_PLUGIN_ID } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, type JellyItem, type JellySeries } from "@molis-ai/molis-work-plugin-jelly";
 
 const at = "2026-10-01T08:00:00.000Z";
 const item = (id: string, title: string): JellyItem => ({ id, title, kind: "event", category_id: "uncategorized", notes: "", start_date: "2026-10-20", end_date: "2026-10-20",
@@ -68,6 +67,12 @@ test("Jelly syncs one row per key, two entries travelling on their own, and need
   a!.write(store => store.delete("item", "i1", 1));
   f.drain().forEach(event => f.replicas[1]!.receive(event));
   assert.deepEqual(overviewEvents(f.homes[1]!), [], "an entry deleted on the other device takes its overview row with it");
+
+  const token = b!.write(store => store.keepCreation("item.create", store.insert("item", item("shared", "周例会"))));
+  assert.throws(() => b!.write(store => store.discardCreated("series.stop", "shared", token)), { text_key: "jelly.error.undo-token-invalid" });
+  assert.equal(b!.read(store => store.get("item", "shared"))?.title, "周例会");
+  b!.write(store => store.discardCreated("item.create", "shared", token));
+  assert.equal(b!.read(store => store.get("item", "shared")), null);
 });
 
 test("concurrent edits of one entry keep both sides until resolved, and a malformed or foreign row changes nothing", t => {
@@ -140,6 +145,28 @@ test("PR-42 / P0-32: Jelly project partition attributes pending rows, blocks rec
     key: JSON.stringify(["jelly", "item", "p1"]), operationId: "op-denied", base: 0, revision: 1,
     value: { format: 1, spaceId: space.spaceId, kind: "item", record: item("p1", "越权日程") },
   }), /PROJECT_FORBIDDEN/);
+});
+
+test("JPRV-06 a 200-code-point calendar ID syncs and leaves the next row readable", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const id = "会".repeat(199) + "𠮷", repeated = "𠮷".repeat(200);
+  const { completed_at: _, ...series } = item(repeated, "系列");
+  a!.write(store => {
+    store.insert("item", item(id, "单次"));
+    store.insert("series", { ...series, rule: { unit: "day", every: 1, count: 2 }, completions: {}, exceptions: {} });
+    store.insert("item", item("next", "随后记录"));
+  });
+  const sync = () => f.drain().forEach(event => f.replicas[1]!.receive(event));
+  sync();
+  const read = () => b!.read(store => [store.get("item", id)?.title, store.get("series", repeated)?.title, store.get("item", "next")?.title]);
+  assert.deepEqual(read(), ["单次", "系列", "随后记录"]);
+  for (const kind of ["item", "series"]) {
+    assert.throws(() => f.replicas[1]!.authorizeKey!(JSON.stringify(["jelly", kind, id + "会"])), { code: "jelly.sync_invalid" });
+  }
+  assert.throws(() => f.replicas[1]!.authorizeKey!(JSON.stringify(["jelly", "category", id])), { code: "jelly.sync_invalid" });
+  a!.write(store => { store.delete("item", id, 1); store.delete("series", repeated, 1); });
+  sync();
+  assert.deepEqual(read(), [undefined, undefined, "随后记录"]);
 });
 
 test("P1-14: out-of-order item->series repeat conversion parks as waiting dependency and converges on retryWaiting()", t => {

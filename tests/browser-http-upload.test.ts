@@ -6,7 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { handleBrowserHttp, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
-import { WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import { WebSessions, WEB_PAGE_SESSION_HEADER, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { createWebStorageResources } from "../apps/local-host/dist/web-composition.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
@@ -47,6 +47,59 @@ async function uploads(t: test.TestContext) {
   });
   return { upload, chosen };
 }
+
+test("an upload needs the original page session and account through the last file handoff", { timeout: 15_000 }, async t => {
+  const f = await browserTransport(t);
+  await f.page.ensure();
+  await f.chooser();
+  const chooser = f.page.snapshot().file_chooser;
+  assert.ok(chooser);
+  let phase: "reading" | "dispatch" | "valid" = "reading", now = 0, accountCurrent = true;
+  const sessions = new WebSessions("browser-upload-test", () => now, 60_000);
+  t.after(() => sessions.close());
+  const choose = f.page.chooseFiles.bind(f.page);
+  t.mock.method(f.page, "chooseFiles", (...args: Parameters<typeof choose>) => {
+    if (phase === "dispatch") accountCurrent = false;
+    return choose(...args);
+  });
+  const server = http.createServer((request, response) => {
+    sessions.bind(request, "browser-upload-test", response);
+    if (request.url === "/") { response.end(sessions.pageToken(request)); return; }
+    request.once("end", () => { if (phase === "reading") now += 60_001; });
+    void withWebSessionRequest(request, () => handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), {
+      browsers: () => f.host, projectExists: async () => true,
+      assertAccountCurrent: () => {
+        if (!accountCurrent) throw new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.forbidden" });
+      },
+    }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const upload = async () => {
+    const page = await fetch(origin);
+    const cookie = page.headers.getSetCookie().map(value => value.split(";")[0]).join("; ");
+    const proof = await page.text();
+    assert.ok(cookie && proof);
+    return fetch(`${origin}/projects/project/api/browser/upload`, {
+      method: "POST", headers: { "content-type": "application/json", cookie, [WEB_PAGE_SESSION_HEADER]: proof },
+      body: JSON.stringify({ chooser_id: chooser.id, files: contract }),
+    });
+  };
+  for (const stage of ["reading", "dispatch"] as const) {
+    phase = stage;
+    const rejected = await upload();
+    assert.equal(rejected.status, 403);
+    assert.equal((await rejected.json() as { code: string }).code, "actions.forbidden");
+    assert.equal(f.frames.some(frame => frame.method === "DOM.setFileInputFiles"), false);
+    assert.deepEqual(f.page.snapshot().file_chooser, chooser);
+    assert.deepEqual(existsSync(f.host.uploadsRoot) ? readdirSync(f.host.uploadsRoot) : [], []);
+  }
+  phase = "valid";
+  accountCurrent = true;
+  assert.equal((await upload()).status, 200);
+  assert.equal(f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").length, 1);
+});
 
 test("decision 91: files with the same full name reach the page in order with their own contents", async t => {
   const { upload, chosen } = await uploads(t);
@@ -155,10 +208,12 @@ test("P2-02: /api/browser/sites and /api/browser/ai preserve 413/400/500 statuse
 });
 
 /** The real browser host and page on a protocol peer, and the uploads and downloads of its temporary Home. */
-async function privateCopies(t: test.TestContext) {
+async function privateCopies(t: test.TestContext, onBodyEnd?: () => void) {
   const f = await browserTransport(t), uploads = f.host.uploadsRoot, downloads = path.join(path.dirname(uploads), "downloads");
-  const { server, authHeaders } = authServer(t, (request, response, url) =>
-    handleBrowserHttp(request, response, url, { browsers: () => f.host, projectExists: async () => true }));
+  const { server, authHeaders } = authServer(t, (request, response, url) => {
+    if (onBodyEnd) request.once("end", onBodyEnd);
+    return handleBrowserHttp(request, response, url, { browsers: () => f.host, projectExists: async () => true });
+  });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const until = async (done: () => boolean, what: string) => {
     for (const deadline = Date.now() + 5_000; !done();) {
@@ -180,14 +235,34 @@ async function privateCopies(t: test.TestContext) {
 }
 const contract = [{ name: "合同.txt", data: Buffer.from("私人文件").toString("base64") }];
 
+test("the original file choice expires if its page changes as the upload arrives", async t => {
+  let changePage = () => {};
+  const f = await privateCopies(t, () => changePage());
+  const owner = await f.page.ensure();
+  const chooser = await f.ask();
+  changePage = () => f.page.targetInfo({ targetId: owner.targetId, title: "New page", url: "https://new.example/" });
+  assert.equal(await f.upload(chooser, contract), 409);
+  assert.equal(f.page.snapshot().file_chooser, null);
+  assert.equal(f.frames.some(frame => frame.method === "DOM.setFileInputFiles"), false);
+  assert.deepEqual(readdirSync(f.uploads), []);
+  assert.equal(await f.upload(await f.ask(), contract), 200, "a new request from the visible page still works");
+});
+
 test("F4: a copy the page does not take is removed at once, for a changed chooser and for an upload over the limit", { timeout: 60_000 }, async t => {
   const f = await privateCopies(t), chooser = await f.ask();
-  assert.equal(await f.upload("another-chooser", [...contract, ...contract]), 409);
-  assert.deepEqual(readdirSync(f.uploads), []);
+  const names = ["合同.txt", "合同.txt", "a?.txt", "a_.txt"];
+  const files = names.map((name, index) => ({ name, data: index ? Buffer.from("version " + index).toString("base64") : contract[0]!.data }));
+  assert.equal(await f.upload("another-chooser", files), 409);
+  assert.deepEqual(readdirSync(f.uploads), [], "all staged copies of a rejected selection are removed");
   assert.equal(await f.upload(chooser, [...contract, { name: "large.bin", data: Buffer.alloc(64 * 1024 * 1024).toString("base64") }]), 409);
   assert.deepEqual(readdirSync(f.uploads), [], "the files written before the limit was reached are removed too");
-  assert.equal(await f.upload(chooser, contract), 200, "the chooser is still open for a smaller choice");
+  assert.equal(await f.upload(chooser, files), 200, "the chooser is still open for a smaller choice");
   assert.equal(readFileSync(f.given(), "utf8"), "私人文件");
+  const targets = f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").at(-1)!.params.files as string[];
+  assert.deepEqual(targets.map(file => path.basename(file)), ["合同.txt", "合同.txt", "a_.txt", "a_.txt"]);
+  assert.deepEqual(targets.map(file => readFileSync(file, "base64")), files.map(file => file.data));
+  await f.host.closePage("project");
+  assert.deepEqual(readdirSync(f.uploads), [], "closing the page removes each copy");
 });
 
 test("F4: a copy the page took lasts as long as that page, and goes with it, with the browser, and with the Host", { timeout: 60_000 }, async t => {

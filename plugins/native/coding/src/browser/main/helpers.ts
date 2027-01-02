@@ -10,7 +10,6 @@ import { canExport, canFork } from "./forks.js";
 import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { spokenSince } from "../../shown-round.js";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ReceiptActions } from "../input-receipts.js";
 
@@ -514,6 +513,9 @@ export async function openMaterials(page: Page) {
   document.dispatchEvent(new CustomEvent("molis-work:knowledge-pick", { detail: { request_id: "coding:" + id + ":" + ticket, selected: structuredClone(s.materialSelections.get(id) || []) } }));
 }
 
+/** A stored choice can still name a folder the project no longer lists. */
+export const listedWorkspace = ({ s }: Page) => s.workspaceId && s.state.workspaces?.some(item => item.workspace_id === s.workspaceId) ? s.workspaceId : "";
+
 /**
  * The composer as the page stands: held while the session is unread or a round is being started by another button (its own send
  * lets the person go on writing), running while a round is under way, and drawn again only when what its bar shows changed, so an
@@ -531,7 +533,7 @@ export function drawComposer(page: Page) {
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : subtask ? readText("coding.records.subtask-unread") : busy && !composerBusy ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
-  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, s.brought.get(s.current), canFork(page), canExport(page), counts(page), unread(page), s.workspaceId, s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
+  const drawn = JSON.stringify([s.current, s.sessionOnShow, s.record, title, active, s.lastRun?.phase, busy, wayNow(page), s.writes, refs.composerModels.summary(), s.lastRun?.frozen.instructions?.trusted, s.lastRun?.frozen.instructions?.files.length, s.brought.get(s.current), canFork(page), canExport(page), counts(page), unread(page), s.workspaceId, listedWorkspace(page), s.state.models.length, s.state.workspaces?.length ?? 0, s.recovery, s.checkpointBusy]);
   if (drawn !== s.composerDrawn) {
     s.composerDrawn = drawn;
     page.input.placeholder = promptOf(page);
@@ -586,11 +588,10 @@ export type ClickRule = readonly [selector: string, run: ClickRun];
 /** What a session was given of the person's memories and noted: the platform's block beside it (「本次会话记忆」). */
 export const memoryOf = (host: Page["host"], id: string) => ({ view: "round", session: { kind: "coding", id, project_id: host.projectId(), plugin_id: CODING_PLUGIN_ID } });
 /** The place right under the latest answer, once it is over: there the platform says what it kept from this conversation since the person last spoke. */
-export function keptPlace({ host, s, turns }: Page, block: HTMLElement, over: boolean, all: readonly RunView[]): HTMLElement[] {
-  const since = over && s.current ? spokenSince(all) : undefined;
+export function keptPlace({ host, s, turns }: Page, block?: HTMLElement, since?: string): HTMLElement[] {
   let place = turns.querySelector<HTMLElement>("[data-coding-kept]");
   if (place && (!since || place.parentElement !== block)) { host.showKept(place, null); place.remove(); place = null; }
-  if (!since) return [];
+  if (!block || !since) return [];
   if (!place) { place = el("div", "", "coding-kept"); place.dataset.codingKept = ""; block.append(place); }
   host.showKept(place, { session_id: s.current, scene: "coding", since });
   return [place];

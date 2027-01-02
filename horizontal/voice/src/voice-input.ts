@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
-import type { VoiceAvailability, VoiceProblem, VoiceRoute, VoiceServerMessage } from "@molis-ai/molis-work-contracts/services/voice";
+import { sameVoiceChoice, type VoiceAvailability, type VoiceProblem, type VoiceRoute, type VoiceSelection, type VoiceServerMessage, type VoiceServiceChoice, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { NativeHelperConnection, type NativeHelperClosed } from "@molis-ai/molis-work-host-base";
 
 /** What voice input refuses or fails with. The words are the platform's (`workbench.voice.error.*`). */
@@ -11,6 +11,7 @@ export const voiceErrors = defineErrorCodes("voice", {
   missing: "unavailable",
   service_required: "unavailable",
   service_unavailable: "unavailable",
+  choice_changed: "conflict",
   busy: "conflict",
   microphone_denied: "forbidden",
   no_microphone: "unavailable",
@@ -27,6 +28,7 @@ const WORDS: Readonly<Record<VoiceReason, readonly [message: string, text_key: s
   missing: ["Voice helper missing", "common.voice.problem-missing"],
   service_required: ["This macOS cannot turn speech into text by itself and no service is chosen", "common.voice.problem-service-required"],
   service_unavailable: ["The chosen transcription service cannot be used", "common.voice.problem-service-unavailable"],
+  choice_changed: ["The transcription choice changed before recording began", "common.voice.choice-changed"],
   busy: ["Another input is being dictated into", "workbench.voice.error.busy"],
   microphone_denied: ["The microphone is not allowed", "workbench.voice.error.microphone_denied"],
   no_microphone: ["No microphone could be started", "workbench.voice.error.no_microphone"],
@@ -112,8 +114,7 @@ export class VoiceHelperConnection extends NativeHelperConnection<VoiceHelperSta
 
 /** The transcription service the person chose, as the Host reaches it. Each send asks again whether that same choice still stands. */
 export interface VoiceTranscriptionService {
-  readonly title: string;
-  readonly host: string;
+  readonly choice: VoiceServiceChoice;
   /** The largest recording one request can carry. */
   readonly max_bytes: number;
   /** Whether the agreement this recording was made under still stands. */
@@ -128,7 +129,8 @@ export type VoiceProgress = Exclude<VoiceServerMessage, { type: "ready" | "faile
 
 /** One page's hold on voice input, for as long as its connection lives. */
 export interface VoiceDictation {
-  start(language: string): void;
+  /** The destination offered when this page connection was authenticated. */
+  start(language: string, offered: VoiceSelection): void;
   finish(): void;
   /** Turns the kept recording into text once more. */
   retry(): void;
@@ -166,13 +168,23 @@ export class VoiceInput {
     this.off = ports.helper.on(event => this.heard(event));
   }
 
+  /** Public snapshot for both the settings page and the authenticated connection. */
+  selection(): Pick<VoiceSettings, keyof VoiceSelection | "service_unavailable"> {
+    const choice = this.ports.choice();
+    return { availability: this.available(choice), chosen: typeof choice === "object" ? choice.choice : null, service_unavailable: choice === "unavailable" };
+  }
+
   availability(): VoiceAvailability {
+    return this.available();
+  }
+
+  private available(selected?: VoiceChoice): VoiceAvailability {
     const problem = this.ports.helper.problemBefore();
     if (problem) return { available: false, problem };
-    const choice = this.ports.choice();
+    const choice = selected ?? this.ports.choice();
     if (choice === "unavailable") return { available: false, problem: "service_unavailable" };
     if (choice === "device") return this.device ? { available: true, route: { kind: "device" } } : { available: false, problem: "service_required" };
-    return { available: true, route: { kind: "service", title: choice.title, host: choice.host } };
+    return { available: true, route: { kind: "service", title: choice.choice.title, host: new URL(choice.choice.origin).host } };
   }
 
   /** Whether this computer turns speech into text by itself. */
@@ -182,12 +194,16 @@ export class VoiceInput {
     let mine: Take | null = null;
     const current = () => mine !== null && this.take === mine ? mine : null;
     return {
-      start: language => {
+      start: (language, offered) => {
         if (current()?.phase === "kept") this.release(mine!);
         if (this.take?.phase === "kept" && this.take.service?.stillAgreed?.() === false) this.release(this.take);
         if (this.take) { if (this.take !== mine) tell({ type: "failed", error: voiceError("busy"), retry: false }); return; }
-        const availability = this.availability(), choice = this.ports.choice();
+        const choice = this.ports.choice(), availability = this.available(choice);
         if (!availability.available) { tell({ type: "failed", error: voiceProblem(availability.problem), retry: false }); return; }
+        if (!offered.availability.available || !sameVoiceChoice(offered.chosen, typeof choice === "object" ? choice.choice : null)) {
+          tell({ type: "failed", error: voiceError("choice_changed"), retry: false });
+          return;
+        }
         mine = this.take = { route: availability.route, service: typeof choice === "object" ? choice : null, language, ended: new AbortController(), phase: "preparing", tell };
         void this.record(mine);
       },
@@ -201,12 +217,19 @@ export class VoiceInput {
   close(): void { if (this.take) this.release(this.take); this.off(); }
 
   private async record(take: Take): Promise<void> {
-    const { helper } = this.ports, { signal } = take.ended, current = () => signal.throwIfAborted();
+    const { helper } = this.ports, { signal } = take.ended;
+    // A language download or the OS prompt can outlive the choice shown to the person.
+    const current = () => {
+      signal.throwIfAborted();
+      const choice = this.ports.choice();
+      if (choice === "unavailable" || !sameVoiceChoice(take.service?.choice ?? null, typeof choice === "object" ? choice.choice : null)
+        || take.service?.stillAgreed?.() === false) throw voiceError("choice_changed");
+    };
     take.tell({ type: "preparing", route: take.route, fetching_language: false });
     try {
       // The person may take their time over the system's question, and a language over its download: only letting go ends the wait.
       await helper.call("prepare", { language: take.language, device: take.service === null }, MAX_TIMER_MS, current);
-      if (signal.aborted) return;
+      current();
       await helper.call("start", { compressed: take.service !== null }, undefined, current);
       if (signal.aborted) return;
       take.phase = "recording";

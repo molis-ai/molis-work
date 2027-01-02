@@ -75,8 +75,9 @@ function createFrameState(
 ) {
   const storageKey = () => "molis-work-frame-container:" + (host.getProjectId() || "board");
   const layoutKey = () => storageKey() + ":place:" + host.placeKey;
-  const tabs = { cur: LIST_TAB, last: LIST_TAB, open: [] as string[] };
-  const frames: Record<string, Frame> = {};
+  // A goal ID may be "list", "canvas" or "kanban". An empty goal selects the last board view.
+  const tabs = { goal: "", last: LIST_TAB, open: [] as string[] };
+  const frames: Record<string, Frame> = Object.create(null);
   let ready = false;
   const loadedFrames = new Set<string>();
   const savedFrames = new Map<string, string>();
@@ -97,13 +98,13 @@ function createFrameState(
     return frame;
   };
   const persistGoal = (goalId: string) => {
-    if (!ready || !goalId || boardTab(goalId)) return;
+    if (!ready || !goalId) return;
     const serialized = JSON.stringify(frameOf(goalId));
     if (serialized !== savedFrames.get(goalId)) {
       if (writeStoredText(frameKey(goalId), serialized)) savedFrames.set(goalId, serialized);
     }
   };
-  const persist = (goalId: string = tabs.cur) => {
+  const persist = (goalId: string = tabs.goal) => {
     if (!ready) return;
     persistGoal(goalId);
     const layout = JSON.stringify({ openFrames: tabs.open, lastBoardView: tabs.last });
@@ -112,16 +113,15 @@ function createFrameState(
   };
   const prune = () => {
     const known = knownIds();
-    if (!known.size) {
-      if (!document.querySelector(".tree-node[data-select-goal]")) {
-        tabs.open = [];
-        if (!boardTab(tabs.cur)) tabs.cur = tabs.last;
-      }
-      return;
-    }
+    if (!known.size && document.querySelector(".tree-node[data-select-goal]")) return;
     tabs.open = tabs.open.filter((id) => known.has(id));
-    Object.keys(frames).forEach((id) => { if (!known.has(id)) delete frames[id]; });
-    if (!boardTab(tabs.cur) && !tabs.open.includes(tabs.cur)) tabs.cur = tabs.last;
+    for (const id of loadedFrames) {
+      if (known.has(id)) continue;
+      delete frames[id];
+      loadedFrames.delete(id);
+      savedFrames.delete(id);
+    }
+    if (tabs.goal && !tabs.open.includes(tabs.goal)) tabs.goal = "";
   };
   window.addEventListener("storage", (event) => {
     if (!event.key?.startsWith(storageKey() + ":goal:") || !event.newValue) return;
@@ -142,7 +142,7 @@ function createFrameState(
     tabs.open = Array.isArray(stored?.openFrames) ? stored.openFrames.map(String) : [];
     tabs.last = boardTab(stored?.lastBoardView) ? stored.lastBoardView : LIST_TAB;
     // The Host selects an item explicitly. An empty place opens its own board.
-    tabs.cur = tabs.last;
+    tabs.goal = "";
     prune();
     ready = true;
     sync();
@@ -177,7 +177,7 @@ function createFrameAssetRouter(
       rejectGoal(targetCanvas);
       return;
     }
-    if (!goalId || boardTab(goalId)) return;
+    if (!goalId) return;
     const frame = frameOf(goalId);
     const rect = targetCanvas.getBoundingClientRect();
     const n = frame.blocks.length;
@@ -204,7 +204,7 @@ function createFrameAssetRouter(
       locateGoal(asset.id);
       return true;
     }
-    if (!goalId || boardTab(goalId)) {
+    if (!goalId) {
       rejectCanvas();
       return true;
     }
@@ -213,7 +213,7 @@ function createFrameAssetRouter(
   };
   /** Holds the frame an asset was chosen for: the answer is refused once the person has moved on to another one. */
   const captureAsset = (x: number, y: number, targetSurface: HTMLElement = surfaceEl, targetGoal: string = goalOfSurface(targetSurface)) => {
-    const current = () => Boolean(targetGoal) && !boardTab(targetGoal) && targetSurface.isConnected && targetSurface.checkVisibility({ visibilityProperty: true }) && host.visible?.() !== false;
+    const current = () => Boolean(targetGoal) && targetSurface.isConnected && targetSurface.checkVisibility({ visibilityProperty: true }) && host.visible?.() !== false;
     if (!current()) return null;
     const version = receivingVersion();
     return (asset: FrameAsset) => {
@@ -227,21 +227,20 @@ function createFrameAssetRouter(
 function renderBoardTabs(
   tabsEl: HTMLElement | null,
   shell: HTMLElement,
-  tabs: { cur: string; open: string[] },
-  knownIds: () => Set<string>,
+  tabs: { goal: string; last: string; open: string[] },
   goalTitle: (goalId: string) => string,
   prune: () => void,
 ) {
-  if (knownIds().size) prune();
+  prune();
   if (tabsEl) tabsEl.hidden = true;
   shell.querySelectorAll<HTMLElement>("[data-board-view-tab]").forEach((button) => {
-    const current = boardTab(tabs.cur) && button.dataset.boardViewTab === tabs.cur;
+    const current = !tabs.goal && button.dataset.boardViewTab === tabs.last;
     button.classList.toggle("is-current", current);
     button.setAttribute("aria-pressed", String(current));
     if (current) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  if (tabsEl) tabsEl.replaceChildren(containerTabs(tabs.cur, tabs.open, goalTitle));
+  if (tabsEl) tabsEl.replaceChildren(containerTabs(tabs.last, tabs.goal, tabs.open, goalTitle));
 }
 
 function bindContainerClicks(
@@ -259,14 +258,14 @@ function bindContainerClicks(
     if (tab === LIST_TAB) showList();
     else if (tab === CANVAS_TAB) showCanvas();
     else if (tab === KANBAN_TAB) showKanban();
-    else if (tab) openFrame(tab);
   };
   tabsEl?.addEventListener("click", (event) => {
     const target = elementOf(event);
     const close = target?.closest<HTMLElement>("[data-container-tab-close]");
     if (close) { event.preventDefault(); event.stopPropagation(); closeFrame(close.dataset.containerTabClose || ""); return; }
     const tab = target?.closest<HTMLElement>("[data-container-tab]");
-    if (tab) showTab(tab.dataset.containerTab);
+    if (tab?.dataset.frameTab) openFrame(tab.dataset.frameTab);
+    else if (tab) showTab(tab.dataset.containerTab);
   });
   shell.addEventListener("click", (event) => {
     const tab = elementOf(event)?.closest<HTMLElement>("[data-board-view-tab]");
@@ -305,11 +304,11 @@ export function frameContainerClient(host: FrameContainerHost) {
     if (cameraOnly) setCamera(surfaceEl, goalId);
     else drawFrame(surfaceEl, goalId);
   });
-  const isFrameTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && !boardTab(tabs.cur);
-  const isKanbanTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && tabs.cur === KANBAN_TAB;
-  const goalOfSurface = (target: HTMLElement) => target.dataset.frameGoal || tabs.cur;
+  const isFrameTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && Boolean(tabs.goal);
+  const isKanbanTabActive = () => enabled() && getSurface() === GOALS_PLUGIN_ID && !tabs.goal && tabs.last === KANBAN_TAB;
+  const goalOfSurface = (target: HTMLElement) => target === surfaceEl ? tabs.goal : target.dataset.frameGoal || "";
   const setCamera = (target: HTMLElement = surfaceEl, goalId: string = goalOfSurface(target)) => {
-    if (!goalId || boardTab(goalId)) return;
+    if (!goalId) return;
     const camera = frameOf(goalId).camera;
     const world = target.querySelector<HTMLElement>("[data-frame-world]");
     const zoom = target.querySelector<HTMLElement>("[data-frame-zoom-value]");
@@ -317,7 +316,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     if (zoom) zoom.textContent = Math.round(camera.z * 100) + "%";
   };
   const drawFrame = (target: HTMLElement = surfaceEl, goalId: string = goalOfSurface(target)) => {
-    if (!goalId || boardTab(goalId)) return;
+    if (!goalId) return;
     drawFrameSurface(target, goalId, frameOf(goalId), host, goalTitle, setCamera);
   };
   const drawGoalFrames = (goalId: string) => {
@@ -330,19 +329,19 @@ export function frameContainerClient(host: FrameContainerHost) {
   };
   const applySurface = () => {
     const onGoal = getSurface() === GOALS_PLUGIN_ID;
-    const showFrame = onGoal && !boardTab(tabs.cur);
-    const receiving = showFrame ? tabs.cur : "";
+    const showFrame = onGoal && Boolean(tabs.goal);
+    const receiving = showFrame ? tabs.goal : "";
     if (receivingKey !== receiving) { receivingKey = receiving; receivingVersion++; }
     shell.hidden = !onGoal || showFrame;
     surfaceEl.hidden = !showFrame;
-    if (onGoal && !showFrame) shell.dataset.boardView = boardTab(tabs.cur) ? tabs.cur : LIST_TAB;
-    if (showFrame) { drawFrame(surfaceEl, tabs.cur); ensureAssets(); }
+    if (onGoal && !showFrame) shell.dataset.boardView = tabs.last;
+    if (showFrame) { drawFrame(surfaceEl, tabs.goal); ensureAssets(); }
   };
-  const sync = () => { renderBoardTabs(tabsEl, shell, tabs, knownIds, goalTitle, prune); applySurface(); };
+  const sync = () => { renderBoardTabs(tabsEl, shell, tabs, goalTitle, prune); applySurface(); };
   const showBoard = (view: string) => {
     if (!enabled() || !boardTab(view)) return;
-    const already = tabs.cur === view && getSurface() === GOALS_PLUGIN_ID;
-    tabs.last = view; tabs.cur = view; setWorkSurface("goals"); host.activateGoalsMother?.(); sync();
+    const already = !tabs.goal && tabs.last === view && getSurface() === GOALS_PLUGIN_ID;
+    tabs.last = view; tabs.goal = ""; setWorkSurface("goals"); host.activateGoalsMother?.(); sync();
     if (!already) setWorkspaceMode("graph");
     persist();
   };
@@ -355,29 +354,29 @@ export function frameContainerClient(host: FrameContainerHost) {
     frameOf(goalId);
     if (!tabs.open.includes(goalId)) tabs.open.push(goalId);
     if (target !== surfaceEl) { bindFrameSurface(target); target.dataset.frameGoal = goalId; drawFrame(target, goalId); ensureAssets(); return true; }
-    tabs.cur = goalId; setWorkSurface("goals"); setWorkspaceMode("graph"); sync(); persist();
+    tabs.goal = goalId; setWorkSurface("goals"); setWorkspaceMode("graph"); sync(); persist();
     return true;
   };
   const closeFrame = (goalId: string) => {
     tabs.open = tabs.open.filter((id) => id !== goalId);
-    if (tabs.cur === goalId) tabs.cur = tabs.last;
+    if (tabs.goal === goalId) tabs.goal = "";
     host.activateGoalsMother?.(); setWorkspaceMode("graph", false); sync(); persist();
   };
   const restoreBoard = () => {
     if (!enabled()) return;
-    const previous = tabs.cur;
-    if (!boardTab(tabs.cur)) tabs.cur = tabs.last;
+    const previous = tabs.goal;
+    tabs.goal = "";
     setWorkSurface("goals"); sync();
-    if (previous !== tabs.cur) persist();
+    if (previous !== tabs.goal) persist();
   };
   const releaseFrame = () => {
     if (!enabled()) return;
-    if (boardTab(tabs.cur)) { applySurface(); return; }
-    tabs.cur = tabs.last; sync(); persist();
+    if (!tabs.goal) { applySurface(); return; }
+    tabs.goal = ""; sync(); persist();
   };
   const locateGoal = (goalId: string) => {
     if (!enabled() || !goalId) return;
-    tabs.last = CANVAS_TAB; tabs.cur = CANVAS_TAB; host.activateGoalsMother?.();
+    tabs.last = CANVAS_TAB; tabs.goal = ""; host.activateGoalsMother?.();
     setWorkSurface("goals"); setWorkspaceMode("graph"); applySelection(goalId); locateGraphNode(goalId);
     if (matchMedia("(max-width: 760px)").matches) setMobileView("document");
     sync(); persist();
@@ -386,7 +385,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     host, shell, surfaceEl, canvasEl, knownIds, frameOf, goalOfSurface, () => receivingVersion, drawGoalFrames, persist, locateGoal,
   );
   const openPicker = createFrameAssetPicker(
-    surfaceEl, canvasEl, worldEl, picker, pickQuery, pickerKind, pickerList, host, goalOfSurface, () => tabs.cur, () => receivingVersion, frameOf, captureAsset,
+    surfaceEl, canvasEl, worldEl, picker, pickQuery, pickerKind, pickerList, host, goalOfSurface, () => tabs.goal, () => receivingVersion, frameOf, captureAsset,
   );
   const restore = () => restoreLayout(sync);
   bindContainerClicks(tabsEl, shell, showList, showCanvas, showKanban, openFrame, closeFrame, isFrameTabActive, routeAsset);

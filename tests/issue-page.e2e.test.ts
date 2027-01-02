@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
@@ -8,6 +9,13 @@ import { ISSUES_API, ISSUES_PAGE, issueView, personalIssues } from "./fixtures/i
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
+import { pageText } from "./fixtures/page-text.js";
+
+function pasteScreenshot(name: string, selector = "[data-issue-composer] textarea") {
+  return `(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; c.getContext('2d').fillRect(0, 0, 160, 100);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png')); const t = new DataTransfer(); t.items.add(new File([blob], ${JSON.stringify(name)}, { type: 'image/png' }));
+    document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); return true; })()`;
+}
 
 const chrome = sharedGoalChrome();
 
@@ -17,7 +25,8 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   const capture = await issueView(t, browser);
   const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
   const raw = '<em>Review</em> </script><script>window.ran=true</script> https://example.com/';
-  await browser.web.post(ISSUES_API + "/create", { type: "bug", title: raw, description: raw });
+  const description = raw + "\r\n  Part two  \n";
+  await browser.web.post(ISSUES_API + "/create", { type: "bug", title: raw, description });
   await capture.go("/locale?lang=en&next=" + encodeURIComponent(ISSUES_PAGE));
   await main.waitFor("document.querySelector('[data-issue-id]')");
   assert.equal(await browser.evaluate("!!document.querySelector('[data-issue-root]')"), false);
@@ -27,7 +36,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.doesNotMatch(await main.evaluate<string>("document.querySelector('[data-issue-root]').textContent"), /[一-鿿]/u);
   await main.click("[data-issue-id]");
   await main.waitFor("document.querySelector('[data-issue-text]').textContent");
-  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), raw);
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), description);
   await browser.click("[data-directory-toggle]");
   const group = `.mw-text-dir__group[data-directory-place="${builtinPluginUuid("issues")}"]`;
   await browser.waitFor(`document.querySelector('[data-dir-owner="${builtinPluginUuid("issues")}"] [data-dir-search]')?.checkVisibility()`);
@@ -68,6 +77,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.press("[data-issue-edit]");
   await capture.until("$('[data-issue-editor] [name=title]').checkVisibility()");
   const editorFits = async () => {
+    assert.equal(await capture.ask("$('[data-issue-editor] [data-issue-model-use]').checkVisibility() && !$('[data-issue-editor] [data-issue-model-use] span').checkVisibility()"), true);
     assert.deepEqual(await capture.ask(`[...d.querySelectorAll('[data-issue-editor] :is(input,textarea,button), .issues-detail-bar button')]
       .filter(node => node.checkVisibility()).flatMap(node => {
         const box = node.getBoundingClientRect();
@@ -102,21 +112,212 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.equal(items.length, 1);
   assert.equal(items[0]?.title, "Saved from capture");
   assert.equal(items[0]?.type, "feature");
-  assert.equal((await capture.read(items[0]!.id)).description, raw);
+  const id = items[0]!.id;
+  assert.equal((await capture.read(id)).description, description, "editing the title and type keeps the original line endings");
 
   await browser.setViewport(390, 680);
   await main.waitFor("innerWidth <= 390 && document.querySelector('[data-issue-id]')?.checkVisibility()");
   await main.click("[data-issue-id]");
   await main.click("[data-issue-edit]");
-  await main.waitFor("document.querySelector('[data-issue-editor] textarea')?.checkVisibility()");
+  await main.waitFor("document.querySelector('[data-issue-editor] [name=description]')?.checkVisibility()");
   assert.equal(await main.evaluate(`(() => {
-    const text = document.querySelector('[data-issue-editor] textarea');
+    const text = document.querySelector('[data-issue-editor] [name=description]');
     const bar = document.querySelector('[data-issue-editor] .issues-bar');
     return bar.getBoundingClientRect().top >= text.getBoundingClientRect().bottom;
   })()`), true, "the save controls leave the full description clear");
   await main.click("[data-issue-cancel]");
   await main.waitFor("document.querySelector('[data-issue-text]')?.checkVisibility()");
-  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), raw);
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), description);
+  await main.click("[data-issue-back]");
+  await main.waitFor("document.activeElement?.hasAttribute('data-issue-id')");
+  await browser.setViewport(1440, 900);
+
+  // Editing only the type must leave a newer write in another view alone, even when the fields normalize CRLF.
+  const title = "Two  lines\r\nwith spacing";
+  await browser.web.post(ISSUES_API + "/update", { id, title });
+  await main.click("[data-issue-id]");
+  await main.waitFor(`document.querySelector('[data-issue-title]').textContent === ${JSON.stringify(title)}`);
+  await main.click("[data-issue-edit]");
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=title]').value"), title.replace("\r\n", "\n"));
+  const newer = { title: title + " changed elsewhere", description: description + "Last line" };
+  await browser.web.post(ISSUES_API + "/update", { id, ...newer });
+  await main.click("button[data-type=bug]");
+  await main.click("[data-issue-save]");
+  await main.waitFor("document.querySelector('[data-issue-editor]').hidden");
+  const edited = await capture.read(id);
+  assert.deepEqual([edited.type, edited.title, edited.description], ["bug", newer.title, newer.description]);
+  await main.click("[data-issue-back]");
+
+  // Let a real saved record finish reading after a held draft opens. It must not take the draft's place.
+  await main.evaluate(`(() => {
+    const form = document.querySelector('[data-issue-composer]');
+    form.elements.description.value = "A held issue";
+    form.requestSubmit();
+  })()`);
+  await main.waitFor("document.querySelector('[data-issue-id][data-state=held]')");
+  await main.evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await original(url, init);
+      if (String(url).endsWith('/read?id=${id}')) await new Promise(resolve => window.releaseRead = resolve);
+      return reply;
+    }, original);
+  })()`);
+  await main.click("[data-issue-saved]");
+  await main.waitFor("typeof window.releaseRead === 'function'");
+  await main.click("[data-issue-id][data-state=held]");
+  await main.waitFor("!document.querySelector('[data-issue-editor]').hidden");
+  await main.click("button[data-type=experience]");
+  await main.evaluate("window.releaseRead()");
+  await main.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor]').hidden"), false);
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=description]').value"), "A held issue");
+  await main.evaluate(pasteScreenshot("held.png", "[data-issue-editor] [name=description]"));
+  await main.waitFor("document.querySelector('[data-issue-edit-shots] figure')");
+  await browser.reloadPage();
+  await main.waitFor("document.querySelector('[data-issue-id][data-state=held]')");
+  await main.click("[data-issue-id][data-state=held]");
+  await main.waitFor("!document.querySelector('[data-issue-editor]').hidden");
+  assert.equal(await main.evaluate("document.querySelector('button[data-type=experience]').getAttribute('aria-pressed')"), "true");
+  assert.ok((await main.evaluate<string>("document.querySelector('[data-issue-flag]').textContent")).includes(pageText("en", "issues")("issues.capture.unfinished-shots")));
+
+  // The deletion dialog covers later saves to this issue. A refresh can replace the object behind it.
+  await main.click("[data-issue-back]");
+  await main.click("[data-issue-saved]");
+  await main.waitFor("document.querySelector('[data-issue-delete]')?.checkVisibility()");
+  await main.click("[data-issue-delete]");
+  await main.waitFor("document.querySelector('[data-issue-dialog]')?.open");
+  const renamed = "Updated while the dialog is open";
+  await browser.web.post(ISSUES_API + "/update", { id, title: renamed });
+  await main.waitFor(`document.querySelector('[data-issue-title]').textContent === ${JSON.stringify(renamed)}`);
+  await main.click('[data-issue-dialog] [value="confirm"]');
+  await main.waitFor("document.querySelector('[data-issue-home]').checkVisibility() && !document.querySelector('[data-issue-saved]')");
+  assert.equal((await capture.list()).items.length, 0);
+  assert.ok(await main.evaluate("document.querySelector('[data-issue-id][data-state=held]')?.checkVisibility()"));
+});
+
+test("Issues retains edits after losing a successful capture reply", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
+  assert.ok(browser);
+  const capture = await issueView(t, browser);
+  const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
+  await capture.go("/locale?lang=en&next=" + encodeURIComponent(ISSUES_PAGE));
+  const editor = "document.querySelector('[data-issue-editor]')";
+  const change = (name: "title" | "description", value: string) => main.evaluate(`((input) => {
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })(${editor}.elements.${name})`);
+  const held = "[data-issue-id][data-state=held]";
+  for (const action of ["save", "redo"]) {
+    await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')");
+    await main.evaluate(`(() => {
+      const form = document.querySelector('[data-issue-composer]');
+      form.elements.description.value = "First report";
+      form.elements.description.dispatchEvent(new Event('input', { bubbles: true }));
+      form.requestSubmit();
+    })()`);
+    await main.waitFor(`document.querySelector('${held}')`);
+    await main.click(held);
+    await main.waitFor(`${editor}.checkVisibility()`);
+    await change("title", "Export stalled");
+    await main.click("button[data-type=bug]");
+    // The request reaches the real store. Lose only the first reply in this frame.
+    await main.evaluate(`(() => {
+      const original = window.molisWorkRequest;
+      delete window.lostCapture;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const reply = await original(url, init);
+        if (String(url).endsWith('/capture')) {
+          window.molisWorkRequest = original;
+          window.lostCapture = reply.id;
+          throw Object.assign(new Error('Lost capture reply'), { status: 0 });
+        }
+        return reply;
+      }, original);
+    })()`);
+    await main.click("[data-issue-save]");
+    await main.waitFor(`window.lostCapture && !${editor}.inert`);
+    const id = await main.evaluate<string>("window.lostCapture");
+    const title = "Export from another view\r\n" + action;
+    await browser.web.post(ISSUES_API + "/update", { id, title, type: "experience" });
+    const before = await capture.read(id);
+    const description = "First report\n  More detail " + action;
+    await change("description", description);
+    if (action === "save") {
+      await main.evaluate(pasteScreenshot("detail.png", "[data-issue-editor] [name=description]"));
+      await main.waitFor("document.querySelector('[data-issue-edit-shots] figure')");
+    } else {
+      await browser.reloadPage();
+      await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')");
+      assert.ok(await main.evaluate(`document.querySelector('${held}')?.checkVisibility()`), "refresh keeps unsaved edits to an already recorded issue");
+      await main.click(held);
+      await main.click("button[data-type=feature]");
+    }
+    await main.click(`[data-issue-${action}]`);
+    const cancel = pageText("en", "issues")("issues.editor.cancel");
+    await main.waitFor(`document.querySelector('[data-issue-detail]').hidden || document.querySelector('[data-issue-cancel]').textContent === ${JSON.stringify(cancel)}`);
+    assert.equal(await main.evaluate(`${editor}.checkVisibility()`), true, "show the recovered edits for review");
+    assert.equal(await main.evaluate("document.querySelector('[data-issue-flag]').textContent"), pageText("en", "issues")("issues.capture.review-edits"));
+    const type = action === "save" ? "experience" : "feature";
+    assert.deepEqual(await main.evaluate(`[${editor}.elements.title.value, ${editor}.dataset.type, ${editor}.elements.description.value]`),
+      [title.replace("\r\n", "\n"), type, description]);
+    assert.deepEqual(await capture.read(id), before, "do not overwrite the other view or create another version before confirmation");
+    await main.click("[data-issue-save]");
+    await main.waitFor("document.querySelector('[data-issue-view]').checkVisibility()");
+    const saved = await capture.read(id);
+    assert.deepEqual([saved.title, saved.type, saved.description, saved.images.map(image => image.name), saved.version],
+      [title, type, description, action === "save" ? ["detail.png"] : [], before.version + 1]);
+    assert.equal((await capture.list()).items.length, action === "save" ? 1 : 2);
+    await main.click("[data-issue-back]");
+    await main.waitFor("document.querySelector('[data-issue-home]').checkVisibility()");
+  }
+});
+
+test("Issues shows the full screenshot error in the editor and preserves the text", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", seedBoard, null, undefined, undefined, { chrome });
+  assert.ok(browser);
+  await personalIssues(browser);
+  const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
+  const title = "Export stops\nafter the first page";
+  await browser.web.post(ISSUES_API + "/create", { type: "bug", title, description: "First line\n  Second line" });
+  for (const [locale, width] of [["en", 390], ["ja", 1024], ["zh", 1440]] as const) {
+    await browser.setViewport(width, 920);
+    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(ISSUES_PAGE) }, browser.sessionId));
+    const words = pageText(locale, "issues");
+    const disclosure = (form: string) => "document.querySelector('[data-issue-" + form + "] [data-issue-model-use]')";
+    await main.waitFor(disclosure("composer") + "?.checkVisibility()");
+    assert.equal(await main.evaluate(disclosure("composer") + ".innerText.trim()"), words("issues.composer.model-use"));
+    await main.click("[data-issue-saved]");
+    await main.click("[data-issue-edit]");
+    const editor = disclosure("editor");
+    await main.evaluate(pasteScreenshot("price.png", "[data-issue-editor] [name=description]"));
+    await main.waitFor(editor + ".querySelector('span').checkVisibility()");
+    assert.equal(await main.evaluate(editor + ".querySelector('span').innerText.trim()"), words("issues.shots.model-use"));
+    assert.ok(await main.evaluate(`((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)(${editor})`));
+    await main.click("[data-issue-edit-shots] [data-remove]");
+    await main.waitFor("!" + editor + ".querySelector('span').checkVisibility()");
+    assert.equal(await main.evaluate(editor + ".innerText.trim()"), words("issues.editor.model-use"));
+    await main.evaluate(`(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(["invalid"], "capture.png", { type: "image/png" }));
+      document.querySelector('[data-issue-editor] [name=description]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    })()`);
+    const message = "document.querySelector('[data-issue-editor] [data-issue-tip]')";
+    await main.waitFor(message + ".classList.contains('is-error')");
+    assert.equal(await main.evaluate(message + ".textContent"), pageText(locale, "issues")("issues.shots.unreadable"));
+    assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=title]').value"), title);
+    for (const theme of ["light", "dark"]) {
+      await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, browser.sessionId);
+      await main.waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      assert.ok(await main.evaluate(`((tip) => tip.scrollWidth <= tip.clientWidth && tip.scrollHeight <= tip.clientHeight)(${message})`));
+      if (process.env.BL_SCREENSHOT_DIR) {
+        const shot = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/issues-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
+    await main.click("[data-issue-cancel]");
+    await main.click("[data-issue-back]");
+  }
 });
 
 test("Issues keeps the edited record and returns to its filtered directory after selecting it again", { timeout: 90_000 }, async t => {
@@ -212,9 +413,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   const main = await pluginFrameBrowser(t, browser, issues);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + ISSUES_PAGE }, browser.sessionId));
   await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')", 20_000);
-  const paste = (name: string) => main.evaluate(`(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; c.getContext('2d').fillRect(0, 0, 160, 100);
-    const blob = await new Promise(r => c.toBlob(r, 'image/png')); const t = new DataTransfer(); t.items.add(new File([blob], ${JSON.stringify(name)}, { type: 'image/png' }));
-    document.querySelector('[data-issue-composer] textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); return true; })()`);
+  const paste = (name: string) => main.evaluate(pasteScreenshot(name));
   await main.evaluate(`(() => { const box = document.querySelector('[data-issue-composer] textarea'); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await paste("before.png");
   await main.waitFor("document.querySelectorAll('[data-issue-thumbs] figure').length === 1");
@@ -238,7 +437,26 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
     const path = new URL(url).pathname;
     if ([ISSUES_API + "/prepare", ISSUES_API + "/name-draft"].includes(path)) receipts.push({ path, status, requestId: String(requestId) });
   }));
-  await main.evaluate("document.querySelector('[data-issue-composer]').requestSubmit()");
+  // While the first request is waiting, a new screenshot belongs to the next report only.
+  await main.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const result = await request(url, init);
+      if (String(url).endsWith('/prepare')) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releasePrepare = resolve);
+      }
+      return result;
+    }, request);
+    document.querySelector('[data-issue-composer]').requestSubmit();
+  })()`);
+  await main.waitFor("typeof window.releasePrepare === 'function'");
+  await paste("next.png");
+  await main.waitFor(`document.querySelector('[data-issue-thumbs] img[alt="next.png"]')`);
+  assert.deepEqual(await main.evaluate("[...document.querySelectorAll('[data-issue-thumbs] img')].map(img => img.alt)"), ["next.png"]);
+  await main.click("[data-issue-thumbs] [data-remove]");
+  await main.waitFor("!document.querySelector('[data-issue-thumbs] figure')");
+  await main.evaluate("window.releasePrepare()");
   await main.waitFor("document.querySelector('[data-issue-list] [data-state=held]')", 20_000);
   assert.deepEqual(await main.evaluate(`JSON.parse(localStorage.getItem("molis:issue-unsent") || "[]").map(item =>
     Object.keys(item.page ?? {}).filter(key => !["url", "title"].includes(key)))`), [[]], "the held draft stores no package loading addresses");
@@ -278,6 +496,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await main.waitFor("document.querySelector('[data-issue-resume] [data-resume-prompt=resume]') && document.querySelector('[data-issue-flag]').hidden", 15_000);
   assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=description]').value"), words);
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0, "nothing is recorded before the person asks");
+  const submittedShots = await main.evaluate<string[]>("[...document.querySelectorAll('[data-issue-edit-shots] img')].map(img => img.alt)");
   await main.click("[data-issue-resume] [data-resume-prompt=resume]");
   await main.waitFor(`document.querySelector('[data-issue-list] [data-issue-saved] strong')?.textContent === ${JSON.stringify(title)} && !document.querySelector('[data-issue-list] [data-state]')`, 30_000);
 
@@ -288,6 +507,38 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   await browser.click("[data-toast-action]");
   await main.waitFor(`!document.querySelector('[data-issue-list] [data-issue-saved]') && document.querySelector('[data-issue-composer] textarea').value === ${JSON.stringify(words)}`, 15_000);
   assert.equal((await browser.web.get<{ items: unknown[] }>(ISSUES_API + "/list")).items.length, 0);
+
+  // The second capture reaches storage but loses its reply and immediate check. The visible action only reads the issue.
+  const thumbnails = "[...document.querySelectorAll('[data-issue-thumbs] img')].map(img => img.alt)";
+  assert.deepEqual(await main.evaluate(thumbnails), submittedShots, "undo restores the screenshots that were submitted after returning from settings");
+  await paste("receipt.png");
+  await main.waitFor(`document.querySelector('[data-issue-thumbs] img[alt="receipt.png"]') && !document.querySelector('[data-issue-submit]').disabled`);
+  await main.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.names = 0;
+    window.issueReads = 0;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (String(url).endsWith('/name-draft')) {
+        window.names++;
+        const saved = await request(url, init);
+        window.missingReceipt = saved.issue.id;
+        throw Object.assign(new Error('No response'), { status: 0, recovery: 'check_result' });
+      }
+      if (String(url).endsWith('/read?id=' + window.missingReceipt) && ++window.issueReads === 1) {
+        throw Object.assign(new Error('Read unavailable'), { status: 0, recovery: 'retry' });
+      }
+      return request(url, init);
+    }, request);
+    document.querySelector('[data-issue-composer]').requestSubmit();
+  })()`);
+  await main.waitFor("document.querySelector('[data-issue-list] [data-molis-failure-step=check_result]')?.checkVisibility()", 20_000);
+  await main.click("[data-issue-list] [data-molis-failure-step=check_result]");
+  await main.waitFor("document.querySelector('[data-issue-view]').checkVisibility()");
+  assert.deepEqual(await main.evaluate(`[document.querySelector('[data-issue-text]').textContent,
+    [...document.querySelectorAll('[data-issue-view-shots] img')].map(img => img.alt), window.names, window.issueReads]`), [words, [...submittedShots, "receipt.png"], 1, 2]);
+  await main.click("[data-issue-back]");
+  await main.waitFor("document.querySelector('[data-issue-saved]')?.dataset.issueId === window.missingReceipt");
+  assert.equal(await main.evaluate("document.querySelectorAll('[data-issue-id]').length"), 1);
 });
 
 test("P2-9 Issues filter guards IME Escape, clears stale filter text on empty/reload", async () => {

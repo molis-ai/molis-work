@@ -132,7 +132,13 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
   const createError = { hidden: true, textContent: "" };
   let createSubmitHandler: ((event: { preventDefault(): void }) => Promise<void>) | undefined;
   let createFormReset = false;
+  const createEvents = new EventTarget();
+  const attrs = new Map<string, string>();
   const createForm = {
+    inert: false,
+    setAttribute(name: string, value: string) { attrs.set(name, value); },
+    getAttribute(name: string) { return attrs.get(name) ?? null; },
+    removeAttribute(name: string) { attrs.delete(name); },
     dataset: {} as Record<string, string>,
     elements: { namedItem: () => null },
     addEventListener(type: string, fn: (event: { preventDefault(): void }) => Promise<void>) {
@@ -142,6 +148,7 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     reset() { createFormReset = true; },
   };
   const createDialog = {
+    addEventListener: createEvents.addEventListener.bind(createEvents),
     get open() { return createDialogOpen; },
     showModal() { createDialogOpen = true; },
     close() { createDialogOpen = false; },
@@ -212,7 +219,12 @@ test("PR-49 S4-2-P1-01: Goals dialogs and lifecycle close modals, unlock buttons
     const answer = globalThis.molisWorkRequest;
     Object.assign(globalThis, { molisWorkRequest: Object.assign(async () => { throw Object.assign(new Error("reused"), { code: "goals.request.idempotency_key_reused", status: 409 }); }, { show() {} }) });
     createForm.dataset.idempotencyKey = "earlier";
-    await createSubmitHandler?.({ preventDefault() {} });
+    const sending = createSubmitHandler?.({ preventDefault() {} });
+    assert.equal(createEvents.dispatchEvent(new Event("cancel", { cancelable: true })), false);
+    assert.equal(createForm.inert, true);
+    await sending;
+    assert.equal(createForm.inert, false);
+    assert.equal(createEvents.dispatchEvent(new Event("cancel", { cancelable: true })), true);
     assert.deepEqual([createForm.dataset.idempotencyKey, createDialogOpen, createFormReset, createError.hidden], [undefined, true, false, false]);
     assert.deepEqual(kept.splice(0), ["save create", "save create"]);
     Object.assign(globalThis, { molisWorkRequest: answer });

@@ -11,6 +11,13 @@ export const datasetUrl = (page: DatasetPage, id: string, tail = "") => `${page.
 
 export const uiText = globalThis.t;
 
+/** Keep the read's diagnostic ID. A confirmed write needs neither a save retry nor a check for an unknown outcome. */
+export function showRefreshFailure(page: DatasetPage, error: unknown, message: string): void {
+  if (!page.scope.alive || isAbort(error)) return;
+  if (page.s.saveError) { page.host.showToast(message, true); return; }
+  page.showFailure({ callId: (error as { callId?: unknown } | null)?.callId }, message);
+}
+
 function appendReply(note: HTMLElement, reply: string | undefined): void {
   if (reply === undefined) return;
   const original = document.createElement("span");
@@ -58,6 +65,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     rowsEmpty: required(bench, "[data-dataset-rows-empty]"),
     aiPrompt: required(bench, "[data-dataset-ai-prompt]"),
     csvInput: required(bench, "[data-dataset-csv]"),
+    restoreQuotes: [...bench.querySelectorAll<HTMLInputElement>("[data-dataset-restore-quotes]")],
     note: optional("[data-dataset-note]"),
     versionsEl: required(bench, "[data-dataset-versions]"),
     versionNote: required(bench, "[data-dataset-version-note]"),
@@ -70,7 +78,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   preview: null, records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, autosave: null, saveNote: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, unconfirmed: false, columnAsks: new Map(),
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, query: "", removedRows: new Set(), removal: null, pageSeq: 0, totals: null, grouped: false, pendingCheck: null, columnAsks: new Map(),
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
@@ -123,8 +131,8 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     showPanel: notInstalled("showPanel"), renderTable: notInstalled("renderTable"), showView: notInstalled("showView"), renderTotals: notInstalled("renderTotals"), renderVersions: notInstalled("renderVersions"), loadVersions: notInstalled("loadVersions"),
     renderList: notInstalled("renderList"), markSelected: notInstalled("markSelected"), remember: notInstalled("remember"),
     loadList: notInstalled("loadList"), listFailed: notInstalled("listFailed"),
-    readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"), checkSave: notInstalled("checkSave"),
-    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
+    readRows: notInstalled("readRows"), readAgain: notInstalled("readAgain"), turnTo: notInstalled("turnTo"), loadTotals: notInstalled("loadTotals"),
+    fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), submitted: notInstalled("submitted"), save: notInstalled("save"), queueSave: notInstalled("queueSave"),
     bringIn: notInstalled("bringIn"), unsaved: notInstalled("unsaved"), showSaveFailure: notInstalled("showSaveFailure"), choose: notInstalled("choose"),
   };
   return page;
@@ -137,7 +145,7 @@ export function installStatus(page: DatasetPage): void {
   /** The table on screen, for the placement bar and the Assistant. */
   page.publishContext = () => {
     const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
-      plugin_id: page.host.pluginId, surface_title: "Dataset",
+      plugin_id: page.host.pluginId, surface_title: uiText.text("dataset.directory.name"),
     };
     if (s.selected) {
       context.object = { kind: "dataset", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };

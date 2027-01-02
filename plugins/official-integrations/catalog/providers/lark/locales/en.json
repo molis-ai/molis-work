@@ -6,7 +6,7 @@
     "lark.cli.note": "Run lark-cli config init --brand lark to set up your Lark app. Then start CLI sign-in here to use the read-only permissions you approve.",
     "lark.connection.auth-help": "Enter your custom Lark app’s ID and secret in separate fields. Lark and Feishu credentials are stored separately. To import text, grant document read access and share the document with the app. Wiki links also require wiki read access. Reading group messages needs separate permission.",
     "lark.connection.inbound": "Import shared documents",
-    "lark.connection.summary": "Messages and documents from Lark.",
+    "lark.connection.summary": "Lark messages, documents and calendar events.",
     "lark.connection.token-label": "Lark app credentials",
     "lark.credential.app-id": "App ID",
     "lark.credential.app-secret": "App secret",

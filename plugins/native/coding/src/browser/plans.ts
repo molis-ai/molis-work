@@ -2,7 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../active-steps.js";
+import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent, type CodingPlanStep } from "../active-steps.js";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./dom.js";
 
@@ -40,8 +40,9 @@ type StepFields = { title: HTMLInputElement; acceptance: HTMLTextAreaElement; af
 /** The plan being edited: its inputs, and what it was opened from. */
 interface Editor {
   readonly id: string;
-  readonly revision: number;
-  readonly base: string;
+  revision: number;
+  base: string;
+  comparison?: HTMLElement[];
   readonly title: HTMLInputElement;
   readonly blockers: HTMLTextAreaElement;
   readonly reason: HTMLTextAreaElement;
@@ -58,10 +59,15 @@ interface Plans {
   revision: number;
   busy: boolean;
   editor: Editor | null;
+  saving?: { editor: Editor; edited: boolean };
   renderKey: string;
 }
 
-type EditedStep = { title: string; acceptance: string; after?: number[]; parent?: number; story_points?: number; estimate_source?: "agent" | "human"; estimate_reason?: string };
+// A window draft can contain incomplete values. Parse the fields only for the submitted plan.
+type DraftStep = Pick<StepFields, "parent" | "basePoints" | "baseSource"> & {
+  title: string; acceptance: string; after: string; noWait: boolean; points: string; estimateReason: string;
+};
+type DraftFields = Omit<CodingPlanContent, "steps"> & { steps: DraftStep[] };
 
 const button = (state: Plans, text: string, action: () => unknown, disabled = false) => {
   const node = el("button", text, "mw-btn");
@@ -102,9 +108,6 @@ export function describePlan(parent: HTMLElement, content: CodingPlanContent) {
   if (content.change_reason) parent.append(el("p", uiText.text("coding.plan.change-reason", { reason: content.change_reason })));
 }
 
-/** The plan as the editor compares it with what it was opened from. */
-const shape = (content: Partial<CodingPlanContent> | undefined) => JSON.stringify({ title: content?.title || "", steps: (content?.steps || []).map(step => ({ title: step.title || "", acceptance: step.acceptance || "", ...(step.after ? { after: step.after } : {}), ...(step.parent !== undefined ? { parent: step.parent } : {}), ...(step.story_points !== undefined ? { story_points: step.story_points } : {}), ...(step.estimate_reason ? { estimate_reason: step.estimate_reason } : {}) })), blockers: content?.blockers || "", change_reason: content?.change_reason || "" });
-
 // A step's waits are earlier step numbers typed in its field: empty keeps the default (the step before). Waiting for none is
 // its own checkbox, never a word typed into the field (decision 90).
 const afterOf = (text: string): number[] | undefined => {
@@ -114,6 +117,27 @@ const afterOf = (text: string): number[] | undefined => {
 const stepAfter = (step: StepFields): number[] | undefined => step.noWait.checked ? [] : afterOf(step.after.value);
 // The field is read back by `afterOf`: a data separator, not a formatted list.
 const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(", ") : "";
+
+function planStep(step: CodingPlanStep): DraftStep {
+  return {
+    title: step.title, acceptance: step.acceptance, after: afterText(step.after), noWait: step.after?.length === 0,
+    points: step.story_points === undefined ? "" : String(step.story_points), estimateReason: step.estimate_reason ?? "",
+    parent: step.parent, basePoints: step.story_points, baseSource: step.estimate_source,
+  };
+}
+
+function draftFields(editor: Editor): DraftFields {
+  const steps = editor.steps.map(step => ({
+    title: step.title.value, acceptance: step.acceptance.value, after: step.after.value, noWait: step.noWait.checked,
+    points: step.points.value, estimateReason: step.estimateReason.value,
+    parent: step.parent, basePoints: step.basePoints, baseSource: step.baseSource,
+  }));
+  return { title: editor.title.value, steps, blockers: editor.blockers.value, change_reason: editor.reason.value };
+}
+
+const shape = (fields: DraftFields) => JSON.stringify([fields.title, fields.blockers, fields.change_reason,
+  fields.steps.map(s => [s.title, s.acceptance, s.after, s.noWait, s.points, s.estimateReason, s.parent]),
+]);
 
 function validateEditor(editor: Editor): string | null {
   for (const [index, step] of editor.steps.entries()) {
@@ -131,7 +155,7 @@ function validateEditor(editor: Editor): string | null {
 }
 
 function values(editor: Editor): CodingPlanContent {
-  const steps: EditedStep[] = editor.steps.map((step, index) => {
+  const steps: CodingPlanStep[] = editor.steps.map((step, index) => {
     const after = stepAfter(step);
     const rawPoints = step.points.value.trim();
     const rawNumber = rawPoints ? Number(rawPoints) : undefined;
@@ -154,12 +178,19 @@ function values(editor: Editor): CodingPlanContent {
 
 // Only real edits are kept for later: an editor opened and left as it was must not outlive the revision it showed,
 // or a newer revision would open under a stale copy presented as the person's own unsaved changes.
-function remember(state: Plans) {
-  const { editor } = state;
+function remember(state: Plans, changed = false) {
+  const { editor, saving } = state;
   if (!editor) return;
-  const now = values(editor);
-  if (shape(now) === editor.base) writeStoredText(storedKey(editor.id), null, "session");
-  else writeStoredJson(storedKey(editor.id), { revision: editor.revision, content: now }, "session");
+  if (changed && saving?.editor === editor) saving.edited = true;
+  // Returning to the starting text is still a change if the submitted draft might replace that version.
+  storeDraft(editor, saving?.editor === editor && saving.edited);
+}
+
+function storeDraft(editor: Editor, keep = false) {
+  const fields = draftFields(editor), snapshot = shape(fields);
+  if (!keep && snapshot === editor.base) writeStoredText(storedKey(editor.id), null, "session");
+  else writeStoredJson(storedKey(editor.id), { revision: editor.revision, fields }, "session");
+  return snapshot;
 }
 
 // Reordering or removing steps renumbers them; every typed wait and parent follows its step, and a removed or later parent is dropped.
@@ -176,36 +207,33 @@ function renumber(editor: Editor, map: (n: number) => number | null) {
 }
 
 /** What an editor left in the window for this session, when it holds a plan. */
-function savedEditor(id: string): { revision: number; content: CodingPlanContent } | null {
-  const saved = readStoredJson<unknown>(storedKey(id), null, "session");
-  if (saved && typeof saved === "object" && "revision" in saved && "content" in saved && typeof saved.revision === "number" && saved.content && typeof saved.content === "object" && "steps" in saved.content) {
-    return { revision: saved.revision, content: saved.content as CodingPlanContent };
-  }
-  return null;
+function savedEditor(id: string) {
+  const saved = readStoredJson<{ revision: number; fields: DraftFields } | null>(storedKey(id), null, "session");
+  return typeof saved?.revision === "number" && Array.isArray(saved.fields?.steps) ? saved : null;
 }
 
 /** One step of the editor: its title, acceptance and waits, and the buttons that move or remove it. */
-function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: EditedStep) {
+function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: DraftStep) {
   const row = el("section", "", "coding-material"), title = field(uiText.text("coding.plan.step"), value.title, "input"), acceptance = field(uiText.text("coding.board.insert-acceptance"), value.acceptance, "textarea");
-  const after = field(uiText.text("coding.plan.after-field"), afterText(value.after), "input");
+  const after = field(uiText.text("coding.plan.after-field"), value.after, "input");
   after.input.inputMode = "numeric";
   after.node.dataset.codingPlanAfter = "";
   const noWaitRow = el("label", "", "mw-check-row"), noWait = el("input");
   noWait.type = "checkbox";
   noWait.className = "mw-check";
-  noWait.checked = value.after?.length === 0;
+  noWait.checked = value.noWait;
   noWaitRow.dataset.codingPlanNoWait = "";
   noWaitRow.append(noWait, el("span", uiText.text("coding.plan.no-wait")));
   const syncWait = () => { after.input.disabled = noWait.checked; };
-  noWait.addEventListener("change", () => { syncWait(); remember(state); });
+  noWait.addEventListener("change", () => { syncWait(); remember(state, true); });
   syncWait();
-  const points = field(uiText.text("coding.plan.points-field"), value.story_points !== undefined ? String(value.story_points) : "", "input");
+  const points = field(uiText.text("coding.plan.points-field"), value.points, "input");
   points.input.inputMode = "numeric";
   points.input.placeholder = "1, 2, 3, 5, 8, 13, 21";
   points.node.dataset.codingPlanPoints = "";
-  const estimateReason = field(uiText.text("coding.plan.points-reason-field"), value.estimate_reason || "", "input");
+  const estimateReason = field(uiText.text("coding.plan.points-reason-field"), value.estimateReason, "input");
   estimateReason.node.dataset.codingPlanPointsReason = "";
-  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, noWait, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.story_points, baseSource: value.estimate_source };
+  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, noWait, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.basePoints, baseSource: value.baseSource };
   editor.steps.push(entry);
   row.append(title.node, acceptance.node, after.node, noWaitRow, points.node, estimateReason.node);
   row.append(button(state, uiText.text("coding.plan.move-up"), () => {
@@ -215,7 +243,7 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
       editor.steps[index] = above;
       steps.insertBefore(row, row.previousElementSibling);
       renumber(editor, n => n === index ? index + 1 : n === index + 1 ? index : n);
-      remember(state);
+      remember(state, true);
     }
   }));
   row.append(button(state, uiText.text("coding.plan.remove-step"), () => {
@@ -223,43 +251,58 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
     editor.steps = editor.steps.filter(one => one !== entry);
     row.remove();
     renumber(editor, n => n === gone ? null : n > gone ? n - 1 : n);
-    remember(state);
+    remember(state, true);
   }));
   steps.append(row);
 }
 
-/** Opens the editor on the session's plan, over what was typed and not saved when that is for the same revision. */
+/** Refresh the comparison without replacing the inputs or moving focus. */
+function compareWithSaved(state: Plans, editor: Editor, plan: PlanDraft) {
+  editor.comparison?.forEach(node => node.remove());
+  if (editor.revision !== plan.revision) {
+    const comparison = el("details");
+    comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
+    describePlan(comparison, plan.content);
+    const discard = button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
+      if (state.saving?.editor === editor) state.saving = undefined;
+      writeStoredText(storedKey(editor.id), null, "session");
+      edit(state);
+    });
+    editor.comparison = [comparison, discard];
+    state.ports.q("[data-coding-plan-fields]").prepend(comparison, discard);
+  }
+}
+
+/** Opens the editor on the session's plan, preserving local input beside the latest saved version. */
 function edit(state: Plans) {
   const { ports, plan, dialog } = state, { q } = ports;
   if (!plan) return;
-  const content = structuredClone(plan.content), saved = savedEditor(state.owner);
+  const content = plan.content, saved = savedEditor(state.owner);
   const heading = dialog.querySelector("h2");
   if (heading) heading.textContent = uiText.text("coding.plan.title");
   dialog.setAttribute("aria-label", uiText.text("coding.plan.title"));
   q("[data-coding-plan-save]").hidden = false;
   q("[data-coding-plan-help]").textContent = uiText.text("coding.plan.edit-help");
-  const draft = saved?.content ?? content;
+  const base = { ...content, steps: content.steps.map(planStep) };
+  const draft = saved?.fields ?? base;
   const title = field(uiText.text("coding.plan.title-field"), draft.title, "input"), blockers = field(uiText.text("coding.plan.blockers-field"), draft.blockers, "textarea"), reason = field(uiText.text("coding.plan.reason-field"), draft.change_reason, "textarea");
-  const editor: Editor = { id: state.owner, revision: plan.revision, base: shape(plan.content), title: title.input, blockers: blockers.input, reason: reason.input, steps: [] };
+  const editor: Editor = { id: state.owner, revision: saved?.revision ?? plan.revision, base: shape(base), title: title.input, blockers: blockers.input, reason: reason.input, steps: [] };
   state.editor = editor;
+  // A reopened copy of this draft owns its later edits, but never the previous dialog's status or close action.
+  if (state.saving?.editor.id === editor.id) {
+    if (saved) state.saving.editor = editor;
+    else state.saving = undefined;
+  }
   const body = q("[data-coding-plan-fields]");
   body.replaceChildren();
-  if (saved && saved.revision !== plan.revision) {
-    const comparison = el("details");
-    comparison.append(el("summary", uiText.text("coding.plan.saved-version", { revision: plan.revision })));
-    describePlan(comparison, content);
-    body.append(comparison, button(state, uiText.text("coding.plan.discard", { revision: plan.revision }), () => {
-      writeStoredText(storedKey(state.owner), null, "session");
-      edit(state);
-    }));
-  }
+  compareWithSaved(state, editor, plan);
   body.append(title.node);
   const steps = el("div");
   body.append(steps);
   for (const step of draft.steps) addStep(state, editor, steps, step);
   body.append(button(state, uiText.text("coding.plan.add-step"), () => {
-    addStep(state, editor, steps, { title: "", acceptance: "" });
-    remember(state);
+    addStep(state, editor, steps, planStep({ title: "", acceptance: "" }));
+    remember(state, true);
   }));
   body.append(blockers.node, reason.node);
   q("[data-coding-plan-error]").textContent = saved && saved.revision !== plan.revision ? uiText.text("coding.plan.newer") : "";
@@ -344,7 +387,7 @@ function drawPlan(state: Plans, plan: PlanDraft, active: boolean) {
     origin.append(el("strong", uiText.text("coding.plan.notes")));
     plan.source.notes.forEach(paragraph);
   }
-  region.append(origin, button(state, uiText.text("coding.plan.view-adjust"), () => edit(state), state.busy));
+  region.append(origin, button(state, uiText.text("coding.plan.view-adjust"), () => edit(state), state.busy && !state.saving));
   drawProgress(state, plan, active);
   region.append(el("p", uiText.text("coding.plan.confirm-note")));
 }
@@ -393,29 +436,47 @@ async function save(state: Plans, event: Event) {
   const { ports, dialog } = state, { q, api, current, status, lifetime } = ports;
   event.preventDefault();
   const draft = state.editor;
-  if (!draft || state.busy) return;
+  if (!draft || state.busy || !dialog.open || draft.id !== current()) return;
   const invalid = validateEditor(draft);
   if (invalid) {
     q("[data-coding-plan-error]").textContent = invalid;
     return;
   }
-  remember(state);
+  const submitted = storeDraft(draft);
+  const pending = { editor: draft, edited: false };
+  const visible = () => lifetime.alive && draft.id === current() && state.editor === draft && dialog.open;
+  state.saving = pending;
   state.busy = true;
   const submit = q<HTMLButtonElement>("[data-coding-plan-save]");
   submit.disabled = true;
   try {
     const data = await api<{ plan: PlanDraft }>("/sessions/" + encodeURIComponent(draft.id) + "/plan", "POST", { content: values(draft) });
-    writeStoredText(storedKey(draft.id), null, "session");
-    if (draft.id === current()) {
+    if (!lifetime.alive) return;
+    if (draft.id === state.owner && draft.id === current() && (!state.plan || data.plan.revision > state.plan.revision)) {
       state.plan = data.plan;
+    }
+    if (state.saving !== pending) return;
+    const { editor, edited } = pending;
+    editor.revision = data.plan.revision;
+    editor.base = submitted;
+    if (edited) storeDraft(editor);
+    else writeStoredText(storedKey(draft.id), null, "session");
+    if (!visible()) return;
+    if (edited) {
+      const latest = state.plan ?? data.plan;
+      compareWithSaved(state, editor, latest);
+      q("[data-coding-plan-error]").textContent = latest.revision > editor.revision
+        ? uiText.text("coding.plan.newer")
+        : uiText.text("coding.plan.more-edits");
+    } else {
       dialog.close();
       state.editor = null;
       status(uiText.text("coding.plan.saved"));
     }
   } catch (error) {
-    if (!lifetime.alive) return;
-    showFailure(q("[data-coding-plan-error]"), error);
+    if (visible()) showFailure(q("[data-coding-plan-error]"), error);
   } finally {
+    state.saving = undefined;
     state.busy = false;
     submit.disabled = false;
     state.renderKey = "";
@@ -443,7 +504,7 @@ export function planProposalCard(run: PlanRun, previous: HTMLElement | null): HT
 export function plansClient(ports: PlanPorts): PlansClient {
   const { lifetime, q } = ports;
   const state: Plans = { ports, region: q("[data-coding-plan]"), dialog: q<HTMLDialogElement>("[data-coding-plan-dialog]"), plan: null, runs: [], owner: "", revision: 0, busy: false, editor: null, renderKey: "" };
-  lifetime.listen(q("[data-coding-plan-form]"), "input", () => remember(state));
+  lifetime.listen(q("[data-coding-plan-form]"), "input", () => remember(state, true));
   lifetime.listen(q("[data-coding-plan-close]"), "click", () => {
     remember(state);
     state.dialog.close();

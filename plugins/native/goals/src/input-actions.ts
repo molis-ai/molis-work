@@ -10,7 +10,7 @@ import type { GoalEventApplication } from "./goal-event-application.js";
 import type { GoalSourceReviewOffer } from "./contract/goal-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { MATERIAL_REF_SCHEMA, materialsActions, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
 import { goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-schema.js";
@@ -135,9 +135,11 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   const requireGoal = (goalId: string) => { if (!goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   /** The fixed versions among `items`, read back as the caller: their exact reference and file, or left as they are when unreadable. */
   const restored = async (caller: ActionExecutionContext, items: GoalBoundObject[]): Promise<GoalBoundObject[]> => {
+    // A goal reader without file access gets the opaque binding. A failed lookup for an authorized reader must still surface.
+    if (!materialsActions.pinned.action.permissions.every(permission => caller.permissions.includes(permission))) return items;
     const fixed = items.flatMap(item => { const version = item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE ? parseGoalMaterialSnapshotRef(item.subject.id) : null; return version ? [version] : []; });
     if (!fixed.length) return items;
-    const read = await ports.pinned(caller, fixed).catch(() => ({ items: [] }) as MaterialsPinnedResult);
+    const read = await ports.pinned(caller, fixed);
     const byVersion = new Map(read.items.map(entry => [goalMaterialSnapshotRef(entry.version), entry]));
     return items.map(item => {
       const entry = item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE ? byVersion.get(item.subject.id) : undefined;
@@ -177,6 +179,9 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   return [
     bindActionHandler(goalsInputActions.bind, async (value, caller) => {
       if ("ref" in value) return bindFixed(caller, value);
+      if (value.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE) {
+        throw new ActionError("actions.input_invalid", "Use an exact reference to bind a fixed version", { text_key: "goals.error.fixed-version-required" });
+      }
       return ports.write(caller, () => {
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);

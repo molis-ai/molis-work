@@ -112,7 +112,7 @@ test("RAC-515: a person's own admit is recorded as web_user, as Feed's 「加入
   });
 });
 
-test("RAC-515: the material is the item's body once the source is still usable, and every way it is not is a refusal that says why", async () => {
+test("RAC-515: the material is the item's body once the source is still usable, and every way it is not is a refusal that says why", async t => {
   await withFeed(async feed => {
     const item = ingest(feed, "d1");
     const read = await handlers(feed).material(item.item_id);
@@ -144,6 +144,18 @@ test("RAC-515: the material is the item's body once the source is still usable, 
     // told only that the item is unavailable.
     await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "Source account disconnected", text_key: "feed.error.account-disconnected" }) }).material(ignored.item_id),
       { code: "actions.source_unavailable", text_key: "feed.error.account-disconnected" });
+    const pending = ingest(feed, "d4");
+    await assert.rejects(handlers(feed, { hydrate: async found => {
+      feed.setDisposition(DEMO_PROJECT_ID, pending.item_id, "archived");
+      return { ...found, body: "ignored while reading" };
+    } }).material(pending.item_id), { code: "actions.subject_unavailable", text_key: "feed.error.material-removed" });
+    await assert.rejects(handlers(feed, { hydrate: async found => {
+      feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID), enabled: false });
+      return { ...found, body: "source disabled while reading" };
+    } }).material(item.item_id), { code: "actions.offer_changed", text_key: "feed.error.source-changed" });
+    // Inbox tolerates a closed item when saving an already paid draft. The source disappearing must still stop that save.
+    t.mock.method(feed, "getFeedItem", () => ({ ...item, source_id: null }));
+    await assert.rejects(handlers(feed).material(item.item_id), { code: "actions.source_unavailable", text_key: "feed.error.source-not-found" });
   });
 });
 

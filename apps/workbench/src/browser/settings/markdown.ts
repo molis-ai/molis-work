@@ -49,7 +49,7 @@ function spacePrompt(preview: HTMLElement) {
 }
 
 /** Switching modes leaves the actual textarea, its cursor, and any unsaved draft intact. */
-export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButtonElement, pageTitle?: string) {
+export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButtonElement, pageTitle?: string, continued = false) {
   const preview = document.createElement("article");
   const toggle = document.createElement("button");
   toggle.type = "button";
@@ -68,8 +68,8 @@ export function markdownToggle(area: HTMLTextAreaElement, editButton?: HTMLButto
     }
   };
   // Assigning the prompt's value leaves the caret at the end. Start at the top only once.
-  if (editButton) area.setSelectionRange(0, 0);
-  change(Boolean(editButton));
+  if (editButton && !continued) area.setSelectionRange(0, 0);
+  change(continued ? area.hidden : Boolean(editButton));
   toggle.addEventListener("click", () => { change(!area.hidden); if (!area.hidden) area.focus(); });
   return toggle;
 }

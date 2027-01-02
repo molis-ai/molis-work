@@ -8,6 +8,7 @@ import test from "node:test";
 import { COGNIA_PLUGIN_ID, type Draft, type Material } from "@molis-ai/molis-work-plugin-cognia";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openProject } from "./fixtures/project-browser.js";
+import { assertNumberContrast } from "./fixtures/skin-contrast.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("Cognia keeps a failed ask with the model's whole reply, and marks an unsupported citation during review and after adoption without making it a link", { timeout: 90_000 }, async t => {
@@ -39,6 +40,8 @@ test("Cognia keeps a failed ask with the model's whole reply, and marks an unsup
     const before = (await web.get<{ drafts: Draft[] }>(path)).drafts;
     await click(search);
     await frameCommand("Input.insertText", { text: question });
+    await waitFor("document.querySelector('[data-cognia-scope]')?.checkVisibility()");
+    assert.ok(await evaluate(`(note => note.innerText.includes(${JSON.stringify(words["cognia.ask.hint"])}) && note.scrollWidth <= note.clientWidth)(document.querySelector('[data-cognia-scope]'))`));
     await click("[data-cognia-action=query]");
     assert.equal(await evaluate(`document.querySelector('${search}').value`), "", "the box is free for the next search at once");
     await waitFor(`document.querySelector('${failed} [data-cognia-ask-why]')?.checkVisibility()`, 20_000);
@@ -50,8 +53,21 @@ test("Cognia keeps a failed ask with the model's whole reply, and marks an unsup
       assert.ok((await evaluate<string>(`document.querySelector('${failed} [data-cognia-ask-why]').innerText`)).startsWith(words["cognia.ai.invalid-selection"]), where + ": localized refusal");
       assert.equal(await evaluate(`document.querySelector('${failed} [data-cognia-ask-reply]').textContent`), invalid, where + ": exact plain-text reply");
       assert.ok(await evaluate(`(reply => reply.scrollWidth <= reply.clientWidth)(document.querySelector('${failed} [data-cognia-ask-reply]'))`), where + ": a long reply wraps");
+      if (process.env.BL_SCREENSHOT_DIR) {
+        await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(join(process.env.BL_SCREENSHOT_DIR, `cognia-${locale}-${theme}.png`), Buffer.from(shot.data, "base64"));
+      }
     }
     assert.deepEqual((await web.get<{ drafts: Draft[] }>(path)).drafts, before);
+    const next = "新的问题  文本";
+    await click(search);
+    await frameCommand("Input.insertText", { text: next });
+    await click(`${failed} [data-cognia-ask-reword]`);
+    assert.deepEqual(await evaluate(`[document.querySelector('${search}').value, document.querySelector('${failed} strong').textContent]`),
+      [next, question], "rewording must not overwrite another question");
+    await frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await waitFor(`document.querySelector('${search}').value === ''`);
     await click(`${failed} [data-cognia-ask-reword]`);
     await waitFor(`document.activeElement?.matches('${search}')`);
     assert.equal(await evaluate(`document.querySelector('${search}').value`), question, "rewording starts from the very same words");
@@ -112,6 +128,7 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   assert.ok(browser, "A dedicated Chrome is required");
   const path = `/projects/${browser.projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const { material } = await browser.web.post<{ material: Material }>(path + "/materials", { title: "Fire rules", body: "The exit is 1.4 metres wide." });
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   await browser.setViewport(1440, 900);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${COGNIA_PLUGIN_ID}` }, browser.sessionId));
   await browser.surfaceReady(COGNIA_PLUGIN_ID);
@@ -144,6 +161,10 @@ test("an ask runs beside the list, stops the model when stopped, and answers as 
   const cite = ".cognia-body [data-cite='1']";
   await waitFor(`document.querySelector("${cite}")?.checkVisibility()`);
   assert.equal(await evaluate(`document.querySelector("${cite}").dataset.revision`), "1");
+  await evaluate(`document.querySelector("${cite}").focus()`, undefined, "person");
+  const marker = ".cognia-beside[data-cite='1'][data-lit] > b";
+  await waitFor(`document.querySelector("${cite}[data-lit]")?.textContent === "1" && document.querySelector("${marker}")?.textContent === "1"`);
+  await assertNumberContrast(evaluate, browser.origin, cite + "[data-lit]", marker);
   await click(cite);
   const source = "#cognia-proof [data-cognia-action=reference]";
   await waitFor(`document.querySelector("${source}")?.checkVisibility()`);
@@ -204,6 +225,17 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   await frame.waitFor("document.querySelector('[data-cognia-dialog-content]')?.textContent.includes('review.md')");
   const shown = await frame.evaluate<string>("document.querySelector('[data-cognia-dialog]').textContent");
   assert.ok(shown.includes(root), shown);
+  for (const width of [1440, 390]) {
+    await browser.setViewport(width, 900);
+    await frame.waitFor(`(() => {
+      const note = document.querySelector('[data-cognia-dialog] .mw-form__header p');
+      const role = document.querySelector('.cognia-files li em');
+      return note?.checkVisibility() && note.scrollWidth <= note.clientWidth && note.textContent.includes('Markdown')
+        && note.textContent.includes(globalThis.t.text('cognia.domain.unfiled')) && role?.checkVisibility()
+        && role.textContent.includes(globalThis.t.text('cognia.role.material'));
+    })()`);
+  }
+  await browser.setViewport(1440, 900);
   assert.equal(picks, 1);
   const list = `/projects/${projectId}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   assert.deepEqual((await web.get<{ items: Material[] }>(list)).items, [], "looking at a folder brings nothing in");
@@ -214,6 +246,57 @@ test("RAC-43 and directory_preview@3: the mounted library previews the chosen ro
   await addProjectPlugin(web, projectId, COGNIA_PLUGIN_ID);
   await library();
   assert.equal(picks, 1, "reopening does not reuse or request a directory grant");
+});
+
+test("Cognia import preview in two windows shows the source that was created before the second confirmation", { timeout: 120_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "cognia-windows-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, "index.md"), "# Index\nBody");
+  let picks = 0;
+  const browser = await openProject(t, undefined, {
+    projectPlugins: ["cognia"], requireChrome: true,
+    chooseDirectory: async () => { picks++; return { status: "picked", path: root }; },
+  });
+  assert.ok(browser);
+  const url = browser.origin + "/projects/" + browser.projectId + "/?openPlugin=" + COGNIA_PLUGIN_ID;
+  const path = "/projects/" + browser.projectId + "/api/plugins/" + COGNIA_PLUGIN_ID + "/library";
+  const read = () => browser.web.get<{ items: Material[] }>(path);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.surfaceReady(COGNIA_PLUGIN_ID);
+  const first = await pluginFrameBrowser(t, browser, COGNIA_PLUGIN_ID);
+  const choose = "[data-cognia-action=choose-folder]", confirm = "[data-cognia-action=import-commit]";
+  await first.click("[data-cognia-action=import]");
+  await first.click("[data-cognia-dialog] details summary");
+  await first.click("[data-cognia-dialog] .mw-check-row");
+  await first.click(choose);
+  await first.waitFor("document.querySelector('.cognia-files li em')?.textContent.includes(globalThis.t.text('cognia.role.index'))");
+
+  const { targetId } = await browser.command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+  t.after(() => browser.command("Target.closeTarget", { targetId }).catch(() => undefined));
+  const other = await browser.openPage(targetId);
+  await other.viewport(1440, 900);
+  const second = await pluginFrameBrowser(t, { ...browser, sessionId: other.sessionId, evaluate: <T>(expression: string) => other.evaluate<T>(expression) }, COGNIA_PLUGIN_ID);
+  await other.command("Page.navigate", { url });
+  await second.clientReady(30_000);
+  await second.click("[data-cognia-action=import]");
+  await second.click(choose);
+  await second.waitFor("document.querySelector('.cognia-files li em')?.textContent.includes(globalThis.t.text('cognia.role.material'))");
+  await second.click(confirm);
+  await second.waitFor("document.querySelector('[data-cognia-action=see-source]')?.checkVisibility()");
+  const saved = await read();
+  assert.deepEqual(saved.items.map(item => [item.role, item.revision]), [["material", 1]]);
+
+  await browser.command("Page.bringToFront", {}, browser.sessionId);
+  await first.click(confirm);
+  await first.waitFor("document.querySelector('[data-cognia-error]')?.textContent.includes(globalThis.t.text('cognia.error.preview-source-changed'))");
+  assert.equal(await first.evaluate("document.querySelector('[name=wiki]')?.checked"), true);
+  assert.equal(picks, 2);
+  await first.click(choose);
+  await first.waitFor("document.querySelector('.cognia-files li[data-status=unchanged] em')?.textContent.includes(globalThis.t.text('cognia.role.material'))");
+  assert.equal(await first.evaluate("document.querySelector('[data-cognia-action=import-commit]')"), null);
+  assert.equal(picks, 3);
+  assert.deepEqual((await read()).items, saved.items);
 });
 
 test("a folder dropped on the page is looked at before it comes in, one of the same name asks whether it is the same, and the library's domains and sources are kept in one place", { timeout: 90_000 }, async t => {
@@ -243,7 +326,10 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
     assert.equal(await evaluate("document.querySelector('[data-cognia=workbench]').hasAttribute('data-dropping')"), false);
   };
   const files = "[...document.querySelectorAll('.cognia-files li')].map(row => [row.querySelector('span').textContent, row.dataset.status])";
+  const destination = "document.querySelector('[data-cognia-dialog] .mw-form__header p')?.innerText";
   await drop();
+  const newSource = await evaluate<string>(destination);
+  assert.ok(newSource?.includes("Markdown"));
   assert.deepEqual(await evaluate(files), [["rules/exit.md", "new"], [".git", "skipped"], ["table.xls", "skipped"]]);
   assert.equal(await evaluate("document.querySelector('.cognia-same')"), null);
   assert.deepEqual((await library()).items, [], "looking at a folder brings nothing in");
@@ -256,10 +342,14 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await writeFile(join(folder, "rules", "exit.md"), "# Exit\nKeep 1.6 metres free.");
   await drop();
   assert.deepEqual(await evaluate(`[document.querySelector('[data-cognia-action=import-as][aria-pressed=true]').dataset.update, ${files}[0]]`), ["true", ["rules/exit.md", "update"]]);
+  const existing = await evaluate<string>(destination);
+  assert.ok(existing?.includes("Markdown") && existing !== newSource);
   await click("[data-cognia-action=import-as][data-update=false]");
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'new'");
+  assert.equal(await evaluate(destination), newSource);
   await click("[data-cognia-action=import-as][data-update=true]");
   await waitFor("document.querySelector('.cognia-files li')?.dataset.status === 'update'");
+  assert.equal(await evaluate(destination), existing);
   // Closing the dialog once the folder is on its way in neither takes it back nor brings the dialog up again: a message says it came.
   await evaluate(`{
     const request = window.molisWorkRequest;
@@ -292,10 +382,11 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("document.querySelector('[data-cognia-rename=domains]')?.value === 'Rules' && document.activeElement?.matches('[data-cognia-new-domain]')");
   await click("[data-cognia-rename=domains]");
   await evaluate("document.querySelector('[data-cognia-rename=domains]').select()");
-  await frameCommand("Input.insertText", { text: "House rules" });
+  const newName = "House rules\n冬季";
+  await frameCommand("Input.insertText", { text: newName });
   await enter();
-  await waitFor("document.querySelector('[data-cognia-rename=domains]')?.dataset.name === 'House rules'");
-  assert.deepEqual((await library()).domains.map(domain => domain.name), ["House rules"]);
+  await waitFor(`document.querySelector('[data-cognia-rename=domains]')?.dataset.name === ${JSON.stringify(newName)}`);
+  assert.deepEqual((await library()).domains.map(domain => domain.name), [newName]);
   const answer = async (label: string) => {
     const button = `[...document.querySelectorAll('dialog[open] button')].find(item => item.textContent.trim() === ${JSON.stringify(label)})`;
     await waitFor(`Boolean(${button})`);
@@ -306,6 +397,10 @@ test("a folder dropped on the page is looked at before it comes in, one of the s
   await waitFor("!document.querySelector('[data-cognia-rename=sources]')");
   const left = await library();
   assert.deepEqual([left.items, left.sources.filter(source => source.name === "Field notes")], [[], []]);
+  await click("[data-cognia-dialog] [data-cognia-action=close]");
+  await waitFor("document.querySelector('[data-cognia-action=manage]')?.checkVisibility()");
+  await click("[data-cognia-action=manage]");
+  assert.equal(await evaluate("document.querySelector('[data-cognia-rename=domains]').value"), newName);
   await click("[data-cognia-action=delete-domain]");
   await answer("删除领域");
   await waitFor("!document.querySelector('[data-cognia-rename=domains]')");
@@ -336,6 +431,12 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   await change("Venue notes", "The terrace holds 100 people.", renamed.revision);
   await open();
   await waitFor(`document.querySelector('${rows}')?.checkVisibility()`);
+  const usage = (selector: string) => evaluate<boolean>(`(() => {
+    const button = document.querySelector('${selector} [data-cognia-action=recheck]');
+    const text = document.getElementById(button.getAttribute('aria-describedby'));
+    return text?.checkVisibility() && text.innerText === globalThis.t.text('cognia.recheck.usage') && text.scrollWidth <= text.clientWidth;
+  })()`);
+  assert.ok(await usage(rows));
   await click(`${rows} [data-cognia-action=see-change]`);
   await waitFor(`document.querySelector('${rows} [data-cognia-changes] ins')?.checkVisibility()`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${rows} [data-cognia-changes] mark')].map(mark => mark.textContent)`), ["120", "100"]);
@@ -343,9 +444,11 @@ test("124-6 a conclusion whose cited text changed waits above the list, shows wh
   await click(`${rows} [data-cognia-action=link]`);
   const here = "[data-cognia-recheck-here]";
   await waitFor(`document.querySelector('${here} [data-cognia-action=recheck]')?.checkVisibility()`);
+  assert.ok(await usage(here));
   answer = { title: "100 seats", body: "The terrace holds 100 people [S1].", cited: ["S1"] };
   await click(`${here} [data-cognia-action=recheck]`);
   await waitFor(`document.querySelector('${here} [data-cognia-action=draft]')?.checkVisibility()`, 20_000);
+  assert.equal(await evaluate(`document.querySelector('${here}').innerText.includes(globalThis.t.text('cognia.recheck.usage'))`), false);
   assert.ok(await evaluate<boolean>("document.querySelector('[data-cognia-reading]').innerText.includes('holds 120 people')"), "the conclusion is as it was until the person keeps the answer");
   await click(`${here} [data-cognia-action=draft]`);
   await waitFor("document.querySelector('[data-cognia-reading]').innerText.includes('holds 100 people')");

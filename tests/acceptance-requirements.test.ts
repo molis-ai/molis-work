@@ -9,8 +9,9 @@ import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequireme
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { renderAcceptanceOverview, renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { openHomeSqliteFile, type SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
@@ -157,6 +158,18 @@ test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, ob
   const twice = await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: [receipt("c1")] }), report("r3", "v3", { evidence: [receipt("c1")] })] }, world.ports(agent()));
   assert.deepEqual([item(twice, "r1").verified, item(twice, "r3").verified], [true, true]);
   assert.equal(world.asked.length - before, 1);
+});
+
+test("a report with a missing command receipt never counts a different command twice", async t => {
+  const { service, world } = await delivered(t);
+  const evidence = [receipt("c1"), receipt("c3")];
+  const submit = async (received: string[]) => item(await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence })] },
+    { ...world.ports(agent()), checkRun: async () => ({ commands: received.map(call_id => ({ call_id, ...ok })) }) }), "r1");
+  for (const ids of [[], ["c1"], ["c1", "c1"], ["c1", "another"]]) {
+    const result = await submit(ids);
+    assert.deepEqual([result.verified, result.gap, result.check?.evidence], [false, "evidence_missing", evidence]);
+  }
+  assert.equal((await submit(["c3", "c1"])).verified, true, "matching does not depend on reply order");
 });
 
 test("PWA-145 that the work ran, what was verified and what the person accepted are three separate readings; engineering evidence and trying the product stand apart; the person is asked only where it was agreed or where the check has a gap; only the person decides", async t => {
@@ -352,6 +365,8 @@ test("119-4 what the person attaches to a requirement is there to look at: it ve
   const changed = service.set(me(), { subject: SUBJECT, merge: true, requirements: [{ ...SIX[0]!, statement: "四档并排" }] });
   assert.deepEqual([names(changed), item(changed, "r1").history.filter(entry => entry.type === "evidence").length], [[], 3]);
   assert.throws(() => service.attach(me(), evidence(randomUUID(), shot, "现场照片")), code("acceptance.selection_changed"));
+  assert.throws(() => service.attach(me(), evidence(one, shot, "现场照片", "r1", 2)), code("acceptance.invalid"));
+  assert.deepEqual(names(service.attach(me(), evidence(randomUUID(), shot, "现场照片", "r1", 2))), [["现场照片", false]]);
   assert.throws(() => service.withdraw(me(), { subject: SUBJECT, evidence_id: randomUUID() }), code("acceptance.evidence_unknown"));
   // Only the person: not the Agent that did the work, on its own object either.
   assert.throws(() => service.attach(agent(), evidence(randomUUID(), shot, "自己附的", "r2")), code("acceptance.person_only"));
@@ -472,6 +487,21 @@ test("D-35 work-acceptance-parts renders reporter, method, and observed outcome 
     assert.doesNotMatch(html, /maxlength=/, `${locale}: no maxlength truncation on textareas`);
     const addingHtml = runWithLocale(locale, () => renderRequirementColumn(view, { returning: null, editing: null, adding: true, attaching: null, busy: false, error: "" }));
     assert.doesNotMatch(addingHtml, /maxlength=/, `${locale}: no maxlength truncation on add textarea`);
+    runWithLocale(locale, () => {
+      const ui = { returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" };
+      const newer: AcceptanceView = {
+        ...view, changes: { touched: ["removed"], summary: "User & partner" },
+        requirements: [{ ...view.requirements[0]!, check: null, verified: false, gap: "evidence_stale" }],
+      };
+      const explanation = readWorkbenchText("workbench.acceptance.gap-evidence_stale-why", locale, textArgs({ version: newer.version! }));
+      assert.ok(!explanation.includes(newer.version!), "a missing check cannot identify the current delivery as the earlier version");
+      const column = renderRequirementColumn(newer, ui);
+      assert.ok(column.includes(explanation));
+      assert.ok(column.includes(readWorkbenchText("workbench.acceptance.round-unchanged")), "a removed requirement is not a change to an item still shown");
+      assert.ok(column.includes("User &amp; partner"));
+      const overview = renderAcceptanceOverview(newer, "R&D");
+      assert.ok(overview.includes("R&amp;D") && !overview.includes("R&amp;amp;D"), "the same key opens the rendered overview");
+    });
   }
 });
 
@@ -613,4 +643,53 @@ test("P2-1d AcceptanceStore.write preserves root-cause error and restores savepo
   const accepted = wrappedService.decide(me(), { subject: SUBJECT, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] });
   assert.equal(executedSql[0], "SAVEPOINT acceptance_write_0");
   assert.equal(item(accepted, "r1").person, "accepted");
+});
+test("editing what was read merges changed lines and independent fields, retaining both versions on a conflict", t => {
+  const { service } = rig(t);
+  const first = { ...SIX[0]!, statement: "三档并排\n价格不换行", expected: "3 列" };
+  const set = (item: typeof first & { base_version?: number }) =>
+    service.set(me(), { subject: SUBJECT, merge: true, requirements: [item] }).requirements[0]!;
+  set(first);
+  const elsewhere = { ...first, base_version: 1, statement: "四档并排\n价格不换行", part: "四档价格表", expected: "4 列", requires_person: true };
+  const mine = { ...first, base_version: 1, statement: "三档并排\n价格和单位不换行" };
+  set(elsewhere);
+  const merged = set(mine);
+  assert.equal(merged.statement, "四档并排\n价格和单位不换行");
+  assert.deepEqual([merged.expected, merged.part, merged.requires_person], [elsewhere.expected, elsewhere.part, true]);
+  assert.equal(set({ ...first, base_version: 1 }).version, merged.version, "saving unchanged words cannot undo another edit");
+  const final = set({ ...mine, statement: "仅显示基础版价格" });
+  assert.equal(final.statement, "仅显示基础版价格");
+  assert.deepEqual(final.history.flatMap(row => row.type === "requirement" ? [row.statement] : []),
+    [first.statement, elsewhere.statement, merged.statement, final.statement]);
+  assert.deepEqual([final.expected, final.part, final.requires_person], [elsewhere.expected, elsewhere.part, true]);
+});
+
+test("editing what was read cannot reintroduce a withdrawn item or claim a non-existent baseline", t => {
+  const { service, readOne } = rig(t);
+  const [first, second] = [SIX[0]!, SIX[1]!];
+  const initial = service.set(me(), { subject: SUBJECT, requirements: [first, second] });
+  const mine = { ...first, base_version: 1, statement: "三档并排，不裁剪价格" };
+  const update = (base_version: number) => service.set(me(), { subject: SUBJECT, merge: true, requirements: [{ ...second, statement: "按钮放在右边" }, { ...mine, base_version }] });
+  assert.throws(() => update(2), code("acceptance.invalid"));
+  assert.deepEqual(readOne(me(), SUBJECT).requirements, initial.requirements);
+  service.set(me(), { subject: SUBJECT, requirements: [second] });
+  assert.throws(() => update(1), code("acceptance.selection_changed", "workbench.acceptance.error.edit-withdrawn"));
+  assert.deepEqual(readOne(me(), SUBJECT).requirements.map(one => [one.id, one.statement]), [[second.id, second.statement]]);
+});
+
+test("reviewing a requirement shows the expected result, and withdrawing it leaves a way to copy the draft", t => {
+  const { service } = rig(t);
+  const expected = "299 < 300 & 99 > 90";
+  const first = { ...SIX[0]!, expected };
+  const before = service.set(me(), { subject: SUBJECT, requirements: [first, SIX[1]!] });
+  const after = service.set(me(), { subject: SUBJECT, requirements: [SIX[1]!] });
+  const editing = { returning: null, editing: first.id, adding: false, attaching: null, busy: false, error: "" };
+  installHostUiText();
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const shown = renderRequirementColumn(before, editing);
+    assert.ok(shown.includes("299 &lt; 300 &amp; 99 &gt; 90"));
+    assert.ok(shown.includes(readWorkbenchText("workbench.acceptance.expected", locale)));
+    const removed = renderRequirementColumn(after, editing);
+    assert.ok(removed.includes("data-acceptance-unsubmitted") && !removed.includes("data-acceptance-text-send"));
+  });
 });

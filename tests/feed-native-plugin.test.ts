@@ -3,7 +3,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { buildSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 
 import {
   FEED_PLUGIN_ID,
@@ -98,6 +98,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     item_count: 0,
     ignored_count: 0,
     set_aside: 0,
+    missing: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -338,10 +339,15 @@ test("BL-917: another service's account source is offered for every service the 
   assert.ok(offered.includes('value="linear-issues"'));
   assert.ok(offered.includes('value="notion"'));
   assert.match(offered, /<form class="feed-account-source" data-feed-add-account="">/);
-  assert.match(offered, /value="Linear"/, "the source is named after the first service until the person names it");
+  const name = offered.split('data-feed-add-account=""')[1]?.split("data-feed-account-name")[1]?.split("</textarea>")[0]?.split(">")[1];
+  assert.equal(name, "Linear", "the source is named after the first service until the person names it");
+  const words = pageText("zh", "feed");
+  assert.ok(offered.includes(">Linear · " + words("feed.ui.connected") + "</option>"));
+  const two = draw(["linear-issues", "linear-comments"].map(integration_id => ({ service_id: "linear", integration_id, title: "Linear" })));
+  assert.ok(two.includes(">Linear · linear-issues</option>") && two.includes(">Linear · linear-comments</option>"));
   assert.match(offered, /connector=linear/);
   assert.match(offered, /data-feed-filter-option="type" data-feed-filter-value="connector"/);
-  assert.match(offered, /<option value="connector">其他服务的账号<\/option>/);
+  assert.ok(offered.includes('<option value="connector">' + words("feed.add-source.other-account") + "</option>"));
   for (const html of [draw(), draw([])]) {
     assert.doesNotMatch(html, /data-feed-choose-kind="account"|data-feed-account-service/);
     assert.match(html, /data-feed-add-account="github"/);
@@ -425,7 +431,11 @@ test("pull now finds a new position only when the service no longer keeps the la
     assert.match(taskConfigPanel(html, "source-a"), /data-source-runtime-action="sync" data-source-rebuild data-source-id="source-a">/, locale);
     assert.match(html, /data-feed-source-rebuild/, locale);
     const text = pageText(locale, "feed");
-    assert.ok(text("feed.error.pull-history-expired").includes(text("feed.ui.pull-now")), `${locale}: the sentence says which button repairs it`);
+    const notice = text("feed.error.pull-history-expired");
+    assert.ok(notice.includes(text("feed.ui.pull-now")), `${locale}: the sentence says which button repairs it`);
+    assert.ok(taskConfigPanel(html, "source-a").includes(notice), `${locale}: the warning remains beside the button after reopening the source`);
+    const other = drawFeed({ surface: "workbench", model: model({ sources: [source({ status: "error", last_error_code: "connector.provider" })] }) }, locale);
+    assert.ok(!other.includes(notice));
   }
   assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source({ status: "error", last_error_code: "connector.provider" })] }) }), /source-rebuild/);
 });
@@ -440,6 +450,28 @@ test("a source with a message that could not be read in says so where it is list
     assert.ok(html.slice(0, html.indexOf("<section data-feed-task-config=")).includes(words), `${locale}: the source menu says it too`);
   }
   assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source()] }) }), /data-source-retry-set-aside/);
+});
+
+test("an interrupted account pull shows its missing count and local retry beside the source and in settings", () => {
+  const account = source({ kind: "gmail", ui_kind: "gmail", sync_kind: "gmail", missing: 2, status: "error" });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const text = pageText(locale, "feed"), count = text("feed.ui.missing-count", { count: 2 });
+    const html = drawFeed({ surface: "workbench", model: model({ sources: [account] }) }, locale);
+    for (const place of [html.slice(0, html.indexOf("</nav>")), taskConfigPanel(html, "source-a")]) {
+      assert.ok(place.includes(count), locale);
+      assert.ok(place.includes(text("feed.ui.missing-hint")), locale);
+      assert.ok(place.includes('data-source-runtime-action="retry" data-source-id="source-a"'), locale);
+      assert.ok(!place.includes("data-source-retry-set-aside"));
+    }
+    const both = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [{ ...account, set_aside: 1 }] }) }, locale), "source-a");
+    assert.ok(both.includes(text("feed.ui.not-read-in-hint")));
+    assert.ok(both.includes(text("feed.ui.retry")) && both.includes(text("feed.ui.reimport")));
+    assert.notEqual(text("feed.ui.retry"), text("feed.ui.reimport"));
+    assert.equal(both.split('data-source-name="Design"').length - 1, 2);
+  }
+  const draw = (overrides: Partial<typeof account>) => drawFeed({ surface: "workbench", model: model({ sources: [{ ...account, ...overrides }] }) });
+  assert.ok(!draw({ missing: 0 }).includes('data-source-runtime-action="retry"'));
+  assert.ok(draw({ status: "disconnected" }).includes('data-source-runtime-action="retry" data-source-id="source-a" disabled'));
 });
 
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
@@ -718,7 +750,7 @@ test("Missing page data gives Feed's own explanation to the browser in each lang
 
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
   const built = buildFeedStageUiModel({
-    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {}, missing: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
       connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } }, "/projects/demo");
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
@@ -745,6 +777,7 @@ test("P1-65: missing presentation for a disabled Gmail or catalog-presented conn
         facets: [],
         run_cursors: {},
         set_aside: {},
+        missing: {},
       },
       attention_entries: [],
       source_catalog: [{ id: "linear-issues", name: "Linear", presentation: "linear:issues" }],
@@ -785,7 +818,10 @@ function cssRules(css: string): Array<{ prelude: string; body: string }> {
 }
 
 test("The Feed stylesheet keeps every rule whole: no selector list runs into the next rule, and the reader keeps its own block", () => {
-  const rules = cssRules(FEED_STYLES);
+  // Inspect every selector, including the reader and list rules nested under the stage.
+  const sheet = transformSync(FEED_STYLES, { loader: "css", supported: { nesting: false } });
+  assert.deepEqual(sheet.warnings, []);
+  const rules = cssRules(sheet.code);
   for (const { prelude } of rules) {
     assert.doesNotMatch(prelude, /,\s*$/, `a selector list ends in a comma and swallowed the next rule: ${prelude.slice(-80)}`);
     if (!prelude.startsWith("@")) assert.doesNotMatch(prelude, /@\w/, `a selector swallowed an at-rule: ${prelude.slice(-80)}`);
@@ -874,7 +910,9 @@ test("Feed with nothing to show says so: no sources, or a source with no message
   assert.equal(none.match(/data-feed-entry-id=/g)?.length ?? 0, 0);
   assert.equal(none.match(/data-feed-task="/g)?.length ?? 0, 1, "only the “all” row, no invented sources");
   const quiet = drawFeed({ surface: "workbench", model: model({ sources: [source()] }) });
-  assert.match(quiet, /<strong data-feed-empty-title>还没有消息，拉取后会出现在这里<\/strong>/);
+  const emptyText = pageText("zh", "feed")("feed.ui.messages-will-appear-here-after-first-pull");
+  assert.ok(quiet.includes(`<strong data-feed-empty-title>${emptyText}</strong>`));
+  assert.notEqual(emptyText, pageText("zh", "feed")("feed.ui.no-matching-messages"));
   assert.equal(quiet.match(/data-feed-entry-id=/g)?.length ?? 0, 0);
   assert.doesNotMatch(none + quiet, /data-prototype|adeptify|Latent Space/);
 });
@@ -973,6 +1011,31 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   }
   const latestRuns = await service.invoke(caller, feedQueryActions.stage, {});
   assert.deepEqual(latestRuns.snapshot.runs.map(run => run.run_id), runIds.slice(0, 20));
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => runWithRegisteredText(words, () => {
+    const text = pageText(locale, "feed");
+    const [last, previous] = latestRuns.snapshot.runs;
+    assert.ok(last && previous);
+    const rateLimit = "connector.rate_limited";
+    const later = "2099-01-02T01:25:00.000Z";
+    const render = (limited: boolean, until: string) => buildFeedStageUiModel({ data: { ...latestRuns, snapshot: {
+      ...latestRuns.snapshot,
+      items: latestRuns.snapshot.items.map(row => ({ ...row, source_updated_at: null, source_created_at: occurredAt, updated_at: later })),
+      sources: [{ ...source, status: limited ? "error" : "active", last_error_code: limited ? rateLimit : null, schedule: { mode: "manual" } }],
+      runs: [
+        { ...last, error_code: limited ? rateLimit : null, receipt: limited ? { retry_after_at: until } : null },
+        { ...previous, error_code: rateLimit, receipt: { retry_after_at: later } },
+      ],
+    } } }, "/projects/" + projectId);
+    const recovered = render(false, later);
+    assert.equal(recovered.entries[0]!.updated_at, occurredAt, "the time comes from the source, even after a local edit");
+    const waiting = text("feed.stage-ui.waiting-manual-pull");
+    assert.equal(recovered.sources[0]!.next_fetch_label, waiting, "an earlier rate limit did not survive recovery");
+    assert.equal(render(true, "2000-01-01T00:00:00Z").sources[0]!.next_fetch_label, waiting, "an expired limit does not delay a pull");
+    assert.equal(render(true, later).sources[0]!.next_fetch_label, text("feed.stage-ui.retry-after-rate-limit-time", { time: recovered.primitives.formatDate(later) }));
+  }));
   const runCursor = latestRuns.snapshot.run_cursors[source.source_id];
   assert.ok(runCursor);
   // The whole page is read again, with this source's runs continuing from its cursor.

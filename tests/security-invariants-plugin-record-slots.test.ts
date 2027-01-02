@@ -29,6 +29,9 @@ test("RAC-2518 S-71 opaque pages cannot bind accounts; the trusted picker retain
   const endpoint = prefix + "/api/host/plugin-page-slot", trusted = { "x-molis-context-page": page_id }, child = { "x-molis-plugin-page": page_id };
   for (const headers of [{}, child, { ...trusted, ...child }]) assert.equal((await f.request(endpoint, { method: "POST", headers, body: bind })).status, 403);
   assert.equal(withConnectorConnections(f.home, store => store.binding(pluginBindingScope({ install_id: install.install_id, project_id: project.project_id, record_key: "source-one" }), probe.id, "github")), null);
+  for (const mode of [["read"], ["bind"], null]) {
+    assert.equal((await f.request(endpoint, { method: "POST", headers: trusted, body: { ...read, mode } })).status, 400);
+  }
   const before = await f.request(endpoint, { method: "POST", headers: trusted, body: read }); assert.equal(before.status, 200, await before.clone().text()); assert.equal((await before.json()).connection, null);
   for (const extra of [{ install_id: install.install_id }, { plugin_id: probe.id }, { service_id: "gmail" }, { project_id: other.project_id }]) assert.equal((await f.request(endpoint, { method: "POST", headers: trusted, body: { ...bind, ...extra } })).status, 400);
   assert.equal((await f.request(`/projects/${other.project_id}/api/host/plugin-page-slot`, { method: "POST", headers: trusted, body: bind })).status, 403);

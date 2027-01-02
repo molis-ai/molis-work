@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sqlPlaceholders } from "@molis-ai/molis-work-storage";
 import {
@@ -15,7 +16,6 @@ import {
   type ObservationQueryInput,
   type ObservationQueryOutput,
   type ObservationRecord,
-  type ObservationSourceClass,
   type ObservationSubject,
   type ObservationSubjectResolution,
   type ObservationSubjectResolutionStatus,
@@ -23,6 +23,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   assertEvidenceOwner,
+  assertProjectReadable,
   assertReachCurrent,
   authorizeObservationScope,
   authorizeObservationUse,
@@ -32,6 +33,7 @@ import {
   expiryScopeFilter,
   isPersonCaller,
   recordsScopeFilter,
+  resolveLiveReadableProjects,
 } from "./access.js";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
 import { snapshotText } from "./lifecycle.js";
@@ -147,6 +149,25 @@ export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "afte
   return { where: baseWhere, params: baseParams, ...(sinceIso === undefined ? {} : { since: sinceIso }), ...(untilIso === undefined ? {} : { until: untilIso }) };
 }
 
+type RetainedRecord = Pick<RecordRowRead, "record_id" | "project_id" | "subjects" | "evidence">;
+
+// A purge can keep the action row but remove its subjects and evidence. The snapshot itself may still
+// serve a different project. Check the original links again after every wait, before returning this page or opening a body.
+function assertRetained(db: DatabaseSync, rows: readonly RetainedRecord[]): void {
+  if (!rows.length) return;
+  const live = rowsAs<RetainedRecord>(db.prepare(
+    "SELECT record_id, project_id, subjects, evidence FROM records WHERE record_id IN (SELECT value FROM json_each(?))",
+  ).all(JSON.stringify(rows.map(row => row.record_id))));
+  const kept = new Map(live.map(row => [row.record_id, row]));
+  for (const row of rows) {
+    const current = kept.get(row.record_id);
+    if (!current) throw observationErrors.not_found("Observation record not found", { key: "workbench.observation.error.record-missing" });
+    if (row.project_id !== current.project_id || row.evidence !== current.evidence || row.subjects !== current.subjects) {
+      throw observationErrors.forbidden("Work record contents were cleared during the read", { key: "common.error.conflict" });
+    }
+  }
+}
+
 export async function handleRecordsQuery(
   deps: ReadActionDeps,
   caller: ActionCallContext,
@@ -228,8 +249,22 @@ export async function handleRecordsQuery(
   }
 
   if (input.resolve_subjects) {
-    deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
-    assertReachCurrent(deps.env, caller, scope);
+    // The page, cursor and recording window all came from this scope. A project can start
+    // closing while its owner answers, before any of its records have been cleared.
+    if (scope.kind !== "home_only") {
+      const live = await resolveLiveReadableProjects(deps.env, effectiveUse);
+      if (scope.kind === "single") assertProjectReadable(live, scope.project_id);
+      else if (scope.kind === "projects_and_home") {
+        for (const id of scope.project_ids) assertProjectReadable(live, id);
+      } else if (live) {
+        throw observationErrors.forbidden("Work record scope changed during the read", { key: "common.error.forbidden" });
+      }
+    }
+    deps.writer.withDatabaseForAction(db => {
+      authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+      assertReachCurrent(deps.env, caller, scope);
+      assertRetained(db, page.map(item => item.row));
+    });
   }
   return {
     records,
@@ -257,7 +292,7 @@ export async function handleEvidenceList(
   return { records: await readEvidence(deps, caller, [...new Set(input.record_ids)], input.role, input.use) };
 }
 
-type EvidenceRow = { record_id: string; owner_kind: string; owner_id: string | null; project_id: string | null; source_class: ObservationSourceClass; evidence: string };
+type EvidenceRow = RetainedRecord & Pick<RecordRowRead, "owner_kind" | "owner_id" | "source_class">;
 
 async function readEvidence(
   deps: ReadActionDeps,
@@ -274,7 +309,7 @@ async function readEvidence(
     if (!isPerson && caller.project_id === null) {
       throw observationErrors.forbidden("Evidence read requires a project", { key: "common.error.forbidden" });
     }
-    const found = new Map((db.prepare(`SELECT record_id, owner_kind, owner_id, project_id, source_class, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
+    const found = new Map((db.prepare(`SELECT record_id, owner_kind, owner_id, project_id, source_class, subjects, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
       .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
     const rows = recordIds.map(id => {
       const row = found.get(id);
@@ -284,7 +319,8 @@ async function readEvidence(
     assertEvidenceOwner(deps.env, caller, rows);
     return { effectiveUse, rows };
   });
-  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
+  const projects = new Set(rows.map(row => row.project_id));
+  for (const projectId of projects) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
   if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
     throw observationErrors.forbidden("This use cannot access simulated evidence", {
       key: effectiveUse === "assistant" ? "workbench.observation.error.simulated-evidence" : "common.error.forbidden",
@@ -303,9 +339,15 @@ async function readEvidence(
     }
   }
 
+  // After resolving an owner or checking another project, validate the batch against one live list.
+  if (owners.size || projects.size > 1) {
+    const live = await resolveLiveReadableProjects(deps.env, effectiveUse);
+    for (const id of projects) if (id !== null) assertProjectReadable(live, id);
+  }
   return deps.writer.withDatabaseForAction((db, keys) => {
     authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
     assertEvidenceOwner(deps.env, caller, rows);
+    assertRetained(db, rows);
     return records.map(({ row, evidence }) => ({
       record_id: row.record_id,
       items: evidence.map((item): ObservationEvidenceItemView => {

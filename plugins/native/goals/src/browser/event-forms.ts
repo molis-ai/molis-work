@@ -1,10 +1,10 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readGoalArtifacts } from "./artifact-reads.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, format } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { collectPages, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
 
@@ -58,37 +58,44 @@ export function editedTicks(form: ParentNode): Tick[] {
 export function eventDeliverables(host: { readonly route: Route; readonly goalId: () => string }) {
   const { route, goalId } = host;
   let latest = 0;
+  const releaseDraftTicks = (form: HTMLElement, box: HTMLElement) => {
+    if (!box.dataset.ticks) return;
+    delete box.dataset.ticks;
+    const list = box.querySelector<HTMLElement>("[data-closure-deliverable-list]");
+    if (list) list.inert = false;
+    const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
+    if (submit) submit.disabled = false;
+    const retry = box.querySelector<HTMLElement>("[data-reconcile-deliverables]");
+    if (retry) retry.hidden = true;
+    const status = box.querySelector<HTMLElement>("[data-deliverable-read-status]");
+    if (status) status.hidden = true;
+  };
   const loadDeliverables = async (form: HTMLElement, reconcile = false) => {
     const box = form.querySelector<HTMLElement>("[data-closure-deliverables]"), currentGoal = goalId();
-    if (!box || (!reconcile && box.dataset.loadedFor === currentGoal)) return;
+    if (!box || (!reconcile && !box.dataset.ticks && box.dataset.loadedFor === currentGoal)) return;
     const list = box.querySelector<HTMLElement>("[data-closure-deliverable-list]");
     const status = box.querySelector<HTMLElement>("[data-deliverable-read-status]");
     if (!list || !status) return;
     // Read again while an earlier read is on its way: only the later one is shown.
-    const turn = ++latest, left = () => goalId() !== currentGoal || !form.isConnected || !reconcile && turn !== latest;
+    const checkingPin = reconcile && Boolean(box.dataset.pinUnknown);
+    const turn = ++latest, left = () => goalId() !== currentGoal || !form.isConnected || !checkingPin && turn !== latest;
     // A list already on show stays, with what the person ticks, until the new one takes its place.
     const again = reconcile || Boolean(list.querySelector("input"));
-    if (again) {
+    if (box.dataset.ticks) {
+      list.inert = true;
+      const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
+      if (submit) submit.disabled = true;
+      status.hidden = false;
+      status.textContent = globalThis.t.text("goals.event-document-deliverables.loading-selection");
+    } else if (again) {
       status.hidden = false;
       status.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     }
     else list.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     try {
       const read = <T>(path: string) => molisWorkRequest<T>(route(path), { fallback: globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again") });
-      const readPages = async <T>(kind: "deliverables" | "candidates") => {
-        let stopped = false;
-        const rows = await collectPages<T>(
-          cursor => {
-            const query = new URLSearchParams();
-            if (kind === "candidates") query.set("kind", kind);
-            if (cursor !== null) query.set("cursor", cursor);
-            const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
-            return read<Page<T>>(query.size ? path + "?" + query : path);
-          },
-          { onPage: () => { if (left()) { stopped = true; return false; } } },
-        );
-        return stopped ? [] : rows;
-      };
+      const readPages = <T>(kind: "deliverables" | "candidates") => readGoalArtifacts<T>(route, currentGoal, kind, left,
+        globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again"));
       const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
         readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);
       if (left()) return;
@@ -105,7 +112,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         else if (!tick.proposed || listed.has(version)) chosen.add(version);
         else droppedProposal = true;
       }
-      delete box.dataset.ticks;
+      const unmatched = box.dataset.ticks ? new Set([...pins, ...chosen]) : null;
       const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
       // Proposals from the assistant, Coding or a workflow stay unticked: ticking one is the person's confirmation.
       const rows: LibraryVersion[] = [...recorded.filter(item => item.proposed).map(item => ({ reference: item.reference, version: item.version, title: named(item), type_title: item.reason ? globalThis.t.text("goals.event-document-deliverables.proposed-reason", { reason: item.reason }) : globalThis.t.text("goals.event-document-deliverables.proposed-assistant") })),
@@ -129,10 +136,12 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
         const row = option("deliverable-pin", item.subject, false, item.title, globalThis.t.text("goals.event-document-deliverables.pin-current-content-hand"));
         row.input.disabled = attempted.includes(row.input.value);
         row.input.checked = !row.input.disabled && pins.has(row.input.value);
+        if (row.input.checked) unmatched?.delete(row.input.value);
         return row.label;
       });
       const versions = rows.map(item => {
         const row = option("deliverable", item.reference, chosen.has(key(item.reference)), item.title, [item.type_title, item.version == null ? "" : "v" + item.version].filter(Boolean).join(" · "));
+        if (row.input.checked) unmatched?.delete(key(item.reference));
         row.input.dataset.was = String(was.has(key(item.reference)));
         if (listed.has(key(item.reference)) && !was.has(key(item.reference))) row.input.dataset.proposed = "";
         return row.label;
@@ -140,18 +149,29 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       list.replaceChildren(...(pinnable.length || versions.length ? [...pinnable, ...versions]
         : [Object.assign(document.createElement("p"), { className: "form-note", textContent: globalThis.t.text("goals.event-document-deliverables.results-library-has-no-versions-yet-save-one") })]));
       box.dataset.loadedFor = currentGoal;
-      if (droppedProposal) syncClosureDraft(form);
-      if (reconcile) {
+      // Entries left after drawing the choices are no longer available. Do not select a replacement.
+      const missingSelection = unmatched && (droppedProposal || unmatched.size > 0);
+      releaseDraftTicks(form, box);
+      if (droppedProposal || missingSelection) syncClosureDraft(form);
+      if (checkingPin) {
         delete box.dataset.pinUnknown;
         const reconcileButton = box.querySelector<HTMLElement>("[data-reconcile-deliverables]");
         if (reconcileButton) reconcileButton.hidden = true;
         status.textContent = globalThis.t.text("goals.event-document-deliverables.checked-if-pinned-version-exists-without-goal-link");
         const formStatus = form.querySelector<HTMLElement>("[data-form-status]");
         if (formStatus) formStatus.hidden = true;
+      } else if (missingSelection) {
+        status.hidden = false;
+        status.textContent = globalThis.t.text("goals.event-document-deliverables.selection-unavailable");
       } else status.hidden = true;
     } catch {
       if (left()) return;
-      if (again) status.textContent = globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again");
+      if (box.dataset.ticks) {
+        status.hidden = false;
+        status.textContent = globalThis.t.text("goals.event-document-deliverables.retry-selection");
+        const retry = box.querySelector<HTMLElement>("[data-reconcile-deliverables]");
+        if (retry) retry.hidden = false;
+      } else if (again) status.textContent = globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again");
       else list.textContent = globalThis.t.text("goals.event-document-deliverables.results-library-cannot-be-read-right-now-can");
     }
   };
@@ -197,7 +217,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       if (kept.length !== parsed.length) {
         changed = true;
         if (kept.length) box.dataset.ticks = JSON.stringify(kept);
-        else delete box.dataset.ticks;
+        else releaseDraftTicks(form, box);
       }
     }
     delete box?.dataset.loadedFor;
@@ -322,6 +342,7 @@ export interface TimelineItem {
   readonly received_at?: string;
   readonly title?: string;
   readonly type_label?: string;
+  readonly title_from_type?: boolean;
   readonly type_key?: string;
   readonly actor_id?: string;
   readonly status_label?: string;
@@ -385,7 +406,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? relationWord(item.relation.type, "out", globalThis.t.text) : (item.relation?.label || "");
     const title = item.relation && item.relation.from_title && item.relation.to_title
       ? item.relation.from_title + " → " + relationLabel + " → " + item.relation.to_title
-      : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : (item.title || ""));
+      : (item.title_from_type && hasTypeKey ? typeLabel : (item.title || ""));
     const status = item.type_key === "decision_requested"
       ? pending.has(item.event_id || "") ? globalThis.t.text("goals.event-document-client.needs-decision") : globalThis.t.text("goals.event-document-client.handled")
       : historyStatusLabel(item.status_key, globalThis.t.text) ?? item.status_label;
@@ -475,7 +496,7 @@ const FORM_PATHS: Readonly<Record<string, string>> = {
 /** The Goal route an event form writes to. */
 export const formPath = (kind: string) => (Object.hasOwn(FORM_PATHS, kind) ? FORM_PATHS[kind] : "/event-report");
 
-const words = (value: string) => value.split(/[\s,]+/).filter(Boolean);
+const words = (value: string) => value.split(/[\s,，、]+/).filter(Boolean);
 
 const concernPayload = (form: HTMLFormElement, text: (name: string) => string) => {
   const action = text("action") || "open";
@@ -502,7 +523,7 @@ const decisionPayload = (form: HTMLFormElement, text: (name: string) => string) 
       conclusion: text("conclusion"),
       effects: agreementChoice === "authorize"
         ? [{ kind: "authorize_agreement_change" }]
-        : [{ kind: "deny_action", action: "set_agreement" }],
+        : agreementChoice === "deny" ? [{ kind: "deny_action", action: form.dataset.pendingAction || "set_agreement" }] : [],
     };
   }
   const pendingAction = form.dataset.pendingAction || text("action");

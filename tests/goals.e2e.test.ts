@@ -25,6 +25,21 @@ test("switching from an active Goal to a trashed Goal clears the header action m
   await opened("PLATFORM");
   assert.equal(await barHasPlatformMenu(), true, "active Goal A mounts its action menu in [data-goal-bar-end]");
 
+  const summary = "[data-goal-bar-end] [data-goal-more] > summary";
+  const templates = "[data-goal-bar-end] [data-event-reader=planning]";
+  await goals.click(summary);
+  await goals.waitFor(`document.querySelector('${templates}')?.checkVisibility()`);
+  await goals.evaluate(`document.querySelector('${templates}').focus()`, undefined, "person");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await goals.waitFor(`document.activeElement.matches('${summary}') && !document.querySelector('[data-goal-more][open]')`);
+  await goals.click(summary);
+  await goals.click(templates);
+  await goals.waitFor("document.querySelector('[data-event-panel=planning]')?.checkVisibility() && document.activeElement.matches('[data-reader-title]')");
+  await goals.click("[data-event-reader-root] [data-event-back]");
+  await goals.waitFor(`document.activeElement.matches('${summary}') && !document.querySelector('[data-goal-more][open]')`);
+
   // 2. Re-entrant syncBar() while still viewing Goal A (DOM mutation + collapse/re-open without reload) must keep the menu.
   await goals.evaluate(`(() => {
     const view = document.querySelector('[data-goal-view="PLATFORM"]');

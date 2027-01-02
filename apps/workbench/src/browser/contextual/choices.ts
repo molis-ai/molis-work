@@ -16,6 +16,7 @@ import {
   type Source,
 } from "./api.js";
 import { tell, type Bar, type Bus, type Landing } from "./bus.js";
+import { actionNote } from "./view.js";
 import { readCreated, type IntakeReceipt } from "../plugin-frame/intake-receipts.js";
 import { cardTarget } from "./card-target.js";
 import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
@@ -109,7 +110,8 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     });
     // The new panel takes the undo with it: what was made is taken back only once it has been made somewhere else.
     if (elsewhere) actions.push({ label: globalThis.t.text("workbench.make.move"), async run() { tokens = []; elsewhere(() => finished(report, undone)); } });
-    place.card(title, detail, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
+    const shown = elsewhere ? [detail, globalThis.t.text("workbench.make.move-hint")].filter(Boolean).join(" · ") : detail;
+    place.card(title, shown, actions, "done", tokens.length ? () => { for (const token of tokens) void api.dismissUndo(token); } : undefined);
   }
 
   /** One line about what letting go did, with the way back, clear of the place it went to. */
@@ -227,8 +229,7 @@ function starterItems(plan: ContextualLayoutPlan, pluginId: string) {
   const byKey = new Map(plan.candidates.map(item => [item.key, item]));
   return [...plan.primary, ...plan.more.flatMap(group => group.keys)]
     .map(key => byKey.get(key)).filter((item): item is ContextualCandidate => !!item?.available).slice(0, 4)
-    .map(item => ({ key: item.key, label: item.title, hint: item.hint,
-      ...(item.source.provider_id !== pluginId ? { kind: item.provider_title } : {}) }));
+    .map(item => ({ key: item.key, label: item.title, hint: item.hint, metered: Boolean(item.metered), kind: actionNote(item, pluginId, globalThis.t.text) || undefined }));
 }
 
 /** An Assistant starter reuses the passage plan, or asks only for rules for the open object. */

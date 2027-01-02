@@ -1,16 +1,36 @@
 import type { Node } from "prosemirror-model";
-import { Plugin, PluginKey } from "prosemirror-state";
+import { isHistoryTransaction } from "prosemirror-history";
+import { type EditorState, Plugin, PluginKey, type Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import { composing, followScroll, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { applySlash, dismissedMenuRange, hoverMenuIndex, menuKey, slashSession } from "./commands.js";
 import { dsIcon, keepFocus, keepSelectedVisible, overlayRoot, ownPagesTransient, readPagesImage, t } from "./editor-ui.js";
 import type { PagesEditorMountOptions, PagesListItem, Translate } from "./editor-ui.js";
 import { pagesSchema } from "./schema.js";
+import { freezePagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
 import { escapeHtml, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-export const slashKey = new PluginKey<{ open: boolean; pos: number; query: string; index: number }>("pages-slash");
+type MenuState = { open: boolean; query: string; index: number; trigger?: "input" | "document" };
 
-export const mentionKey = new PluginKey<{ open: boolean; from: number; query: string; index: number }>("pages-mention");
+export const slashKey = new PluginKey<MenuState & { pos: number }>("pages-slash");
+export const mentionKey = new PluginKey<MenuState & { from: number }>("pages-mention");
+
+// Track the same character through query edits and block metadata changes. Typing
+// after an existing trigger may open the menu, but never makes that trigger disposable.
+function triggerOrigin(tr: Transaction, old: EditorState, previous: MenuState, query: string) {
+  if (tr.getMeta("uiEvent") || tr.getMeta("pages-absorbed-blocks") || isHistoryTransaction(tr)) return null;
+  const back = tr.mapping.invert();
+  const sign = back.mapResult(tr.selection.from - query.length - 1, 1);
+  if (!sign.deleted && previous.trigger && sign.pos === old.selection.from - previous.query.length - 1) return previous.trigger;
+  const end = back.mapResult(tr.selection.from, -1);
+  if (!end.deleted) return null;
+  if (sign.deleted && sign.pos === end.pos) return "input";
+  return query ? "document" : null;
+}
+
+function bareTrigger(menu: MenuState | undefined, state: EditorState) {
+  return menu?.open && menu.trigger === "input" && !menu.query && state.selection.$from.parent.content.size === 1;
+}
 
 export function paragraphNode(text = ""): Node {
   return text
@@ -99,7 +119,7 @@ function dismissPickerOutside<T extends { open: boolean }>(view: EditorView, men
     const target = event.target as globalThis.Node | null;
     if (!target || menu.hidden || menu.contains(target) || view.dom.contains(target)) return;
     const current = key.getState(view.state);
-    if (current?.open) view.dispatch(view.state.tr.setMeta(key, { ...current, open: false }));
+    if (current?.open) view.dispatch(view.state.tr.setMeta(key, { ...current, open: false, trigger: undefined }));
   };
   document.addEventListener("pointerdown", dismiss, true);
   return () => document.removeEventListener("pointerdown", dismiss, true);
@@ -122,14 +142,18 @@ export function slashPlugin(translate: Translate | undefined) {
     key: slashKey,
     state: {
       init: () => ({ open: false, pos: 0, query: "", index: 0 }),
-      apply(tr, value, _old, next) {
+      apply(tr, value, old, next) {
         const meta = tr.getMeta(slashKey);
         if (meta) return meta;
-        if (!tr.docChanged && !tr.selectionSet) return value;
+        // Moving the caret through a path in an existing document must not start a command.
+        if (!tr.docChanged) return tr.selection.eq(old.selection) ? value : { open: false, pos: 0, query: "", index: 0 };
         const session = slashSession(next);
-        if (!session || !slashItems(translate).some(item => matchSlash(item, session.query))) return { open: false, pos: 0, query: "", index: 0 };
+        const trigger = session && triggerOrigin(tr, old, value, session.query);
+        if (!session || !trigger) return { open: false, pos: 0, query: "", index: 0 };
         return {
-          open: true,
+          // Keep tracking the query even with no matches so Backspace can restore the list.
+          open: slashItems(translate).some(item => matchSlash(item, session.query)),
+          trigger,
           pos: session.rowPos,
           query: session.query,
           index: session.query === value.query ? value.index : 0,
@@ -144,7 +168,7 @@ export function slashPlugin(translate: Translate | undefined) {
         Boolean(was?.open),
         Boolean(now?.open),
         trs.some((tr) => tr.docChanged),
-        session ? { from: session.from, to: session.to } : null,
+        session && bareTrigger(was, oldState) ? { from: session.from, to: session.to } : null,
         newState.selection.from,
         newState.selection.to,
       );
@@ -162,7 +186,8 @@ export function slashPlugin(translate: Translate | undefined) {
         if (action === "close") {
           const session = slashSession(view.state);
           const closed = { open: false, pos: 0, query: "", index: 0 };
-          const tr = session ? view.state.tr.delete(session.from, session.to) : view.state.tr;
+          const tr = view.state.tr;
+          if (session && bareTrigger(value, view.state)) tr.delete(session.from, session.to);
           view.dispatch(tr.setMeta(slashKey, closed));
           return true;
         }
@@ -247,30 +272,39 @@ export function slashPlugin(translate: Translate | undefined) {
 
 export function mentionPlugin(options: PagesEditorMountOptions) {
   const translate = options.translate;
+  const titleOf = (item: PagesListItem) => item.title || t(translate, "pages.doc.untitled");
+  const itemsFor = (query: string) => {
+    const needle = query.trim().toLowerCase();
+    return (options.pages?.() ?? []).filter(item => !needle || titleOf(item).toLowerCase().includes(needle)).slice(0, 8);
+  };
   return new Plugin({
     key: mentionKey,
     state: {
       init: () => ({ open: false, from: 0, query: "", index: 0 }),
-      apply(tr, value, _old, next) {
+      apply(tr, value, old, next) {
         const meta = tr.getMeta(mentionKey);
         if (meta) return meta;
-        if (!tr.docChanged && !tr.selectionSet) return value;
+        if (!tr.docChanged) return tr.selection.eq(old.selection) ? value : { open: false, from: 0, query: "", index: 0 };
         const slash = slashKey.getState(next);
         if (slash?.open) return { open: false, from: 0, query: "", index: 0 };
         const $from = tr.selection.$from;
-        if (!$from.parent.isTextblock) return { open: false, from: 0, query: "", index: 0 };
+        if (!tr.selection.empty || !$from.parent.isTextblock || $from.parent.type.spec.code || $from.marks().some(mark => mark.type.spec.code))
+          return { open: false, from: 0, query: "", index: 0 };
         const prefix = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
         const matched = /(?:^|\s)@([^\s@]*)$/u.exec(prefix);
-        if (!matched) return { open: false, from: 0, query: "", index: 0 };
+        if (!matched || matched[0].includes("\ufffc")) return { open: false, from: 0, query: "", index: 0 };
         const query = matched[1] ?? "";
+        const trigger = triggerOrigin(tr, old, value, query);
+        if (!trigger) return { open: false, from: 0, query: "", index: 0 };
         const from = $from.start() + (matched.index ?? 0) + (matched[0].startsWith("@") ? 0 : 1);
-        return { open: true, from, query, index: query === value.query ? value.index : 0 };
+        return { open: true, trigger, from, query, index: query === value.query ? value.index : 0 };
       },
     },
     appendTransaction(trs, oldState, newState) {
       const was = mentionKey.getState(oldState);
       const now = mentionKey.getState(newState);
-      const token = was?.open ? { from: was.from, to: was.from + 1 + was.query.length } : null;
+      // Dismissing a bare trigger can clear it. A typed @name is also ordinary document text.
+      const token = was && bareTrigger(was, oldState) ? { from: was.from, to: was.from + 1 } : null;
       const range = dismissedMenuRange(
         Boolean(was?.open),
         Boolean(now?.open),
@@ -287,7 +321,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
         if (view.composing || composing(event)) return false;
         const value = mentionKey.getState(view.state);
         if (!value?.open) return false;
-        const items = filterPages(options.pages?.() ?? [], value.query);
+        const items = itemsFor(value.query);
         const action = menuKey(event.key, items.length);
         if (action === "pass") return false;
         if (action === "close") {
@@ -329,7 +363,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
             menu.hidden = true;
             return;
           }
-          const items = filterPages(options.pages?.() ?? [], value.query);
+          const items = itemsFor(value.query);
           menu.hidden = false;
           const renderKey = JSON.stringify(items);
           if (renderKey !== rendered || !menu.childNodes.length) {
@@ -339,7 +373,7 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
               const button = document.createElement("button");
               button.type = "button";
               button.className = "pages-slash-item" + (index === value.index ? " is-on" : "");
-              button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(item.title)}</strong>`;
+              button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(titleOf(item))}</strong>`;
               button.addEventListener("mouseenter", () => {
                 const current = mentionKey.getState(view.state);
                 if (!current?.open) return;
@@ -368,11 +402,6 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
   });
 }
 
-function filterPages(pages: readonly PagesListItem[], query: string): PagesListItem[] {
-  const needle = query.trim().toLowerCase();
-  return pages.filter((item) => !needle || item.title.toLowerCase().includes(needle)).slice(0, 8);
-}
-
 function insertMention(view: EditorView, from: number, to: number, item: PagesListItem): void {
   const mention = pagesSchema.nodes.page_mention.create({ page_id: item.id, title: item.title });
   const tr = view.state.tr.replaceWith(from, to, mention);
@@ -385,12 +414,20 @@ function pickSlashImage(picker: HTMLInputElement, editor: EditorView): void {
   const tr = session ? editor.state.tr.delete(session.from, session.to) : editor.state.tr;
   editor.dispatch(tr.setMeta(slashKey, { open: false, pos: 0, query: "", index: 0 }));
   picker.value = "";
-  const stopPicker = ownPagesTransient(editor, () => { picker.onchange = null; });
+  const token = crypto.randomUUID();
+  const { from, to } = editor.state.selection;
+  if (!freezePagesFocus(editor, token, { from, to }, true)) return;
+  const stopPicker = ownPagesTransient(editor, () => {
+    picker.onchange = picker.oncancel = null;
+    if (!editor.isDestroyed) releasePagesFrozen(editor, token);
+  });
+  picker.oncancel = stopPicker;
   picker.onchange = () => {
+    const anchor = resolvePagesFrozen(editor, token);
     stopPicker();
     const file = picker.files?.[0];
-    if (!file) return;
-    readPagesImage(editor, file);
+    if (!file || !anchor?.intact) return;
+    readPagesImage(editor, file, anchor);
   };
   picker.click();
 }

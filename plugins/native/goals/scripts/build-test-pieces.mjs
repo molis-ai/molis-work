@@ -3,7 +3,7 @@
 // Each bundle is a function expression `(ports) => …` over the part's factory in src/browser/<module>.ts.
 import { build } from "esbuild";
 
-/** The parts tests read from dist/ (tests/goals-client-request, tests/goals-document.e2e, tests/plugin-words-owned). */
+/** The parts tests read from dist/ (tests/goals-client-request, tests/goal-event-create-flow, tests/plugin-words-owned). */
 const pieces = [
   { out: "dialogs-bundle.js", module: "dialogs", create: "dialogsClient" },
   { out: "lifecycle-bundle.js", module: "lifecycle", create: "lifecycleClient" },

@@ -5,16 +5,17 @@ import { fixWords } from "../../round-checks.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
-import { showHome } from "./home.js";
+import { renderHome, showHome } from "./home.js";
 import { wayOfRole } from "../../words.js";
 import type { ClickRule } from "./helpers.js";
-import { continueRound, currentSelection, followStarted, recoverAndContinue, refreshState, startRound } from "./configuration.js";
+import { continueRound, currentSelection, followStarted, noteSessionChange, recoverAndContinue, refreshState, startRound } from "./configuration.js";
 import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
-import type { RoundSelection } from "./shapes.js";
+import type { RoundSelection, SessionRecord } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
+import { tellAssistant } from "./read.js";
 import { checksOf } from "./round-view.js";
 import { api, openBrowserPanel, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
@@ -62,13 +63,35 @@ export async function openMcp(page: Page) {
   q<HTMLDialogElement>("[data-coding-mcp-dialog]").showModal();
 }
 
+/** The write already returned the session. The lists can follow it even if their next read fails. */
+async function moveSession(page: Page, id: string, archive: boolean) {
+  const { s } = page;
+  const { session } = await api<{ session: SessionRecord }>(page, sessionPath(id), "PATCH", { archive });
+  noteSessionChange(page, session);
+  if (s.archived) {
+    const others = s.archived.rows.filter(row => row.session_id !== id);
+    // A read already under way holds the previous object and cannot put a restored row back.
+    s.archived = { ...s.archived, loading: false, rows: archive ? [session, ...others] : others };
+  }
+  renderHome(page);
+}
+
+async function refreshList(page: Page, id: string, archived: boolean) {
+  const { s, lifetime } = page;
+  const stillApplies = () => lifetime.alive && (!s.sessionOnShow || s.current === id)
+    && s.state.sessions.some(row => row.session_id === id) !== archived;
+  try {
+    await refreshState(page);
+    if (!archived && stillApplies()) status(page, uiText.text("coding.session.restored"));
+  } catch (error) {
+    if (stillApplies()) status(page, { error, context: archived ? uiText.text("coding.session.archive-refresh-failed") : uiText.text("coding.session.restore-refresh-failed") });
+  }
+}
+
 /** Brings an archived session back into the active list. */
 async function restore(page: Page, id: string) {
-  const { s } = page;
-  await api(page, sessionPath(id), "PATCH", { archive: false });
-  if (s.archived) s.archived.rows = s.archived.rows.filter(row => row.session_id !== id);
-  await refreshState(page);
-  status(page, uiText.text("coding.session.restored"));
+  await moveSession(page, id, false);
+  await refreshList(page, id, false);
 }
 
 /** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
@@ -78,20 +101,24 @@ async function archive(page: Page, target: HTMLButtonElement) {
   if (!id) return;
   target.disabled = true;
   try {
-    await api(page, sessionPath(id), "PATCH", { archive: true });
+    await moveSession(page, id, true);
     if (s.current === id) {
       if (changeReview.active()) changeReview.close();
       leaveSession(page, false);
       draft.release();
       s.generation++;
       s.current = "";
-      s.lastRun = null;
       followMemory(page);
       host.openPlugin?.(CODING_PLUGIN_ID);
       showHome(page);
     }
-    await refreshState(page);
-    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => { if (lifetime.alive) void restore(page, id).catch(error => status(page, { error })); } });
+    let undone = false;
+    if (lifetime.alive) host.showToast(uiText.text("coding.session.archived"), { undo: () => {
+      if (!lifetime.alive || undone || s.state.sessions.some(row => row.session_id === id)) return;
+      undone = true;
+      void restore(page, id).catch(error => status(page, { error }));
+    } });
+    await refreshList(page, id, true);
   } finally {
     target.disabled = false;
   }
@@ -101,7 +128,7 @@ async function archive(page: Page, target: HTMLButtonElement) {
 function rename(page: Page, button: HTMLButtonElement) {
   const { host, lifetime, q, s } = page, id = s.current, session = s.state.sessions.find(item => item.session_id === id);
   if (!id) return;
-  const field = document.createElement("input"), before = session?.untitled ? "" : session?.title ?? q("[data-coding-title]").textContent ?? "";
+  const field = document.createElement("input"), before = session?.untitled ? "" : session?.title ?? (s.read?.id === id ? s.read.title : "");
   field.className = "mw-input coding-title-field";
   field.value = before;
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
@@ -115,16 +142,29 @@ function rename(page: Page, button: HTMLButtonElement) {
     if (!open) return;
     close();
     if (!title || title === before) return;
-    const show = (text: string) => { if (s.current === id) q("[data-coding-title]").textContent = text; };
-    show(title);
+    const shown = q("[data-coding-title]");
+    if (s.current === id) shown.textContent = title;
+    let saved = false;
     try {
-      const named = sessionTitle((await api<{ session: { title: string } }>(page, sessionPath(id), "PATCH", { title })).session);
-      show(named);
-      if (s.current === id && s.sessionOnShow) host.openItem(CODING_PLUGIN_ID, id, named);
+      const { session: written } = await api<{ session: SessionRecord }>(page, sessionPath(id), "PATCH", { title });
+      if (!lifetime.alive) return;
+      saved = true;
+      const known = s.state.sessions.find(item => item.session_id === id);
+      if (known && known.updated_at > written.updated_at) return;
+      const named = sessionTitle(written);
+      s.state.sessions = s.state.sessions.map(item => item.session_id === id
+        ? { ...item, title: written.title, untitled: written.untitled, updated_at: written.updated_at } : item);
+      if (s.current === id) {
+        shown.textContent = named;
+        if (s.read?.id === id) { s.read = { ...s.read, title: named }; tellAssistant(page); }
+        if (s.sessionOnShow) host.openItem(CODING_PLUGIN_ID, id, named);
+      }
+      renderHome(page);
       await refreshState(page);
     } catch (error) {
-      show(session ? sessionTitle(session) : before);
-      if (lifetime.alive && s.current === id) status(page, { error, context: uiText.text("coding.session.name-unsaved", { title }) });
+      if (!lifetime.alive || s.current !== id) return;
+      if (!saved && shown.textContent === title) shown.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === id)) || before;
+      status(page, { error, context: saved ? uiText.text("coding.session.name-refresh-failed") : uiText.text("coding.session.name-unsaved", { title }) });
     }
   };
   const ime = createImeGuard();

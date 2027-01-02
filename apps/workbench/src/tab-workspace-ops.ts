@@ -1,7 +1,7 @@
 // @ts-nocheck
 import {
   TAB_GROUP_COLORS, activateTab, activeTab, addTabToGroup, addTabToNewGroup, closeGroup, closePane, closeTab,
-  countTabs, createWorkspace, focusedPane, landAtProjectRoot, moveTab, normalizeLayout, openBeside, openInPane,
+  countTabs, createWorkspace, focusedPane, landAtProjectRoot, moveTab, normalizeLayout, openBehind, openBeside, openInPane,
   openItem, openPlugin, readView, removeTabFromGroup, setExclusive, setGroupColor, setGroupTitle, shownPlugin,
   splitPane, tabKey, tabUid, toggleGroup, togglePinned, ungroup, viewTab, writeView,
 } from "./tab-workspace-core.js";
@@ -29,6 +29,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     tabKey,
     create: createWorkspace,
     openInPane,
+    openBehind,
     openPlugin,
     openItem,
     activate: activateTab,
@@ -100,7 +101,7 @@ export function withPluginGroups(base, settlePane, loose) {
   const settled = (name) => (state, ...args) => { const result = base[name](state, ...args); settle(state); return result; };
   const paneOf = (state, paneId) => state.panes.find((pane) => pane.id === paneId);
   const ops = { ...base };
-  for (const name of ["openItem", "activate", "landAtProjectRoot", "togglePinned", "closePane", "openBeside", "addTabToNewGroup",
+  for (const name of ["openItem", "openBehind", "activate", "landAtProjectRoot", "togglePinned", "closePane", "openBeside", "addTabToNewGroup",
     "addTabToGroup", "removeTabFromGroup", "ungroup", "normalizeLayout"]) ops[name] = settled(name);
   ops.create = () => settle(base.create());
   ops.openPlugin = (state, plugin) => {

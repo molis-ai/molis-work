@@ -1,4 +1,5 @@
 import { objectSchema as object, createActionDefinition, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginRequestReader, PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorSchema, keyedPage, pageFields, createRuleInput, id, reference, ruleFields, text, type FeedOutRuleWrite } from "./page-schema.js";
@@ -46,15 +47,15 @@ export const feedRuleActions = {
   }, required: ["items", "next_cursor", "uses"] }),
   previewJudgment: define<JudgmentUseResult>()("preview-judgment", "预览捕捉判断", "Try a compatible judgment function on one original item. Do not save the result or add anything to Inbox.", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
     { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: text } }, required: ["status", "suggested_behavior_ids"] }, "local_write", ["feed:read", "model:invoke"], { cost: "metered" }, { nothing_to_undo: true }),
-  list: withResultItems(define<Page<FeedOutRuleRecord>>()("list", "查看捕捉规则", "List this project's capture rules and their original function references, one page at a time.", object(pageFields, []), object({ items: { type: "array", items: rule }, next_cursor: cursorSchema }, ["items", "next_cursor"])), { list: "items", id: "rule_id", title: "name" }),
-  create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed.", createRuleInput, result, "local_write", undefined, undefined,
+  list: withResultItems(define<Page<FeedOutRuleRecord>>()("list", "查看捕捉规则", "List capture rules with original function references, or check your save by request_id.", object({ ...pageFields, request_id: id }, []), object({ items: { type: "array", items: rule }, next_cursor: cursorSchema }, ["items", "next_cursor"])), { list: "items", id: "rule_id", title: "name" }),
+  create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed. Reuse request_id only to retry the same submission.", createRuleInput, result, "local_write", undefined, undefined,
     { undo: { capability_id: "feed.rules.delete", input: { rule_id: "rule.rule_id", revision: "rule.revision" } } }),
   update: define<{ rule: FeedOutRuleRecord; before: FeedOutRuleRecord }>()("update", "修改捕捉规则", "Change the existing rule in this project without copying it or reprocessing items.", object({ rule_id: id, patch: object(ruleFields, []) }, ["rule_id", "patch"]),
     { type: "object", properties: { rule, before: rule }, required: ["rule", "before"] }, "local_write", undefined, undefined, { undo: { capability_id: RESTORE, input: { rule: "before", revision: "rule.revision" } } }),
   delete: define<{ rule: FeedOutRuleRecord }>()("delete", "删除捕捉规则", "Delete this project's rule and its binding. Keep captured material and past judgments. With revision, refuse a rule that has changed since that revision.", object({ rule_id: id, revision: id }, ["rule_id"]), result, "local_write", undefined, undefined,
     { undo: { capability_id: RESTORE, input: { rule: "rule" } } }),
   restore: define<{ rule: FeedOutRuleRecord }>()("restore", "撤销规则改动", "Undo one change of a capture rule. Pass the rule as it was and the revision the change made, or no revision for a deleted rule. Existing items are not processed. Refused if the rule changed since.", object({ rule, revision: id }, ["rule"]), result, "local_write"),
-  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply current capture rules to the specified item and save the actual results.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
+  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply enabled capture rules to the selected messages and save the results. This may call a paid model or add messages to Inbox.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
   preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches and show the original text of the five most recent items from the current source. No model call, Inbox write or output is created.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
@@ -71,13 +72,23 @@ export interface FeedRuleJudgmentSelection {
   slots(caller: ActionCallContext): JudgmentSlots;
   changeSlot(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<FeedSlotChanged>;
 }
+const CREATE_RULE = "feed.rules.create";
+const receiptKey = (caller: ActionCallContext, id: string) => JSON.stringify([caller.actor_id, id]);
+type RuleReceipt = Pick<FeedOutRuleRecord, "rule_id" | "revision">;
+
 /**
  * A rule is saved after its judgment has been chosen, which waits (for the judgment directory). A Runtime Feed writes that as a
  * commit of the call's own, made after the wait; the Host's write is the transaction it is already in, so it only asks the caller again.
  */
-type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
+type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: (requests?: PluginRequestWriter) => T) => Promise<T>;
 
-export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit): ActionHandlerBinding[] {
+export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit, journal?: PluginRequestReader): ActionHandlerBinding[] {
+  const recordedRule = ({ rule_id, revision }: RuleReceipt) => {
+    const saved = feed.outRules.get(projectId, rule_id);
+    if (saved.revision !== revision) throw feedErrors.revision_conflict("Capture rule changed after creation", { key: "feed.error.rule-changed" });
+    return saved;
+  };
+  const unavailable = () => new ActionError("actions.service_unavailable", "Missing capture request journal", { text_key: "common.error.unavailable" });
   // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.
   const checkAdmission = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
     if (next.enabled && next.admission === "inbox" && (!current || "judgment" in patch || "match" in patch || "admission" in patch || patch.enabled === true)
@@ -94,7 +105,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     }
     return next;
   };
-  const write = async <T>(caller: ActionExecutionContext, body: () => T): Promise<T> => {
+  const write = async <T>(caller: ActionExecutionContext, body: (requests?: PluginRequestWriter) => T): Promise<T> => {
     if (commit) return commit(caller, body);
     await caller.beforeEffect();
     return body();
@@ -119,11 +130,24 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
       const item = feed.getFeedItem(projectId, args.item_id);
       return Promise.resolve(hydrate(item)).then(hydrated => judgments.preview(args.judgment, feedCaptureContent(hydrated)));
     }),
-    bindActionHandler(feedRuleActions.list, request => feed.outRules.page(projectId, request)),
+    bindActionHandler(feedRuleActions.list, (request, caller) => {
+      if (!request.request_id) return feed.outRules.page(projectId, request);
+      if (!journal) throw unavailable();
+      const receipt = journal.done<RuleReceipt>(CREATE_RULE, receiptKey(caller, request.request_id));
+      return keyedPage(receipt ? [recordedRule(receipt.value)] : [], request, row => row.rule_id);
+    }),
     bindActionHandler(feedRuleActions.create, async (args, caller) => {
       checkSource(args.match.source_id);
       const next = await select(feed.outRules.prepareCreate(projectId, args), args, caller);
-      return { rule: await write(caller, () => feed.outRules.saveCreate(next)) };
+      return { rule: await write(caller, requests => {
+        if (!args.request_id) return feed.outRules.saveCreate(next);
+        if (!requests) throw unavailable();
+        const { value, again } = requests.once({ operation: CREATE_RULE, key: receiptKey(caller, args.request_id), input: args }, () => {
+          const { rule_id, revision } = feed.outRules.saveCreate(next);
+          return { rule_id, revision };
+        });
+        return again ? recordedRule(value) : next;
+      }) };
     }),
     bindActionHandler(feedRuleActions.update, async (args, caller) => {
       checkSource(args.patch.match?.source_id);

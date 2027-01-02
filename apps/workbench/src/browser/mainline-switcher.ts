@@ -1,6 +1,6 @@
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { MainlineGroup, MainlineResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountProjectStrip } from "./project-strip.js";
 import { mountSwitcherCreate } from "./mainline-create.js";
@@ -37,6 +37,8 @@ export interface MainlineSwitcherHost {
   route(path: string): string;
   showToast(message: string | unknown, isError?: boolean): void;
   openHome(): void;
+  readonly itemAtOpen?: string | null;
+  beforeSwitch?(): Promise<boolean> | undefined;
   /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
   readonly menus: import("./shell/bar-menus.js").BarMenus;
   openObject(subject: { kind: string; id: string }, beside?: boolean): Promise<boolean>;
@@ -218,7 +220,7 @@ function handleSwitcherClick(
   toggleCompleted: () => void,
   switchTo: (id: string | null, origin?: Element | null, openHome?: boolean) => Promise<void>,
   openAll: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
-  runMutation: (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => Promise<void>,
+  runMutation: (path: string, body: Record<string, unknown>) => Promise<void>,
   paint: () => void,
 ): void {
   const target = event.target instanceof Element ? event.target : null;
@@ -368,6 +370,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     const mine: Promise<MainlineViewResponse | null> = readView(emit).then(read => reading && reading !== mine ? reading : read).finally(() => { if (reading === mine) reading = undefined; });
     return reading = mine;
   };
+  // Several choices can wait on the same draft save. Only the last one may switch.
+  let saving: Promise<boolean> | undefined;
+  const saveBeforeSwitch = () => saving ??= host.beforeSwitch?.()?.finally(() => { saving = undefined; });
+  // The project-wide selection can change between a confirmed switch and reading the list.
+  const forWindow = (next: MainlineViewResponse, current: string | null | undefined) =>
+    current === undefined || current === next.mainline.current || (current !== null && !next.mainline.groups.some(group => group.items.some(entry => entry.item_id === current)))
+      ? next : { ...next, mainline: { ...next.mainline, current } };
   /** This window stays with the matter in hand, so nothing moves away from under the person. */
   const readView = async (emit: boolean): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
@@ -376,13 +385,22 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     try {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
-      if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
-      const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current, stood = view;
+      next = forWindow(next, lastCurrent);
+      const firstRead = !hydrated, prev = (firstRead ? host.itemAtOpen : lastCurrent) ?? null, stood = view;
+      if (prev !== next.mainline.current) {
+        const ready = saveBeforeSwitch();
+        if (ready && !await ready) {
+          if (!firstRead) return null;
+          next = { ...next, mainline: { ...next.mainline, current: prev } };
+        }
+        if (generation !== readGeneration) return view;
+      }
+      const changed = prev !== next.mainline.current;
       take(next);
       const turned = firstRead ? [] : turnedSince(stood, view); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed || turned.length) {
+      if (emit || changed || turned.length || firstRead && prev) {
         announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)), turned.map(({ then }) => then));
       }
       // Their page says it where they stand; anywhere else in the window the person is told.
@@ -406,12 +424,17 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       return;
     }
     try {
+      const ready = saveBeforeSwitch();
+      if (ready && (!await ready || switchToken !== switchGeneration || prev !== view.mainline.current)) return;
       const firstEntry = Boolean(itemId && !visited.has(itemId));
-      await api("/api/mainline/switch", { item_id: itemId });
+      const { mainline } = await api<MainlineResult>("/api/mainline/switch", { item_id: itemId });
       if (switchToken !== switchGeneration) return;
-      const next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
+      const next = forWindow(await api<MainlineViewResponse>("/api/mainline/items/view", {}), mainline.current);
       // Only a later switch puts this one off. Reads of the matters come and go beside it (the switch itself sets one going) and give way to it.
       if (switchToken !== switchGeneration) return;
+      // Pages are editable while both requests run. Include later typing and newly opened pages before changing the layout.
+      const final = saveBeforeSwitch();
+      if (final && (!await final || switchToken !== switchGeneration || prev !== view.mainline.current)) return;
       ++readGeneration;
       take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
       announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);
@@ -471,14 +494,23 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   index.addEventListener("keydown", event => {
     if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); showIndex(false); }
   });
-  const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
-    try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
-    catch (error) { host.showToast(error, true); }
+  const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (saved: MainlineResult) => void) => {
+    let saved: MainlineResult;
+    try { saved = await api<MainlineResult>(path, body); }
+    catch (error) { host.showToast(error, true); return; }
+    // The write gives us the result and its undo. The list read has its own error and retry.
+    const latest = refresh(true);
+    onSuccess?.(saved);
+    await latest;
   };
   const complete = (itemId: string, completed: boolean) => {
     const item = view.mainline.items.find((entry) => entry.item_id === itemId);
     const title = itemDisplayTitle(view.resolved[itemId], item?.name);
-    void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, () => {
+    void runMutation("/api/mainline/items/complete", { item_id: itemId, completed }, ({ mainline }) => {
+      if (!mainline.items.some(item => item.item_id === itemId)) {
+        host.showToast(uiText.text("workbench.mainline.error.item-missing"), true);
+        return;
+      }
       const msg = uiText.text(completed ? "workbench.mainline.completed-toast" : "workbench.mainline.restored-toast", { name: title });
       if (completed) showUndoOrToast(msg, () => { void runMutation("/api/mainline/items/complete", { item_id: itemId, completed: false }); }, host.showToast);
       else host.showToast(msg);

@@ -244,3 +244,32 @@ test("a transcription costs what the person's price for its model says, and one 
   await c.provide(studio.base, { auth_mode: "key", api_key: "fixture-key", models: [{ model_id: "whisper-1", enabled: true, price: { currency: "USD", input: 10, output: 20 } }] });
   assert.deepEqual((await said()).by_currency.map(({ currency, amount }) => [currency, amount]), [["USD", (14 * 10 + 5 * 20) / 1e6]]);
 });
+
+test("S-voice-input: a paired page cannot start after another window changes the transcription destination", { timeout: 60_000 }, async t => {
+  const c = await open(t), studio = await service(t);
+  await c.provide(studio.base);
+  const [remote] = (await c.settings()).services;
+  assert.ok(remote);
+  for (const [before, after] of [[null, remote], [remote, null]] as const) {
+    const page = await c.connect();
+    const offer = await page.until("ready");
+    await c.choose(after);
+    const answered = once(page.socket, "said");
+    page.send({ type: "start", language: "en" });
+    await answered;
+    const response = page.said.at(-1);
+    assert.equal(response?.type, "failed", "the microphone must not even be prepared");
+    assert.equal(response.code, "voice.choice_changed");
+    assert.equal(response.retry, false);
+    assert.deepEqual(offer.chosen, before);
+    assert.deepEqual([c.mic.asked, studio.got], [[], []]);
+    page.socket.close();
+  }
+  const fresh = await c.connect();
+  await fresh.until("ready");
+  fresh.send({ type: "start", language: "en" });
+  await fresh.until("recording");
+  fresh.send({ type: "finish" });
+  assert.equal((await fresh.until("text")).text, "heard here");
+  assert.deepEqual(studio.got, []);
+});

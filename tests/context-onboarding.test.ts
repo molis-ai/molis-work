@@ -514,13 +514,14 @@ test('interrupted blank adoption resumes persisted acceptance without requiring 
     store.save(journey);
   });
   const failAfterCreate:typeof withCatalog=async(options,operation)=>{await withCatalog(options,operation);throw Error('Lost creation response');};
-  const accepted=await adoptContextJourney(dir,id,{title:'Accepted blank project',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(accepted.phase,'failed');assert.equal(accepted.summary,null);
+  const accepted=await adoptContextJourney(dir,id,{title:'New  計画',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(accepted.phase,'failed');assert.equal(accepted.summary,null);
   withContextJourneys(dir,s=>{const j=s.get(id);j.phase='adopting';s.save(j);});
-  const recovered=readContextJourney(dir,id);assert.equal(recovered.phase,'failed');assert.equal(recovered.adoption!.title,'Accepted blank project');
+  const recovered=readContextJourney(dir,id);assert.equal(recovered.phase,'failed');assert.equal(recovered.adoption!.title,'New  計画');
   assert.throws(()=>reopenContextJourney(dir,id),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });assert.throws(()=>startContextJourney(dir,id,{...pagesPorts(dir)}),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   const saved=await adoptContextJourney(dir,id,{}, {...pagesPorts(dir)});assert.equal(saved.phase,'complete');assert.equal(saved.project_id,accepted.project_id);
-  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.deepEqual(catalog.listProjects().map(p => p.display_name), ['Accepted blank project']));
+  await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.deepEqual(catalog.listProjects().map(p => p.display_name), ['New  計画']));
   assert.equal(saved.adoption?.body, '');
+  assert.equal(withContextJourneys(dir, store => store.get(id)).arrangement?.proposal?.understanding, screening.proposal.understanding);
   assert.equal(readProjectArrival(dir).projects[saved.project_id]?.description ?? null, null);
   assert.deepEqual([saved.summary_open??null,saved.adoption!.documents??null],[null,null],'an empty project gets no document and no plugin');
 });

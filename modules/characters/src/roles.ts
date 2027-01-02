@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { parseSkillRefs } from "@molis-ai/molis-work-contracts/services/skills";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -26,7 +27,7 @@ type StoredSections = CharacterMemberSections;
 const SECTIONS: readonly CharacterRoleSection[] = ["work_style", "capabilities"];
 const FOLLOW: StoredSections = { work_style: { mode: "follow" }, capabilities: { mode: "follow" } };
 
-interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; updated_at: string;
+interface MemberRow { member_id: string; project_id: string; character_id: string; state: "active" | "disabled" | "removed"; created_at: string; updated_at: string;
   sections: StoredSections; origin: BlueprintPartOrigin | null }
 
 export const optionalCapabilities = (value: Pick<CharacterRoleContent, "action_tools" | "skills">) => ({
@@ -45,14 +46,16 @@ const roleContentOf = (draft: Pick<CharacterRecord, "title" | "instructions" | "
   ...(draft.import_snapshot ? { import_snapshot: draft.import_snapshot } : {}) });
 
 /** What two roles are the same by: what they are called and everything a model reads or may use. */
-const sameRole = (left: CharacterRoleContent, right: CharacterRoleContent): boolean => {
+export const sameRole = (left: CharacterRoleContent, right: CharacterRoleContent): boolean => {
   const said = ({ title, instructions, host_tools, action_tools, skills }: CharacterRoleContent) => canonicalJsonText({ title, instructions, host_tools: host_tools ?? null, action_tools: action_tools ?? null, skills: skills ?? [] });
-  return said(left) === said(right);
+  // A template carries no imported files or rules. Those would add instructions the template never declared.
+  return !left.import_snapshot && !right.import_snapshot && said(left) === said(right);
 };
-/** A kept receipt. `from_library` is for this store alone: taking the adoption back then leaves the original where it was. */
-const receiptIn = (json: string): { receipt: CharacterTemplateAdoptionResult; from_library: boolean } => {
-  const { from_library, ...receipt } = JSON.parse(json) as CharacterTemplateAdoptionResult & { from_library?: true };
-  return { receipt, from_library: from_library === true };
+/** The owner alone keeps the exact original and member revisions at creation for undo. */
+type AdoptionStamp = { original: string; member?: string; from_library: boolean };
+const receiptIn = (json: string) => {
+  const { stamp, ...receipt } = JSON.parse(json) as CharacterTemplateAdoptionResult & { stamp?: AdoptionStamp };
+  return { receipt, stamp };
 };
 /** What a member records of the original when it changes a section: the tools as they were, the instructions by their hash. */
 const acknowledgedOf = (content: CharacterRoleContent, section: CharacterRoleSection): unknown =>
@@ -62,8 +65,11 @@ const hasLiveMember = (db: DatabaseSync, actorId: string, projectId: string, cha
   Boolean(db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'")
     .get(actorId, projectId, characterId));
 
+/** A named creation uses its own unchanged row as the receipt. Personal originals and project members have separate keys. */
+export const roleRequestId = (actor: string, request: string, project: string | null = null) => uuidFromDigest(requestDigest(["characters", actor, project, request]));
+
 const readMemberRow = (db: DatabaseSync, actorId: string, projectId: string, memberId: string): MemberRow | null => {
-  const row = db.prepare("SELECT member_id, project_id, character_id, state, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
+  const row = db.prepare("SELECT member_id, project_id, character_id, state, created_at, updated_at, sections, origin FROM character_members WHERE member_id = ? AND owner_actor_id = ? AND project_id = ?")
     .get(memberId, actorId, projectId) as (Omit<MemberRow, "sections" | "origin"> & { sections: string; origin: string | null }) | undefined;
   return row ? { ...row, sections: JSON.parse(row.sections) as StoredSections, origin: row.origin ? JSON.parse(row.origin) as BlueprintPartOrigin : null } : null;
 };
@@ -154,10 +160,18 @@ export class CharacterRoles {
   }
 
   /** A new member of this project following the original in both sections. One live member per original per project. */
-  addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null): Extract<CharacterRole, { layer: "project" }> {
+  addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null, requestId?: string): Extract<CharacterRole, { layer: "project" }> {
     if (!this.personalRole(characterId)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
+    const memberId = requestId === undefined ? randomUUID() : roleRequestId(this.actorId, requestId, projectId);
+    const prior = requestId === undefined ? null : readMemberRow(this.db, this.actorId, projectId, memberId);
+    if (prior) {
+      const role = this.memberRole(projectId, memberId);
+      if (prior.character_id !== characterId || prior.updated_at !== prior.created_at || role?.state !== "active")
+        throw characterErrors.conflict("Project role changed after joining", { key: "common.error.conflict" });
+      return role;
+    }
     if (hasLiveMember(this.db, this.actorId, projectId, characterId)) throw characterErrors.conflict("Character is already a project member", { key: "workbench.characters.error.already-member" });
-    const memberId = randomUUID(), at = this.now();
+    const at = this.now();
     this.db.prepare("INSERT INTO character_members (member_id, owner_actor_id, project_id, character_id, state, sections, origin, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)")
       .run(memberId, this.actorId, projectId, characterId, JSON.stringify(FOLLOW), origin ? JSON.stringify(origin) : null, at, at);
     return this.memberRole(projectId, memberId)!;
@@ -274,15 +288,19 @@ export class CharacterRoles {
    * own to say. The round it is chosen for holds none it did not hold before (`selectStartCharacter`), so choosing it opens nothing.
    */
   pluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent & Pick<CharacterRoleSnapshot, "execution"> {
+    return this.readPluginRole(project, ref, "run");
+  }
+
+  private readPluginRole(project: string | null, ref: PluginCharacterRef, purpose: "run" | "copy") {
     const role = this.pluginSource(project)?.read(ref);
     if (!role) throw pluginRoleMissing();
+    if (purpose === "copy" && role.internal) throw characterErrors.invalid("Plugin keeps this role's prompt internal", { key: "workbench.plugin-role-offers.error.internal" });
     return { title: role.title, instructions: role.instructions, host_tools: role.host_tools ?? null, ...(role.skills?.length ? { skills: role.skills } : {}), ...(role.execution ? { execution: role.execution } : {}) };
   }
 
   /** The same content handed out to be read or copied: refused for a role whose Plugin keeps its prompt internal. */
   readablePluginContent(project: string | null, ref: PluginCharacterRef): CharacterRoleContent {
-    if (this.pluginSource(project)?.read(ref)?.internal) throw characterErrors.invalid("Plugin keeps this role's prompt internal", { key: "workbench.plugin-role-offers.error.internal" });
-    const { execution: _reach, ...content } = this.pluginContent(project, ref);
+    const { execution: _reach, ...content } = this.readPluginRole(project, ref, "copy");
     return content;
   }
 
@@ -413,7 +431,8 @@ export class CharacterRoles {
    * another request is `conflict`. `createOriginal` saves the current role in the caller's transaction. A project role that says the same as one of
    * the person's own (`library`) is made from that one, so the same scene used in two projects leaves them one role, not two.
    */
-  adopt(project: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord, library: readonly CharacterRecord[] = []): CharacterTemplateAdoptionResult {
+  adopt(project: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord,
+    library?: { records: readonly CharacterRecord[]; authorize(id: string): void }): CharacterTemplateAdoptionResult {
     if (input.layer === "project" && !project) throw characterErrors.invalid("Project role adoption needs a project", { key: "workbench.characters.error.project-required" });
     const scope = input.layer === "personal" ? "" : project!, digest = requestDigest(input);
     const stored = this.db.prepare("SELECT request_digest, receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
@@ -422,55 +441,74 @@ export class CharacterRoles {
       if (stored.request_digest !== digest) throw characterErrors.conflict("Adoption request reused for different content", { key: "common.error.conflict" });
       return receiptIn(stored.receipt).receipt;
     }
-    let role: CharacterRole, from_library = false;
+    let role: CharacterRole, stamp: AdoptionStamp | undefined;
     if ("template" in input) {
       const { template } = input;
       if (!("literal" in template.title)) throw characterErrors.invalid("Template title was not localized by the caller", { key: "common.error.invalid" });
       const content = { title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null, ...optionalCapabilities(template) };
-      const own = input.layer === "project" ? library.find(one => one.state === "active" && sameRole(roleContentOf(one), content) && !hasLiveMember(this.db, this.actorId, project!, one.character_id)) : undefined;
+      const own = input.layer === "project" ? library?.records.find(one => one.state === "active" && sameRole(roleContentOf(one), content) && !hasLiveMember(this.db, this.actorId, project!, one.character_id)) : undefined;
       const draft = own ?? createOriginal(content);
-      if (own) from_library = true; else this.recordOrigin(draft.character_id, input.origin);
+      if (own) library!.authorize(own.character_id); else this.recordOrigin(draft.character_id, input.origin);
       role = input.layer === "personal" ? this.personalRole(draft.character_id)! : this.addMember(project!, draft.character_id, input.origin);
+      stamp = { original: draft.updated_at, from_library: Boolean(own),
+        ...(role.layer === "project" && { member: this.liveMember(project!, role.current.member_id).updated_at }) };
     } else {
       const chosen = input.selection.role, current = this.roleFor(project, chosen);
       if (!current) throw chosen.kind === "personal"
         ? characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" })
         : characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
+      if (current.state !== "active") throw characterErrors.disabled("Selected role disabled", { key: "common.error.character-disabled" });
       role = current;
     }
     const receipt: CharacterTemplateAdoptionResult = { outcome: input.selection.kind === "create" ? "created" : "reused", origin: input.origin, role };
     this.db.prepare("INSERT INTO character_adoptions (owner_actor_id, scope, request_id, request_digest, receipt, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(this.actorId, scope, input.request_id, digest, JSON.stringify({ ...receipt, ...(from_library && { from_library }) }), this.now());
+      .run(this.actorId, scope, input.request_id, digest, JSON.stringify({ ...receipt, stamp }), this.now());
     return receipt;
   }
 
   /** The role one adoption created here, or null when that request adopted nothing or only reused a role. */
-  createdBy(project: string | null, { adopt_request_id, layer }: CharacterTemplateRevertInput): { found: boolean; role: CharacterRole["current"] | null; /** Made from a role the person already had, at this time. */ from_library_at?: string } {
-    const row = layer === "project" && !project ? undefined : this.db.prepare("SELECT receipt, created_at FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
-      .get(this.actorId, layer === "personal" ? "" : project, adopt_request_id) as { receipt: string; created_at: string } | undefined;
+  createdBy(project: string | null, { adopt_request_id, layer }: CharacterTemplateRevertInput): { found: boolean; role: CharacterRole["current"] | null; stamp?: AdoptionStamp } {
+    const row = layer === "project" && !project ? undefined : this.db.prepare("SELECT receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
+      .get(this.actorId, layer === "personal" ? "" : project, adopt_request_id) as { receipt: string } | undefined;
     if (!row) return { found: false, role: null };
-    const { receipt: { outcome, role }, from_library } = receiptIn(row.receipt);
-    return { found: true, role: outcome === "created" ? role.current : null, ...(from_library && { from_library_at: row.created_at }) };
+    const { receipt: { outcome, role }, stamp } = receiptIn(row.receipt);
+    return { found: true, role: outcome === "created" ? role.current : null, stamp };
+  }
+
+  /** A later, separate request selected this exact original or member. Its identity is stable across edits. */
+  private reused(scope: string, role: PersonalCharacterRef | ProjectCharacterMemberRef): boolean {
+    const personal = role.kind === "personal";
+    return Boolean(this.db.prepare(`SELECT 1 FROM character_adoptions WHERE owner_actor_id = ? AND scope = ?
+      AND json_extract(receipt, '$.outcome') = 'reused' AND json_extract(receipt, ?) = ? LIMIT 1`)
+      .get(this.actorId, scope, personal ? "$.role.current.character_id" : "$.role.current.member_id",
+        personal ? role.character_id : role.member_id));
   }
 
   /**
    * Takes back what one adoption created, in the caller's transaction. A role the person has edited, switched off, made a default or taken
    * into another project is theirs by now and stays. Asked again after it is gone, the answer is the same.
    */
-  revertAdoption(project: string | null, input: CharacterTemplateRevertInput, deleteOriginal: (characterId: string) => void): CharacterTemplateRevertResult {
-    const { found, role, from_library_at } = this.createdBy(project, input);
+  revertAdoption(project: string | null, input: CharacterTemplateRevertInput, expected: CharacterRole["current"], deleteOriginal: (characterId: string) => void): CharacterTemplateRevertResult {
+    const { found, role, stamp } = this.createdBy(project, input);
     if (!role) return { outcome: found ? "kept" : "missing", role: null };
-    const characterId = role.kind === "personal" ? role.character_id : role.original.character_id;
+    if (!isDeepStrictEqual(role, expected)) throw characterErrors.conflict("Adoption changed during undo", { key: "common.error.conflict" });
+    const ref = role.kind === "personal" ? role : role.original, characterId = ref.character_id;
     const original = this.records.get(characterId), live = original !== null && original.state !== "tombstoned";
     const member = role.kind === "project" ? readMemberRow(this.db, this.actorId, project!, role.member_id) : null;
-    const removed = { outcome: "removed", role } as const, defaults = this.defaults(project);
+    const removed = { outcome: "removed", role } as const, kept = { outcome: "kept", role: null } as const;
     if (role.kind === "project" ? !member || member.state === "removed" : !live) return removed;
-    const picked = role.kind === "project" ? defaults.project?.kind === "project" && defaults.project.member_id === role.member_id : defaults.personal?.character_id === characterId;
-    const changed = live && ((from_library_at ? original.updated_at > from_library_at : original.updated_at !== original.created_at) || original.state !== "active")
-      || member !== null && (member.state !== "active" || SECTIONS.some(section => member.sections[section].mode === "override"));
-    if (picked || changed || role.kind === "personal" && this.memberUse().has(characterId)) return { outcome: "kept", role: null };
-    if (role.kind === "project") this.setMemberState(project!, role.member_id, "removed");
-    if (live && !from_library_at && !this.memberUse().has(characterId)) deleteOriginal(characterId);
+    if (!stamp || live && (original.updated_at !== stamp.original || original.state !== "active")) return kept;
+    const defaults = this.defaults(project);
+    if (role.kind === "project") {
+      if (member?.updated_at !== stamp.member || member?.state !== "active" || this.reused(project!, role)
+        || defaults.project?.kind === "project" && defaults.project.member_id === role.member_id) return kept;
+      this.setMemberState(project!, role.member_id, "removed");
+    }
+    // Removing an untouched member must not remove an original chosen independently as a personal role.
+    if (stamp.from_library || !live || defaults.personal?.character_id === characterId || this.memberUse().has(characterId) || this.reused("", ref)) {
+      return role.kind === "project" ? removed : kept;
+    }
+    deleteOriginal(characterId);
     return removed;
   }
 

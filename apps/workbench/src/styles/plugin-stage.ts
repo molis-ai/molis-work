@@ -446,15 +446,17 @@ export const DETAIL_READING_STYLES = `
   }
   body.immersive-workbench .tab-pane-body > .immersive-artifact-surface { overflow: hidden; padding: 0; }
 
-  body.immersive-workbench .plugin-stage-workspace > [data-artifact-detail] { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  body.immersive-workbench .immersive-artifact-surface [data-artifact-detail] > .artifact-detail { width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { flex: none; gap: 12px; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); max-height: 35%; overflow: auto; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) h1 { font-size: 20px; line-height: 1.35; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail header > span { flex: none; color: var(--muted); }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 24px; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-actions { flex: none; margin: 0; padding: 12px 24px; gap: 12px; border-top: 1px solid var(--line); }
-  body.immersive-workbench .artifact-raw { margin-top: 16px; }
-  body.immersive-workbench .artifact-facts { margin-block: 16px; }
+  body.immersive-workbench {
+    & .plugin-stage-workspace > [data-artifact-detail] { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+    & .immersive-artifact-surface [data-artifact-detail] > .artifact-detail { width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
+    & .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { flex: none; gap: 12px; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); max-height: 35%; overflow: auto; }
+    & .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) h1 { font-size: 20px; line-height: 1.35; }
+    & .immersive-artifact-surface .artifact-detail header > span { flex: none; color: var(--muted); }
+    & .immersive-artifact-surface .artifact-detail-content { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px 24px 24px; }
+    & .immersive-artifact-surface .artifact-actions { flex: none; margin: 0; padding: 12px 24px; gap: 12px; border-top: 1px solid var(--line); }
+    & .artifact-raw { margin-top: 16px; }
+    & .artifact-facts { margin-block: 16px; }
+  }
 
   @media (max-width: 760px) {
     body[data-desktop-shell="true"] .mw-detail { width: 100%; margin: 0; border-radius: 12px; padding: 24px 16px 32px; }

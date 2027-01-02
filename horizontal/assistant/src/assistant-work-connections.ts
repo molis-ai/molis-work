@@ -20,8 +20,8 @@ import type { AssistantServicePorts } from "./assistant-service.js";
 
 /** The person's connected accounts, as what a work does with them is bound to the ones it chose. */
 export interface WorkAccounts {
-  /** The accounts of each kind of connection the person has. */
-  byCategory(): Promise<CategoryAccounts>;
+  /** Prepare the service directory once. Read the current accounts again when committing a choice. */
+  categoryReader(): Promise<() => CategoryAccounts>;
   /** Reads Skills under one work's choices: `chosen` is its account of a kind, `used` hears each kind a Skill asks for. */
   reading<T>(work: { chosen(category: string): string | null; used(category: string): void }, read: () => T): T;
 }
@@ -44,7 +44,7 @@ export function assistantWorkConnections(connected: WorkAccounts, store: Choices
     const chosen = choicesOf(store, work);
     const active = new Set([...categories, ...(supplemented ?? []), ...Object.keys(chosen)]);
     if (!active.size) return;
-    const accounts = await connected.byCategory();
+    const accounts = (await connected.categoryReader())();
     return (id: string) => {
       const now = choicesOf(store, work);
       return [...active].every(category => {
@@ -63,7 +63,7 @@ export function assistantWorkConnections(connected: WorkAccounts, store: Choices
       const chosen = choicesOf(store, work);
       const active = new Set([...categories, ...(supplemented ?? []), ...Object.keys(chosen)]);
       if (!active.size) return invoke();
-      const accounts = await connected.byCategory();
+      const accounts = (await connected.categoryReader())();
       const requested = "connector_category" in input ? input.connector_category : undefined;
       const matching = [...active].filter(category => accounts.get(category)?.some(account => account.connection_id === input.connection_id));
       if (requested !== undefined && !matching.includes(String(requested)))
@@ -92,17 +92,22 @@ export async function prepareWorkConnectionAnswer(connected: WorkAccounts, store
     || answer?.question !== question.index || answer.indexes?.length !== 1 || answer.other !== undefined || answer.value !== undefined) {
     throw assistantErrors.invalid("Account selection required for this work", { key: "workbench.assistant.error.account-required" });
   }
-  const accounts = await connected.byCategory();
+  const readAccounts = await connected.categoryReader();
+  const accounts = readAccounts();
   const matched = [...accounts].map(([category, candidates]) => ({ category, current: accountQuestion(category, candidates) }))
     .find(row => row.current.id === question.id);
   if (!matched) throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   const { category, current } = matched;
-  const option = question.options.find(row => row.index === answer.indexes![0]);
-  const choice = current.choices.find(row => row.label === option?.label);
-  if (!choice || !isDeepStrictEqual(current.choices.map(row => row.label), question.options.map(row => row.label))) {
+  // The question id binds the ordered connection ids and labels. Option indexes belong to the question, not to the connection list.
+  const position = question.options.findIndex(row => row.index === answer.indexes![0]);
+  const choice = current.choices[position];
+  if (!choice || new Set(question.options.map(row => row.index)).size !== question.options.length
+    || !isDeepStrictEqual(current.choices.map(row => row.label), question.options.map(row => row.label))) {
     throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   }
   return () => {
+    if (accountQuestion(category, readAccounts().get(category) ?? []).id !== current.id)
+      throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
     const chosen = choicesOf(store, work), prior = chosen[category];
     if (prior === choice.connection_id) return;
     if (prior && current.choices.some(row => row.connection_id === prior))

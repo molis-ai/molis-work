@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { MiniElement } from "./fixtures/mini-element.js";
 import test from "node:test";
 import { characterActionClient } from "../apps/workbench/src/browser/characters/action-client.ts";
 import { format, installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,37 +8,12 @@ import { pageRequest } from "./fixtures/page-request.js";
 
 type ActionHost = Parameters<typeof characterActionClient>[0];
 
-class ElementStub {
-  checked = false;
-  disabled = false;
-  hidden = false;
-  children: ElementStub[] = [];
-  readonly dataset: Record<string, string> = {};
-  #text = "";
-
-  constructor(readonly tag: string) {}
-
-  get textContent(): string { return this.children.length ? this.children.map(child => child.textContent).join("") : this.#text; }
-  set textContent(value: string) { this.#text = value; this.children = []; }
-  append(...children: Array<ElementStub | string>): void { this.children.push(...children.map(ElementStub.node)); }
-  replaceChildren(...children: Array<ElementStub | string>): void { this.#text = ""; this.children = children.map(ElementStub.node); }
-  static node(child: ElementStub | string): ElementStub {
-    if (typeof child !== "string") return child;
-    const text = new ElementStub("#text");
-    text.textContent = child;
-    return text;
-  }
-  querySelectorAll(tag: string): ElementStub[] {
-    return this.children.flatMap(child => child.tag === tag ? [child] : child.querySelectorAll(tag));
-  }
-}
-
 function actionParts(missing?: string) {
-  const inherit = new ElementStub("input");
-  const field = new ElementStub("div");
-  const list = new ElementStub("div");
-  const status = new ElementStub("p");
-  const refresh = new ElementStub("button");
+  const inherit = new MiniElement("input");
+  const field = new MiniElement("div");
+  const list = new MiniElement("div");
+  const status = new MiniElement("p");
+  const refresh = new MiniElement("button");
   inherit.checked = true;
   field.hidden = true;
   field.append(list);
@@ -48,7 +24,7 @@ function actionParts(missing?: string) {
   if (missing) parts.delete(missing);
   const q: ActionHost["q"] = <T extends HTMLElement>(name: string): T | null => {
     const part = parts.get(name);
-    return part ? part as T & ElementStub : null;
+    return part ? part as T & MiniElement : null;
   };
   return { q, inherit, field, list, status, refresh };
 }
@@ -72,7 +48,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", {
     configurable: true,
-    value: { createElement: (tag: string) => new ElementStub(tag) },
+    value: { createElement: (tag: string) => new MiniElement(tag) },
   });
   t.after(() => {
     if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);

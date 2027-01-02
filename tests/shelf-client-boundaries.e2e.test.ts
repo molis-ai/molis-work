@@ -66,7 +66,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions, jobs, invokeBackground: (definition, input) => actions.invoke(definition, input) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
-  let delayedPath = "/file";
+  let delayedPath = "/file", delayedMethod = "GET";
   let delayNextFile: (() => Promise<void>) | undefined;
   /** The next request to this method and path is handled and its answer breaks off, or is `instead`. Broken before its head, Chrome would send the request again. */
   let lostAnswer: { request: string; instead?: { status: number; body: unknown } } | undefined;
@@ -81,7 +81,8 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     delayNextRead = () => { ready(); return wait; };
     return { started, release };
   };
-  const delayFile = (suffix = "/file") => {
+  const delayFile = (suffix = "/file", method: "GET" | "POST" = "GET") => {
+    delayedMethod = method;
     delayedPath = suffix;
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     delayNextFile = () => { entered.resolve(); return release.promise; };
@@ -133,7 +134,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
         return;
       }
       if (request.method === "GET" && url.pathname === "/api/platform/shelf/" && delayNextRead) { const wait = delayNextRead; delayNextRead = undefined; await wait(); }
-      if (request.method === "GET" && url.pathname.endsWith(delayedPath) && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
+      if (request.method === delayedMethod && url.pathname.endsWith(delayedPath) && delayNextFile) { const wait = delayNextFile; delayNextFile = undefined; await wait(); }
       const file = result.bytes === undefined ? undefined : Buffer.from(result.bytes);
       // Match the Host transport: the bytes in this response determine the editor's ETag.
       response.writeHead(result.status, { "content-type": result.mime || "application/json; charset=utf-8", "cache-control": "no-store",
@@ -436,6 +437,21 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-shelf-child="empty.txt"]')).paddingLeft`), "24px");
     await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
     await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('这份文件是空的。')");
+    assert.equal(await evaluate("!!document.querySelector('[data-shelf-act], [data-shelf-put=\"\"]:not([hidden]), [data-shelf-copy-file]:not([hidden])')"), false, "a child preview never offers to process its whole folder");
+    assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
+    await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'Backspace',key:'Backspace',bubbles:true,cancelable:true}))");
+    assert.equal(requests.includes("POST /api/platform/shelf/items/" + folder.item_id + "/hide"), false);
+    await evaluate("document.querySelector('[data-shelf-multi]').click()");
+    await waitFor("document.querySelector('[data-shelf-multi]').getAttribute('aria-pressed') === 'true'");
+    await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
+    await waitFor(`document.querySelector('[data-shelf-child="empty.txt"][aria-expanded=true]')`);
+    await evaluate("window.beforeChildRefresh = document.querySelector('[data-shelf-child]'); window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+    await waitFor("!window.beforeChildRefresh.isConnected");
+    assert.equal(await evaluate("document.querySelector('[data-shelf-multi]').getAttribute('aria-pressed')"), "false");
+    assert.equal(await evaluate("document.querySelector('.shelf-side-foot').hidden"), true);
+    assert.equal(await evaluate("document.querySelector('[data-shelf-copy-batch]').disabled"), true);
+    assert.equal(await evaluate("document.querySelector('[data-shelf-put=batch]').disabled"), true);
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('[aria-selected=true]')].map(row => row.dataset.shelfChild)"), ["empty.txt"]);
   });
 });
 
@@ -493,6 +509,38 @@ test("Shelf retries the initial read, then selects a visible range and returns t
   await waitFor("document.querySelector('[data-shelf-stage-shell]').dataset.expanded === 'false' && !document.querySelector('[data-shelf-stage-workspace]').checkVisibility() && document.querySelector('[data-shelf=directory]').checkVisibility()");
   assert.equal(await evaluate("document.querySelector('.shelf-side-scroll').scrollTop"), scroll);
   assert.equal(await evaluate("document.querySelector('[data-shelf-search]').value"), "Review");
+});
+
+test("A shelf dialog owns its keys and paste without moving or hiding the file behind it", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, command, sessionId, shelf, requests } = browser;
+  await shelf.admit({ filename: "second.md", bytes: Buffer.from("second"), mime: "text/markdown" });
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor("document.querySelectorAll('[data-shelf-item]').length === 2");
+  const row = "document.querySelector('[data-shelf-item][aria-expanded=true]')";
+  await evaluate("document.querySelector('[data-shelf-item]').click()");
+  await waitFor(row);
+  const current = await evaluate(row + ".dataset.shelfItem");
+  await evaluate("document.querySelector('[data-shelf-side-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-note]').checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-note]').click()");
+  const dialog = "document.querySelector('[data-shelf-note-dialog]')";
+  await waitFor(dialog + ".open");
+  const before = requests.filter(line => line.startsWith("POST "));
+  await evaluate(`(() => {
+    const cancel = document.querySelector('[data-shelf-note-close]');
+    cancel.focus();
+    const data = new DataTransfer();
+    data.setData('text/plain', 'only inside the dialog');
+    cancel.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, bubbles:true, cancelable:true}));
+  })()`);
+  for (const [key, code] of [["ArrowDown", 40], ["Backspace", 8], ["Escape", 27]] as const) {
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
+  }
+  await waitFor("!" + dialog + ".open");
+  assert.equal(await evaluate(row + "?.dataset.shelfItem"), current);
+  assert.deepEqual(requests.filter(line => line.startsWith("POST ")), before);
+  assert.equal((await shelf.snapshot()).materials.length, 2);
 });
 
 test("writing a note stores literal text, including a URL, without changing the clipboard", async t => {
@@ -554,19 +602,24 @@ test("W2-18-SHELF-CACHE-01: owner edits invalidate same-ID text and an earlier f
   const item = await shelf.admit({ filename: "editable.md", bytes: Buffer.from("# Original\n" + "a".repeat(25_000) + "\nORIGINAL_END"), mime: "text/markdown" });
   await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(item.item_id)}]}}))`);
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('ORIGINAL_END')");
+  const revision = "JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object.version";
+  const original = await evaluate(revision);
   const delayed = delayFile(); t.after(() => delayed.release());
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))"); await delayed.started;
   await shelf.writeCopy(item.item_id, "# Current\n" + "b".repeat(25_000) + "\nCURRENT_END", hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('CURRENT_END')");
+  assert.notEqual(await evaluate(revision), original);
+  const current = await evaluate(revision);
   delayed.release(); await new Promise(resolve => setTimeout(resolve, 100));
   const text = await evaluate<string>("document.querySelector('[data-shelf-preview]').textContent");
   assert.ok(text.includes("CURRENT_END")); assert.ok(!text.includes("ORIGINAL_END"));
   await evaluate("window.shelfRoot=document.querySelector('[data-shelf=workbench]');shelfRoot.hidden=true");
   await new Promise(resolve => setTimeout(resolve, 50));
-  await shelf.writeCopy(item.item_id, "# Return\nRETURN_END", hashBytes(shelf.readFile(item.item_id).bytes));
+  await shelf.writeCopy(item.item_id, "# Current\n" + "b".repeat(25_000) + "\nREVISED_END", hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("shelfRoot.hidden=false");
-  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('RETURN_END')");
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('REVISED_END')");
+  assert.notEqual(await evaluate(revision), current, "an equal-length edit beyond the preview changes the assistant context version");
 });
 
 test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in the editor and saved last-write-wins", { timeout: 35_000 }, async t => {
@@ -586,6 +639,116 @@ test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in t
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
   await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('UNSAVED_BROWSER_DRAFT')");
   assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
+});
+
+test("Leaving an unchanged editor uses the new copy or closes a removed preview", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, requests, shelf } = browser;
+  const first = (await shelf.snapshot()).materials[0]!;
+  const refresh = () => evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  const edit = async () => {
+    await evaluate("document.querySelector('[data-shelf-edit]').click()");
+    await waitFor("document.querySelector('[data-shelf-editor]')");
+  };
+  const done = () => evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await evaluate(`document.querySelector('[data-shelf-item="${first.item_id}"]').click()`);
+  await waitFor("document.querySelector('[data-shelf-edit]').checkVisibility()");
+  await edit();
+  await shelf.writeCopy(first.item_id, "other window", hashBytes(shelf.readFile(first.item_id).bytes));
+  await refresh();
+  assert.notEqual(await evaluate("document.querySelector('[data-shelf-editor]').value"), "other window");
+  await done();
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('other window')");
+  await edit();
+  await shelf.hide(first.item_id);
+  await refresh();
+  assert.equal(await evaluate("document.querySelector('[data-shelf-editor]').value"), "other window");
+  await done();
+  await waitFor("document.querySelector('[data-shelf-stage-workspace]').hidden");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
+  assert.equal(requests.includes("POST /api/platform/shelf/items/" + first.item_id + "/edit"), false);
+});
+
+for (const change of ["drop", "hide", "edit"] as const) {
+  test(`An earlier save cannot roll back a later Shelf ${change}`, async t => {
+    const browser = await openShelfBrowser(t); if (!browser) return;
+    const { evaluate, waitFor, delayFile, requests, shelf } = browser;
+    const first = (await shelf.snapshot()).materials[0]!;
+    const path = "/items/" + first.item_id + "/edit";
+    const held = delayFile(path, "POST");
+    t.after(() => held.release());
+    const edit = "document.querySelector('[data-shelf-edit]')";
+    const preview = "document.querySelector('[data-shelf-preview]')";
+    const context = "JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object";
+    await evaluate(`document.querySelector('[data-shelf-item="${first.item_id}"]').click()`);
+    await waitFor(edit + ".checkVisibility()");
+    await evaluate(edit + ".click()");
+    await waitFor("document.querySelector('[data-shelf-editor]')");
+    await evaluate(`window.savedDraft = document.querySelector('[data-shelf-editor]');
+      savedDraft.value = 'local edit'; savedDraft.dispatchEvent(new Event('input', { bubbles:true })); ${edit}.click()`);
+    await held.started;
+    assert.equal(shelf.readFile(first.item_id).bytes.toString(), "local edit");
+    if (change === "drop") {
+      await evaluate(`const files = new DataTransfer(); files.items.add(new File(['added later'], 'later.txt', { type:'text/plain' }));
+        savedDraft.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:files }))`);
+      await waitFor(`document.querySelector('[data-shelf-name="later.txt"]')`);
+    } else {
+      if (change === "hide") await shelf.hide(first.item_id);
+      else await shelf.writeCopy(first.item_id, "other window", hashBytes(shelf.readFile(first.item_id).bytes));
+      await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+    }
+    assert.equal(await evaluate("savedDraft.isConnected && savedDraft.value"), "local edit");
+    held.release();
+    await waitFor("!savedDraft.isConnected");
+    if (change === "drop") {
+      await evaluate(`document.querySelector('[data-shelf-name="later.txt"]').click()`);
+      await waitFor(preview + ".textContent.includes('added later')");
+      assert.equal(await evaluate(context + ".id"), (await shelf.snapshot()).materials.find(row => row.name === "later.txt")?.item_id);
+    } else if (change === "hide") {
+      assert.equal(await evaluate("document.querySelector('[data-shelf-stage-workspace]').hidden"), true);
+      assert.equal(await evaluate(context + " ?? null"), null);
+    } else {
+      await waitFor(preview + ".textContent.includes('other window')");
+      assert.equal(await evaluate(context + ".version"), first.status + ":" + hashBytes(Buffer.from("other window")));
+    }
+    assert.equal(requests.filter(req => req === "POST /api/platform/shelf" + path).length, 1);
+  });
+}
+
+test("Finishing a shelf edit keeps typing during the first save, including when a file lands", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, delayFile, requests, shelf } = browser;
+  const first = (await shelf.snapshot()).materials[0]!;
+  const entry = `document.querySelector('[data-shelf-item="${first.item_id}"]')`;
+  const edit = "document.querySelector('[data-shelf-edit]')";
+  const path = "/items/" + first.item_id + "/edit";
+  const held = delayFile(path, "POST");
+  t.after(() => held.release());
+  await evaluate(entry + ".click()");
+  await waitFor(edit + ".checkVisibility()");
+  await evaluate(edit + ".click()");
+  await waitFor("document.querySelector('[data-shelf-editor]')");
+  await evaluate(`window.firstDraft = document.querySelector('[data-shelf-editor]');
+    firstDraft.value = 'first'; firstDraft.dispatchEvent(new Event('input', { bubbles:true })); ${edit}.click()`);
+  await held.started;
+  await evaluate(`firstDraft.value += ' + later'; firstDraft.dispatchEvent(new Event('input', { bubbles:true }));
+    firstDraft.dispatchEvent(new KeyboardEvent('keydown', { key:'Backspace', code:'Backspace', bubbles:true, cancelable:true }));
+    const drop = new DataTransfer(); drop.items.add(new File(['new'], 'second.txt', { type:'text/plain' }));
+    firstDraft.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:drop }))`);
+  await waitFor(`document.querySelector('[data-shelf-name="second.txt"]')`);
+  assert.equal(await evaluate("firstDraft.isConnected && firstDraft.value"), "first + later");
+  assert.equal(requests.includes("POST /api/platform/shelf/items/" + first.item_id + "/hide"), false);
+  held.release();
+  await waitFor("!firstDraft.isConnected && document.querySelector('[data-shelf-preview]').textContent.includes('first + later')");
+  assert.equal(shelf.readFile(first.item_id).bytes.toString("utf8"), "first + later");
+  assert.equal(requests.filter(req => req === "POST /api/platform/shelf" + path).length, 2);
+  await evaluate(`document.querySelector('[data-shelf-name="second.txt"]').click()`);
+  await waitFor(`document.querySelector('[data-shelf-name="second.txt"][aria-expanded=true]')`);
+  await evaluate(entry + ".click()");
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('first + later')");
+  await evaluate(`${entry}.dispatchEvent(new MouseEvent('click', { bubbles:true, metaKey:true }))`);
+  await waitFor(`${entry}.getAttribute('aria-selected') === 'false'`);
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
 });
 
 test("an editor nobody sees never writes one material into another: left before its text was read, or its material hidden while it is open", { timeout: 35_000 }, async t => {
@@ -631,8 +794,11 @@ test("an editor nobody sees never writes one material into another: left before 
   await open();
   await evaluate(`${edit}.click()`);
   await waitFor(editor);
+  await evaluate("(() => { const box = document.querySelector('[data-shelf-editor]'); box.value = 'typed before hiding'; box.dispatchEvent(new Event('input', {bubbles:true})); })()");
   await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true, cancelable: true }))");
   await waitFor(`!${row(first.item_id)} && ${row(second.item_id)}?.checkVisibility()`);
+  const savedAt = requests.indexOf(`POST /api/platform/shelf/items/${first.item_id}/edit`);
+  assert.ok(savedAt >= 0 && savedAt < requests.indexOf(`POST /api/platform/shelf/items/${first.item_id}/hide`));
   await pick(second.item_id);
   await evaluate(`${row(third.item_id)}.querySelector('[data-shelf-row-action=hide]').click()`);
   await waitFor(`!${row(third.item_id)}`);
@@ -740,6 +906,41 @@ test("W2-18-SHELF-LIFETIME-01: a window event belongs to one live mount; a detac
 });
 
 
+test("Shelf follows the latest choice when an earlier drop or opening arrives late", async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { evaluate, waitFor, delayFile, delaySnapshot, requests, shelf } = browser;
+  const drop = (name: string) => evaluate(`(() => {
+    const files = new DataTransfer(); files.items.add(new File([${JSON.stringify(name)}], ${JSON.stringify(name + ".txt")}, { type:'text/plain' }));
+    document.querySelector('[data-shelf=workbench]').dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:files }));
+  })()`);
+  const later = `document.querySelector('[data-shelf-name="later.txt"]')`;
+  const early = `document.querySelector('[data-shelf-name="early.txt"]')`;
+  const held = delayFile("/items", "POST");
+  t.after(held.release);
+  await drop("early");
+  await held.started;
+  await drop("later");
+  await waitFor(later + "?.getAttribute('aria-expanded') === 'true'");
+  const admit = (name: string) => shelf.admit({ filename: name, bytes: Buffer.from(name), mime: "text/plain" });
+  const other = await admit("another.txt");
+  held.release();
+  await waitFor(`document.querySelector('[data-shelf-item="${other.item_id}"]')`);
+  assert.equal(await evaluate(early + " && " + later + "?.getAttribute('aria-expanded')"), "true");
+  assert.equal(requests.filter(request => request === "POST /api/platform/shelf/items").length, 2);
+  const marker = await admit("visible-after-read.txt");
+  const delayed = delaySnapshot();
+  t.after(delayed.release);
+  await evaluate(`document.querySelector('[data-shelf=workbench]').dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: ${JSON.stringify(other.item_id)} } }))`);
+  await delayed.started;
+  await evaluate(early + ".click()");
+  await waitFor(early + "?.getAttribute('aria-expanded') === 'true'");
+  delayed.release();
+  await waitFor(`document.querySelector('[data-shelf-item="${marker.item_id}"]')`);
+  await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  assert.equal(await evaluate(early + "?.getAttribute('aria-expanded')"), "true");
+  assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object.id"), await evaluate(early + ".dataset.shelfItem"));
+});
+
 test("Shelf keeps the latest snapshot and releases global handlers across hide, detach and remount", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor, delaySnapshot } = browser;
@@ -770,12 +971,35 @@ test("Shelf keeps the latest snapshot and releases global handlers across hide, 
   await pause(100); assert.equal(reads(), mountedReads + 1, "one current handler serves one refresh after remount");
 });
 
+test("Moving beyond recent clipboard items reveals the active row and deletes only that item", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor } = browser;
+  for (const text of ["oldest", "third", "second", "newest"]) await shelf.addClipboard(text);
+  const before = (await shelf.snapshot()).clipboard!;
+  assert.equal(before.length, 4);
+  const row = (i: number) => `document.querySelector('[data-shelf-clip="${before[i]!.clip_id}"]')`;
+  await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
+  await waitFor(row(2));
+  await evaluate(`document.querySelector('[data-shelf-tab=clipboard]').click()`);
+  assert.equal(await evaluate(`Boolean(${row(3)})`), false);
+  await evaluate(row(2) + ".click()");
+  await waitFor(row(2) + ".getAttribute('aria-expanded') === 'true'");
+  await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles:true, key:'ArrowDown', code:'ArrowDown' }))");
+  await waitFor(row(3) + "?.getAttribute('aria-expanded') === 'true'");
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor("document.querySelector('[data-shelf-file-action=delete]').checkVisibility()");
+  await evaluate("document.querySelector('[data-shelf-file-action=delete]').click()");
+  await waitFor(`confirmed.length === 1 && !${row(3)}`);
+  assert.deepEqual((await shelf.snapshot()).clipboard!.map(c => c.clip_id), before.slice(0, 3).map(c => c.clip_id));
+});
+
 // specs/visual-ui-experience VUX-19: copying a clip says how it went. Copied only once the clipboard took it; a refusal is said
 // on the button, and the clip is not made current on the Shelf while the clipboard does not hold it.
 test("VUX-19: a clip's copy is said on its button, a refused clipboard included, and a refusal makes nothing current", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, requests, evaluate, waitFor, command, sessionId } = browser;
   const clip = await shelf.addClipboard("复制到剪贴板的一段话 4471"); assert.ok(clip);
+  const next = await shelf.addClipboard("下一条文字 5549"); assert.ok(next);
   await command("Page.reload", {}, sessionId);
   const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
   await waitFor(`${row} && ${moreReady}`);
@@ -794,6 +1018,58 @@ test("VUX-19: a clip's copy is said on its button, a refused clipboard included,
   assert.deepEqual(await evaluate("window.copied"), ["复制到剪贴板的一段话 4471"]);
   await waitFor(`${row}.querySelector('[data-shelf-current]') && ${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'done'`);
   assert.equal(promoted(), before + 1, "a copy the clipboard took makes the clip current once");
+  const second = `document.querySelector('[data-shelf-clip=${JSON.stringify(next.clip_id)}]')`;
+  const menuCopy = "document.querySelector('[data-shelf-more-menu] [data-shelf-file-action=copy]')";
+  await evaluate(`${second}.click()`);
+  await waitFor(`${second}.getAttribute('aria-expanded') === 'true'`);
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor(menuCopy + "?.checkVisibility()");
+  await evaluate(menuCopy + ".click()");
+  await waitFor(`${second}.querySelector('[data-shelf-current]')`);
+  assert.deepEqual(await evaluate("window.copied"), [clip.body, next.body]);
+  assert.equal(promoted(), before + 2);
+  assert.equal(await evaluate(`!!${second}.querySelector('[data-shelf-row-action=copy]')`), true);
+  await evaluate(`${row}.click()`);
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('4471')");
+  await evaluate("document.querySelector('[data-shelf-more]').click()");
+  await waitFor(menuCopy + "?.checkVisibility()");
+  await evaluate("window.allowCopy = false; " + menuCopy + ".click()");
+  await waitFor(`${row}.querySelector('[data-shelf-row-action=copy]').dataset.copy === 'failed'`);
+  assert.equal(promoted(), before + 2);
+  assert.equal((await shelf.snapshot()).current_clip_id, next.clip_id);
+});
+
+test("a late clipboard copy updates the current marker and leaves the newer file editor attached to its file", { timeout: 35_000 }, async t => {
+  const browser = await openShelfBrowser(t); if (!browser) return;
+  const { shelf, evaluate, waitFor, command, sessionId } = browser;
+  const file = (await shelf.snapshot()).materials[0]!;
+  const clip = await shelf.addClipboard("Copied from the second row"); assert.ok(clip);
+  await shelf.addClipboard("Previously current");
+  await command("Page.reload", {}, sessionId);
+  const row = `document.querySelector('[data-shelf-clip=${JSON.stringify(clip.clip_id)}]')`;
+  const press = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await waitFor(`${row} && ${moreReady}`);
+  await press("[data-shelf-tab=clipboard]");
+  await evaluate("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { window.copied = text; } } })");
+  const held = browser.delayFile("/clipboard", "POST");
+  t.after(held.release);
+  await evaluate(`${row}.querySelector('[data-shelf-row-action=copy]').click()`);
+  await held.started;
+  assert.equal(await evaluate("window.copied"), clip.body);
+  await press("[data-shelf-tab=materials]");
+  await press(`[data-shelf-item="${file.item_id}"]`);
+  await waitFor("document.querySelector('[data-shelf-edit]').checkVisibility()");
+  await press("[data-shelf-edit]");
+  await waitFor("document.querySelector('[data-shelf-editor]')");
+  await evaluate("window.draft = document.querySelector('[data-shelf-editor]'); draft.focus(); draft.value = 'New draft'; draft.dispatchEvent(new Event('input', { bubbles: true }))");
+  held.release();
+  await waitFor(`${row}?.querySelector('[data-shelf-current]')`);
+  assert.equal(await evaluate("draft.isConnected && document.activeElement === draft && draft.value"), "New draft");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-tab=materials]').getAttribute('aria-pressed')"), "true");
+  await press("[data-shelf-edit]");
+  await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('New draft')");
+  assert.equal(shelf.readFile(file.item_id).bytes.toString("utf8"), "New draft");
+  assert.equal((await shelf.snapshot()).current_clip_id, clip.clip_id);
 });
 
 test("a run says where it is, then which materials went in: the one left out says why on its own row", { timeout: 60_000 }, async t => {
@@ -927,7 +1203,7 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
     await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-item]').click()");
     await waitFor("document.querySelector('[data-shelf-act=summarize]:not(:disabled)')");
     await evaluate("document.querySelector('[data-shelf-act=summarize]').click()");
-    await evaluate("document.querySelector('[data-shelf-run]').click()");
+    await evaluate("(() => {const run=document.querySelector('[data-shelf-run]');run.click();run.click()})()");
   };
   const failed = "document.querySelector('[data-shelf-stage]').classList.contains('is-fail')", retryable = "document.querySelector('[data-shelf-stage]').classList.contains('can-retry')";
   await start();
@@ -961,6 +1237,49 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
   assert.equal(await evaluate(retryable), false);
 });
 
+test("Shelf keeps the confirmation reachable on a narrow screen with a long action name", async t => {
+  const page = await openShelfBrowser(t, { locale: "en", ports: { materials: { extract: extractMaterial }, ai: shelfTestAi() } });
+  if (!page) return;
+  const { evaluate, waitFor, command, sessionId, shelf } = page;
+  await command("Emulation.setDeviceMetricsOverride", { width: 288, height: 380, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  const name = "WeeklyPlanning".repeat(5);
+  await saveShelfSettings(shelf, { shortcuts: [{ id: "mine", name, kinds: [], prompt: "Summarize for Monday.", replaces: "summarize" }] });
+  await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-item]').click()");
+  await waitFor("document.querySelector('[data-shelf-act=summarize]:not(:disabled)')");
+  await evaluate("document.querySelector('[data-shelf-act=summarize]').click()");
+  await waitFor("document.querySelector('[data-shelf-confirm-title]').textContent.includes(" + JSON.stringify(name) + ")");
+  assert.deepEqual(await evaluate(`(() => {
+    const drawer = document.querySelector('[data-shelf-drawer]');
+    const run = drawer.querySelector('[data-shelf-run]');
+    run.focus();
+    const rect = run.getBoundingClientRect();
+    const plate = drawer.querySelector('[data-shelf-seg-plate]');
+    const count = document.createRange();
+    count.selectNodeContents(drawer.querySelector('[data-shelf-confirm-count]'));
+    return [drawer.scrollWidth <= drawer.clientWidth, document.elementFromPoint(rect.left + 5, rect.top + 5) === run,
+      count.getClientRects().length, getComputedStyle(plate).transitionDuration];
+  })()`), [true, true, 1, "0s"]);
+});
+
+test("Settings › Shelf ignores a delayed list of materials from the previous editor", async t => {
+  const page = await openShelfBrowser(t, { settings: true }); if (!page) return;
+  const { evaluate, waitFor, delaySnapshot, shelf } = page;
+  const open = "document.querySelector('[data-shelf-action-slot=summarize] [data-shelf-action-edit]').click()";
+  const delayed = delaySnapshot(); t.after(delayed.release);
+  await evaluate(open);
+  await delayed.started;
+  await evaluate("document.querySelector('[data-shelf-recipe-close]').click()");
+  const newest = await shelf.admit({ filename: "latest.md", bytes: Buffer.from("second") });
+  await evaluate(open);
+  const present = `!!document.querySelector('[data-shelf-try-item="${newest.item_id}"]')`;
+  await waitFor(present);
+  delayed.release();
+  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  assert.equal(await evaluate(present), true);
+});
+
 test("Settings › Shelf changes a built-in recipe, tries it without filing anything, restores it, and adds one of the person's own", { timeout: 60_000 }, async t => {
   const asked: { data: string; prompt_id: string }[] = [];
   let release: Promise<void> | undefined;
@@ -977,22 +1296,22 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   const saved = "document.querySelector('[data-shelf-recipe-said]')?.textContent === '已保存'", row = (slot: string) => `document.querySelector('[data-shelf-action-slot="${slot}"]').textContent`;
   const method = pagePack("shelf", "zh").messages["shelf.recipe.translate.method"] as string;
 
-  await edit("translate", "翻译并保留格式");
+  await edit("translate", "翻译材料");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method, "it opens with the whole built-in method");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-save]').disabled"), true);
-  assert.deepEqual(await evaluate("(node => [node.value, node.placeholder])(document.querySelector('[data-shelf-recipe-name]'))"), ["", "翻译并保留格式"], "its own title is only shown, so a draft kept in one language does not become its name in another");
+  assert.deepEqual(await evaluate("(node => [node.value, node.placeholder])(document.querySelector('[data-shelf-recipe-name]'))"), ["", "翻译材料"], "its own title is only shown, so a draft kept in one language does not become its name in another");
   await type("recipe-prompt", "译得口语一点。");
   await edit("summarize", "总结材料");
   // Another window saves other words for it meanwhile, and this page hears of it: what was typed here is still what comes back.
   await saveShelfSettings(shelf, { shortcuts: [{ id: "elsewhere", name: "", kinds: [], prompt: "另一个窗口存的。", replaces: "translate" }] });
   await press('[data-shelf-action-slot="summarize"] [data-shelf-action-move=down]');
   await waitFor(`${row("translate")}.includes('已自定义')`);
-  await edit("translate", "翻译并保留格式");
+  await edit("translate", "翻译材料");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), "译得口语一点。", "what was typed waits while another recipe is open");
 
   // Leaving Settings, or hiding the window, takes this page away; what was typed is there when it comes back, with the recipe open.
   await evaluate("document.body.innerHTML = window.drawnPage; mountShelf = remountShelf(); bootShelf()");
-  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '翻译并保留格式' && document.querySelector('[data-shelf-recipe-prompt]').value === '译得口语一点。' && document.querySelector('[data-shelf-try-item]')");
+  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '翻译材料' && document.querySelector('[data-shelf-recipe-prompt]').value === '译得口语一点。' && document.querySelector('[data-shelf-try-item]')");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-kept]').hidden"), false, "it says the words were kept, and since when");
 
   await saveShelfSettings(shelf, { shortcuts: [], action_order: SHELF_BUTTONS.map(button => button.recipe) });
@@ -1003,6 +1322,9 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await waitFor("document.querySelector('[data-shelf-try-result]')?.textContent.includes('TRIED')");
   assert.deepEqual(JSON.parse(asked[0]!.data), { recipe: "translate", option: "ja", user_instruction: "译得口语一点。", choice_name: "日本語", choice_requirement: "Translate into Japanese." });
   assert.deepEqual(shelf.snapshot(), before, "a try files nothing and saves nothing");
+  await type("try-option", "ko");
+  const previous = pagePack("shelf", "zh").messages["shelf.recipes.previous-trial"];
+  assert.equal(await evaluate("document.querySelector('[data-shelf-try-said]').textContent"), previous);
   const held = Promise.withResolvers<void>();
   release = held.promise; t.after(() => held.resolve());
   await press("[data-shelf-try-run]");
@@ -1016,6 +1338,8 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await press("[data-shelf-recipe-save]");
   await waitFor(saved);
   assert.deepEqual([shelf.settings().hidden_actions, shelf.settings().shortcuts.map(action => action.replaces)], [["to_markdown"], ["summarize", "translate"]]);
+  assert.equal(shelf.settings().shortcuts[0]!.id, "elsewhere");
+  assert.notEqual(shelf.settings().shortcuts[1]!.id, "elsewhere", "a reused id stays with the other recipe");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-kept]').hidden"), true);
   await saveShelfSettings(shelf, { hidden_actions: [], shortcuts: shelf.settings().shortcuts.filter(action => action.replaces === "translate") });
   assert.match(await evaluate<string>(row("translate")), /已自定义/u);
@@ -1023,14 +1347,14 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   assert.deepEqual(shelf.settings().action_order, before.settings.action_order, "it stays in the built-in recipe's place");
   await press("[data-shelf-recipe-restore]");
   await waitFor("!document.querySelector('[data-shelf-recipe-restore]')");
-  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["将「翻译并保留格式」恢复为内置默认？"]);
+  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["将「翻译材料」恢复为内置默认？"]);
   assert.deepEqual(shelf.settings().shortcuts, []);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method);
   // Unsaved words come back every time, so they can be dropped: what is saved is shown again, now and after the page comes back.
   await type("recipe-prompt", "");
   await press("[data-shelf-recipe-discard]");
   await waitFor(`document.querySelector('[data-shelf-recipe-prompt]').value === ${JSON.stringify(method)} && document.querySelector('[data-shelf-recipe-discard]').hidden`);
-  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译并保留格式」中未保存的更改？"], []]);
+  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译材料」中未保存的更改？"], []]);
 
   await press("[data-shelf-recipe-add]");
   await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '新快捷操作'");
@@ -1160,17 +1484,18 @@ test("R-06 the platform's refresh brings the lists up to date and leaves the ope
   assert.deepEqual([(await names()).includes("再来一份.md"), await evaluate("document.activeElement?.dataset.shelfItem")], [true, long]);
 });
 
-// R-02: in a browser the copies go through the platform's own download. A link clicked inside the frame saved nothing and left the Shelf blank.
-test("R-02 a copy in a browser is saved by the platform, whole, and says so only once it was", { timeout: 35_000 }, async t => {
+// R-02: the platform reports that it started the download. The browser decides where it lands.
+test("R-02 a browser download sends the whole copy and only reports a start after the platform accepts", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { evaluate, waitFor } = browser, words = pageText("zh", "shelf");
   const hint = () => evaluate<string>("document.querySelector('[data-shelf-bar-hint]').textContent");
   const copy = () => evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-row-action=copy]').click()");
+  assert.equal(await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-row-action=copy]').getAttribute('aria-label')"), words("shelf.preview.download-file"));
   await evaluate("window.saves = false"); await copy();
   await waitFor("saved.length === 1");
-  assert.notEqual(await hint(), words("shelf.clips.copy-downloaded-the-desktop-app"), "a save the person let go is not said to be done");
+  assert.notEqual(await hint(), words("shelf.files.download-started"), "a save the person let go is not said to be done");
   await evaluate("window.saves = true"); await copy();
-  await waitFor(`document.querySelector('[data-shelf-bar-hint]').textContent === ${JSON.stringify(words("shelf.clips.copy-downloaded-the-desktop-app"))}`);
+  await waitFor(`document.querySelector('[data-shelf-bar-hint]').textContent === ${JSON.stringify(words("shelf.files.download-started"))}`);
   assert.deepEqual(await evaluate("saved"), [["目录材料.md", "# Shelf 专用测试页\n"], ["目录材料.md", "# Shelf 专用测试页\n"]]);
   assert.ok(await evaluate("document.querySelector('[data-shelf=workbench]').checkVisibility() && document.querySelector('[data-shelf-list=materials] [data-shelf-item]')"), "the Shelf is still there");
 });

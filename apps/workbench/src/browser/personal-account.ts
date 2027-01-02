@@ -83,14 +83,17 @@ function accountRegistration(retry: () => Promise<void>) {
 
 /** Consent belongs to the local Host, not browser storage or the cloud policy. */
 function createSyncConsent() {
-  let checking = false, epoch = 0, currentSpace = "", dialog: HTMLDialogElement | null = null;
+  type DeviceStatus = { available: true; device: SyncDevicePreference; policy: { spaceId: string } }
+    | { available: false; expired?: boolean };
+  let checking = false, dismissed = false, epoch = 0, currentSpace = "", dialog: HTMLDialogElement | null = null;
   const update = async (space: string) => {
-    if (space !== currentSpace) { epoch++; currentSpace = space; dialog?.close(); dialog?.remove(); dialog = null; }
-    if (space !== "account" || checking || dialog || document.hidden || document.querySelector("dialog[open]")) return;
+    if (space !== currentSpace) { epoch++; currentSpace = space; dismissed = false; dialog?.close(); dialog?.remove(); dialog = null; }
+    if (space !== "account" || dismissed || checking || dialog || document.hidden || document.querySelector("dialog[open]")) return;
     checking = true; const generation = epoch;
     try {
-      const state = await molisWorkRequest<{ available: boolean; device: SyncDevicePreference }>("/api/sync");
-      if (generation !== epoch || !state.available || state.device.automatic !== null) return;
+      const state = await molisWorkRequest<DeviceStatus>("/api/sync");
+      if (generation !== epoch || !state.available || state.device.automatic !== null
+        || !state.policy.spaceId || document.hidden || document.querySelector("dialog[open]")) return;
       const sheet = element("dialog", "mw-dialog mw-dialog--form"); dialog = sheet;
       sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
       const shell = element("div", "mw-form mw-dialog__shell");
@@ -103,14 +106,31 @@ function createSyncConsent() {
       error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
       const footer = element("footer", "mw-form__footer");
       const buttons: HTMLButtonElement[] = [];
+      const close = () => { sheet.close(); sheet.remove(); dialog = null; };
+      const dismiss = document.createElement("button");
+      dismiss.type = "button"; dismiss.className = "mw-btn mw-btn--secondary"; dismiss.hidden = true;
+      dismiss.textContent = uiText.text("common.control.close");
+      dismiss.addEventListener("click", () => { dismissed = true; close(); });
       const choose = async (automatic: boolean) => {
-        if (buttons.some(button => button.disabled)) return;
+        if (generation !== epoch || !sheet.isConnected || buttons.some(button => button.disabled)) return;
         buttons.forEach(button => { button.disabled = true; }); error.hidden = true;
         try {
-          await molisWorkRequest("/api/sync/device", { method: "PUT", body: { automatic } });
-          if (generation === epoch) { sheet.close(); sheet.remove(); dialog = null; }
-        } catch (failure) { if (sheet.isConnected) { molisWorkRequest.show(error, failure, uiText.text("workbench.sync-consent.sync-temporarily-unavailable")); error.hidden = false; } }
-        finally { buttons.forEach(button => { button.disabled = false; }); }
+          const saved = await molisWorkRequest<DeviceStatus>("/api/sync/device", {
+            method: "PUT", headers: { "x-molis-sync-space": state.policy.spaceId }, body: { automatic },
+          });
+          if (generation !== epoch || !sheet.isConnected) return;
+          // A paused service also returns HTTP 200. Only a matching device preference confirms the choice.
+          if (saved.available && saved.policy.spaceId === state.policy.spaceId && saved.device.automatic === automatic) {
+            close(); return;
+          }
+          error.textContent = !saved.available && saved.expired
+            ? uiText.text("common.error.account-session-expired")
+            : uiText.text("workbench.sync-consent.sync-temporarily-unavailable");
+        } catch (failure) {
+          if (!sheet.isConnected) return;
+          molisWorkRequest.show(error, failure, uiText.text("workbench.sync-consent.sync-temporarily-unavailable"));
+        } finally { buttons.forEach(button => { button.disabled = false; }); }
+        error.hidden = false; dismiss.hidden = false;
       };
       for (const automatic of [true, false] as const) {
         const button = element("button", "mw-btn mw-btn--" + (automatic ? "primary" : "secondary"),
@@ -118,7 +138,12 @@ function createSyncConsent() {
         button.type = "button";
         button.addEventListener("click", () => void choose(automatic)); buttons.push(button); footer.append(button);
       }
-      sheet.addEventListener("cancel", event => { event.preventDefault(); void choose(false); });
+      buttons.push(dismiss); footer.append(dismiss);
+      sheet.addEventListener("cancel", event => {
+        event.preventDefault();
+        if (dismiss.hidden) void choose(false);
+        else dismiss.click();
+      });
       shell.append(header, body, footer); sheet.append(shell); document.body.append(sheet); sheet.showModal(); buttons[1].focus();
     } catch { /* The sync settings page offers diagnostics and retry; account use stays available. */ }
     finally { checking = false; }

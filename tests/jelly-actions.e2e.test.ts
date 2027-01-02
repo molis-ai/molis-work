@@ -90,6 +90,7 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await key("Enter", 13, "\r");
   const row = ".jelly-rail [data-jelly-toggle]";
   await waitFor(seen(row));
+  assert.equal(await evaluate(`document.querySelector('${row}').getAttribute('aria-label')`), pageText("en", "jelly")("jelly.item.complete-named", { title: "Pick the night photos" }));
   assert.deepEqual(await evaluate("[document.activeElement.matches('[data-jelly-quick]'), document.activeElement.value]"), [true, ""]);
   assert.deepEqual(await quickControls(), [true, false]);
 
@@ -135,6 +136,16 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   assert.deepEqual(await evaluate("[document.querySelector('[data-jelly-panel]').open, document.querySelector('[data-jelly-form] [name=title]').value]"), [true, "Call the landlord"]);
   const reachable = "(save => { const r = save.getBoundingClientRect(); return save.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })(document.querySelector('[data-jelly-save]'))";
   assert.equal(await evaluate(reachable), true);
+  // Clearing a required date must not silently reuse the old value.
+  const endDate = "document.querySelector('[data-jelly-form] [name=end_date]')";
+  const setEndDate = (value: string) => evaluate(`(field => { field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })(${endDate})`);
+  const initial = await evaluate<string>(`${endDate}.value`);
+  await setEndDate("");
+  await click("[data-jelly-save]");
+  await waitFor(`${endDate}.getAttribute('aria-invalid') === 'true' || !document.querySelector('[data-jelly-panel]').open`);
+  assert.equal(await evaluate("document.querySelector('[data-jelly-panel]').open"), true);
+  assert.equal(await evaluate(`${endDate}.value`), "");
+  await setEndDate(initial);
   await click("[data-jelly-form] [name=title]");
   await key("Enter", 13, "\r");
   await waitFor("!document.querySelector('[data-jelly-panel]').open && [...document.querySelectorAll('.jelly-rail [data-jelly-open]')].some(entry => entry.textContent.includes('Call the landlord'))");
@@ -294,6 +305,15 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   await stage.click(`[data-jelly-open="${days[0]}"]`);
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
   assert.deepEqual(unseen(), [`own:${days[1]}`]);
+  await stage.click("[data-jelly-form] [name=notes]");
+  await stage.frameCommand("Input.insertText", { text: "等对方确认后付款" });
+  await stage.click("[data-jelly-save]");
+  await stage.waitFor("document.querySelector('[data-jelly-ask]').open");
+  await stage.click("[data-jelly-ask] button[value='2']");
+  await stage.waitFor("!document.querySelector('[data-jelly-ask]').open");
+  assert.deepEqual(await stage.evaluate("[document.querySelector('[data-jelly-panel]').open, document.querySelector('[data-jelly-form] [name=notes]').value]"), [true, "等对方确认后付款"]);
+  await stage.click("[data-jelly-act=cancel]");
+  await stage.waitFor("!document.querySelector('[data-jelly-panel]').open");
   // What it opens is that day, more than a month on; closed there, the tab is still that day's, and the day is not open.
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}&openItem=${encodeURIComponent(days[1]!)}` }, browser.sessionId));
   const context = "document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context') ?? ''";
@@ -306,4 +326,171 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
   assert.deepEqual(unseen(), ["again"]);
+});
+
+test("Jelly lets the person delete one entry or selected entries and undo each from the workbench", { timeout: 120_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  assert.ok(projectId && browser.localHost);
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  const today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const one = await client.invoke(caller, jellyActions.createItem, { item: { title: "还书", start_date: today } });
+  const { series } = await client.invoke(caller, jellyActions.createSeries, { series: { title: "随访", start_date: today, rule: { unit: "day", every: 1 } } });
+  const occurrence = series.id + "@" + today, tomorrow = series.id + "@" + addLocalDays(today, 1);
+  const visible = async () => (await client.invoke(caller, jellyActions.calendar, { start: today, end: addLocalDays(today, 1) })).items.map(entry => entry.id).sort();
+  const undo = async (whileDeleted: string[]) => {
+    await browser.waitFor("document.querySelector('.is-visible [data-toast-action]')?.checkVisibility()");
+    assert.deepEqual(await visible(), whileDeleted.sort());
+    await browser.click(".is-visible [data-toast-action]");
+    await browser.waitFor("!document.querySelector('.is-visible [data-toast-action]')?.checkVisibility()");
+  };
+  const before = await visible();
+  assert.deepEqual(before, [one.item.id, occurrence, tomorrow].sort());
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=zh&next=" + page }, sessionId));
+  const entry = `.jelly-rail [data-jelly-open="${one.item.id}"]`;
+  const shown = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`;
+  await stage.waitFor(shown(entry));
+  await stage.click(entry);
+  await stage.waitFor(shown("[data-jelly-act=delete-item]"));
+  await stage.click("[data-jelly-act=delete-item]");
+  await stage.waitFor("!" + shown(entry));
+  await undo([occurrence, tomorrow]);
+  await stage.waitFor(shown(entry));
+  assert.deepEqual(await visible(), before);
+  await stage.click("[data-jelly-mode=list]");
+  const pick = (key: string) => `[data-jelly-row="${key}"] [data-jelly-pick]`;
+  for (const key of [one.item.id, occurrence]) {
+    await stage.waitFor(shown(pick(key)));
+    await stage.click(pick(key));
+  }
+  await stage.click("[data-jelly-batch=delete]");
+  await stage.waitFor(shown("[data-jelly-ask] button[value='0']"));
+  await stage.click("[data-jelly-ask] button[value='0']");
+  await stage.waitFor("!" + shown(pick(occurrence)));
+  await undo([tomorrow]);
+  await stage.waitFor(shown(pick(occurrence)));
+  assert.deepEqual(await visible(), before);
+});
+
+test("Jelly shows the actual list dates and distinguishes a filter miss from an empty day", { timeout: 120_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const [locale, theme, width] of [["zh", "light", 1440], ["en", "dark", 1024], ["ja", "light", 390]] as const) {
+    const words = pageText(locale, "jelly");
+    await browser.setViewport(width, 870);
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+    await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + page }, sessionId));
+    await stage.waitFor("!!document.querySelector('[data-jelly-empty-hint]')");
+    const today = await stage.evaluate<string>("document.querySelector('[role=gridcell][aria-selected=true]').dataset.jellyDay");
+    // JPRV-01 Pick a cell at least a week away. The next view must show that day, even if the cell is outside this month.
+    const chosen = await stage.evaluate<string>(`[...document.querySelectorAll('[role=gridcell]')].find(cell =>
+      Math.abs(Date.parse(cell.dataset.jellyDay) - Date.parse('${today}')) >= 7 * 86400000).dataset.jellyDay`);
+    await stage.click(`[role=gridcell][data-jelly-day="${chosen}"]`);
+    await stage.waitFor(`document.querySelector('[data-jelly-day="${chosen}"][aria-selected=true]') !== null`);
+    await stage.click("[data-jelly-mode=week]");
+    await stage.waitFor(`document.querySelector('button[data-jelly-day="${chosen}"][data-selected]') !== null`);
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list]')");
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-period]').textContent.trim()"), words("jelly.list.title", {
+      start: dateArg(chosen, "date"), end: dateArg(addLocalDays(chosen, 13), "date"),
+    }));
+    await stage.click("[data-jelly-act=today]");
+    await stage.click("[data-jelly-mode=month]");
+    await stage.waitFor(`document.querySelector('[data-jelly-day="${today}"][aria-selected=true]') !== null`);
+    const compact = await stage.evaluate<boolean>("document.querySelector('[data-jelly-act=find]').checkVisibility()");
+    const search = async () => {
+      if (compact) await stage.click("[data-jelly-act=find]");
+      await stage.click("[data-jelly-search]");
+      await stage.frameCommand("Input.insertText", { text: "2027" });
+    };
+    await stage.waitFor("document.querySelector('[data-jelly-empty-hint]')?.checkVisibility()");
+    await search();
+    assert.equal(await stage.evaluate("document.querySelector('.jelly-rail .jelly-muted').textContent.trim()"), words("jelly.rail.no-match"));
+    if (compact) await stage.click("[data-jelly-act=end-find]");
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list]')");
+    await stage.click("[data-jelly-step='-1']");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list] p')?.textContent.trim()");
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-period]').textContent.trim()"), words("jelly.list.title", {
+      start: dateArg(addLocalDays(today, -14), "date"), end: dateArg(addLocalDays(today, -1), "date"),
+    }));
+    if (compact) await search();
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-list] p').textContent.trim()"), words("jelly.list.no-match"));
+    assert.equal(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  }
+});
+
+test("JPRV-11: narrow calendar lists show the selection, let it be cleared, and move only the newly picked entry", { timeout: 120_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  assert.ok(projectId && browser.localHost);
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const client = typedActionClient(browser.localHost.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')"), tomorrow = addLocalDays(today, 1);
+  const { item: first } = await client.invoke(caller, jellyActions.createItem, { item: { title: "Return a book", start_date: today } });
+  const { item: last } = await client.invoke(caller, jellyActions.createItem, { item: { title: "Visit the park", start_date: tomorrow } });
+  const destination = addLocalDays(today, 2);
+  const read = async () => Object.fromEntries((await client.invoke(caller, jellyActions.calendar, { start: today, end: destination }))
+    .items.map(row => [row.id, [row.start_date, row.completed_at]]));
+  const row = (key: string) => `[data-jelly-row="${key}"]`;
+  const pick = (key: string) => row(key) + " [data-jelly-pick]";
+  const get = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const [lang, width] of [["zh", 390], ["ja", 320], ["en", 390]] as const) {
+    await browser.setViewport(width, 960);
+    await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + page }, sessionId));
+    const touch = { enabled: true, maxTouchPoints: 1 };
+    await command("Emulation.setTouchEmulationEnabled", touch, sessionId);
+    await stage.frameCommand("Emulation.setTouchEmulationEnabled", touch);
+    await stage.waitFor(`matchMedia("(pointer: coarse)").matches && document.querySelector('[data-jelly-mode=list]')?.checkVisibility()`);
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor(`${get(pick(last.id))}?.checkVisibility()`);
+    assert.ok(await stage.evaluate(`(() => {
+      const row = ${get(row(first.id))};
+      row.scrollIntoView({ block: "center", behavior: "instant" });
+      return ["[data-jelly-pick]", "[data-jelly-toggle]"].every(selector => {
+        const control = row.querySelector(selector), box = control.getBoundingClientRect();
+        const hit = (x, y) => control.contains(document.elementFromPoint(box.left + box.width / 2 + x, box.top + box.height / 2 + y));
+        return control.checkVisibility({ opacityProperty: true }) && hit(-21, 0) && hit(21, 0) && hit(0, -21) && hit(0, 21);
+      });
+    })()`), `${lang}: selection and completion have separate touch targets`);
+    await stage.click(pick(first.id));
+    await stage.click(pick(last.id));
+    await stage.waitFor("document.querySelectorAll('[data-jelly-row][aria-selected=true]').length === 2");
+    const count = pageText(lang, "jelly")("jelly.batch.count", { count: 2 });
+    assert.equal(await stage.evaluate("document.querySelector('[data-selection-count]').innerText"), count);
+    assert.ok(await stage.evaluate(`(() => {
+      const bar = document.querySelector('[data-jelly-bar]'), body = bar.closest('.jelly-body');
+      const count = bar.querySelector('[data-selection-count]');
+      const controls = [...bar.querySelectorAll('[data-jelly-batch], [data-jelly-batch-move], [data-selection-clear]')];
+      return body.scrollWidth <= body.clientWidth + 1 && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1
+        && controls.length === 4 && controls.every(button => {
+          const box = button.getBoundingClientRect();
+          return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth;
+        });
+    })()`), `${lang}: the count, date and actions fit without scrolling sideways`);
+    await stage.click("[data-selection-clear]");
+    await stage.waitFor(`document.activeElement === ${get(row(first.id))} && !document.querySelector('[data-jelly-bar]').checkVisibility()`);
+    assert.equal(await stage.evaluate("document.querySelectorAll('[data-jelly-pick]:checked').length"), 0);
+    assert.deepEqual(await read(), { [first.id]: [today, null], [last.id]: [tomorrow, null] });
+  }
+  await stage.click(pick(first.id));
+  await stage.point("[data-jelly-batch-move]");
+  await stage.evaluate(`(input => {
+    input.value = '${destination}';
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })(document.querySelector('[data-jelly-batch-move]'))`);
+  await stage.waitFor(`!document.querySelector('[data-jelly-bar]').checkVisibility()
+    && document.querySelector('[data-jelly-row]')?.dataset.jellyRow === '${last.id}' && ${get(row(first.id))}?.checkVisibility()`);
+  assert.deepEqual(await read(), { [first.id]: [destination, null], [last.id]: [tomorrow, null] });
 });

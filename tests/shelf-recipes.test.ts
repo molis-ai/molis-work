@@ -97,6 +97,11 @@ test("kind and minimum selection checks still precede model dispatch", async () 
   const store = openTestShelfStore(home, materials, shelfTestAi(async () => { calls++; throw new Error("must not dispatch"); }));
   const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("事实") });
   await assert.rejects(store.runJob({ recipe: "combine", item_ids: [item.item_id] }), { code: "shelf.recipe_unavailable", text_key: "shelf.bar.combine-needs-at-least-two" });
+  const item_ids = [item.item_id, item.item_id];
+  for (const duplicate of [
+    () => store.runJob({ recipe: "combine", item_ids }),
+    () => store.tryRecipe({ replaces: "combine", item_ids, prompt: "Merge" }),
+  ]) await assert.rejects(duplicate, { code: "shelf.recipe_unavailable", text_key: "shelf.bar.combine-needs-at-least-two" });
   const image = await store.admit({ filename: "image.png", mime: "image/png", bytes: Buffer.from([1, 2]) });
   await assert.rejects(store.runJob({ recipe: "translate", item_id: image.item_id }), { code: "shelf.recipe_unavailable", text_key: "shelf.recipe.unsupported-kind" });
   assert.equal(calls, 0);
@@ -127,6 +132,22 @@ function askedModel(vision?: boolean) {
   return { asked, client };
 }
 const lines = (use: readonly { source: string; used: boolean; reason: string | null }[] | undefined) => (use ?? []).map(({ source, used, reason }) => [source, used, reason]);
+
+test("a folder run reads only the admitted files and checks the copy before sending it to the model", async () => fixture(async home => {
+  const { asked, client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));
+  const folder = await store.admitFolder({ name: "docs", entries: [{ relative: "notes/one.md", bytes: Buffer.from("listed") }] });
+  const directory = join(home, "plugin-files", "system.shelf", folder.relative_path, "notes");
+  writeFileSync(join(directory, "two.md"), "added later");
+  const run = () => store.runJob({ recipe: "summarize", item_id: folder.item_id });
+  await run();
+  assert.match(asked[0]!.materials, /listed/u);
+  assert.doesNotMatch(asked[0]!.materials, /two\.md|added later/u);
+  writeFileSync(join(directory, "one.md"), "edited");
+  await assert.rejects(run, { code: "shelf.hash_changed" });
+  await rm(join(directory, "one.md"));
+  await assert.rejects(run, { code: "shelf.missing_output" });
+  assert.equal(asked.length, 1);
+}));
 
 test("a run does without a material it cannot read, says which and why, and each reader gets the reason in their own language", async () => fixture(async home => {
   const { asked, client } = askedModel(), store = openTestShelfStore(home, materials, shelfAiPorts(client, materials));

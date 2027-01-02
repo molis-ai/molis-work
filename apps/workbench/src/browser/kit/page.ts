@@ -13,7 +13,7 @@ import { renderAlert, renderEmpty, renderNote, type AttrValue } from "@molis-ai/
 import { act, button, esc, kitOf, linkedKitEntry, post, readText, setSkillScenes, skillUi, type Kit } from "./common.js";
 import { applyPicked, exportPack, handPackage, importPanel, directoryMarkup, itemMarkup, previewKit, readKitFile, type ExportPart, type View } from "./view.js";
 import type { RetainedSettingsPage } from "../settings/elements.js";
-import { skillWriting, type WritingFocus } from "./writing.js";
+import { confirmDiscard, skillWriting, type WritingFocus } from "./writing.js";
 
 /** The sentence under an edit that stays on this device, as the 「提示词」 page says it. */
 const SYNC_NOTE: Record<PromptSyncBlock, string> = {
@@ -38,9 +38,17 @@ export interface PromptUndoState {
   body: string;
 }
 
+interface PromptDraft {
+  text: HTMLTextAreaElement;
+  writing?: Promise<PromptRecordResponse>;
+  failure?: { cause: unknown };
+}
+
 interface PromptEditorHooks {
+  current: () => boolean;
   onSaved: (next: PromptRecordResponse, lastUndo?: PromptUndoState) => void;
   say: (text: string, tone?: "success" | "danger") => void;
+  drafts?: Map<string, PromptDraft>;
 }
 
 const pageHost = globalThis as typeof globalThis & { molisWorkRequest: UiRequest };
@@ -65,19 +73,21 @@ export function mountKitPromptEditor(
 ): void {
   const token = String(Date.now()) + ":" + Math.random().toString(16).slice(2);
   container.dataset.kitPromptToken = token;
-  if (!initialData) container.replaceChildren(el("p", "kit-note mw-loading", readText("workbench.settings-prompts.loading")));
+  const drafts = hooks.drafts ?? new Map<string, PromptDraft>();
+  const current = () => hooks.current() && container.dataset.kitPromptToken === token;
 
   const request = (path: string, body?: object): Promise<PromptRecordResponse> =>
     pageHost.molisWorkRequest("/api/agent-definitions" + path, body ? { body } : {}) as Promise<PromptRecordResponse>;
 
-  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState): void => {
-    if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
+  const render = (data: PromptRecordResponse, lastUndo?: PromptUndoState, continued?: HTMLTextAreaElement, failure?: PromptDraft["failure"]): void => {
+    if (!current()) return;
     const { prompt } = data;
     const form = el("div", "kit-prompt-form");
     form.dataset.kitPromptKey = prompt.key;
-    const text = el("textarea", "mw-textarea");
+    const text = continued ?? el("textarea", "mw-textarea");
+    const focused = document.activeElement === text;
     text.rows = Math.min(18, Math.max(5, prompt.body.split("\n").length + 1));
-    text.defaultValue = text.value = prompt.body;
+    if (!continued) text.value = prompt.body;
     text.setAttribute("aria-label", readText("workbench.settings-prompts.edit-prompt-title", { title: prompt.title }));
     const errorEl = el("p", "settings-form-error");
     errorEl.setAttribute("role", "alert");
@@ -89,19 +99,45 @@ export function mountKitPromptEditor(
     resetBtn.type = "button";
     resetBtn.hidden = prompt.effective !== "user";
     actions.append(saveBtn, resetBtn);
+    const draft: PromptDraft = { text, failure };
+    const keep = () => {
+      if (draft.writing || text.value !== prompt.body) drafts.set(promptKey, draft);
+      else drafts.delete(promptKey);
+    };
+    form.addEventListener("input", keep);
+    keep();
+    if (failure) {
+      pageHost.molisWorkRequest.show(errorEl, failure.cause);
+      errorEl.hidden = false;
+    }
 
     const runAction = async (btn: HTMLButtonElement, work: () => Promise<PromptRecordResponse>, toastMessage: string, undo?: PromptUndoState): Promise<void> => {
-      btn.disabled = true;
+      if (btn.disabled || !container.contains(form)) return;
+      const submitted = text.value;
+      const buttons = actions.querySelectorAll("button");
+      buttons.forEach(control => { control.disabled = true; });
       errorEl.hidden = true;
       try {
-        const next = await work();
-        render(next, undo);
-        hooks.say(toastMessage, "success");
+        draft.failure = undefined;
+        draft.writing = work();
+        keep();
+        const next = await draft.writing;
+        const edited = text.value !== submitted;
+        if (drafts.get(promptKey) === draft && (!edited || text.value === next.prompt.body)) drafts.delete(promptKey);
+        if (!current() || !container.contains(form)) return;
+        render(next, undo, edited || text.value === next.prompt.body ? text : undefined);
+        hooks.say(edited ? readText("workbench.kit.prompt-saved-earlier", { result: toastMessage }) : toastMessage, "success");
         hooks.onSaved(next, undo);
       } catch (cause) {
+        draft.failure = { cause };
+        if (!current()) return;
         pageHost.molisWorkRequest.show(errorEl, cause);
         errorEl.hidden = false;
-      } finally { btn.disabled = false; }
+      } finally {
+        draft.writing = undefined;
+        if (draft.failure && drafts.get(promptKey) === draft) keep();
+        buttons.forEach(control => { control.disabled = false; });
+      }
     };
 
     if (lastUndo) {
@@ -121,11 +157,11 @@ export function mountKitPromptEditor(
     }
     form.append(text);
     const heading = container.parentElement?.querySelector(".kit-heading");
-    const toggle = markdownToggle(text, saveBtn, heading?.querySelector("h3")?.textContent ?? undefined);
+    const toggle = markdownToggle(text, saveBtn, heading?.querySelector("h3")?.textContent ?? undefined, !!continued);
     heading?.querySelector(".kit-edit")?.replaceChildren(toggle);
     const note = el("p", "kit-note", readText("workbench.settings-prompts.permission-unchanged-note"));
-    note.hidden = true;
-    text.addEventListener("input", () => { note.hidden = false; });
+    note.hidden = text.value === prompt.body;
+    form.addEventListener("input", () => { note.hidden = false; });
     form.append(note);
     if (prompt.sync_blocked) {
       const holder = el("div");
@@ -150,17 +186,28 @@ export function mountKitPromptEditor(
         readText("workbench.settings-prompts.restored-default-toast"), prev);
     });
     container.replaceChildren(form);
+    if (focused) text.focus({ preventScroll: true });
   };
 
-  if (initialData) { render(initialData, initialUndo); return; }
-  void request("/prompt?key=" + encodeURIComponent(promptKey))
-    .then(render)
-    .catch((cause) => {
-      if (!container.isConnected || container.dataset.kitPromptToken !== token) return;
+  if (initialData && !drafts.has(promptKey)) { render(initialData, initialUndo); return; }
+  const load = async () => {
+    container.replaceChildren(el("p", "kit-note mw-loading", readText("workbench.settings-prompts.loading")));
+    // The previous form owns the write reply. Reopen against the current saved text.
+    const writing = drafts.get(promptKey)?.writing;
+    if (writing) await Promise.allSettled([writing]);
+    if (!current()) return;
+    try {
+      const data = await request("/prompt?key=" + encodeURIComponent(promptKey));
+      const draft = drafts.get(promptKey);
+      render(data, undefined, draft?.text, draft?.failure);
+    } catch (cause) {
+      if (!current()) return;
       const err = el("p", "settings-form-error");
-      pageHost.molisWorkRequest.show(err, cause);
+      pageHost.molisWorkRequest.show(err, cause, undefined, { retry: () => void load() });
       container.replaceChildren(err);
-    });
+    }
+  };
+  void load();
 }
 
 type KitFocus = "detail" | "from" | "import" | WritingFocus;
@@ -179,11 +226,13 @@ export interface KitRuntime {
   failure: unknown;
   disposed: boolean;
   savedPrompt: { data: PromptRecordResponse; undo?: PromptUndoState } | undefined;
+  drafts: Map<string, PromptDraft>;
   writing: ReturnType<typeof skillWriting>;
   say(text: string, tone?: "success" | "danger", next?: { label: string; attrs: Record<string, AttrValue> }): void;
   fail(cause: unknown, title?: string, retry?: () => void): void;
+  show(entry: KitEntry): void;
   open(pack?: string, item?: string, from?: string): void;
-  load(): Promise<void>;
+  load(prompt?: HTMLElement): Promise<void>;
   reload(): Promise<void>;
   draw(focus?: KitFocus): void;
 }
@@ -191,6 +240,8 @@ export interface KitRuntime {
 function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
   const { root, body, notice, project, view, writing } = rt;
   if (rt.disposed) return;
+  const create = root.querySelector<HTMLButtonElement>('[data-kit-act="skill-new"]');
+  if (create) create.disabled = Boolean(view.workshop?.saving);
   if (rt.failure) {
     body.innerHTML = renderEmpty({ icon: "alert", title: readText("workbench.kit.read-failed"), body: readText("workbench.kit.host-did-not-respond"), className: "mw-empty--error",
       action: stepOf(rt.failure) ? undefined : `<div class="kit-chips">${button(readText("common.control.retry"), { icon: "refresh", attrs: act("retry") })}</div>` });
@@ -220,6 +271,9 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     if (focus === "import") root.querySelector<HTMLElement>("#kit-import-title")?.focus();
     return;
   }
+  const editor = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
+  const toggle = editor?.parentElement?.querySelector<HTMLElement>(".kit-edit");
+  const active = editor?.contains(document.activeElement) || toggle?.contains(document.activeElement) ? document.activeElement as HTMLElement : undefined;
   const asking = writing.asking();
   const scenes = root.dataset.kitSection === "scenes";
   const tools = root.querySelector<HTMLElement>(".kit-tools");
@@ -267,17 +321,26 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
         const read = reading ? body.querySelector<HTMLElement>("[data-kit-skill] [data-sk-body]") : null;
         (read ?? body.querySelector<HTMLElement>("[data-kit-skill] input:checked"))?.focus();
       }
-    }, writing.decorate);
+    }, rt.reload, writing.decorate);
   }
   const promptBox = body.querySelector<HTMLElement>("[data-kit-prompt-editor]");
   if (promptBox && entry?.kind === "prompt" && promptBox.dataset.kitPromptEditor) {
     const promptKey = promptBox.dataset.kitPromptEditor;
     const cached = rt.savedPrompt?.data.prompt.key === promptKey ? rt.savedPrompt : undefined;
     if (rt.savedPrompt && rt.savedPrompt.data.prompt.key !== promptKey) rt.savedPrompt = undefined;
-    mountKitPromptEditor(promptBox, promptKey, {
-      onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(); },
-      say: rt.say,
-    }, cached?.data, cached?.undo);
+    if (editor?.dataset.kitPromptEditor === promptKey) {
+      // The catalog updates labels and counts. It doesn't own the open editor or its selection.
+      if (toggle) promptBox.parentElement?.querySelector(".kit-edit")?.replaceWith(toggle);
+      promptBox.replaceWith(editor);
+      active?.focus({ preventScroll: true });
+    } else {
+      mountKitPromptEditor(promptBox, promptKey, {
+        current: () => !rt.disposed && body.contains(promptBox),
+        drafts: rt.drafts,
+        onSaved: (next, undo) => { rt.savedPrompt = { data: next, undo }; void rt.load(promptBox); },
+        say: rt.say,
+      }, cached?.data, cached?.undo);
+    }
   }
   writing.focus(body, focus);
   if (focus === "detail") {
@@ -290,6 +353,12 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
 
 async function runKitAction(rt: KitRuntime, name: string, value: string | undefined, origin: HTMLElement) {
   const { root, search, project, pluginsHref, view } = rt;
+  if (name === "resume-prompt" && value) {
+    const entry = rt.kit?.byKey.get(value);
+    if (entry?.kind !== "prompt" || view.workshop?.saving) return;
+    rt.show(entry);
+    return rt.draw("detail");
+  }
   if (name === "state-filter" || name === "clear-g") {
     view.group = name === "clear-g" ? "all" : value as View["group"];
     view.page = 0;
@@ -374,7 +443,8 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
     view.kind = root.querySelector<HTMLElement>("[data-kit-category][aria-pressed=true]")!.dataset.kitCategory as View["kind"];
     view.item = view.library.selected;
   }
-  let followLink = Boolean(link.get("install") && link.get("skill") || link.get("owner") && link.get("role"));
+  if (kindSelect?.value) view.kind = kindSelect.value as View["kind"];
+  let followLink = !search.value && (!kindSelect || view.kind === "skill") && Boolean(link.has("skill") || link.get("owner") && link.get("role"));
   // Only a one-time reference crosses the address, never the words a skill is to start from.
   let draft = link.get("draft_ref");
   let turn = 0;
@@ -392,13 +462,20 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
   const rt: KitRuntime = {
     root, body, notice, search, project, pluginsHref, view,
     kit: undefined, failure: undefined, disposed: false, savedPrompt: undefined,
-    writing: null!, say, fail,
+    writing: null!, drafts: new Map(), say, fail,
+    show(entry) {
+      if (section === "kit") {
+        view.query = search.value = ""; view.kind = entry.kind; view.group = "all"; view.page = 0;
+        if (kindSelect) kindSelect.value = entry.kind;
+      }
+      rt.open(entry.pack, entry.key);
+    },
     open(pack?: string, item?: string, from?: string) {
       const nextPack = pack ?? view.pack;
       if (nextPack !== view.pack || item !== view.item) rt.savedPrompt = undefined;
       view.pack = nextPack; view.item = item; view.from = from;
     },
-    async load() {
+    async load(prompt?: HTMLElement) {
       const mine = ++turn;
       rt.failure = undefined;
       try {
@@ -406,10 +483,14 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
         if (mine !== turn || rt.disposed) return;
         setSkillScenes(catalog.scenes ?? []);
         rt.kit = kitOf(catalog);
+        if (prompt && !root.contains(prompt)) return;
         if (followLink) {
           followLink = false;
-          const selected = linkedKitEntry(catalog, link);
-          if (selected) rt.open(selected.pack, selected.key);
+          const selected = linkedKitEntry(catalog, link, project);
+          if (selected) rt.show(selected);
+          else if (link.has("skill")) {
+            say(readText("workbench.kit.skill-not-found"), "danger");
+          }
           else say(readText("workbench.automation.item-changed"), "danger");
         }
         if (draft && project) {
@@ -421,7 +502,15 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
           if (!rt.disposed) { rt.draw(); await rt.writing.run("skill-new", text, root); return; }
         }
       } catch (cause) {
-        if (mine !== turn || rt.disposed) return;
+        if (mine !== turn || rt.disposed || (prompt && !root.contains(prompt))) return;
+        if (prompt) {
+          fail(cause, readText("workbench.kit.prompt-saved-refresh-failed"), () => {
+            if (mine !== turn || rt.disposed || !root.contains(prompt)) return;
+            notice.hidden = true;
+            void rt.load(prompt);
+          });
+          return;
+        }
         rt.failure = cause;
       }
       if (mine === turn) rt.draw();
@@ -431,34 +520,48 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
   };
   rt.writing = skillWriting({
     root, project, view, fail, kit: () => rt.kit, load: () => rt.load(), draw: focus => rt.draw(focus), say,
-    show(entry) {
-      if (section === "kit") {
-        view.query = search.value = ""; view.kind = "skill"; view.group = "all";
-        if (kindSelect) kindSelect.value = "skill";
-      }
-      rt.open(entry.pack, entry.key);
-    },
+    show: rt.show,
   });
   const release = directoryKeys(root, search, view);
   const selecting = () => view.busy || view.importing || view.assignment || view.batch;
-  function leaving(name: string, item?: string) {
-    const prompt = body.querySelector<HTMLTextAreaElement>(".kit-prompt-editor textarea");
-    return prompt && prompt.defaultValue !== prompt.value && (name === "up" || name === "overview" || name === "item" && item !== view.item)
-      ? globalThis.molisWorkPageConfirm({ title: readText("workbench.skill-improve.discard-title"), body: readText("workbench.kit.discard-prompt"),
-        confirmLabel: readText("workbench.skill-improve.discard-confirm"), tone: "danger" })
-      : rt.writing.leaving(name);
-  }
   page?.retain({
-    async beforeReplace() {
-      if (selecting() || view.asking?.busy || view.workshop?.saving || leaveInFlight) return false;
-      return leaving("overview");
-    },
     onShow() {
       // Other panels can change skills and bindings. Keep the current view and leave in-progress edits alone.
-      if (selecting() || view.workshop || view.asking || body.querySelector(".kit-prompt-editor textarea")) return;
+      if (rt.drafts.size || selecting() || view.workshop || view.asking || body.querySelector(".kit-prompt-editor textarea")) return;
       void rt.reload();
     },
-    dispose() { rt.disposed = true; release(); setSkillScenes([]); },
+    dispose() { rt.disposed = true; release(); rt.drafts.clear(); setSkillScenes([]); },
+    async beforeReplace() {
+      const { workshop } = view;
+      if (selecting() || leaveInFlight || view.asking?.busy || workshop?.saving || workshop?.savingCase || workshop?.asking || workshop?.running) return false;
+      const prompts = rt.kit?.catalog.entries.filter(entry =>
+        entry.kind === "prompt" && rt.drafts.has(entry.ref.owner_id + "/" + entry.ref.prompt_id)) ?? [];
+      // Only the one draft the person can see may be discarded. Keep pending writes and other drafts.
+      const only = rt.drafts.size === 1 ? rt.drafts.values().next().value : undefined;
+      const visible = only && !only.writing && only.text.isConnected && body.contains(only.text) && !rt.writing.editing() ? only.text : undefined;
+      if ((visible || !(rt.kit ? prompts.length : rt.drafts.size)) && $("local-import").hidden) {
+        const text = visible?.value;
+        const proceed = visible ? confirmDiscard(readText("workbench.kit.discard-prompt")) : rt.writing.leaving("overview");
+        if (proceed === true) return true;
+        leaveInFlight = true;
+        try { if (await proceed && visible?.value === text && !only?.writing) return true; } finally { leaveInFlight = false; }
+      }
+      if (notice.hidden) notice.replaceChildren();
+      notice.hidden = false;
+      if (!notice.querySelector("[data-kit-kept]")) {
+        const kept = el("p", "settings-muted", readText("workbench.kit.finish-editing"));
+        kept.dataset.kitKept = "";
+        notice.append(kept);
+      }
+      for (const old of notice.querySelectorAll("[data-kit-act=resume-prompt]")) old.remove();
+      if (!rt.writing.editing()) for (const entry of prompts) {
+        if (entry.key === view.item && body.querySelector(".kit-prompt-form")) continue;
+        const resume = el("button", "mw-btn mw-btn--link", readText("workbench.settings-prompts.edit-prompt-title", { title: entry.name }));
+        resume.type = "button"; resume.dataset.kitAct = "resume-prompt"; resume.dataset.kitV = entry.key;
+        notice.append(resume);
+      }
+      return false;
+    },
   });
 
   let leaveInFlight = false;
@@ -480,12 +583,13 @@ export function mountKit(root: HTMLElement, page?: RetainedSettingsPage): void {
       if (!keepRestore) notice.hidden = true;
       runKitAction(rt, name, origin.dataset.kitV, origin).catch(cause => fail(cause));
     };
-    const proceed = leaving(name, origin.dataset.kitV);
+    const proceed = rt.writing.leaving(name);
     if (proceed === true) { go(); return; }
     leaveInFlight = true;
     void proceed.then(ok => { leaveInFlight = false; if (ok && !rt.disposed && root.isConnected) go(); }, cause => { leaveInFlight = false; fail(cause); });
   });
   const filter = () => {
+    followLink = false;
     view.item = view.from = view.pack = undefined;
     view.page = 0;
     rt.draw();
@@ -549,9 +653,9 @@ function notify(notice: HTMLElement, text: string, tone: "success" | "danger", n
 }
 
 function drawSkill(box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>, project: string, notice: HTMLElement, redraw: () => void,
-  decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
+  reload: () => void, decorate: (box: HTMLElement, entry: Extract<KitEntry, { kind: "skill" }>) => void): void {
   const outer = box.querySelector(".kit-outer");
-  skillUi()?.detail(box, entry.skill, project, { notice, redraw });
+  skillUi()?.detail(box, entry.skill, project, { notice, redraw, reload });
   if (outer) {
     const facts = box.querySelector(".kit-facts")!;
     const records = document.createElement("div");

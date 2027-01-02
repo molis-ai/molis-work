@@ -9,6 +9,7 @@ Reflect.set(globalThis, "t", {
   text: (key: string, args?: Record<string, unknown>) => (args ? `${key}:${JSON.stringify(args)}` : key),
 });
 const { installImages, removeIssueImage } = await import("../plugins/native/issues/src/browser/images.js");
+const { installCapture } = await import("../plugins/native/issues/src/browser/detail.js");
 
 const DRAFT_KEY = "issue-draft-pictures";
 
@@ -303,4 +304,152 @@ test("P2-5c deleting one of two identical screenshots removes only one copy even
 
   // Deleting an image already removed by another view leaves unrelated screenshots intact.
   assert.deepEqual(removeIssueImage([other], dupA, 0), [other]);
+});
+
+async function submission(t: TestContext, storage: SharedDraftStorage, fail: boolean) {
+  const { page } = await mountIssuesImages(t, storage);
+  const started = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
+  const prepared: { description: string; images: IssueImage[] }[] = [];
+  Object.assign(page.state, { pending: [], held: new Set() });
+  Object.assign(page.el, { desc: { value: "First report", focus() {} } });
+  Object.assign(page.composerDraft, { clear() {} });
+  Object.assign(page, {
+    render() {}, fit() {}, host: {},
+    async api(path: string, data: typeof prepared[number]) {
+      if (path === "name-draft") return { status: "needs_type", title: "Choose a type" };
+      assert.equal(path, "prepare");
+      prepared.push(data);
+      if (prepared.length === 1) {
+        started.resolve();
+        await gate.promise;
+        if (fail) throw new Error("Preparation failed");
+      }
+    },
+  });
+  installCapture(page);
+  return { page, started: started.promise, release: gate.resolve, prepared };
+}
+
+for (const fail of [false, true]) {
+  test("Issues keeps submitted screenshots out of the next report when preparation " + (fail ? "fails" : "is slow"), async t => {
+    const first = shot("first.png", "first"), second = shot("second.png", "second");
+    const storage = createSharedDrafts([first]);
+    const { page, started, release, prepared } = await submission(t, storage, fail);
+    const previous = page.submit();
+    await started;
+    if (fail) { release(); await previous; }
+    page.el.desc.value = "Second report";
+    await page.pictures(items => [...items, second]);
+    await page.submit();
+    release();
+    await previous;
+    assert.deepEqual(prepared.map(item => [item.description, item.images]), [
+      ["First report", [first]], ["Second report", [second]],
+    ]);
+    assert.deepEqual(page.state.pending.map(item => [item.text, item.images]), [
+      ["Second report", [second]], ["First report", [first]],
+    ]);
+    assert.deepEqual((await mountIssuesImages(t, storage)).state.images, []);
+  });
+}
+
+test("Issues keeps screenshots added elsewhere and the same screenshot added again after submission", async t => {
+  const first = shot("first.png", "first"), elsewhere = shot("other.png", "other");
+  const storage = createSharedDrafts([first, first]);
+  const { page, started, release, prepared } = await submission(t, storage, false);
+  await (await new DraftStore(storage).update<IssueImage[]>(DRAFT_KEY, items => [...(items ?? []), elsewhere])).saved;
+  const previous = page.submit();
+  await started;
+  await page.pictures(items => [...items, first]);
+  release();
+  await previous;
+  assert.deepEqual(prepared[0]?.images, [first, first]);
+  assert.deepEqual(page.state.images, [elsewhere, first]);
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, [elsewhere, first]);
+});
+
+test("Issues shows a local screenshot draft failure and keeps the pending report before asking a model", async t => {
+  const first = shot("first.png", "first");
+  const storage = createSharedDrafts([first]);
+  const { page, release, prepared } = await submission(t, storage, false);
+  storage.compareAndSwap = async () => { throw new Error("Cannot write"); };
+  release();
+  await page.submit();
+  assert.deepEqual(prepared, []);
+  assert.deepEqual(page.state.images, [first]);
+  assert.deepEqual(page.state.pending[0]?.images, [first]);
+  assert.deepEqual(page.state.pending[0]?.text, "First report");
+  const note = page.state.pending[0]?.note;
+  assert.equal(typeof note === "object" && "text" in note && "key" in note.text && note.text.key, "issues.shots.draft-unsaved");
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, [first]);
+});
+
+async function captured(t: TestContext, storage: SharedDraftStorage) {
+  const { page } = await submission(t, storage, false);
+  let undo: (() => Promise<void>) | undefined;
+  const notices: string[] = [];
+  Object.assign(page.state, { rows: [] });
+  Object.assign(page.composerDraft, { save() {} });
+  Object.assign(page, {
+    toast(text: string, callback?: () => Promise<void>) { notices.push(text); if (callback) undo = callback; },
+    async api(path: string, data: { draft_id: string }) {
+      if (path === "name-draft") return { status: "saved", issue: { id: data.draft_id, title: "First report", creation_token: "test" } };
+      if (path === "prepare" || path === "discard") return {};
+      throw new Error(path);
+    },
+  });
+  await page.submit();
+  assert.ok(undo);
+  return { page, undo, notices };
+}
+
+for (const images of [[], [shot("first.png", "first")]]) {
+  test("Issues undo with " + images.length + " original screenshots keeps another window's next draft intact", async t => {
+    const storage = createSharedDrafts(images);
+    const { page, undo, notices } = await captured(t, storage);
+    const next = [shot("other.png", "other")];
+    await (await new DraftStore(storage).update<IssueImage[]>(DRAFT_KEY, () => next)).saved;
+    await undo();
+    assert.deepEqual((await mountIssuesImages(t, storage)).state.images, next);
+    assert.equal(page.el.desc.value, "");
+    assert.equal(notices.at(-1), "issues.capture.undone");
+  });
+}
+
+test("Issues undo waits for screenshot restoration before reporting success", async t => {
+  const storage = createSharedDrafts([shot("first.png", "first")]);
+  const { undo, notices, page } = await captured(t, storage);
+  const compare = storage.compareAndSwap;
+  storage.compareAndSwap = async () => { throw new Error("Cannot restore attachments"); };
+  await undo();
+  assert.equal(notices.includes("issues.capture.undone-restored"), false);
+  assert.equal(notices.at(-1), "issues.capture.undone-unsaved");
+  assert.equal(page.el.desc.value, "First report");
+  assert.deepEqual(page.state.images, [shot("first.png", "first")]);
+  assert.equal(page.drafts.unsaved, true);
+  storage.compareAndSwap = compare;
+  await page.pictures(items => [...items, shot("second.png", "second")]);
+  assert.equal(page.drafts.unsaved, false);
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, [shot("first.png", "first"), shot("second.png", "second")]);
+});
+
+test("Issues undo keeps text entered while its screenshot draft write is pending", async t => {
+  const storage = createSharedDrafts([shot("first.png", "first")]);
+  const { page, undo, notices } = await captured(t, storage);
+  const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
+  const compare = storage.compareAndSwap;
+  storage.compareAndSwap = async (...args) => {
+    entered.resolve();
+    await gate.promise;
+    return compare(...args);
+  };
+  const restoring = undo();
+  await entered.promise;
+  page.el.desc.value = "Different report";
+  gate.resolve();
+  await restoring;
+  assert.equal(page.el.desc.value, "Different report");
+  assert.deepEqual(page.state.images, []);
+  assert.deepEqual((await mountIssuesImages(t, storage)).state.images, []);
+  assert.equal(notices.at(-1), "issues.capture.undone");
 });

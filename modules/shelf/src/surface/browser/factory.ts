@@ -39,7 +39,7 @@ function shelfClient(host: ShelfHost): void {
   installDocument(page);
   installPageEvents(page);
   lifetime.whenVisible((signal) => {
-    if (!page.editing && !page.editLoading && !stageBusy(page)) void load(page, undefined, signal);
+    if (!page.editing && !page.editLoading && !stageBusy(page)) void load(page, signal);
     return () => { page.loadVersion++; };
   });
 }

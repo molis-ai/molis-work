@@ -16,7 +16,7 @@ import {
   type ArtifactActionPorts, type ArtifactLinkKinds, type ArtifactPluginInput,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument, readProjectReference } from "./artifact-document-import.js";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources, hostArtifactWords } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
@@ -165,7 +165,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
   const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }, operation: string) =>
     operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id;
   const main = createContextLedger(runtime.store.db, { authorize }).query;
-  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[]): T[] => {
+  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[], onIncomplete?: () => void): T[] => {
     const out: T[] = [];
     const seen = new Set<string>();
     for (const source of artifactProducerSources(runtime.project_id, home)) {
@@ -176,8 +176,12 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
       try {
         const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
         const file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
-        if (!lstatSync(file).isFile()) throw new Error("Plugin library is not a file");
+        const stat = lstatSync(file);
+        if (!stat.isFile() || stat.nlink !== 1 || !stat.size) throw new Error("Plugin library is not a readable file");
+        for (const suffix of ["-wal", "-shm", "-journal"]) assertOwnPartitionFile(home, runtime.project_id, file + suffix);
+        assertExistingHomeSpacePreflight(file, home);
         const library = db = openHomeSqliteFile(file, { readOnly: true });
+        assertExistingHomeSpace(library, file, home);
         if (!sqliteTableExists(library, "context_edges")) continue;
         const adapter: ContextLedgerDatabase = {
           exec: sql => library.exec(sql),
@@ -189,6 +193,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
         // A plugin that has kept nothing here has no library yet. Any other failure may hide links, so it is never read as "none".
         if (errorCode(error) === "ENOENT") continue;
         hostLog.warn("artifacts", "plugin_links_unread", error);
+        if (onIncomplete) { onIncomplete(); continue; }
         throw artifactsErrors.links_unread("Plugin links could not be read", { key: "workbench.browser-ui.reference-links-failed" });
       } finally { db?.close(); }
     }
@@ -196,7 +201,16 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
   };
   return {
     get: (access, key) => main.get(access, key) ?? readPartitionLedgers(ledger => { const found = ledger.get(access, key); return found ? [found] : []; })[0] ?? null,
-    list: (access, query) => [...main.list(access, query), ...readPartitionLedgers(ledger => ledger.list(access, query))],
+    list: (access, query, onIncomplete) => {
+      let edges: ReturnType<typeof main.list>;
+      try { edges = main.list(access, query); }
+      catch (error) {
+        if (!onIncomplete || error instanceof ActionError) throw error;
+        onIncomplete();
+        edges = [];
+      }
+      return [...edges, ...readPartitionLedgers(ledger => ledger.list(access, query), onIncomplete)];
+    },
     history: (access, key) => [...main.history(access, key), ...readPartitionLedgers(ledger => ledger.history(access, key))],
   };
 }

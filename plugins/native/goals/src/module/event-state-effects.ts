@@ -90,6 +90,7 @@ function recordCancelClosure(
     acceptanceRound: null,
     at: event.received_at,
   });
+  context.repository.clearActiveGoalIfMatches(goal.goal_id, event.received_at);
   syncClosedState(records, goal, "cancelled", event.received_at);
   const outcome = { ...closureOutcome(goal, event.event_id, event.journal_seq), previous_work_status: status };
   context.remember(goal.project_id, input.actor_id, "submit_goal_event_closure", input.idempotency_key, hash, outcome, event.received_at);

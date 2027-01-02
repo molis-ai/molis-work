@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { MATERIAL_PASTED_FIELD_HEADER, PAGE_PRESS_HEADER, PLUGIN_PAGE_PRESS_HEADER, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
-import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as escape, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FramePageSource } from "../../declared-stages.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
 import { flushTypedDrafts, pageDraftStore } from "../browser-utils.js";
@@ -221,12 +221,15 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       const url = new URL(message.url), method = message.method;
       if (url.origin !== location.origin || url.username || url.password || !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(method)) throw new Error("Request refused");
       const headers: Record<string, string> = { "x-molis-plugin-page": pageId };
-      let key: string | undefined;
+      // Only an absent key may get a fresh one. A malformed explicit key must never turn a retry into a new write.
+      let key: string | null | undefined;
       let contentType: string | undefined, pastedField: string | undefined;
       for (const [name, value] of message.headers || []) {
         const lower = name.toLowerCase();
         if (lower === "accept" || lower === "last-event-id" && value.length <= 1024) headers[name] = value;
-        else if (lower === "x-molis-work-idempotency-key" && value.length <= 128) key = pageId + ":" + value;
+        else if (lower === "x-molis-work-idempotency-key" && method !== "GET") {
+          key = key === undefined && typeof value === "string" && value.length <= 128 && value.trim() ? pageId + ":" + value : null;
+        }
         else if (lower === MATERIAL_PASTED_FIELD_HEADER) pastedField = value;
         else if (lower === "content-type" && value.length <= 256 && !/[\r\n]/.test(value)) contentType = value;
       }
@@ -239,7 +242,9 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
       // Only this shell can prove a press in the frame; what a page says of itself under this name is not passed on.
       if (method === "POST" && message.credential !== undefined && pressed?.(message.credential)) headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
       const signal = AbortSignal.any([scope.signal, entry.controller.signal]);
-      const response = followsShared(method, url) ? await sharedStream(url.href, headers, signal)
+      const response = key === null
+        ? Response.json({ code: "actions.input_invalid", error: uiText.text("workbench.http.request-missing-valid-one-time-operation-key") }, { status: 400 })
+        : followsShared(method, url) ? await sharedStream(url.href, headers, signal)
         : await molisWorkRequest<Response>(url.href, { method: method as "GET" | "POST" | "PUT" | "PATCH" | "DELETE", headers,
           ...payload, key, as: "response", waitOnQuit: false, signal });
       scope.assertCurrent();

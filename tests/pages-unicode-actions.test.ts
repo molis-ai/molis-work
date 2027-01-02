@@ -1,7 +1,7 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions as actions, pagesContentActions as content, runPagesAi } from "@molis-ai/molis-work-plugin-pages";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pageText } from "./fixtures/page-text.js";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
@@ -9,6 +9,13 @@ import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 // What the person wrote is kept whole: titles, quotes and selections far past any old limit, emoji (two UTF-16 units each) included.
 const wide = (count: number) => "🟢".repeat(count);
 const longTitle = `题 ${wide(400)} 结尾`;
+
+test("a concise rewrite counts Unicode characters on both sides and keeps the actual candidate", async () => {
+  const run = (text: string, reply: string) => runPagesAi({ command: "rewrite", style: "concise", text }, async () => ({ text: reply }));
+  assert.equal((await run("绿灯", "🟢")).not_shorter, undefined);
+  const longer = await run("🟢🟢", "两盏灯");
+  assert.deepEqual([longer.text, longer.not_shorter], ["两盏灯", true]);
+});
 
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
   await runWithLocale("zh", () => fixture(async ({ bound }) => {

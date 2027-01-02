@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
+import {readWorkbenchText} from '@molis-ai/molis-work-host-base';
 import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {reserveLoopbackPort} from './account-test-port.mjs';
@@ -122,7 +123,12 @@ try{
  await page.evaluate("document.querySelector('dialog.account-dialog').close()");
  const syncSettings=navigationTo(url=>url.origin===origin);
  await page.command('Page.navigate',{url:origin+'/settings/sync?desktop=1'});await syncSettings;
- await page.wait("document.querySelector('[data-sync-status]')?.textContent==='请先切换到个人空间，再进行同步或复制。'");
+ const localGuidance=readWorkbenchText('workbench.settings-sync.local-space','zh');
+ const sync=await json('/api/sync');
+ assert.equal(sync.available,false);
+ assert.equal(sync.reason,localGuidance);
+ await page.wait(`document.querySelector('[data-sync-status]')?.textContent===${JSON.stringify(localGuidance)} &&
+   document.querySelector('[data-sync-form]')?.hidden && document.querySelector('[data-sync-copy-local]')?.hidden`);
  const back=navigationTo(url=>url.origin===origin&&url.pathname==='/');
  await page.command('Page.navigate',{url:origin});await back;
  await chooseSpace('local','personal');
@@ -170,7 +176,8 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
  const waitPage=await browser.page();await waitPage.command('Page.enable');await waitPage.command('Page.navigate',{url:origin});
- await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='正在切换账号，请稍候。'");
+ const switching=readWorkbenchText('common.error.account-switching','zh');
+ await waitPage.wait(`document.querySelector('[data-account-entry-status]')?.textContent===${JSON.stringify(switching)}`);
  assert.equal(await waitPage.evaluate("Boolean(document.querySelector('.account-dialog'))"),false);
  assert.equal((await json('/api/personal/status')).loginPending,false);
  let recovered=false;const stopRecovery=browser.on('Page.frameNavigated',(params,session)=>{if(session===waitPage.sessionId&&!params.frame.parentId)recovered=true;});

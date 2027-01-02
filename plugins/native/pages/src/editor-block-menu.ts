@@ -3,7 +3,8 @@ import type { Command, EditorState, Transaction } from "prosemirror-state";
 import type { Node as ProseMirrorNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { addColumn, blockMenuKey, deleteBlock, deleteRow, deleteSelectedBlock, deleteSpan, duplicateBlock, duplicateRow, duplicateSpan, hoverMenuIndex, setRowsTone, spanIsGroup, turnSpanInto, unwrapColumns } from "./commands.js";
-import { dragRows, nudgeSpan, spanRoots, spanRows } from "./reorder.js";
+import { nudgeSpan, spanRoots, spanRows } from "./reorder.js";
+import { blockMenuTarget } from "./commands-selection.js";
 import { addTableColumn, addTableRow, deleteTableColumn, deleteTableRow, moveTableRow, tableHit, toggleHeaderRow } from "./table-edit.js";
 import { composing, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { PAGES_COMMENT_ICON } from "./ui.js";
@@ -28,12 +29,7 @@ export function rowAtSelection(state: EditorState): number {
 }
 
 export function rowAtPosition(doc: ProseMirrorNode, pos: number): number {
-  let hit = -1;
-  for (const row of dragRows(doc)) {
-    const node = doc.nodeAt(row.pos);
-    if (node && pos >= row.pos && pos < row.pos + node.nodeSize) hit = row.pos;
-  }
-  return hit;
+  return blockMenuTarget(doc, pos) ?? -1;
 }
 
 export function hoveredGroup(view: EditorView): { anchor: number; head: number } | null {
@@ -225,12 +221,20 @@ export class PagesBlockMenu {
       const tr = make(this.view.state, this.pos);
       this.apply(tr);
     };
+    const inCell = tableHit(this.view.state)?.tablePos === this.pos;
+    const onlyRow = node.childCount === 1;
+    const onlyColumn = node.children.every(row => row.childCount === 1);
+    const addRow = inCell ? "pages.editor.add-row" : "pages.editor.append-row";
+    const addColumn = inCell ? "pages.editor.add-column" : "pages.editor.append-column";
+    const deleteRow = onlyRow ? "pages.editor.delete-only-row" : inCell ? "pages.editor.delete-row" : "pages.editor.delete-last-row";
+    const deleteColumn = onlyColumn ? "pages.editor.delete-only-column" : inCell ? "pages.editor.delete-column" : "pages.editor.delete-last-column";
+    const header = node.firstChild?.firstChild?.type.name === "table_header";
     this.dom.append(
-      menuItem("plus", this.text("pages.editor.add-row"), () => run(addTableRow)),
-      menuItem("grid", this.text("pages.editor.add-column"), () => run(addTableColumn)),
-      menuItem("minus", this.text("pages.editor.delete-row"), () => run(deleteTableRow)),
-      menuItem("minus", this.text("pages.editor.delete-column"), () => run(deleteTableColumn)),
-      menuItem("rows", this.text("pages.editor.header-row"), () => run(toggleHeaderRow)),
+      menuItem("plus", this.text(addRow), () => run(addTableRow)),
+      menuItem("grid", this.text(addColumn), () => run(addTableColumn)),
+      menuItem("minus", this.text(deleteRow), () => run(deleteTableRow), onlyRow),
+      menuItem("minus", this.text(deleteColumn), () => run(deleteTableColumn), onlyColumn),
+      menuItem("rows", this.text(header ? "pages.editor.remove-header-row" : "pages.editor.header-row"), () => run(toggleHeaderRow)),
     );
   }
   private moveItems(): HTMLButtonElement[] {

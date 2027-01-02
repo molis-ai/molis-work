@@ -131,6 +131,29 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
 });
 
+test("Todo refuses deletion of a revision changed after confirmation", async t => {
+  const f = fixture(t);
+  const create = { title: "确认报价", request_id: "approved-quote" };
+  const { item } = await f.me.invoke(actions.create, create);
+  const target = { id: item.id, read_revision: item.revision };
+  const latest = await f.agent.invoke(actions.update, { id: item.id, notes: "以最终报价为准" });
+  const before = await f.me.invoke(actions.get, { id: item.id });
+  f.notices.length = 0;
+  await assert.rejects(f.me.invoke(actions.remove, target), { code: "todo.conflict", text_key: "todo.error.changed" });
+  const invalid = { ...target, read_revision: 0 };
+  await assert.rejects(f.me.invoke(actions.remove, invalid), { code: "actions.input_invalid" });
+  assert.deepEqual(f.notices, []);
+  assert.deepEqual(await f.me.invoke(actions.get, { id: item.id }), before);
+  const retry = await f.me.invoke(actions.create, create);
+  assert.equal(retry.replayed, true);
+  assert.equal(retry.item.id, item.id);
+  const checked = { ...target, read_revision: latest.item.revision };
+  const removed = await f.me.invoke(actions.remove, checked);
+  assert.ok(removed.removal_id);
+  assert.deepEqual(removed, { deleted: true, id: item.id, title: create.title, removal_id: removed.removal_id });
+  await assert.rejects(f.me.invoke(actions.get, { id: item.id }), { code: "todo.not_found" });
+});
+
 test("113-B2 Todo pages keep their successors when the last item read has gone", async t => {
   const f = fixture(t);
   const a = (await f.me.invoke(actions.create, { title: "回信 A", due_date: "2026-09-26" })).item;
@@ -201,6 +224,28 @@ test("fields land on the todo as it is now; the person's edits are recorded and 
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, remind_at: "2026-10-01T09:00:00" }), { code: "actions.input_invalid" });
   const history = await f.me.invoke(actions.get, { id: created.item.id });
   assert.deepEqual(history.history.items.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
+});
+
+test("Todo keeps the importance flag under the person’s control when a change is undone", async t => {
+  const f = fixture(t);
+  for (const important of [true, false]) {
+    const { item } = await f.me.invoke(actions.create, { title: "Review the order", important: !important });
+    const change = await f.me.invoke(actions.update, { id: item.id, important, notes: "Check the quantity" });
+    const before = await f.me.invoke(actions.get, { id: item.id });
+    f.notices.length = 0;
+    for (const audience of ["agent", "workflow", "mcp"] as const) {
+      const client = bindActionClient(f.service, () => ({ actor_id: "test-caller", project_id: PERSONAL_SPACE_PROJECT_ID, audience,
+        principal: simulatedPrincipal(audience), permissions: TODO_ACTION_PERMISSIONS }));
+      await assert.rejects(client.invoke(actions.revert, { change_id: change.change_id! }), { code: "todo.forbidden", text_key: "todo.error.importance-user-only" });
+    }
+    assert.deepEqual(await f.me.invoke(actions.get, { id: item.id }), before);
+    assert.equal(f.notices.length, 0);
+    const restored = await f.me.invoke(actions.revert, { change_id: change.change_id! });
+    assert.deepEqual([restored.items[0]!.important, restored.items[0]!.notes], [item.important, item.notes]);
+    const ordinary = await f.agent.invoke(actions.update, { id: item.id, notes: "Approved" });
+    const undone = await f.me.invoke(actions.revert, { change_id: ordinary.change_id! });
+    assert.deepEqual([undone.items[0]!.important, undone.items[0]!.notes], [item.important, item.notes]);
+  }
 });
 
 // Roadmap item 75 (保存合并): was "a title or notes rewrite from an older read is refused" (todo.conflict).
@@ -434,6 +479,7 @@ test("search entries and the object reader read this partition's todos", async t
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });
   await f.me.invoke(actions.archive, { id: mine.id, archived: true });
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found", text_key: "todo.error.archived" });
+  assert.deepEqual((await f.agent.invoke(todoSearchActions.entries, { cursor: null, limit: 50 })).entries, []);
 });
 
 /** What a model would answer for one quick-entry line: the date words it found and what they mean. */
@@ -477,7 +523,7 @@ test("125-5 quick entry takes an hour as models write it, and shows the answer i
   const now = new Date(2026, 8, 28, 10, 30), line = "明天早上8点半提醒我交费";
   const read = (time: string) => readQuickDates(datesReply({ phrase: "明天早上8点半提醒我", when: { kind: "days", offset: 1, time }, remind: true }), line, now, "as it came");
   for (const time of ["08:30", "8:30", "08:30:00"]) assert.deepEqual(read(time).parts.map(part => [part.date, part.time]), [["2026-09-29", "08:30"]], time);
-  for (const time of ["早上八点半", "25:00"]) assert.deepEqual(read(time), { parts: [], raw_reply: "as it came" }, time);
+  for (const time of ["早上八点半", "25:00", "08:30:99"]) assert.deepEqual(read(time), { parts: [], raw_reply: "as it came" }, time);
 });
 
 test("date arithmetic: each kind of expression counted from the anchor's wall clock, with no calendar overflow", () => {
@@ -633,6 +679,18 @@ test("placement rejects damaged nested values without claiming the target or the
   assert.deepEqual(titles(await f.me.invoke(actions.list, { view: "search", query: source.title })), [item.title]);
   const details = await f.agent.invoke(todoSearchActions.subject, { subject_id: item.id });
   assert.ok(details.content.includes(source.title));
+});
+
+test("placement leaves a removed to-do link and its undo history in the source project", async t => {
+  const f = fixture(t);
+  const other = (await f.inA.invoke(actions.create, { title: "A only" })).item;
+  const { item } = await f.inA.invoke(actions.create, { title: "Carry" });
+  const linked = await f.inA.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: { kind: "todo_item", id: other.id }, title: other.title, relation: "related", open: null, outcome: null } });
+  await f.inA.invoke(actions.link, { id: item.id, remove_link_id: linked.item.links[0]!.link_id });
+  const { record } = await f.inA.invoke(actions.placementExport, { subject: { kind: "todo_item", id: item.id } });
+  await f.me.invoke(actions.placementPut, { kind: "todo_item", record, request_id: "carry-unlinked", target_id: item.id });
+  const moved = await f.me.invoke(actions.get, { id: item.id });
+  assert.deepEqual(moved.history.items.map(change => change.kind), ["create"]);
 });
 
 test("placement carries a todo between partitions: a move keeps its id, dates and history; a copy is a new todo; links to todos here stay behind", async t => {

@@ -5,7 +5,7 @@
   "messages": {
     "feishu.message.send.help": "Send text to a Feishu group chat. Set content to a JSON string with a text field.",
     "feishu.message.send": "Send a Feishu message",
-    "feishu.cli.note": "Run lark-cli config init --brand feishu to set up your Feishu app. Then start CLI sign-in here to use the read-only permissions you approve.",
+    "feishu.cli.note": "Run lark-cli config init --brand feishu to set up your Feishu app, then sign in with the official CLI. To verify the connection, the CLI reads your calendar with the read-only access you grant.",
     "feishu.connection.auth-help": "Enter your custom Feishu app’s ID and secret in separate fields. To import text, grant document read access and share the document with the app. Wiki links also require wiki read access. Reading group messages needs separate permission.",
     "feishu.connection.inbound": "Import shared documents",
     "feishu.connection.summary": "Messages, documents, and calendars.",

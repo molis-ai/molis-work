@@ -44,8 +44,12 @@ function emptyCell(header: boolean): Node {
   return (header ? pagesSchema.nodes.table_header : pagesSchema.nodes.table_cell).create(null, paragraph);
 }
 
-function blankRow(columnCount: number): Node {
-  const cells = Array.from({ length: Math.max(1, columnCount) }, () => emptyCell(false));
+function blankRow(table: Node): Node {
+  const widths: number[] = [];
+  table.forEach(row => row.forEach((cell, _offset, index) => {
+    widths[index] ||= safePagesColumnWidth(cell.attrs.colwidth);
+  }));
+  const cells = widths.map(colwidth => pagesSchema.nodes.table_cell.create({ colwidth }, pagesSchema.nodes.paragraph.create()));
   return pagesSchema.nodes.table_row.create(null, cells);
 }
 
@@ -56,13 +60,11 @@ function caretNear(tr: Transaction, pos: number): Transaction {
 
 /** Insert a body row under the current one. Without a cell caret, append to the table at `tablePos`. */
 export function addTableRow(state: EditorState, tablePos?: number): Transaction | null {
-  const hit = tableHit(state);
-  const table = hit?.table ?? (tablePos != null ? state.doc.nodeAt(tablePos) : null);
-  const at = hit?.tablePos ?? tablePos;
-  if (!table || table.type.name !== "table" || at == null) return null;
+  const located = tableAt(state, tablePos);
+  if (!located) return null;
+  const { hit, table, pos: at } = located;
   const rowIndex = hit?.rowIndex ?? table.childCount - 1;
-  const width = table.child(Math.max(0, rowIndex)).childCount;
-  const row = blankRow(width);
+  const row = blankRow(table);
   let insertAt = at + 1;
   for (let i = 0; i <= rowIndex && i < table.childCount; i += 1) insertAt += table.child(i).nodeSize;
   return caretNear(state.tr.insert(insertAt, row), insertAt + 1);
@@ -70,13 +72,12 @@ export function addTableRow(state: EditorState, tablePos?: number): Transaction 
 
 /** Insert a column to the right of the current cell, or at the end of `tablePos`. */
 export function addTableColumn(state: EditorState, tablePos?: number): Transaction | null {
-  const hit = tableHit(state);
-  const table = hit?.table ?? (tablePos != null ? state.doc.nodeAt(tablePos) : null);
-  const at = hit?.tablePos ?? tablePos;
-  if (!table || table.type.name !== "table" || at == null) return null;
-  const colIndex = hit?.colIndex ?? Math.max(0, table.child(0).childCount - 1);
+  const located = tableAt(state, tablePos);
+  if (!located) return null;
+  const { hit, table, pos: at } = located;
   const rows: Node[] = [];
   table.forEach((row) => {
+    const colIndex = hit?.colIndex ?? row.childCount - 1;
     const cells: Node[] = [];
     row.forEach((cell, _offset, index) => {
       cells.push(cell);
@@ -91,23 +92,23 @@ export function addTableColumn(state: EditorState, tablePos?: number): Transacti
   return caretNear(tr, at + 1);
 }
 
-function tableAt(state: EditorState, tablePos?: number): { pos: number; table: Node } | null {
+/** A menu belongs to its own table even when the caret is in another one. */
+function tableAt(state: EditorState, tablePos?: number): { pos: number; table: Node; hit: TableHit | null } | null {
   const hit = tableHit(state);
-  if (hit) return { pos: hit.tablePos, table: hit.table };
-  if (tablePos == null) return null;
+  if (hit && (tablePos == null || hit.tablePos === tablePos)) return { pos: hit.tablePos, table: hit.table, hit };
+  if (tablePos == null || !Number.isInteger(tablePos) || tablePos < 0 || tablePos >= state.doc.content.size) return null;
   const table = state.doc.nodeAt(tablePos);
   if (table?.type.name !== "table") return null;
-  return { pos: tablePos, table };
+  return { pos: tablePos, table, hit: null };
 }
 
 /** Drop the current row, or the last row when the menu only knows the table. The final row leaves an empty paragraph. */
 export function deleteTableRow(state: EditorState, tablePos?: number): Transaction | null {
   const located = tableAt(state, tablePos);
-  const hit = tableHit(state);
   if (!located) return null;
-  const rowIndex = hit && hit.tablePos === located.pos ? hit.rowIndex : located.table.childCount - 1;
+  const rowIndex = located.hit?.rowIndex ?? located.table.childCount - 1;
   if (located.table.childCount <= 1) {
-    const paragraph = pagesSchema.nodes.paragraph.create();
+    const paragraph = pagesSchema.nodes.paragraph.create({ note: located.table.attrs.note });
     const tr = state.tr.replaceWith(located.pos, located.pos + located.table.nodeSize, paragraph);
     return caretNear(tr, located.pos + 1);
   }
@@ -121,13 +122,12 @@ export function deleteTableRow(state: EditorState, tablePos?: number): Transacti
 /** Drop the current column, or the last column when the menu only knows the table. */
 export function deleteTableColumn(state: EditorState, tablePos?: number): Transaction | null {
   const located = tableAt(state, tablePos);
-  const hit = tableHit(state);
   if (!located) return null;
   let width = 0;
   located.table.forEach(row => { width = Math.max(width, row.childCount); });
-  const colIndex = hit && hit.tablePos === located.pos ? hit.colIndex : width - 1;
+  const colIndex = located.hit?.colIndex ?? width - 1;
   if (width <= 1) {
-    const paragraph = pagesSchema.nodes.paragraph.create();
+    const paragraph = pagesSchema.nodes.paragraph.create({ note: located.table.attrs.note });
     const tr = state.tr.replaceWith(located.pos, located.pos + located.table.nodeSize, paragraph);
     return caretNear(tr, located.pos + 1);
   }
@@ -146,8 +146,8 @@ export function deleteTableColumn(state: EditorState, tablePos?: number): Transa
 
 /** Set every cell in one column to the same pixel width. Zero lets that column share the row again. */
 export function setColumnWidth(state: EditorState, tablePos: number, colIndex: number, width: number) {
-  const table = tablePos >= 0 && tablePos <= state.doc.content.size ? state.doc.nodeAt(tablePos) : null;
-  if (!table || table.type !== pagesSchema.nodes.table || colIndex < 0) return null;
+  const table = Number.isInteger(tablePos) && tablePos >= 0 && tablePos <= state.doc.content.size ? state.doc.nodeAt(tablePos) : null;
+  if (!table || table.type !== pagesSchema.nodes.table || !Number.isInteger(colIndex) || colIndex < 0) return null;
   const next = safePagesColumnWidth(width);
   const tr = state.tr;
   let changed = false;
@@ -292,12 +292,8 @@ export function moveTableColumn(state: EditorState, direction: -1 | 1): Transact
   const tr = state.tr.replaceWith(hit.tablePos, hit.tablePos + hit.table.nodeSize, next);
   const origin = cellOrigin(next, hit.tablePos, hit.rowIndex, target);
   if (origin == null) return tr;
-  const inside = Math.min(origin + 2, tr.doc.content.size);
-  try {
-    return tr.setSelection(TextSelection.create(tr.doc, inside));
-  } catch {
-    return caretNear(tr, origin + 1);
-  }
+  const offset = state.selection.from - state.selection.$from.before(hit.rowDepth + 1);
+  return caretNear(tr, origin + offset);
 }
 
 /** Move the row under the caret up or down. The caret stays in the same cell. */
@@ -315,20 +311,15 @@ export function moveTableRow(state: EditorState, direction: -1 | 1): Transaction
   const tr = state.tr.replaceWith(hit.tablePos, hit.tablePos + hit.table.nodeSize, next);
   const origin = cellOrigin(next, hit.tablePos, target, hit.colIndex);
   if (origin == null) return tr;
-  const inside = Math.min(origin + 2, tr.doc.content.size);
-  try {
-    return tr.setSelection(TextSelection.create(tr.doc, inside));
-  } catch {
-    return caretNear(tr, origin + 1);
-  }
+  const offset = state.selection.from - state.selection.$from.before(hit.rowDepth + 1);
+  return caretNear(tr, origin + offset);
 }
 
 /** Flip the first row between header cells and ordinary cells. Text and column width stay. */
 export function toggleHeaderRow(state: EditorState, tablePos?: number): Transaction | null {
-  const hit = tableHit(state);
-  const table = hit?.table ?? (tablePos != null && tablePos >= 0 && tablePos <= state.doc.content.size ? state.doc.nodeAt(tablePos) : null);
-  const at = hit?.tablePos ?? tablePos;
-  if (!table || table.type !== pagesSchema.nodes.table || at == null || table.childCount < 1) return null;
+  const located = tableAt(state, tablePos);
+  if (!located || !located.table.childCount) return null;
+  const { table, pos: at } = located;
   const row = table.child(0);
   const header = pagesSchema.nodes.table_header;
   const cell = pagesSchema.nodes.table_cell;

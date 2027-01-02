@@ -98,18 +98,23 @@ function setupLink(label: string, url: string): ConnectorSetupLink {
 
 /** The provider editor and the one-time key request share the same official destinations. */
 const modelKeyPages = [
-  { template: "openai", link: setupLink("OpenAI API Keys", "https://platform.openai.com/api-keys") },
-  { template: "anthropic", link: setupLink("Anthropic API Keys", "https://console.anthropic.com/settings/keys") },
+  { template: "openai", provider: "OpenAI", url: "https://platform.openai.com/api-keys" },
+  { template: "anthropic", provider: "Anthropic", url: "https://console.anthropic.com/settings/keys" },
 ];
 
+function modelKeyLink({ provider, url }: typeof modelKeyPages[number]): ConnectorSetupLink {
+  return setupLink(t.text("workbench.connector-methods.api-keys", { provider }), url);
+}
+
 export function modelKeyPage(template?: string): ConnectorSetupLink | undefined {
-  return modelKeyPages.find(page => page.template === template)?.link;
+  const page = modelKeyPages.find(page => page.template === template);
+  return page && modelKeyLink(page);
 }
 
 function platformMethods(id: string): readonly ConnectorMethodOption[] {
   switch (id) {
     case "model-api": return [{ kind: "token", support: "paste", note: t.text("workbench.connector-methods.model-api"),
-      links: modelKeyPages.map(page => page.link) }];
+      links: modelKeyPages.map(modelKeyLink) }];
     case "mcp-bearer": return [
       { kind: "token", support: "paste", note: t.text("workbench.connector-methods.mcp-bearer"),
         links: [setupLink(t.text("workbench.connector-methods.mcp-auth-link"), "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization")] },
@@ -167,11 +172,14 @@ function projectMethods(service: RegisteredConnectionService,
 }
 
 function mcpOption(connectorId: string, links: readonly ConnectorSetupLink[], note: string, mcp: McpServerConfiguration, owner?: McpServiceOwner): ConnectorMethodOption {
-  const auth = mcp.auth === "none" ? t.text("workbench.connector-methods.mcp-no-auth")
-    : mcp.auth === "oauth" ? "OAuth" : mcp.auth === "bearer" ? "Bearer" : t.text("workbench.connector-methods.mcp-either");
+  const auth = mcp.stdio ? t.text("workbench.connector-methods.mcp-stdio")
+    : mcp.auth === "none" ? t.text("workbench.connector-methods.mcp-no-auth")
+    : mcp.auth === "oauth" ? t.text("workbench.connector-methods.mcp-oauth")
+    : mcp.auth === "bearer" ? t.text("workbench.connector-methods.mcp-token")
+    : t.text("workbench.connector-methods.mcp-either");
   return { kind: "mcp", support: "in_app", links,
-    login_ready: !mcp.stdio && mcp.auth !== "none" && !mcp.endpoint.includes("{") &&
+    login_ready: !mcp.stdio && (mcp.auth === "oauth" || mcp.auth === "either") && !mcp.endpoint.includes("{") &&
       (mcp.registration !== "manual" || productMcpClientEligible(connectorId, owner) && Boolean(connectorProductAuth(connectorId, "mcp"))),
-    mcp: { endpoint: mcp.endpoint, client_registration: mcp.registration ?? "dynamic", note: t.text("workbench.connector-methods.mcp-auth", { auth }) },
+    mcp: { endpoint: mcp.endpoint, client_registration: mcp.registration ?? "dynamic", note: auth },
     note: note ? t.text("workbench.connector-methods.mcp-connected-with-note", { note }) : t.text("workbench.connector-methods.mcp-connected") };
 }

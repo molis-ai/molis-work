@@ -44,6 +44,9 @@ interface Sections {
   readonly ports: SessionMailPorts;
   readonly mailSection: HTMLElement;
   readonly backgroundSection: HTMLElement;
+  /** One button per outstanding operation, including its replacement on a redraw. */
+  readonly pending: Map<string, HTMLButtonElement>;
+  view: number;
   mail: readonly Mail[];
   /** The messages could not be read now: `mail` is what was read before. */
   mailUnknown: boolean;
@@ -95,10 +98,11 @@ async function refresh(sections: Sections, reading: Reading, force = false) {
 export function sessionMail(ports: SessionMailPorts): SessionMailClient {
   const reading: Reading = { owner: "", readAt: 0, ticket: 0, inFlightId: "", drawnKey: "" };
   const sections: Sections = { ports, mailSection: ports.q("[data-coding-mail]"), backgroundSection: ports.q("[data-coding-background]"),
-    mail: [], mailUnknown: false, commands: [], backgroundUnknown: false, again: () => refresh(sections, reading, true) };
+    pending: new Map(), view: 0, mail: [], mailUnknown: false, commands: [], backgroundUnknown: false, again: () => refresh(sections, reading, true) };
   return {
     refresh: force => refresh(sections, reading, force),
     reset() {
+      sections.view++;
       reading.ticket++;
       reading.owner = "";
       reading.readAt = 0;
@@ -136,17 +140,37 @@ function button(sections: Sections, label: string, handler: () => unknown) {
   return node;
 }
 
-/** Posts a request that stops or withdraws something, says so, and reads again. */
-async function post(sections: Sections, path: string, said: string) {
-  const { api, current, status, lifetime } = sections.ports;
-  try {
-    await api("/sessions/" + encodeURIComponent(current()) + path, "POST", {});
-    status(said);
-  } catch (error) {
-    if (!lifetime.alive) return;
-    status({ error });
-  }
-  await sections.again();
+/** A stop or withdrawal belongs to this session, even if the person switches away while the answer is on its way. */
+function actionButton(sections: Sections, kind: "stop" | "withdraw", suffix: string) {
+  const { ports: { api, current, status, lifetime }, pending, view } = sections;
+  const id = current(), path = "/sessions/" + encodeURIComponent(id) + suffix;
+  const stop = kind === "stop", section = stop ? sections.backgroundSection : sections.mailSection;
+  const active = () => lifetime.alive && current() === id && sections.view === view;
+  const node = button(sections, uiText.text(stop ? "coding.background.stop" : "coding.mail.withdraw"), async () => {
+    if (!active() || !section.contains(node) || pending.has(path)) return;
+    pending.set(path, node);
+    node.disabled = true;
+    try {
+      try {
+        const result = await api<{ stopped?: boolean }>(path, "POST", {});
+        if (active()) {
+          if (!stop) status(uiText.text("coding.mail.withdrawn"));
+          else if (result.stopped) status(uiText.text("coding.background.stopped"));
+          else status(uiText.text("coding.background.stop-unconfirmed"), true);
+        }
+      } catch (error) {
+        if (active()) status({ error });
+      }
+      // An answer may be lost after the operation took effect. Read again even if the same session was reopened.
+      if (lifetime.alive && current() === id) await sections.again();
+    } finally {
+      const latest = pending.get(path);
+      if (latest) latest.disabled = false;
+      pending.delete(path);
+    }
+  });
+  if (pending.has(path)) { pending.set(path, node); node.disabled = true; }
+  return node;
 }
 
 /** Commands a round left running in the background, with a button to stop each. */
@@ -171,7 +195,7 @@ function backgroundItem(sections: Sections, task: BackgroundTask, word: Readonly
   const line = el("p", "", "coding-mail-line");
   line.append(el("span", (task.exit_code === undefined ? "" : "exit " + task.exit_code + " · ") + uiText.text("coding.background.started-at", { time: time(task.started_at_ms) }) + (task.ended_at_ms ? " · " + uiText.text("coding.background.ended-at", { time: time(task.ended_at_ms) }) : ""), "coding-mail-note"));
   item.append(head, line);
-  if (task.state === "running") item.append(button(sections, uiText.text("coding.background.stop"), () => post(sections, "/background/" + encodeURIComponent(task.task_id) + "/stop", uiText.text("coding.background.stopped"))));
+  if (task.state === "running") item.append(actionButton(sections, "stop", "/background/" + encodeURIComponent(task.task_id) + "/stop"));
   return item;
 }
 
@@ -194,7 +218,7 @@ function mailItem(sections: Sections, message: Mail) {
   body.append(el("summary", message.body.split("\n")[0]?.slice(0, 80) ?? ""), el("p", message.body));
   item.append(head, line, body);
   if (stopped && ending.note) item.append(el("p", mailEndNotes()[ending.note] || ending.note, "coding-mail-note"));
-  if (message.outgoing && OPEN.includes(message.state)) item.append(button(sections, uiText.text("coding.mail.withdraw"), () => post(sections, "/messages/" + encodeURIComponent(message.message_id) + "/cancel", uiText.text("coding.mail.withdrawn"))));
+  if (message.outgoing && OPEN.includes(message.state)) item.append(actionButton(sections, "withdraw", "/messages/" + encodeURIComponent(message.message_id) + "/cancel"));
   return item;
 }
 

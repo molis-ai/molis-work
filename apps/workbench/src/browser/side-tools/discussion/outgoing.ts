@@ -323,17 +323,16 @@ export function createSender(
       key = keyOf("message"),
       last = outgoing.get(key);
     if (last) return waitFor(key, last);
-    const before = drafts.readDraft(draftKey),
-      draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects, excerpts };
+    const draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects, excerpts };
     const entry: Outgoing = {
-      id: (before.text === text && before.sent) || crypto.randomUUID(),
+      id: drafts.matching(draftKey, draft)?.sent || crypto.randomUUID(),
       path: room.roomPath() + "/messages",
       ask: { kind: "message", draft },
       state: "sending",
       asking: true,
     };
     outgoing.put(key, entry);
-    drafts.clear(draftKey, text);
+    drafts.clear(draftKey, draft);
     taken?.();
     view.setError("");
     view.paintAll();

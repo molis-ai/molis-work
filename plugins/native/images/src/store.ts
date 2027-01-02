@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { OVERVIEW_TABLE, type OverviewBackgroundTaskRow, type PluginDatabaseTransaction, type PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { defineBackgroundTasksAction, finishMappedPage, overviewRows, parseJsonTupleCursor, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, defineBackgroundTasksAction, finishMappedPage, madeOnce, overviewRows, parseJsonTupleCursor, sha256Json, type BackgroundTask, type BackgroundTaskCollection, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_PAGE_SIZE } from "./constants.js";
 import { IMAGES_PLUGIN_ID, imageJobFailure, type GeneratedImage, type ImageJob, type ImageJobFailure, type ImageJobStatus } from "./contract.js";
@@ -11,6 +12,10 @@ import { portableColumns, type PortableImage } from "./replication.js";
 export { IMAGES_DATABASE };
 
 export const INTERRUPTED: ImageJobFailure = "interrupted";
+
+const copyRevision = (prompt: string) => createHash("sha256").update(prompt).digest("hex");
+export const copyConflict = () => new ActionError("actions.conflict", "The copy request was already used for a different version", { text_key: "common.error.conflict" });
+const generationConflict = () => imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
 type Row = Record<string, unknown>;
 
 const FAILURE_KEYS = {
@@ -161,12 +166,15 @@ export class ImagesStore {
     return job;
   }
 
-  deleteJob(id: string, retained?: { spaceId: string; job: ImageJob; images: PortableImage[]; authorize(): void }): { job: ImageJob; deleted_at: number } {
-    const job = this.getJob(id), deleted_at = Date.now();
+  deleteJob(snapshot: ImageJob, retained?: { spaceId: string; images: PortableImage[]; authorize(): void }, readRevision?: string): { job: ImageJob; deleted_at: number } {
+    const { id } = snapshot, job = this.getJob(id), deleted_at = Date.now();
     if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
+    if (JSON.stringify(job) !== JSON.stringify(snapshot) || (readRevision !== undefined && job.revision !== readRevision)) {
+      throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
+    }
     if (retained) {
-      if (JSON.stringify(job) !== JSON.stringify(retained.job)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
       if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
+      retained.authorize();
       this.sync.retain("saved_images", this.db, JSON.stringify([job.project_id, "image", job.id]), {
         format: 1, spaceId: retained.spaceId, project: { id: job.project_id, title: job.project_id },
         record: Object.fromEntries(portableColumns.map(key => [key, job[key]])), images: retained.images,
@@ -195,40 +203,59 @@ export class ImagesStore {
   findRequest(requestId: string, inputHash: string): ImageJob | null {
     const row = this.db.get("SELECT * FROM jobs WHERE request_id = ?", [requestId]) as Row | undefined;
     if (!row) return null;
-    if (row.input_hash !== inputHash) throw imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
+    if (row.input_hash !== inputHash) throw generationConflict();
     return this.jobFromRow(row);
   }
 
   insertJob(job: ImageJob, inputHash: string, live: readonly string[]): ImageJob | null {
     const existing = this.findRequest(job.request_id, inputHash);
     if (existing) return existing;
-    const count = Number(this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)])?.count);
-    if (count >= 2) throw imagesErrors.busy("Image job concurrency limit reached", { key: "images.error.busy", args: { count } });
-    this.insert(job, inputHash);
+    // A deleted job still represents a request the provider may have charged for. Keep only digests and the ID in the local receipt.
+    const receipt = this.db.requests.once({
+      operation: "images.jobs.start", key: sha256Json(job.request_id), input: inputHash, reused: generationConflict,
+    }, () => {
+      const count = Number(this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)])?.count);
+      if (count >= 2) throw imagesErrors.busy("Image job concurrency limit reached", { key: "images.error.busy", args: { count } });
+      this.insert(job, inputHash);
+      return job.id;
+    });
+    if (receipt.again) throw imagesErrors.request_unavailable("The original generation record is no longer available", { key: "images.error.generation-unavailable" });
     return null;
   }
 
   /** A copy never enters the runner queue. The transaction checks for a replay before creating a local file. */
-  saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, picture?: () => GeneratedImage): ImageJob {
-    const prior = this.findJob(id);
-    if (prior) return prior;
-    const job: ImageJob = {
-      id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
-      api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
-      status: "saved", images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
-    };
-    this.insert(job, "");
-    return job;
+  saveCopy(id: string, content: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, versionUuid?: string, picture?: () => GeneratedImage): ImageJob {
+    return madeOnce(this.db.requests, {
+      operation: "images.continue", key: versionUuid ? id : undefined,
+      input: { version_uuid: versionUuid, kind: picture ? "generated_image" : "image_job" }, reused: copyConflict,
+    }, () => {
+      // A matching ID alone (for instance, after sync) is not evidence that this request made the copy.
+      if (this.findJob(id)) throw copyConflict();
+      const job: ImageJob = {
+        id, project_id: this.partition, request_id: `saved:${id}`, connection_id: "", connection_name: "",
+        api_format: "", model: "", prompt: content.prompt, size: content.size, aspect_ratio: content.aspect_ratio,
+        status: "saved", revision: copyRevision(content.prompt), images: picture ? [picture()] : [], error: "", created_at: new Date().toISOString(), finished_at: null,
+      };
+      this.insert(job, "");
+      return job;
+    }, savedId => {
+      const job = this.getJob(savedId);
+      if (job.status !== "saved" || job.images.length !== (picture ? 1 : 0)) throw copyConflict();
+      return job;
+    });
   }
 
   /** `before`: what it said, when the edit changed it. */
-  editCopy(id: string, prompt: string): { job: ImageJob; before?: string } {
+  editCopy(id: string, prompt: string, readRevision?: string): { job: ImageJob; before?: string } {
     const job = this.getJob(id);
     if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
     if (job.prompt === prompt) return { job };
+    if (readRevision !== undefined && job.revision !== readRevision) {
+      throw imagesErrors.request_conflict("Image copy changed before editing", { key: "images.error.copy-changed" });
+    }
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { job: { ...job, prompt }, before: job.prompt };
+    return { job: { ...job, prompt, revision: copyRevision(prompt) }, before: job.prompt };
   }
 
   /** Puts a copy's earlier words back while it still says what the edit left; `unchanged` compares that. */
@@ -237,7 +264,7 @@ export class ImagesStore {
     if (job.status !== "saved" || !unchanged(job)) throw imagesErrors.request_conflict("The copy changed after that edit", { key: "images.error.undo-changed" });
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);
-    return { ...job, prompt };
+    return { ...job, prompt, revision: copyRevision(prompt) };
   }
 
   private insert(job: ImageJob, inputHash: string): void {
@@ -266,6 +293,7 @@ export class ImagesStore {
       id: String(row.id), project_id: this.partition, request_id: String(row.request_id),
       connection_id: String(row.connection_id), connection_name: String(row.connection_name),
       api_format: row.api_format as ImageJob["api_format"], model: String(row.model), prompt: String(row.prompt),
+      ...(row.status === "saved" ? { revision: copyRevision(String(row.prompt)) } : {}),
       size: String(row.size), aspect_ratio: String(row.aspect_ratio), status: row.status as ImageJob["status"],
       images: JSON.parse(String(row.images_json)) as GeneratedImage[], error: imageJobFailure(row.error),
       created_at: String(row.created_at), finished_at: row.finished_at === null ? null : String(row.finished_at),

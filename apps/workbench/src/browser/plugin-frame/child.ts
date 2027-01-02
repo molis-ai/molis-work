@@ -428,7 +428,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     intent: (name, args) => { const credential = name === "openPlugin" ? wallet.take() : undefined; send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) }); },
     toastArgument, send,
   });
-  const directory = createPageDirectory(host, scope, itemId => select({ itemId, intent: "open" }, undefined, config.recordRow));
+  const directory = createPageDirectory(host, scope, (itemId, view) => select({ itemId, view, intent: "open" }, undefined, config.recordRow));
   const focus = bindChildReadingsAndFocus(scope, config.side, send);
   bindChildMessages({
     port, scope, root, config, refresh, updateAppearance, focus, select, showPage: directory.showPage, records, toolbarActions, bridgeCalls, bridgeEvents, undos, syncStorage,

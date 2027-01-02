@@ -1,9 +1,10 @@
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 // DOM operations used by the shipped clients. Layout and native interaction need a browser.
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
 const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const escapeHtml = (text: string) => text.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/>/gu, "&gt;").replace(/"/gu, "&quot;");
-const unescapeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+const unescapeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#0?39;/gu, "'").replace(/&amp;/gu, "&");
 
 function splitTop(input: string, sep: string): string[] {
   const parts: string[] = [];
@@ -198,11 +199,17 @@ export class MiniElement {
     return this.tagName === other.tagName && this._text === other._text && this.attrs.size === other.attrs.size && [...this.attrs].every(([name, value]) => other.attrs.get(name) === value)
       && this.childNodes.length === other.childNodes.length && this.childNodes.every((child, at) => child.isEqualNode(other.childNodes[at]!));
   }
-  get innerHTML(): string {
-    return this.childNodes.map(child => child.tagName === "#TEXT" ? escapeHtml(child._text) : `<${child.localName}${[...child.attrs].map(([name, value]) => ` ${name}="${escapeHtml(value)}"`).join("")}>${child.innerHTML}</${child.localName}>`).join("");
-  }
   set innerHTML(html: string) {
-    this.replaceChildren(...parseMiniHtml(html, tag => new MiniElement(tag, this.onMutate)));
+    this.replaceChildren(...parseMiniHtml(html, tag => new MiniElement(tag, this.onMutate)).childNodes);
+  }
+  get innerHTML(): string {
+    if (!this.childNodes.length) return escapeHtml(this._text);
+    return this.childNodes.map(child => {
+      const tag = child.localName;
+      if (tag === "#text") return escapeHtml(child.textContent);
+      const attrs = [...child.attrs].map(([name, value]) => ` ${name}="${escapeHtml(value)}"`).join("");
+      return `<${tag}${attrs}>` + (VOID_TAGS.has(tag) ? "" : `${child.innerHTML}</${tag}>`);
+    }).join("");
   }
   // The SDK's content renderer walks the comparison's elements and attributes before displaying it.
   get localName() { return this.tagName.toLowerCase(); }
@@ -340,10 +347,9 @@ export class MiniElement {
 
 export function parseMiniHtml<T extends {
   readonly tagName: string;
-  readonly childNodes: T[];
   setAttribute(name: string, value: string): void;
   append(...nodes: Array<T | string>): void;
-}>(html: string, create: (tag: string) => T): T[] {
+}>(html: string, create: (tag: string) => T): T {
   const root = create("#FRAGMENT");
   const stack = [root];
   const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
@@ -368,5 +374,5 @@ export function parseMiniHtml<T extends {
       parent.append(unescapeHtml(match[5]));
     }
   }
-  return root.childNodes;
+  return root;
 }

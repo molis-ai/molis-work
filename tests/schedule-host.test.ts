@@ -22,6 +22,64 @@ async function until<T>(read: () => Promise<T | undefined | false>, what: string
   }
 }
 
+test("Schedule undo requires a fresh personal creation receipt and no edits or runs", { timeout: 60_000 }, async t => {
+  const f = await scheduleHome(t, { model: false });
+  const { client, person } = f;
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const input = { title: "周报", instructions: "整理这周的工作。", at };
+  const create = (request_id: string) => client.invoke(person, scheduleActions.create, { ...input, request_id });
+  const undo = (change_id: string) => client.invoke(person, scheduleActions.revert, { change_id });
+  const changed = { code: "schedule.conflict", text_key: "schedule.error.changed-since" };
+  const invalid = { code: "schedule.not_found", text_key: "schedule.error.change-gone" };
+  const first = await create("new");
+  const { id } = first.item;
+  assert.ok(first.change_id);
+  assert.deepEqual(await create("new"), { item: first.item, replayed: true }, "a replay cannot issue another receipt");
+  await assert.rejects(client.invoke(person, scheduleActions.create, { ...input, title: "其他", request_id: "new" }), { code: "actions.request_reused" });
+  const other = await create("other");
+  assert.ok(other.change_id);
+  assert.notEqual(first.change_id, other.change_id);
+  const receipt = { change_id: first.change_id };
+  await assert.rejects(undo("unrelated"), invalid);
+  await assert.rejects(client.invoke({ ...person, actor_id: "another-person" }, scheduleActions.revert, receipt), invalid);
+  for (const audience of ["mcp", "agent", "workflow", "plugin"] as const) {
+    const otherCaller = { ...person, audience };
+    // A plugin must first present an identity issued by this host. The handler's own check is exercised by schedule.test.
+    const denied = { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" };
+    await assert.rejects(client.invoke(otherCaller, scheduleActions.created, { request_id: "new" }), denied);
+    await assert.rejects(client.invoke(otherCaller, scheduleActions.revert, receipt), denied);
+  }
+  await assert.rejects(client.invoke({ ...person, permissions: ["schedule:read"] }, scheduleActions.revert,
+    receipt), { code: "actions.forbidden" });
+  assert.equal(scheduleActions.created.action.plugin, false);
+  assert.deepEqual(scheduleActions.created.action.audiences, ["user"]);
+  assert.deepEqual(await undo(first.change_id), { reverted: true });
+  assert.deepEqual(await f.item(other.item.id), other.item);
+  await assert.rejects(undo(first.change_id), invalid);
+  await assert.rejects(f.item(id), { code: "schedule.not_found" });
+  await assert.rejects(create("new"), { code: "schedule.not_found" });
+
+  // Changing a task back does not restore the creation revision, even with identical visible fields.
+  await client.invoke(person, scheduleActions.setEnabled, { id: other.item.id, enabled: false });
+  await client.invoke(person, scheduleActions.setEnabled, { id: other.item.id, enabled: true });
+  await assert.rejects(undo(other.change_id), changed);
+  assert.equal((await f.item(other.item.id)).state, "on");
+  const ran = await create("run");
+  assert.ok(ran.change_id);
+  await client.invoke(person, scheduleActions.run, { id: ran.item.id });
+  await assert.rejects(undo(ran.change_id), changed);
+  assert.equal((await f.item(ran.item.id)).runs[0]?.state, "failed", "even a failed run keeps its history");
+  await client.invoke(person, scheduleActions.remove, { id: ran.item.id });
+  await assert.rejects(undo(ran.change_id), invalid);
+
+  const missed = await create("missed");
+  assert.ok(missed.change_id);
+  await fireScheduleDue(f.home, f.project.project_id, new Date(Date.parse(at) + 3_600_000));
+  assert.equal((await f.item(missed.item.id)).runs[0]?.state, "missed");
+  await assert.rejects(undo(missed.change_id), changed);
+  assert.equal((await f.item(missed.item.id)).runs[0]?.state, "missed");
+});
+
 test("125-4b a time opens an ordinary conversation that only reads, and the person goes on there as in any other", { timeout: 60_000 }, async t => {
   const f = await scheduleHome(t);
   const { risk } = await f.client.invoke(f.person, { capability_id: "risk.create" } as never, { title: "场地可能被取消", statement: "场地方还没签字", impact: "high", likelihood: "medium" }) as { risk: { risk_id: string } };

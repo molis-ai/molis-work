@@ -303,8 +303,23 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
   const form = `[data-work-surface=settings] [data-connector-auth="model-api"]`;
   await browser.waitFor(`[...document.querySelectorAll(${JSON.stringify(form)})].some(node => node.checkVisibility())`, 15_000);
   await browser.evaluate(`(() => { const box = [...document.querySelectorAll(${JSON.stringify(form)})].find(node => node.checkVisibility());
+    const fetch = window.fetch;
+    window.fetch = async function(input, init) {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname === "/api/settings/connectors/connections" && init?.method === "POST") {
+        window.fetch = fetch;
+        await new Promise(resolve => { window.releaseKeySave = resolve; });
+      }
+      return fetch.apply(this, arguments);
+    };
     const field = box.querySelector('[data-connector-token]'); field.value = 'fixture-return-trip-setup-value'; field.dispatchEvent(new Event('input', { bubbles: true }));
     box.requestSubmit(); })()`);
+  await browser.waitFor("typeof window.releaseKeySave === 'function'");
+  const field = `[...document.querySelectorAll(${JSON.stringify(form + " [data-connector-token]")})].find(input => input.checkVisibility())`;
+  await browser.evaluate(`${field}.focus()`);
+  await browser.command("Input.insertText", { text: "unsubmitted-change" }, browser.sessionId);
+  assert.deepEqual(await browser.evaluate(`[${field}.readOnly, ${field}.value]`), [true, "fixture-return-trip-setup-value"]);
+  await browser.evaluate("window.releaseKeySave()");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "the Assistant shows the work again");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已连接，正在返回「助理」/u);
@@ -812,7 +827,13 @@ test("desktop runtime switches only use the standalone update document and retai
       if (name !== "runtime_settings_get" && name !== "runtime_settings_set") return;
       if (location.pathname !== "/settings/update" || window !== top) { sessionStorage.wrongRuntimePage = "1"; throw "Refused"; }
       const settings = JSON.parse(sessionStorage.testSettings || '{"launch_at_login":false,"keep_running":true}');
-      if (name === "runtime_settings_set") settings[args.key] = args.value;
+      if (name === "runtime_settings_set") {
+        settings[args.key] = args.value;
+        sessionStorage.testWrites = String(Number(sessionStorage.testWrites || 0) + 1);
+      } else if (sessionStorage.loginUnreadable) {
+        sessionStorage.removeItem("loginUnreadable");
+        return { ...settings, launch_at_login: null };
+      }
       sessionStorage.testSettings = JSON.stringify(settings);
       return settings;
     } } };` }, sessionId);
@@ -832,6 +853,15 @@ test("desktop runtime switches only use the standalone update document and retai
   await navigate(() => command("Page.reload", {}, sessionId));
   await browser.waitFor(ready);
   assert.deepEqual(await settings(), [true, false]);
+  await browser.evaluate("sessionStorage.loginUnreadable = '1'");
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await browser.waitFor("document.querySelector('[data-running-reread]')?.checkVisibility()");
+  assert.equal(await browser.evaluate(`document.querySelector('[data-running-setting="launch_at_login"]').checkVisibility()`), false);
+  assert.equal(await browser.evaluate(`document.querySelector('[data-running-setting="keep_running"]:enabled')?.checkVisibility()`), true);
+  await browser.click("[data-running-reread]");
+  await browser.waitFor(ready);
+  assert.deepEqual(await settings(), [true, false]);
+  assert.equal(await browser.evaluate("sessionStorage.testWrites"), "2");
   assert.equal(await browser.evaluate("sessionStorage.getItem('wrongRuntimePage')"), null);
 });
 
@@ -839,8 +869,8 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   const at = await open(t, "single");
   if (!at) return;
   const { browser, source } = at;
-  const draft = "Daily status · unsaved 4051";
-  const field = "[data-schedule-form] input[name=title]";
+  const draft = "Daily status\n  未保存の下書き 4051";
+  const field = "[data-schedule-form] textarea[name=title]";
   const link = '.sch-notice [data-schedule-act="model"]';
   const add = '[data-schedule-act="new"]';
   await source.waitFor(`document.querySelector('${add}')?.getClientRects().length > 0`, 20_000);

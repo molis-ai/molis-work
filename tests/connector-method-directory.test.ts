@@ -9,6 +9,7 @@ import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -29,7 +30,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ ma
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
-type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections">;
+type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "web_search">;
 const renderDirectory = (view: DirectoryView, locale = "zh") => runWithLocale(locale, () => renderMolisWorkSettings({
   section: "connectors", projects: [], runtimes: [],
   web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false,
@@ -119,17 +120,93 @@ test("every displayed official method has an executable host adapter and configu
     // Model keys belong to model settings. Every other service has a row in this directory.
     assert.equal(html.includes(`data-connector-item="${service.connector_id}"`), service.connector_id !== "model-api", service.connector_id);
   }
+  // Model keys are managed in personal model settings. A protected setup request still has its own form.
+  assert.ok(!html.includes('data-connector-token="model-api"'));
+  const setup = renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY, connector_setup: {
+    id: "key-request", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+    setup: { service_id: "model-api", method: "token", display_name: "Model provider" },
+  } });
+  assert.ok(setup.includes('data-setup-id="key-request"'));
+  assert.ok(setup.includes('data-connector-auth="model-api"'));
+  assert.ok(setup.includes('data-connector-token="model-api"'));
+  assert.ok(!setup.includes('data-connector-item='));
 });
 
-test("ASC-28: MCP method facts distinguish authentication from OAuth client registration", async () => {
-  const cards = await runWithLocale("zh", () => listConnectorSettingsCards());
-  const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
-  const github = mcp("github");
-  assert.equal(github.mcp?.client_registration, "manual");
-  assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
-  assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
-  assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
-  assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需认证。/);
+test("ASC-28: the directory distinguishes default MCP authentication from client registration and names key links in the active language", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const mcp = (id: string) => cards.find(row => row.connector_id === id)!.method_options!.find(method => method.kind === "mcp")!;
+    assert.equal(mcp("github").mcp?.client_registration, "manual");
+    assert.equal(mcp("github").mcp?.note, uiText.text("workbench.connector-methods.mcp-either"));
+    assert.equal(mcp("notion").mcp?.note, uiText.text("workbench.connector-methods.mcp-oauth"));
+    assert.equal(mcp("figma").mcp?.note, uiText.text("workbench.connector-methods.mcp-no-auth"));
+    for (const id of ["feishu", "lark"]) {
+      const option = mcp(id);
+      assert.equal(option.login_ready, false);
+      assert.equal(option.mcp?.note, uiText.text("workbench.connector-methods.mcp-stdio"));
+      assert.ok(serviceBody(renderDirectory({ connectors: [cards.find(row => row.connector_id === id)!] }, locale), id).includes(option.mcp!.note!));
+    }
+    const model = cards.find(row => row.connector_id === "model-api")!;
+    assert.deepEqual(model.method_options!.find(option => option.kind === "token")!.links, [
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "OpenAI" }), url: "https://platform.openai.com/api-keys" },
+      { label: uiText.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), url: "https://console.anthropic.com/settings/keys" },
+    ]);
+  });
+});
+
+test("remote MCP offers a localized bearer credential and states when a token is required", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const remote = cards.find(row => row.connector_id === "mcp-bearer")!;
+    const token = uiText.text("workbench.connection-service.mcp-bearer.token");
+    assert.equal(remote.token_label, token);
+    const page = serviceBody(renderDirectory({ connectors: [remote] }, locale), remote.connector_id);
+    assert.ok(page.includes(`<option value="bearer">${token}</option>`));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-bearer-input")));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-address")));
+  });
+});
+
+test("the one-click guide shows the service's conditions before connecting from settings and from a request", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    for (const id of ["loom", "intercom", "notion"]) {
+      const card = cards.find(row => row.connector_id === id)!;
+      const method = card.method_options!.find(option => option.mcp)!;
+      assert.ok(method.note && method.note !== uiText.text("workbench.connector-methods.mcp-connected"), id);
+      const settings = connectPart(renderDirectory({ connectors: [card] }, locale), id);
+      const request = renderDirectory({ connectors: [card], connector_setup: {
+        id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+        setup: { service_id: id, method: "mcp", display_name: card.title, authentication: "oauth", endpoint: method.mcp!.endpoint },
+      } }, locale);
+      for (const page of [settings, request]) {
+        const start = page.indexOf('data-protocol-start="mcp"');
+        assert.ok(start > 0 && page.slice(0, start).includes(method.note), `${locale} ${id}: show prerequisites before the button`);
+      }
+    }
+  });
+});
+
+test("a prepared MCP form keeps the requested address and exposes the selected credential even if OAuth is ready", () => {
+  const request = (id: string, authentication: "oauth" | "bearer", address?: string) => {
+    const card = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!;
+    const method = card.method_options!.find(option => option.mcp)!;
+    return renderDirectory({ connectors: [card], connector_setup: {
+      id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+      setup: { service_id: id, method: "mcp", display_name: "Prepared", authentication, endpoint: address ?? method.mcp!.endpoint },
+    } });
+  };
+  const token = request("linear", "bearer");
+  assert.match(token, /data-protocol-field="token" type="password"/);
+  assert.match(token, /data-protocol-field="authentication" value="bearer"/);
+  assert.doesNotMatch(request("linear", "oauth"), /data-protocol-field="token"/);
+  const remote = request("figma", "oauth", "https://mcp.figma.com/mcp");
+  assert.match(remote, /data-protocol-field="endpoint" type="text"[^>]*value="https:\/\/mcp\.figma\.com\/mcp"/);
+  assert.match(remote, /data-protocol-field="client_id"/);
+  const local = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "figma")!.method_options!.find(option => option.mcp)!;
+  assert.ok(local.mcp!.note && !remote.includes(local.mcp!.note));
+  // The provider guide covers both desktop and cloud. Only the no-login claim belongs to the local address.
+  assert.ok(local.note && remote.includes(local.note));
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {
@@ -195,6 +272,56 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   const jiraMain = connectPart(renderDirectory({ connectors: [productJira] }), "jira");
   assert.match(jiraMain, /data-protocol-start="oauth"/);
   assert.doesNotMatch(jiraMain, /<input[^>]* required/, "server-owned workspace settings must not block the browser login button");
+});
+
+test("show setup and usage conditions before filling a service form, including verification costs on replacement", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    for (const id of ["intercom", "brave-search", "tavily"]) {
+      const card = cards.find(row => row.connector_id === id)!;
+      const method = card.method_options!.find(option => option.kind === "token")!;
+      assert.ok(method.note && card.auth_help && method.note !== card.auth_help);
+      const settings = renderDirectory({ connectors: [card], connector_connections: [{
+        connection_id: "11111111-1111-4111-8111-111111111111", service_id: id, display_name: card.title,
+        account_label: "account", auth_method: "token", source: "managed", enabled: true, state: "connected",
+      }] }, locale);
+      const request = renderDirectory({ connectors: [card], connector_setup: {
+        id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+        setup: { service_id: id, method: "token", display_name: card.title },
+      } }, locale);
+      const beforeInput = (html: string, form: string) => {
+        const markup = html.split(form)[1]?.split("</form>")[0];
+        assert.ok(markup && markup.includes("data-connector-token"), `${locale} ${id} ${form}`);
+        return markup.split("data-connector-token")[0]!;
+      };
+      for (const page of [settings, request]) {
+        const instructions = beforeInput(page, "data-connector-auth=");
+        assert.ok(instructions.includes(method.note), `${locale} ${id} setup`);
+        assert.ok(instructions.includes(card.auth_help), `${locale} ${id} usage`);
+      }
+      assert.ok(beforeInput(settings, "data-connection-replace=").includes(card.auth_help));
+    }
+  });
+});
+
+for (const locale of ["zh", "en", "ja"]) test(`web search shows how each new source verifies a key before entry (${locale})`, async () => {
+  await runWithLocale(locale, async () => {
+    const directory = await listConnectorSettingsCards();
+    const cards = ["brave-search", "tavily", "deepseek-search"].map(id => directory.find(card => card.connector_id === id)!);
+    const html = renderDirectory({ connectors: cards, web_search: {
+      default_source: "builtin:anysearch", default_unusable: false, last_use: null,
+      sources: [
+        { kind: "builtin", source_id: "builtin:anysearch", title: "AnySearch", state: "ready", is_default: true },
+        ...cards.map(card => ({ kind: "service", source_id: "service:" + card.connector_id, title: card.title,
+          service_id: card.connector_id, state: "not_connected", is_default: false } as const)),
+      ],
+    } }, locale);
+    for (const card of cards) {
+      const form = html.split(`data-web-search-key="${card.connector_id}"`)[1]?.split("</form>")[0];
+      assert.ok(form && form.includes("<input") && card.auth_help);
+      assert.ok(form.split("<input")[0]!.includes(card.auth_help), card.connector_id);
+    }
+  });
 });
 
 test("composite credentials keep separate labeled inputs when adding and replacing an account", () => {

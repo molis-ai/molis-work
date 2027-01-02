@@ -30,18 +30,19 @@ export interface Elements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;
   readonly rowsEl: HTMLElement;
+  readonly directoryError: HTMLElement;
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
   readonly slideCount: HTMLElement | null;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly colorPrimary: HTMLElement;
   readonly colorBackground: HTMLElement;
   readonly colorText: HTMLElement;
   readonly slideList: HTMLElement;
-  readonly slideTitle: HTMLInputElement;
+  readonly slideTitle: HTMLTextAreaElement;
   readonly slideBullets: HTMLTextAreaElement;
   readonly slideNotes: HTMLTextAreaElement;
   /** The picture and the chart of the slide being written. */
@@ -74,6 +75,7 @@ export interface PptState {
   selected: Ppt | null;
   /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
   read: Ppt | null;
+  unconfirmed?: Ppt;
   slideKey: string;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
   /** Edits made, and the edits a save has taken: a deck is unsaved while the first is ahead of the second. */
@@ -85,8 +87,8 @@ export interface PptState {
   removedId: string | null;
   /** The save line beside the title (`followSave`), for the open deck. */
   autosave: AutosaveController | null;
-  /** The note on show says why a save failed: the next save that lands takes it back. */
-  saveNote: boolean;
+  /** A successful save or another pin attempt only clears its own note. */
+  noteOwner: "" | "save" | "pin";
   aiAvailable: boolean;
   aiUnavailableReason: string;
   /** How each chart compares with its table, by slide; a slide not in it is still being asked about. */
@@ -95,6 +97,7 @@ export interface PptState {
   outlineMode: OutlineMode;
   outlineKind: OutlineKind;
   outline: OutlineAttempt | null;
+  closePicker?: () => void;
 }
 
 /**
@@ -109,9 +112,9 @@ export interface PptPage {
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
-  showFailure(error: unknown, fallback?: string): void;
+  showFailure(error: unknown, fallback?: string, owner?: "pin"): void;
   showSaveFailure(error: unknown): void;
-  showNote(text: string, isError?: boolean): void;
+  showNote(text: string, isError?: boolean, owner?: "pin"): void;
   /** What was just added washes once, so the eye finds it. */
   land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */
@@ -148,7 +151,7 @@ export interface PptPage {
   save(): Promise<Ppt | null>;
   queueSave(): void;
   /** Changes the deck by something other than typing: what is typed is stored first, and no save goes out beside it. */
-  change(run: (deckUrl: string) => Promise<{ presentation: Ppt }>): Promise<void>;
+  change(run: (deckUrl: string) => Promise<{ presentation: Ppt }>, signal?: AbortSignal): Promise<void>;
   // Installed by the visuals part.
   paintVisuals(slide: Slide | undefined): void;
   /** A picture's address once its bytes are here; until then nothing, and the page is drawn again when they are. */
@@ -158,6 +161,7 @@ export interface PptPage {
   checkCharts(): Promise<void>;
   // Installed by the outline part.
   openOutline(): void;
+  closeOutline(): void;
   paintOutlineModes(): void;
   refreshOutlineSource(signal: AbortSignal): Promise<void>;
   // Installed by the present part.
@@ -170,7 +174,11 @@ export const required = requiredQuery(selector => `PPT page is missing ${selecto
 export { textCell };
 
 /** The first line of a text. */
-export const firstLine = (value: string): string => value.trim().split("\n")[0]!.trim();
+export const firstLine = (value: string): string => value.trim().split(/\r|\n/u, 1)[0]!.trim();
+
+/** Textareas expose LF even if the saved field used CRLF. Keep the original while its contents are unchanged. */
+export const fieldText = (field: HTMLTextAreaElement, original: string): string =>
+  field.value === original.replace(/\r\n?/gu, "\n") ? original : field.value;
 
 export const deckTitle = (title?: string): string => title || uiText.text("ppt.deck.untitled");
 
@@ -199,7 +207,6 @@ function pptRequest(host: PptHost): PptRequest {
     readRefusal: true,
     scope: host.scope,
     fallback: () => uiText.text("ppt.error.request"),
-    codes: { "ppt.conflict": () => uiText.text("ppt.error.conflict") },
   });
 }
 
@@ -209,6 +216,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     bench,
     list: required(bench, "[data-ppt=directory]"),
     rowsEl: required(bench, "[data-ppt-rows]"),
+    directoryError: required(bench, "[data-ppt-directory-error]"),
     empty: required(bench, "[data-ppt-empty]"),
     workspace: required(bench, "[data-ppt-stage-workspace]"),
     titleEl: required(bench, "[data-ppt-editor-title]"),
@@ -233,20 +241,30 @@ const elementsOf = (bench: HTMLElement): Elements => {
 };
 
 const initialState = (): PptState => ({
-  directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, saveNote: false,
+  directory: createDirectory(), selected: null, read: null, slideKey: "", saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, removedId: null, autosave: null, noteOwner: "",
   aiAvailable: false, aiUnavailableReason: "", chartStates: new Map(), editorSeq: 0, outlineMode: "local", outlineKind: "text", outline: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
 
-function updateNote(page: PptPage, saveNote: boolean, isError: boolean, hidden: boolean, draw?: (note: HTMLElement) => void): void {
+function updateNote(page: PptPage, owner: PptState["noteOwner"], isError: boolean, hidden: boolean, draw?: (note: HTMLElement) => void): void {
   const { note } = page.el;
   if (!note) return;
-  page.s.saveNote = saveNote;
+  page.s.noteOwner = owner;
   note.hidden = hidden;
   note.classList.toggle("is-error", isError);
   draw?.(note);
   if (isError && !hidden) note.scrollIntoView({ block: "nearest" });
+}
+
+/** The same deck-save recovery in the editor and any dialog waiting for it. */
+export function saveSteps(page: PptPage, error: unknown, failed = page.showSaveFailure, saved?: () => void) {
+  const retry = () => {
+    if (page.s.saveError !== error) return;
+    page.s.saveError = null;
+    void page.save().then(saved, failed);
+  };
+  return { retry, retry_save: retry, check_result: retry };
 }
 
 /** Page modules share the mounted elements, state and requests. */
@@ -254,18 +272,16 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const el = elementsOf(bench), s = initialState();
   const page: PptPage = {
     host, el, s, work: createPageWork(bench), request: pptRequest(host), api: "/ppt",
-    showFailure(error, fallback = uiText.text("ppt.error.request")) {
+    showFailure(error, fallback = uiText.text("ppt.error.request"), owner) {
       if (isAbort(error)) return;
-      updateNote(page, false, true, false, note => molisWorkRequest.show(note, error, fallback));
+      updateNote(page, owner ?? "", true, false, note => molisWorkRequest.show(note, error, fallback));
     },
     showSaveFailure(error) {
       if (isAbort(error)) return;
-      // The same retry as on the save line, where the failure names it.
-      const retry = () => { if (s.saveError !== error) return; s.saveError = null; void page.save().catch(page.showSaveFailure); };
-      updateNote(page, true, true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), { retry, retry_save: retry }));
+      updateNote(page, "save", true, false, note => molisWorkRequest.show(note, error, uiText.text("ppt.save.failed"), saveSteps(page, error)));
     },
-    showNote(text, isError) {
-      updateNote(page, false, Boolean(isError && text), !text, note => { note.textContent = text || ""; });
+    showNote(text, isError, owner) {
+      updateNote(page, owner ?? "", Boolean(isError && text), !text, note => { note.textContent = text || ""; });
     },
     land(node) { if (node) window.molisCraft?.land(node); },
     placed(detail) { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); },
@@ -289,7 +305,7 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     loadList: notInstalled("loadList"), refresh: notInstalled("refresh"), listFailed: notInstalled("listFailed"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), unsaved: notInstalled("unsaved"), save: notInstalled("save"), queueSave: notInstalled("queueSave"), change: notInstalled("change"),
     paintVisuals: notInstalled("paintVisuals"), pictureUrl: notInstalled("pictureUrl"), picturesReady: notInstalled("picturesReady"), checkCharts: notInstalled("checkCharts"),
-    openOutline: notInstalled("openOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
+    openOutline: notInstalled("openOutline"), closeOutline: notInstalled("closeOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
     present: notInstalled("present"), printDeck: notInstalled("printDeck"),
   };
   return page;
@@ -302,10 +318,10 @@ export function installStatus(page: PptPage): void {
   /** The deck on screen, for the placement bar and the Assistant: identity, version, unsaved edits. */
   page.publishContext = () => {
     const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
-      plugin_id: page.host.pluginId, surface_title: "PPT",
+      plugin_id: page.host.pluginId, surface_title: uiText.text("ppt.directory.name"),
     };
     if (s.selected) {
-      context.object = { kind: "presentation", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };
+      context.object = { kind: "presentation", id: s.selected.id, version: s.selected.version, title: fieldText(el.titleInput, s.selected.title) };
       if (page.unsaved()) context.unsaved = true;
     }
     el.bench.setAttribute("data-assistant-context", JSON.stringify(context));

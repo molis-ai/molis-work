@@ -9,7 +9,7 @@ import { carriedOf, workflowsActions, workflowsManifest, type CarriedWorkflow, t
 import { deskAction, DESK_PROVIDER, openWorkflowsHome } from "./fixtures/workflows-home.js";
 
 const action = { capability_id: "fixture.desk.write", provider_id: DESK_PROVIDER };
-const target = deskAction("write", ["fixture:write"], { input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" }, account: { type: "string" } }, required: ["id"] } });
+const target = deskAction("write", ["fixture:write"], { input_subject: { id: "resource" }, subject_kinds: ["note"], input_schema: { type: "object", properties: { id: { type: "string" }, resource: { type: "string" }, title: { type: "string" }, account: { type: "string" } }, required: ["id"] } });
 const time = { rule: { unit: "week", every: 1, weekdays: [1] }, start: "2026-12-21", time: "09:00", time_zone: null } as never;
 const origin: BlueprintPartOrigin = { source: { kind: "saved", setup_id: "setup-1" }, part_id: "content-1" };
 
@@ -86,16 +86,47 @@ test("a workflow goes to another project: roles by name, one that is missing is 
     { by: "proposal", type: "workflows.workflow.v1", blueprint: origin, body: mine.body }, { by: "subject", subject: made.subject }, { by: "subject", subject: { kind: "workflow", id: "gone" } },
     { by: "request", operation: "adopt", request_id: "adoption-1:content-1" }, { by: "request", operation: "adopt", request_id: "never" }] } as never);
   assert.deepEqual(results.map(result => result.kind === "proposal" ? result.candidates.map(one => one.subject.id) : result.kind === "missing" ? "missing" : result.current.state), [[made.subject.id], "present", "missing", "present", "missing"]);
-  assert.deepEqual((await adopt(mine.body, "adoption-2:content-1", { kind: "reuse", subject: made.subject, expected_revision: made.revision })).outcome, "reused");
+  const reuse = (request: string) => adopt(mine.body, request, { kind: "reuse", subject: made.subject, expected_revision: made.revision });
+  const reused = await reuse("adoption-2:content-1");
+  assert.equal(reused.outcome, "reused");
+  assert.notEqual(reused.revision, made.revision);
+  assert.deepEqual(await reuse("adoption-2:content-1"), reused);
+  await assert.rejects(reuse("adoption-3:content-3"), { code: "workflows.conflict", text_key: "workflows.error.reuse-changed" });
+  await assert.rejects(adopt(missing!.body, "adoption-1:content-1"), { code: "actions.request_reused" });
 
   const refused = { code: "workflows.invalid" };
   // What it refuses: a body that brings along what stays behind, or steps that are none.
   await assert.rejects(adopt({ title: "带着对象", steps: [{ ...(mine.body.steps[0] as object), input: { id: { value: "note-9", label: "别人的" } } } as never] }, "adoption-3:content-1"), refused);
   await assert.rejects(adopt({ title: "坏的", steps: [{ type: "nothing" } as never] }, "adoption-3:content-2"), refused);
 
-  const revert = (subject: typeof made.subject, expected_revision: typeof made.revision) => there.invoke(workflowsActions.carriedRevert, { adopt_request_id: "adoption-1:content-1", request_id: "undo-1", subject, expected_revision } as never);
-  await there.invoke(workflowsActions.update, { id: made.subject.id, title: "我改过" });
-  await assert.rejects(revert(made.subject, made.revision), { code: "workflows.conflict" }, "one the person changed is theirs");
-  assert.equal((await revert(bare.subject, bare.revision)).outcome, "restored");
-  assert.equal((await revert(bare.subject, bare.revision)).outcome, "detached");
+  // Only a visible action can tell Workflows that this otherwise ordinary field names a local object.
+  s.reoffer([{ ...target, action: { ...target.action, permissions: [] } }]);
+  const updated = await clientOf(s.project.reference);
+  assert.deepEqual((await updated.discoverOne(action))?.action.input_subject, { id: "resource" });
+  const hidden = { title: "指定对象", steps: [{ ...(mine.body.steps[0] as object), input: { resource: { value: "no-label" } } }] };
+  await assert.rejects(updated.invoke(workflowsActions.carriedAdopt, { request_id: "with-resource", blueprint: origin, selection: { kind: "create" }, body: hidden } as never), refused);
+
+  const revert = (adopt_request_id: string, receipt: typeof made, request_id = "undo-" + adopt_request_id) =>
+    there.invoke(workflowsActions.carriedRevert, { adopt_request_id, request_id, subject: receipt.subject, expected_revision: receipt.revision } as never);
+  const mismatch = { code: "workflows.conflict", text_key: "workflows.error.no-receipt" };
+  await assert.rejects(revert("adoption-1:content-1", bare), mismatch, "a different creation does not authorize removal");
+  await assert.rejects(revert("adoption-2:content-1", reused), mismatch, "reuse grants no right to remove");
+  await assert.rejects(revert("adoption-1:content-1", made), { code: "workflows.conflict", text_key: "workflows.error.changed-since" }, "reuse protects the shared workflow");
+  const edited = await adopt(works!.body, "adoption-1:content-4");
+  await there.invoke(workflowsActions.update, { id: edited.subject.id, title: "我改过" });
+  await assert.rejects(revert("adoption-1:content-4", edited), { code: "workflows.conflict" }, "one the person changed is theirs");
+  assert.deepEqual(await adopt(works!.body, "adoption-1:content-4"), edited, "replay returns the original revision");
+  const restored = await revert("adoption-1:content-2", bare);
+  assert.equal(restored.outcome, "restored");
+  assert.deepEqual(await revert("adoption-1:content-2", bare), restored);
+  assert.equal((await revert("adoption-1:content-2", bare, "another-undo")).outcome, "detached");
+
+  const history = await there.invoke(workflowsActions.carriedRead, { queries: [
+    { by: "request", operation: "adopt", request_id: "adoption-1:content-1" },
+    { by: "request", operation: "adopt", request_id: "adoption-2:content-1" },
+    { by: "request", operation: "adopt", request_id: "adoption-1:content-2" },
+    { by: "request", operation: "revert", request_id: "undo-adoption-1:content-2" },
+  ] } as never);
+  assert.deepEqual(history.results.map(row => row.kind === "receipt" && [row.receipt, row.current.state === "present" ? row.current.revision : row.current.state]),
+    [[made, reused.revision], [reused, reused.revision], [bare, "missing"], [restored, "missing"]]);
 });

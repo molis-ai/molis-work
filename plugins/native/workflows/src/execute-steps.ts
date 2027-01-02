@@ -22,7 +22,7 @@ import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from
 import { abilityGap, abilityOf, asksPerson, isAbility, ownerOf, unavailableReason, type Ability } from "./catalog.js";
 import { asCodedError, WORKFLOWS_PLUGIN_ID, workflowsErrors } from "./errors.js";
 import { endedAt, goesByItself, onPath, resultsOf, wholeOf, withStep, type RunStep, type Verdict, type WorkflowRun } from "./run.js";
-import { asText, brokenValue, fillValue, flatSteps, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
+import { asText, brokenValue, comparisonGap, fillValue, flatSteps, numberOf, passesTest, readValue, type AbilityStep, type AiStep, type JudgeStep, type ReviewStep, type StepValue, type WorkflowStep } from "./steps.js";
 import type { WorkflowsStores } from "./store.js";
 
 /** The rest of the directory, as the running call reaches it. */
@@ -94,7 +94,7 @@ const surelyRefused = (error: unknown): boolean => {
 /** Work a step started that its owner says did not succeed: known, so it can be tried again. */
 const endedBadly = new WeakSet<object>();
 /** Whether something may have been changed although the call failed: nobody answered in time, or the answer says to look first. The platform says so of both. */
-const mayHaveHappened = (error: unknown): boolean => (error as { recovery?: unknown }).recovery === "check_result";
+const mayHaveHappened = (error: unknown): boolean => (error as { recovery?: unknown } | null)?.recovery === "check_result";
 
 export const now = () => new Date().toISOString();
 const say = (key: string, args?: Record<string, string>): never => { throw workflowsErrors.not_ready("Workflow step is not ready", { key, ...(args ? { args } : {}) }); };
@@ -129,6 +129,11 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
   if (step.type === "review" && !step.uses.length) say("workflows.ready.no-review");
   if (step.type === "judge" && !step.uses.length) say("workflows.ready.no-judged");
   if (step.type === "judge" && !step.rule && !step.test) say("workflows.ready.no-judgment");
+  if (step.type === "judge" && step.test) {
+    const gap = comparisonGap(step.test);
+    if (gap === "number") say("workflows.ready.compare-number");
+    if (gap === "text") say("workflows.ready.compare-text");
+  }
   if (step.type === "judge" && step.rule && !step.paths && !step.pass?.length) say("workflows.ready.no-pass");
   if (step.type === "judge" && step.paths?.some(path => !path.when.length)) say("workflows.ready.path-unset");
   if (step.type === "each" && !step.uses.length) say("workflows.ready.no-list");
@@ -141,6 +146,7 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
 /** Waits, and stops waiting when the run is stopped. */
 function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const timer = setTimeout(done, milliseconds);
     function done() { clearTimeout(timer); signal?.removeEventListener("abort", stop); resolve(); }
     function stop() { clearTimeout(timer); reject(signal!.reason); }

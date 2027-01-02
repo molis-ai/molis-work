@@ -86,7 +86,8 @@ const frames = readDist("settings-frames.js", true);
 const homeSettings = readDist("home-model-settings.js", true);
 
 export const RUNTIME_PLAN_CLIENT_SCRIPT = `;${runtime}(${escapeHtml});`;
-export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle }) => [id, { id, plugin_id, bundle }]))}, ${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});`;
+const pluginFrame = (factory: string) => `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle }) => [id, { id, plugin_id, bundle }]))}, ${factory});`;
+export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = pluginFrame(UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT);
 
 export const SETTINGS_CLIENT_SCRIPT =
   SETTINGS_REREAD_CLIENT_SCRIPT +
@@ -137,12 +138,12 @@ const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id,
 
 /** Only the host catalog and other packages' browser factories need to cross the build boundary. */
 export const CLIENT_SCRIPT = `
-;const mountShell = ${shell};
+;const mountShell = ${shell}, createMount = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});
 ${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}
-${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}
+${SETTINGS_REREAD_CLIENT_SCRIPT}${pluginFrame("createMount")}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}
 ${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}
 ;mountShell({
-  mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),
+  mountPluginClient: createMount(),
   relay() { ${FRAME_VISIBILITY_RELAY_SCRIPT} },
   renderFilePreview: (() => { ${FILE_PREVIEW_CLIENT_SCRIPT} return renderFilePreview; })(),
   interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),

@@ -61,7 +61,9 @@ function compositionReason(read: ComposeRead, simpler: boolean, adjusted: boolea
 export class SurfaceCompositionService {
   readonly #cache = new Map<string, SurfaceDescription>();
 
-  async compose(request: SurfaceRequest, ports: SurfaceComposePorts): Promise<SurfaceDescription> {
+  async compose(submitted: SurfaceRequest, ports: SurfaceComposePorts): Promise<SurfaceDescription> {
+    // The caller can change its selection while we wait for the catalog or the providers.
+    const request = structuredClone(submitted);
     const home = homeFor(request, ports);
     const retainedDeadline = ports.deadline ?? home?.deadline;
     const deadline = retainedDeadline ?? startDeadline(ports.signal);
@@ -117,7 +119,8 @@ export class SurfaceCompositionService {
     } finally { if (!retainedDeadline) deadline.dispose(); }
   }
 
-  async correct(input: SurfaceCorrectionInput, ports: SurfaceCorrectPorts) {
+  async correct(submitted: SurfaceCorrectionInput, ports: SurfaceCorrectPorts) {
+    const input = structuredClone(submitted);
     requireSynchronous(ports.current());
     const plugins = input.slot.kind === "plugin-slot" ? await ports.catalog() : [];
     requireSynchronous(ports.current());

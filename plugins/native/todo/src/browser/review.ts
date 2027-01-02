@@ -1,3 +1,4 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoCandidate, type TodoMaterialFailure } from "../contract.js";
 import { actionFor, batchNoteRef, todoReplyLabel, type ApplyAction } from "../shared.js";
@@ -12,17 +13,21 @@ const fieldNames = (): Record<FieldName, string> => ({
 const fieldValue = (page: TodoPage, field: string, value: string | null | undefined): string =>
   value === null || value === undefined || value === "" ? uiText.text("todo.review.empty-value") : field.endsWith("date") ? page.dayLabel(value) : String(value);
 
+/** A copied batch keeps its candidates’ IDs. Its choices and edits belong to that copy alone. */
+export const choiceKey = (batch: TodoBatch, id: string) => JSON.stringify([batch.batch_id, id]);
+
 /** What a candidate's choice is now (made on first sight from the candidate's own preselection). */
-export function choiceFor(page: TodoPage, candidate: TodoCandidate): CandidateChoice {
-  let choice = page.state.choices.get(candidate.candidate_id);
-  if (!choice) { choice = { picked: candidate.selected, edits: {}, accept: new Set(), editing: false }; page.state.choices.set(candidate.candidate_id, choice); }
+export function choiceFor(page: TodoPage, batch: TodoBatch, candidate: TodoCandidate): CandidateChoice {
+  const key = choiceKey(batch, candidate.candidate_id);
+  let choice = page.state.choices.get(key);
+  if (!choice) { choice = { picked: candidate.selected, edits: {}, accept: new Set(), editing: false }; page.state.choices.set(key, choice); }
   return choice;
 }
 
 /** What "apply" would do for the kept candidates, in words. */
 export function applyLabel(page: TodoPage, batch: TodoBatch): string {
   const counts: Record<ApplyAction, number> = { add: 0, merge: 0, update: 0, complete: 0, reopen: 0 };
-  for (const candidate of batch.candidates) if (!candidate.decision && choiceFor(page, candidate).picked) counts[actionFor(candidate)] += 1;
+  for (const candidate of batch.candidates) if (!candidate.decision && choiceFor(page, batch, candidate).picked) counts[actionFor(candidate)] += 1;
   const parts: string[] = [];
   if (counts.add) parts.push(uiText.text("todo.review.apply-add", { count: counts.add }));
   if (counts.merge) parts.push(uiText.text("todo.review.apply-merge", { count: counts.merge }));
@@ -34,10 +39,13 @@ export function applyLabel(page: TodoPage, batch: TodoBatch): string {
 
 /** The decisions for the candidates the person kept, with their edits and accepted protected fields. */
 export function keptDecisions(page: TodoPage, batch: TodoBatch): CandidateDecision[] {
-  return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, candidate).picked).map(candidate => {
-    const choice = choiceFor(page, candidate);
+  return batch.candidates.filter(candidate => !candidate.decision && choiceFor(page, batch, candidate).picked).map(candidate => {
+    const choice = choiceFor(page, batch, candidate);
     const decision: CandidateDecision = { candidate_id: candidate.candidate_id, action: actionFor(candidate) };
-    if (Object.keys(choice.edits).length) decision.edits = choice.edits;
+    const edits = { ...choice.edits }, title = edits.title?.trim();
+    if (title) edits.title = title;
+    else delete edits.title;
+    if (Object.keys(edits).length) decision.edits = edits;
     if (choice.accept.size) decision.accept_protected = [...choice.accept];
     return decision;
   });
@@ -50,7 +58,9 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
   const changes = Object.entries(existing.changes).map(([field, value]) => `${names[field as FieldName]} ${fieldValue(page, field, value)}`);
   if (existing.relation === "same") return uiText.text("todo.review.existing-same", { title: existing.title });
   if (existing.relation === "update") return uiText.text("todo.review.existing-update", { title: existing.title, changes: listArg(changes) });
-  if (existing.relation === "conflict") return uiText.text("todo.review.existing-conflict", { title: existing.title });
+  if (existing.relation === "conflict") return changes.length
+    ? uiText.text("todo.review.existing-conflict-changes", { title: existing.title, changes: listArg(changes) })
+    : uiText.text("todo.review.existing-conflict", { title: existing.title });
   if (existing.relation === "maybe_done") return existing.reason
     ? uiText.text("todo.review.existing-maybe-done-reason", { title: existing.title, reason: existing.reason })
     : uiText.text("todo.review.existing-maybe-done", { title: existing.title });
@@ -58,9 +68,10 @@ function existingText(page: TodoPage, candidate: TodoCandidate): string {
     : uiText.text("todo.review.existing-reopen", { title: existing.title });
 }
 
-function editorField(candidate: TodoCandidate, label: string, field: string, type: string, value: string): HTMLElement {
-  const wrap = make("label", "todo-field"), node = make("input", "mw-input");
-  node.type = type;
+function editorField(candidate: TodoCandidate, label: string, field: FieldName, value: string): HTMLElement {
+  const wrap = make("label", "todo-field");
+  const node = field === "title" ? Object.assign(make("textarea", "mw-textarea"), { rows: 1 }) : Object.assign(make("input", "mw-input"), { type: "date" });
+  if (field === "title") node.dataset.fit = "";
   node.value = value;
   node.dataset.todoCandidateField = field;
   node.dataset.candidate = candidate.candidate_id;
@@ -76,9 +87,9 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   const decidedAs: Record<string, string> = {
     added: uiText.text("todo.review.done-added"), merged: uiText.text("todo.review.done-merged"), updated: uiText.text("todo.review.done-updated"), ignored: uiText.text("todo.review.done-ignored"),
   };
-  const choice = choiceFor(page, candidate), row = make("article", "todo-candidate");
+  const choice = choiceFor(page, batch, candidate), row = make("article", "todo-candidate");
   row.dataset.todoCandidate = candidate.candidate_id;
-  if (candidate.decision) row.setAttribute("data-dimmed", "");
+  if (candidate.decision || choice.submitting) row.setAttribute("data-dimmed", "");
   const pick = make("input", "mw-check");
   pick.type = "checkbox";
   pick.dataset.todoPickCandidate = candidate.candidate_id;
@@ -86,19 +97,20 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   pick.disabled = Boolean(candidate.decision);
   pick.setAttribute("aria-label", uiText.text("todo.row.select", { title: candidate.title }));
   const body = make("div", "todo-candidate-body"), head = make("div", "todo-candidate-head");
-  head.append(make("span", `todo-candidate-kind todo-candidate-kind--${candidate.kind}`, kindNames[candidate.kind]), make("strong", "", choice.edits.title || candidate.title));
+  head.append(make("span", `todo-candidate-kind todo-candidate-kind--${candidate.kind}`, kindNames[candidate.kind]), make("strong", "", choice.edits.title?.trim() || candidate.title));
   if (candidate.unverified) head.append(make("span", "todo-candidate-unverified", uiText.text("todo.review.unverified")));
   body.append(head);
   const facts = make("div", "todo-meta"), due = choice.edits.due_date !== undefined ? choice.edits.due_date : candidate.due_date;
+  const when = due ? [page.dayLabel(due), candidate.due_time].filter(Boolean).join(" ") : "";
   if (due) facts.append(make("span", "todo-meta-part todo-meta-part--due", candidate.due_phrase && due === candidate.due_date
-    ? uiText.text("todo.review.due-phrase", { date: page.dayLabel(due), phrase: candidate.due_phrase }) : uiText.text("todo.quick.due", { date: page.dayLabel(due) })));
+    ? uiText.text("todo.review.due-phrase", { date: when, phrase: candidate.due_phrase }) : uiText.text("todo.quick.due", { date: when })));
   facts.append(make("span", "todo-meta-part", candidate.kind === "waiting"
     ? uiText.text("todo.review.waiting-who", { who: candidate.waiting?.who || uiText.text("todo.review.someone") })
     : uiText.text(candidate.owner.stated ? "todo.review.owner" : "todo.review.unsure", { who: candidate.owner.value || uiText.text("todo.actor.you") })));
   if (candidate.topic) facts.append(make("span", "todo-meta-part", candidate.topic));
   const planned = choice.edits.planned_date;
   if (planned) facts.append(make("span", "todo-meta-part", uiText.text("todo.quick.planned", { date: page.dayLabel(planned) })));
-  else if (candidate.suggested_date && candidate.suggested_date !== due && !candidate.decision) {
+  else if (actionFor(candidate) === "add" && candidate.suggested_date && candidate.suggested_date !== due && !candidate.decision) {
     const suggest = make("button", "mw-btn mw-btn--link todo-candidate-suggest", uiText.text("todo.review.suggest-day", { day: page.dayLabel(candidate.suggested_date) }));
     suggest.type = "button";
     suggest.dataset.todoCandidateSuggest = candidate.candidate_id;
@@ -108,7 +120,9 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   if (candidate.why) body.append(make("p", "todo-candidate-why", candidate.why));
   if (candidate.existing) {
     body.append(make("p", `todo-candidate-existing todo-candidate-existing--${candidate.existing.relation}`, existingText(page, candidate)));
-    for (const entry of candidate.existing.protected) {
+    const action = actionFor(candidate);
+    const replacements = action === "update" || action === "reopen" ? candidate.existing.protected : [];
+    for (const entry of replacements) {
       const label = make("label", "mw-check-row todo-candidate-protected"), box = make("input", "mw-check");
       box.type = "checkbox";
       box.dataset.todoAcceptProtected = candidate.candidate_id;
@@ -129,9 +143,9 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   if (choice.editing && !candidate.decision) {
     const editor = make("div", "todo-candidate-editor");
     editor.append(
-      editorField(candidate, uiText.text("todo.field.what"), "title", "text", choice.edits.title || candidate.title),
-      editorField(candidate, uiText.text("todo.field.due-date"), "due_date", "date", due || ""),
-      editorField(candidate, uiText.text("todo.field.planned-date-long"), "planned_date", "date", planned || ""),
+      editorField(candidate, uiText.text("todo.field.what"), "title", choice.edits.title ?? candidate.title),
+      editorField(candidate, uiText.text("todo.field.due-date"), "due_date", due || ""),
+      editorField(candidate, uiText.text("todo.field.planned-date-long"), "planned_date", planned || ""),
     );
     body.append(editor);
   }
@@ -150,15 +164,17 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
     actions.append(ignore);
   }
   row.append(pick, body, actions);
+  if (choice.submitting) row.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>("input,textarea,button").forEach(control => { control.disabled = true; });
   return row;
 }
 
 function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   const section = make("section", "todo-batch-review"), head = make("header", "todo-batch-head");
   section.dataset.todoBatchReview = batch.batch_id;
-  const open = batch.candidates.filter(candidate => !candidate.decision).length;
+  const open = batch.candidates.filter(candidate => !candidate.decision).map(candidate => choiceFor(page, batch, candidate));
+  const submitting = open.filter(choice => choice.submitting);
   head.append(make("h2", "", batch.title || uiText.text("todo.batch.default-title", { count: batch.materials.length })),
-    make("small", "", `${uiText.text("todo.review.open-count", { count: open })} · ${page.timeLabel(batch.created_at)}`));
+    make("small", "", `${uiText.text("todo.review.open-count", { count: open.length })} · ${page.timeLabel(batch.created_at)}`));
   section.append(head);
   const noteLines = batch.note_entries
     ? batch.note_entries.map(entry => globalThis.say.text({ owner: TODO_PLUGIN_ID, ...batchNoteRef(entry, entry.kind === "material_unreadable" ? uiText.text("todo.batch.material-fallback", { n: entry.index }) : undefined) }))
@@ -191,24 +207,57 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   const apply = make("button", "mw-btn mw-btn--primary", label || uiText.text("todo.review.pick-first"));
   apply.type = "button";
   apply.dataset.todoApply = batch.batch_id;
-  apply.disabled = !label;
-  const rest = batch.candidates.filter(candidate => !candidate.decision && !choiceFor(page, candidate).picked).length;
+  apply.disabled = !label || submitting.some(choice => choice.picked);
+  const rest = open.filter(choice => !choice.picked).length;
   const ignoreRest = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.ignore-rest", { count: rest }));
   ignoreRest.type = "button";
   ignoreRest.dataset.todoIgnoreRest = batch.batch_id;
   ignoreRest.hidden = rest === 0;
+  ignoreRest.disabled = submitting.some(choice => !choice.picked);
   const close = make("button", "mw-btn mw-btn--ghost", uiText.text("todo.review.put-away"));
   close.type = "button";
   close.dataset.todoCloseBatch = batch.batch_id;
+  close.disabled = submitting.length > 0 || page.state.closingBatches.has(batch.batch_id);
   foot.append(apply, ignoreRest, close);
   section.append(foot);
   return section;
 }
 
+function paintBatches(page: TodoPage, redraw: boolean): void {
+  const { el, state } = page;
+  const waiting = state.batches.reduce((sum, batch) => sum + batch.candidates.filter(candidate => !candidate.decision).length, 0);
+  el.reviewToggle.hidden = !state.batches.length && state.view !== "review";
+  el.reviewToggle.textContent = (el.reviewToggle.dataset.todoViewLabel ?? "") + (waiting ? ` ${waiting}` : "");
+  if (state.view === "review" && redraw) page.renderReview();
+}
+
+/** A successful write carries the updated batch. A failed reread must not leave handled suggestions actionable. */
+export function showAppliedBatch(page: TodoPage, batch: TodoBatch): void {
+  const { batches } = page.state;
+  const index = batches.findIndex(current => current.batch_id === batch.batch_id);
+  if (index < 0 || batches[index]!.revision >= batch.revision) return;
+  if (batch.status === "done") batches.splice(index, 1);
+  else batches[index] = batch;
+  paintBatches(page, true);
+}
+
 /** Organizing results waiting for the person: each candidate with its evidence, what applying it would do, and the choices to make. */
 export function installReview(page: TodoPage): void {
   const { el, state } = page;
+  const ime = createImeGuard(), { signal } = page.host.scope;
+  ime.bind(el.reviewEl, signal);
+  let deferred = false;
+  const resume = () => {
+    if (!deferred) return;
+    deferred = false;
+    requestAnimationFrame(() => { if (!signal.aborted) page.renderReview(); });
+  };
+  el.reviewEl.addEventListener("compositionend", resume, { signal });
+  el.reviewEl.addEventListener("focusout", resume, { signal });
   const drawReview = () => {
+    if (ime.active()) { deferred = true; return; }
+    const field = document.activeElement?.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-candidate-field]");
+    const batchId = field?.closest<HTMLElement>("[data-todo-batch-review]")?.dataset.todoBatchReview;
     el.reviewEl.replaceChildren();
     if (!state.batches.length) {
       const none = make("div", "mw-empty");
@@ -221,6 +270,12 @@ export function installReview(page: TodoPage): void {
       const target = el.reviewEl.querySelector<HTMLElement>(`[data-todo-batch-review="${CSS.escape(state.focusBatch)}"]`);
       if (target) { target.scrollIntoView({ block: "start" }); arrive(target); }
       state.focusBatch = "";
+    } else if (field && batchId && field.dataset.candidate && field.dataset.todoCandidateField) {
+      const next = el.reviewEl.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        `[data-todo-batch-review="${CSS.escape(batchId)}"] [data-candidate="${CSS.escape(field.dataset.candidate)}"][data-todo-candidate-field="${CSS.escape(field.dataset.todoCandidateField)}"]`,
+      );
+      next?.focus({ preventScroll: true });
+      if (field.selectionStart !== null) next?.setSelectionRange(field.selectionStart, field.selectionEnd, field.selectionDirection ?? undefined);
     }
   };
   page.renderReview = () => page.settled(drawReview);
@@ -230,9 +285,6 @@ export function installReview(page: TodoPage): void {
     if (seq !== state.batchSeq || signal?.aborted) return;
     const redraw = !signal || state.focusBatch || JSON.stringify(batches) !== JSON.stringify(state.batches);
     state.batches = batches;
-    const waiting = state.batches.reduce((sum, batch) => sum + batch.candidates.filter(candidate => !candidate.decision).length, 0);
-    el.reviewToggle.hidden = !state.batches.length && state.view !== "review";
-    el.reviewToggle.textContent = (el.reviewToggle.dataset.todoViewLabel ?? "") + (waiting ? ` ${waiting}` : "");
-    if (state.view === "review" && redraw) page.renderReview();
+    paintBatches(page, Boolean(redraw));
   };
 }

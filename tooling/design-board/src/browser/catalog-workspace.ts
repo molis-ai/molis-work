@@ -302,7 +302,9 @@ function wireStages(): void {
     const px = demo.querySelector<HTMLElement>("[data-stage-demo-px]"), bar = demo.querySelector<HTMLElement>("[data-stage-demo-bar] h1");
     if (!frame || !stage) continue;
     if (px) new ResizeObserver(() => { px.textContent = Math.round(frame.getBoundingClientRect().width) + "px"; }).observe(frame);
+    const single = () => stage.getBoundingClientRect().width < 680;
     const toggleList = () => {
+      if (single()) return;
       if (stage.dataset.detailMode === "focus") stage.toggleAttribute("data-list-open");
       else stage.toggleAttribute("data-list-collapsed");
     };
@@ -319,8 +321,9 @@ function wireStages(): void {
       }
       if (target.closest("[data-stage-back]")) {
         // On a split stage whose list was folded, the way back unfolds it; everywhere else it returns to the list.
-        if (stage.hasAttribute("data-list-collapsed") && frame.getBoundingClientRect().width >= 680) stage.removeAttribute("data-list-collapsed");
+        if (stage.hasAttribute("data-list-collapsed") && !single()) stage.removeAttribute("data-list-collapsed");
         else { stage.dataset.stageView = "list"; stage.removeAttribute("data-list-open"); }
+        stage.querySelector<HTMLElement>(".mw-dir-row.is-selected")?.focus({ preventScroll: true });
         return;
       }
       if (target.closest("[data-stage-list-toggle]")) toggleList();

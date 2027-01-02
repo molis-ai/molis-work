@@ -16,7 +16,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {createMcpResidentStarter,LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
-import {ACTION_GATEWAY_PATH,cliAccountUncertain,connectResidentAccount,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
+import {ACTION_GATEWAY_PATH,connectResidentAccount,initializeProjectDatabase,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {cliEntryProbe} from './fixtures/cli-entry-probe.js';
 
 const listen=async(server:Server)=>{await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const a=server.address();assert.ok(a&&typeof a==='object');return 'http://127.0.0.1:'+a.port;};
@@ -77,7 +77,7 @@ test('ASR-02/03/06 shipped stdio and CLI explicitly connect current A/B/A while 
   }
   const foreign=await fetch(origin+ACTION_GATEWAY_PATH,{method:'POST',headers:{Origin:'https://foreign.invalid',[NATIVE_SESSION_HEADER]:proof,'x-molis-work-control-token':rootToken,'x-molis-work-idempotency-key':'foreign-native-origin','x-molis-work-operation':'account.connect'},body:JSON.stringify({operation:'account.connect'})});assert.equal(foreign.status,403);
   const a=(await json('/api/settings/projects',{display_name:'Alice process project',user_confirmed:true})).project;await request('/projects/'+a.project_id);
-  const attached=await connectResidentAccount(home,origin,cliAccountUncertain);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
+  const attached=await connectResidentAccount(home,origin);assert.equal(attached.controlToken,token);assert.ok(attached.homeDirectory.startsWith(join(home,'spaces')));
   await starter.ensure(attached.homeDirectory,origin,new AbortController().signal);
   const caller={actor_id:'runtime:account-process-test',project_id:null,audience:'mcp' as const, principal: { kind: "mcp_client" as const, client_id: 'runtime:account-process-test' },permissions:[]};
   const oldGateway=new LocalActionGatewayClient({url:origin,homeDirectory:attached.homeDirectory,credentialHomeDirectory:home,clientId:caller.actor_id,projectId:null});await oldGateway.discover(caller);
@@ -137,16 +137,16 @@ test('a new process waits up to ten seconds for a workbench that listens but is 
  t.mock.timers.enable({apis:['setTimeout']});
  const refused={code:'actions.service_unavailable',text_key:'workbench.mcp-access.error.sign-in'};
 
- const late=connectResidentAccount(home,origin,cliAccountUncertain),answer=await asked.promise;
+ const late=connectResidentAccount(home,origin),answer=await asked.promise;
  t.mock.timers.tick(9_999);answer();
  assert.deepEqual(await late,{...account,installation:true});assert.equal(connects,1);
 
  asked=Promise.withResolvers();
- const silent=assert.rejects(connectResidentAccount(home,origin,cliAccountUncertain),refused);await asked.promise;
+ const silent=assert.rejects(connectResidentAccount(home,origin),refused);await asked.promise;
  t.mock.timers.tick(10_000);await silent;
  assert.equal(connects,1,'a workbench that never answered is sent no credential');
 
  server.closeAllConnections();await close(server);
  // The clock stands still here: this refusal waits for nothing.
- await assert.rejects(connectResidentAccount(home,origin,cliAccountUncertain),refused);
+ await assert.rejects(connectResidentAccount(home,origin),refused);
 });

@@ -10,12 +10,12 @@ import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
  */
 
 /** `key` is a service's pasted key, after preparing (§13.5 三第 3 条). */
-export type ConnectionNeedStage = "ask" | "key" | "choose" | "expired" | "disabled" | "running" | "unsupported" | "other" | "line";
+export type ConnectionNeedStage = "ask" | "key" | "saved" | "choose" | "expired" | "disabled" | "running" | "unsupported" | "other" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 /** What the markup reads. */
 export interface ConnectionNeedView {
   stage: ConnectionNeedStage; note: string; danger: boolean; busy: boolean; answered: boolean; line?: string;
-  read: { service_title: string; reason?: string; connection: { label: string } | null } | null;
+  read: { service_title: string; reason?: string; connection: { label: string; auth_method?: string } | null } | null;
   accounts: ReadonlyArray<{ connection_id: string; account_label?: string | null; display_name: string }>;
   target?: UiConnectionNeedTarget; auth?: { url: string; unavailable?: boolean }; other?: { label: string };
 }
@@ -43,11 +43,14 @@ const PART = "connection-need-area__";
  */
 export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedView & { read: NonNullable<ConnectionNeedView["read"]> }): string {
   const { read, target } = entry, name = { name: read.service_title }, account = read.connection?.label ?? "";
+  const replaceKey = read.connection?.auth_method === "token";
   // A button is `step` or `step=words` (the same step under another label); `*` marks the primary one.
   const button = (act: string) => {
     const [id, word = id] = act.replace("*", "").split("="), labels: Record<string, string> = { cancel: t("common.control.cancel"), connect: t("workbench.connection-need-card.connect-name", name),
-      save: t("workbench.connection-need-card.save-check"), add: t("workbench.connection-need-card.add-another-account"), other: t("workbench.connection-need-card.use-another"), relogin: t("workbench.connection-need-card.sign-again-account", { account }),
+      save: t("common.control.save"), add: t("workbench.connection-need-card.add-another-account"), other: t("workbench.connection-need-card.use-another"),
+      relogin: replaceKey ? t("workbench.connection-need-card.replace-key") : t("workbench.connection-need-card.sign-again-account", { account }),
       enable: t("workbench.connection-need-card.enable-account"), reopen: t("workbench.connection-need-card.open-sign-page-again"), recheck: t("workbench.connection-need-card.recheck"), retry: t("workbench.connection-need-card.connect-again"), settings: t("workbench.connection-need-card.open-service-connections"), switch: t("workbench.connection-need-card.use-here") };
+    if (entry.stage === "saved") labels.retry = t("workbench.connection-need-card.check-status");
     return `<button type="button" class="mw-btn mw-btn--sm mw-btn--${act.endsWith("*") ? "primary" : "secondary"}" data-framed-control="${escape(id!)}">${escape(labels[word!] ?? word)}</button>`;
   };
   const buttons = (acts: string) => acts.split(" ").filter(Boolean).map(button).join("");
@@ -56,20 +59,22 @@ export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedV
   const scope = !target ? "" : target.record_key === undefined ? t("workbench.connection-need-card.owner-uses-every-project", { owner }) : t("workbench.connection-need-card.only-source-uses");
   // [what the card says, the foot's step, another way in the body]
   const rows: Record<Exclude<ConnectionNeedStage, "line">, [string, string, string?]> = {
-    ask: [t("workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here", name), "connect*"],
-    key: [t("workbench.connection-need-card.enter-name-api-key-s-saved-only-after", name), "save*"],
+    // A plugin prepares the method after this click. The Assistant shows this step only for an already prepared browser login.
+    ask: [target ? t("workbench.connection-need-card.before-connect", name) : t("workbench.connection-need-card.sign-name-browser-approve-ll-come-back-here", name), "connect*"],
+    key: [t("workbench.connection-need-card.enter-key", name), "save*"],
     choose: [t("workbench.connection-need-card.which-name-account-should-use", name), "connect=add"],
-    expired: [t("workbench.connection-need-card.account-was-signed-out-sign-again-pick-up", { account }), "relogin*", "other"],
-    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses"), "enable*", "other"],
+    expired: [replaceKey ? t("workbench.connection-need-card.key-needed", { account }) : t("workbench.connection-need-card.account-was-signed-out-sign-again-pick-up", { account }), "relogin*", "other"],
+    disabled: [t("workbench.connection-need-card.turned-account-off-turn-back-everything-that-uses", { account }), "enable*", "other"],
     running: entry.auth?.unavailable ? ["", "recheck*", entry.auth.url ? "reopen" : ""] : ["", entry.auth?.url ? "reopen" : ""],
     unsupported: [t("workbench.connection-need-card.name-can-t-be-connected-here-one-step", name), "settings"],
     other: [t("workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes", { account: entry.other?.label ?? "" }), "switch*"],
+    saved: [t("workbench.connection-need-card.saved-unconfirmed"), "retry*"],
   };
   const [text, acts, more = ""] = rows[entry.stage], keyed = entry.stage === "key";
   // Every step that hands over a key or an account says in the fixed header what will use it.
   const fixedScope = keyed || entry.stage === "choose" || entry.stage === "other" ? some("scope", scope) : "";
   const note = p("note" + (entry.danger ? " is-error" : ""), entry.note, ' role="status"');
-  const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.danger ? ' aria-invalid="true"' : ""}></label></div>`
+  const field = keyed ? `<div class="${PART}key"><label class="mw-field"><span class="mw-field__label">${escape(t("workbench.connection-need-card.name-api-key", name))}</span><input class="mw-input" type="password" autocomplete="off" spellcheck="false" data-connection-need-key${entry.busy ? " readonly" : ""}${entry.danger ? ' aria-invalid="true"' : ""}></label></div>`
     + note : "";
   const list = entry.stage === "choose" ? `<div class="mw-choice-group ${PART}accounts" role="group" aria-label="${escape(t("workbench.connection-need-card.accounts"))}">${entry.accounts.map(row =>
     `<button type="button" class="mw-choice" data-slot="choice" data-framed-control="${escape("use:" + row.connection_id)}"><span class="mw-choice__label">${escape(row.account_label || row.display_name)}</span></button>`).join("")}</div>` : "";

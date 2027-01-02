@@ -20,8 +20,10 @@ export const isAccountQuestionId = (id: string | undefined): boolean => id !== u
 export function accountQuestion(category: string, accounts: readonly CategoryAccount[]) {
   const ordered = [...accounts].sort((left, right) => left.connection_id.localeCompare(right.connection_id));
   const names = ordered.map(accountName);
+  // Number the whole list when names repeat. A person's own name can already end in “ · 1”.
+  const numbered = new Set(names).size !== names.length;
   const choices = ordered.map((row, index) => ({ connection_id: row.connection_id,
-    label: names.indexOf(names[index]!) === names.lastIndexOf(names[index]!) ? names[index]! : `${names[index]} · ${index + 1}` }));
+    label: numbered ? `${names[index]} · ${index + 1}` : names[index]! }));
   const revision = sha256Json([category, choices]).slice(0, 20);
   return { id: `connection_${revision}`, choices };
 }

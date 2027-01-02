@@ -13,9 +13,10 @@ const read = serviceAction("wechat.member.read", {
   const { data } = await request(`/cgi-bin/user/get?${new URLSearchParams({ userid })}`,
     { response: objectSchema({ errcode, userid: str, name: text }, ["errcode"]) });
   if (data.errcode === 60111) return refuse("not_found");
-  if (data.errcode === 40001 || data.errcode === 40014 || data.errcode === 42001) return refuse("reauth_required");
+  if (data.errcode === 40001 || data.errcode === 40014 || data.errcode === 41001 || data.errcode === 42001) return refuse("reauth_required");
+  if (data.errcode === 45009) return refuse("rate_limited");
   if (data.errcode === 48002 || data.errcode === 60011) return refuse("scope_required");
-  if (data.errcode !== 0 || !data.userid) return refuse("upstream");
+  if (data.errcode !== 0 || data.userid !== userid) return refuse("upstream");
   return { userid: data.userid, ...(data.name !== undefined && { name: data.name }) };
 });
 

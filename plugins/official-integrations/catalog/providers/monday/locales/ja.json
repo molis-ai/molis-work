@@ -10,7 +10,7 @@
     "monday.task.comment": "monday.com · アイテムにコメント",
     "monday.task.comment.help": "指定した monday.com アイテムにコメントを投稿します。",
     "monday.connection.auth-help": "Bearer を付けずに monday.com の個人 API トークンを貼り付けてください。",
-    "monday.connection.inbound": "フィードでボード一覧を取得",
+    "monday.connection.inbound": "このアカウントで閲覧できるボードの一覧を同期",
     "monday.connection.summary": "ボード、アイテム、更新情報。",
     "monday.connection.token-label": "monday.com API トークン",
     "monday.guide.mcp-link": "monday.com 公式 MCP を見る",
@@ -26,7 +26,7 @@
     "monday.task.read": "monday.com · アイテムを読む",
     "monday.task.read.help": "ID を指定して monday.com のアイテムと更新内容を読み取ります。",
     "monday.does.things": "アイテム",
-    "monday.does.writes": "作成・変更・コメント",
+    "monday.does.writes": "アイテムの作成・編集・コメントの投稿",
     "monday.does.watches": "ボード一覧",
     "monday.board.columns": "monday.com · ボードの列を一覧表示",
     "monday.board.columns.help": "monday.com ボードの列と、編集に使う ID を一覧表示します。"

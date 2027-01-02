@@ -123,6 +123,8 @@ export function sanitizeHtmlFragment(html: string, options?: HtmlSanitizeOptions
       if (pos >= len) break;
       if (source[pos] === ">") { pos += 1; break; }
       if (source[pos] === "/" && source[pos + 1] === ">") { selfClosing = true; pos += 2; break; }
+      // A slash outside a value that did not end the tag is not an attribute name.
+      if (source[pos] === "/") { pos += 1; continue; }
       const attrStart = pos;
       while (pos < len && !/[\s=/>]/.test(source[pos]!)) pos += 1;
       const attrName = source.slice(attrStart, pos).toLowerCase();
@@ -142,7 +144,8 @@ export function sanitizeHtmlFragment(html: string, options?: HtmlSanitizeOptions
           if (pos < len) pos += 1;
         } else {
           const valStart = pos;
-          while (pos < len && !/[\s/>]/.test(source[pos]!)) pos += 1;
+          // Keep paths intact without consuming the tag's closing marker.
+          while (pos < len && !/[\s>]/.test(source[pos]!) && !source.startsWith("/>", pos)) pos += 1;
           attrVal = source.slice(valStart, pos);
         }
       }

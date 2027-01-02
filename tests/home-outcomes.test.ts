@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { HomeBlock, HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeArrangeAsk } from "@molis-ai/molis-work-design-system";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createAsking, type AskingPort } from "../apps/workbench/src/browser/home/asking.js";
 import { strokeNear } from "../apps/workbench/src/browser/home/ink.js";
 import { createKeptCards, type KeptCardPort } from "../apps/workbench/src/browser/home/kept-card.js";
 import { placesOf } from "../apps/workbench/src/browser/home/proposal.js";
-import type { WorkCardPort } from "../apps/workbench/src/browser/home/work-card.js";
+import type { WorkCardData, WorkCardPort, WorkCardThing } from "../apps/workbench/src/browser/home/work-card.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 // What the person set going on the home, and how it ended, when the page they pressed on is no longer there (decision 132): said once they are
@@ -17,7 +18,6 @@ type Card = Extract<HomePieceContent, { kind: "card" }>;
 const turn = () => new Promise(resolve => setImmediate(resolve));
 const unknown = () => Object.assign(new Error("不知道做成没有"), { recovery: "check_result", code: "actions.outcome_unknown" });
 const action = (title: string): Action => ({ kind: "action", title, summary: "", reference: { provider_id: "p", capability_id: "c." + title }, input: { title } });
-const idOf = ({ reference, title, input }: Action) => JSON.stringify([reference.provider_id, reference.capability_id, title, input]);
 
 /** As much of an element as a kept card touches. */
 class Fake {
@@ -37,23 +37,32 @@ function inPage(t: TestContext) {
 }
 function keptPage(run: (signal: AbortSignal) => Promise<unknown>, first: Card) {
   const puts: Card[] = [], views: { port: WorkCardPort; body: Fake }[] = [];
-  let content = first, slot = new Fake();
+  let content = first, slot = new Fake(), shown: readonly WorkCardThing[] = [];
+  const idOf = (one: Action | number) => {
+    const row = typeof one === "number" ? shown[one] : shown.find(item => item.kind === "action" && item.title === one.title);
+    assert.ok(row?.kind === "action");
+    return row.id;
+  };
   const cards = createKeptCards({
-    mount(body: unknown, port: WorkCardPort) { views.push({ port, body: body as Fake }); return { update() {}, refresh() {}, close() {}, redraw() {}, destroy() {} }; },
+    mount(body: unknown, port: WorkCardPort) { views.push({ port, body: body as Fake }); return { update(data: WorkCardData) { shown = data.things; }, refresh() {}, close() {}, redraw() {}, destroy() {} }; },
     objects: () => undefined, address: (path: string) => path, reason: (error: unknown) => (error as Error).message, failed() {},
-    read: (body: { run?: unknown }, signal: AbortSignal) => body.run ? run(signal) : Promise.resolve({ html: "<p>卡</p>", reference: {}, input: {} }),
+    read: (body: { run?: { preview?: string } }, signal: AbortSignal) => {
+      if (!body.run) return Promise.resolve({ html: "<p>卡</p>", reference: {}, input: {}, preview: "reviewed" });
+      assert.equal(body.run.preview, "reviewed");
+      return run(signal);
+    },
     put(_block: string, next: HomePieceContent) { puts.push(next as Card); content = next as Card; slot.piece = `piece ${puts.length}`; },
   } as unknown as KeptCardPort);
   const sync = () => cards.sync({ querySelectorAll: () => [slot] } as unknown as HTMLElement, () => content);
   slot.dataset.homeCardSlot = "block"; sync();
-  return { puts, sync, stands: (one: Action) => views.at(-1)!.port.stands({ id: idOf(one) } as never),
-    async press(one: Action) {
+  return { puts, sync, stands: (one: Action | number) => views.at(-1)!.port.stands({ id: idOf(one) } as never),
+    async press(one: Action | number) {
       views.at(-1)!.port.draw({ id: idOf(one) } as never, new Fake() as unknown as HTMLElement); await turn();
       const button = new Fake(), place = new Fake(), target = new Fake();
       button.dataset.ixAction = "run"; place.dataset.action = idOf(one); button.closest = () => place; target.closest = () => button;
       views.at(-1)!.body.on.click!({ target, isTrusted: true }); await turn();
     },
-    leave() { slot.isConnected = false; }, async back() { const { piece } = slot; slot = new Fake(); slot.piece = piece; slot.dataset.homeCardSlot = "block"; sync(); await turn(); },
+    leave() { slot.isConnected = false; }, async back(piece = slot.piece) { content = structuredClone(content); slot = new Fake(); slot.piece = piece; slot.dataset.homeCardSlot = "block"; sync(); await turn(); },
     async arrange(order: number[]) { await views.at(-1)!.port.arrange(order.map(place => ({ place, off: false }))); sync(); },
   };
 }
@@ -64,11 +73,18 @@ test("an action set going on a kept card goes on when the page is left, and the 
   let end!: { resolve(value: unknown): void; reject(error: unknown): void }, sent!: AbortSignal;
   const run = (signal: AbortSignal) => { sent = signal; return new Promise((resolve, reject) => { end = { resolve, reject }; }); };
 
-  const left = keptPage(run, card);
-  await left.press(one); left.leave(); await left.back();
-  assert.deepEqual([sent.aborted, left.stands(one)], [false, { shown: true }], "still under way, in view, with nothing to press a second time");
+  const same: Card = { kind: "card", items: [one, one] };
+  const left = keptPage(run, same);
+  await left.press(1); left.leave(); await left.back();
+  assert.deepEqual(left.stands(0), { shown: false });
+  assert.deepEqual([sent.aborted, left.stands(1)], [false, { shown: true }], "still under way, in view, with nothing to press a second time");
   end.resolve({ output: null }); await turn();
-  assert.deepEqual(left.puts.at(-1)!.items.map(item => Boolean((item as Action).done_at)), [true, false]);
+  assert.deepEqual(left.puts.at(-1)!.items.map(item => Boolean((item as Action).done_at)), [false, true]);
+
+  const replaced = keptPage(run, same);
+  await replaced.press(1); replaced.leave(); await replaced.back("replacement");
+  end.resolve({ output: null }); await turn();
+  assert.equal(replaced.puts.length, 0, "a replacement card has no matching row");
 
   const away = keptPage(run, card);
   await away.press(one); away.leave(); end.resolve({ output: null }); await turn();
@@ -133,6 +149,29 @@ test("an arrangement that arrives while the page is away waits for it; words giv
   const slow = asking(() => new Promise(() => {}), { returned: request => { back.push(request); } });
   void slow.arrange("还在排的"); slow.drop();
   assert.equal(back.at(-1), "还在排的");
+});
+
+test("interrupting a layout passes the earlier request and the queue continues from the preview without saving it", async () => {
+  const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }];
+  const pending = Promise.withResolvers<unknown>(), seen: HomeArrangeAsk[] = [], saves: HomeBlock[][] = [];
+  let shown = blocks;
+  const asks = asking(async ({ arrange }) => {
+    seen.push(arrange as HomeArrangeAsk);
+    if (seen.length === 1) return pending.promise;
+    return { blocks: [{ ref: seen.length === 2 ? "b2" : "b1", width: 3 }], in_order: false, away: [], why: "两列" };
+  }, { blocks: () => blocks, save: next => { saves.push(next); }, redraw: () => { shown = asks.proposal()?.blocks ?? blocks; },
+    places: () => placesOf(shown.map(block => ({ block, title: block.id, holds: "", empty: false })), []) });
+  const first = asks.arrange("第二块窄一些");
+  await asks.arrange("第一块也一样", "after-run");
+  assert.equal(seen.length, 1);
+  await asks.arrange("用一半宽", "interrupt");
+  pending.resolve({ blocks: [], in_order: false, away: ["b1"], why: "旧结果" });
+  await first; await turn();
+  assert.deepEqual(seen.map(item => [item.request, item.previous_requests, item.places[1]!.width]),
+    [["第二块窄一些", undefined, 6], ["用一半宽", ["第二块窄一些"], 6], ["第一块也一样", undefined, 3]]);
+  assert.equal(saves.length, 0);
+  asks.agree();
+  assert.deepEqual(saves.map(next => next.map(block => [block.width, !!block.hidden])), [[[3, false], [3, false]]]);
 });
 
 test("the looks the assistant is told for a figure on the page are those its own controls offer", () => {

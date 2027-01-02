@@ -10,7 +10,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, cachedMolisWorkWebView, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
-import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, goalsManifest, goalsResumeSummary } from "@molis-ai/molis-work-plugin-goals";
 import { goalDecisionMethods, goalDecompositionReviewStatuses, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishPage, pageByKey, pageSize } from "../plugins/native/goals/dist/pagination.js";
@@ -81,7 +81,17 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(await actions.invoke(goalsActions.directoryItem, { goal_id: "MISSING" }), null);
     // The resume facts are Goals' own summary now (batch 44 C7): Goals' own pick, as the directory names it (no host focus since decision 77).
     const resumed = await actions.invoke(goalsActions.resumeSummary, {});
-    assert.deepEqual([resumed.focus?.subject, resumed.focus?.title], [{ kind: "goal", id: goal_id }, directory!.title]);
+    assert.ok(directory);
+    assert.deepEqual([resumed.focus?.subject, resumed.focus?.title], [{ kind: "goal", id: goal_id }, directory.title]);
+    const reads: string[] = [];
+    const pending = { ...directory, goal_id: "pending", pending_decision_count: 1, updated_at: "2026-11-01T00:00:00.000Z" };
+    const summary = goalsResumeSummary([{ ...directory, updated_at: "2026-12-01T00:00:00.000Z" }, pending], id => { reads.push(id); return id; });
+    assert.equal(summary.focus?.detail, pending.goal_id);
+    assert.deepEqual(reads, [pending.goal_id]);
+    const empty = await actions.invoke(goalsActions.list, { work_status: "completed" });
+    assert.deepEqual(empty.goals, []);
+    assert.ok(state.observed_event_cursor > 0);
+    assert.equal(empty.observed_event_cursor, state.observed_event_cursor);
     const ascending: string[] = [];
     let after_cursor: number | undefined;
     do {

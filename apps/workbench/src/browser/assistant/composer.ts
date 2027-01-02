@@ -240,15 +240,15 @@ export function createComposer(options: Options) {
   const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
   // Only a suggestion the person picked goes after their words. An automatic first task only fills a blank draft.
   const offer = async (text: string, mode: "append" | "if-empty"): Promise<boolean> => {
-    const box = composer;
-    if (!draftHere) return false;
+    const box = composer, project = session.project?.id, work = session.curId;
+    if (!box || !draftHere || session.signal.aborted) return false;
     input.focus();
     const kept = input.value || await unsent();
-    if (session.signal.aborted || box !== composer) return false;
+    if (session.signal.aborted || box !== composer || session.project?.id !== project || session.curId !== work) return false;
     const written = input.value || kept;
     if (written === null) { toastUnread(); return false; }
     if (mode === "append") starters.setWords(written && !written.endsWith("\n") ? written + "\n" + text : written + text);
-    else if (!written.trim()) starters.setWords(text);
+    else if (!edited && !written.trim()) starters.setWords(text);
     return true;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
@@ -271,7 +271,7 @@ export function createComposer(options: Options) {
   // The tag that names the space comes with the first words, and goes with the last.
   if (host.spaces) input.addEventListener("input", () => syncComposer(), { signal: session.signal });
   bindComposerEvents(options, createImeGuard(), openConversation);
-  return { syncComposer, askAssistant, handsOn, name: names.keep, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
+  return { syncComposer, askAssistant, handsOn, name: names.keep, namedIn, stripPending: () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title })),
     hasPending: (id: string) => { const draft = drafts.draftAdapters.get(id); return !!draft && (materials.hasPicks(draft) || (draft === draftHere ? Boolean(composer?.files().length || composer?.materials().length) : withFiles.has(draft))); },
     hasMaterials, externalMentions: () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []),
     addFiles,

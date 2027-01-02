@@ -304,19 +304,30 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   });
   assert.equal(deletedBound.status, 200);
 
-  const createdRule = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: "发布相关", contains: "launch" }),
+  const request_id = crypto.randomUUID();
+  const submit = (contains = "launch", key = request_id) => webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "发布相关", contains, request_id: key }),
   });
+  const [createdRule, repeated] = await Promise.all([submit(), submit()]);
   assert.equal(createdRule.status, 201);
   const createdBody = await createdRule.json() as { rule: { rule_id: string; enabled: boolean; match: { contains?: string } } };
   assert.equal(createdBody.rule.match.contains, "launch");
+  assert.equal(repeated.status, 201);
+  assert.deepEqual(await repeated.json(), createdBody);
+  assert.equal((await submit("changed")).ok, false, "a different keyword is a different request");
 
   const listed = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(listed.status, 200);
   const listedBody = await listed.json() as { rules: Array<{ rule_id: string }> };
   assert.equal(listedBody.rules.length, 1);
+  const receipt = (key = request_id) => webFetch(`${origin}${prefix}${FEED_API}/out-rules?request_id=${key}`);
+  const otherKey = crypto.randomUUID();
+  const other = await (await submit("launch", otherKey)).json() as typeof createdBody;
+  assert.notEqual(other.rule.rule_id, createdBody.rule.rule_id, "a second intentional save is independent");
+  assert.deepEqual(await (await receipt()).json(), listedBody);
+  assert.deepEqual(await (await receipt(otherKey)).json(), { rules: [other.rule] });
+  assert.deepEqual(await (await receipt(crypto.randomUUID())).json(), { rules: [] }, "another request has no receipt for this rule");
 
   const patched = await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(createdBody.rule.rule_id)}`, {
     method: "PATCH",
@@ -326,11 +337,16 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   assert.equal(patched.status, 200);
   const patchedBody = await patched.json() as { rule: { enabled: boolean } };
   assert.equal(patchedBody.rule.enabled, false);
+  assert.equal((await submit()).ok, false, "never re-enable or claim success for a changed rule");
+  assert.equal((await receipt()).status, 409);
 
   const deleted = await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(createdBody.rule.rule_id)}`, {
     method: "DELETE",
   });
   assert.equal(deleted.status, 200);
+  assert.equal((await submit()).ok, false, "do not restore a deleted rule from a missing reply");
+  assert.equal((await receipt()).status, 404, "do not mistake the other identical rule for this one");
+  assert.equal((await webFetch(`${origin}${prefix}${FEED_API}/out-rules/${encodeURIComponent(other.rule.rule_id)}`, { method: "DELETE" })).status, 200);
   const after = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await after.json()) as { rules: unknown[] }).rules.length, 0);
 
@@ -367,10 +383,11 @@ test("Feed rule preview matches recent source messages without writes or backfil
   const data = await harness();
   try {
     const another = (await createLocalFeedSourceService(data.store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "another source" })).source;
+    const privateSample = ["sk", "proj", "preview1234567890abcdef"].join("-");
     for (let index = 0; index < 7; index++) data.feed.ingestItem({
       source: data.source, externalId: `preview-${index}`, title: index === 6 ? "LAUNCH now" : `Message ${index}`,
       summary: index === 5 ? "launch in summary" : "summary",
-      body: index === 4 ? "launch in body" : "body", tags: index === 3 ? ["launch"] : [],
+      body: index === 4 ? `launch in body ${privateSample}\n  original ending` : "body", tags: index === 3 ? ["launch"] : [],
       ...(index === 2 && {
         attachments: [{ attachment_id: "file-id", name: "退款申请.pdf", media_type: "application/pdf", byte_length: 972 }],
         material: { material_id: "receipt", title: "Order", canonical_url: null, source_name: "Shop", published_at: null,
@@ -395,6 +412,10 @@ test("Feed rule preview matches recent source messages without writes or backfil
     const samples = (response?.body as { samples: { item_id: string; title: string; matched: boolean; input: string }[] }).samples;
     assert.deepEqual(samples.map(item => [item.title, item.matched]), [["LAUNCH now", true], ["Message 5", true], ["Message 4", true], ["Message 3", true], ["Message 2", false]]);
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
+    assert.equal(samples[2]!.input.includes(privateSample), false);
+    assert.ok(samples[2]!.input.endsWith("\n  original ending"));
+    const original = data.feed.snapshot(DEMO_PROJECT_ID).feed_items.find(item => item.title === "Message 4");
+    assert.ok(original && data.feed.getFeedItem(DEMO_PROJECT_ID, original.item_id).body?.includes(privateSample), "only the judgment input is redacted");
     assert.equal(tried.length, 0);
     const trial = await routes.handle({ ...request, pathname: request.pathname + "-judgment", body: { item_id: samples[4]!.item_id, judgment: { capability_id: "fixture.judgment", provider_id: "fixture" } } });
     assert.equal(trial?.status, 200);

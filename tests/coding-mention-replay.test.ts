@@ -71,11 +71,17 @@ test("checking and resuming read only the source shown, even if another turn or 
   Object.assign(run, ended([write], { ref }));
   await replaying(project, "project_check", {});
   await assert.rejects(open(project), changed, "the previous window no longer shows the newest turn");
+  session.latest_run = run;
   Object.assign(run, { checks: { runs: [], unseen: 1 } });
+  await assert.rejects(open(project), changed);
   await assert.rejects(open(repeat), changed);
   Object.assign(run, ended([write, checked, wrote("b")], { ref, checks: undefined }));
   await assert.rejects(open(resume), changed);
   await replaying(one, "previous_check", { call_id: "c", tool: "run-command", target_summary: "pnpm test" });
+  for (const extra of [checked, command("different", "pnpm lint", 0)]) {
+    Object.assign(run, { activity: [write, checked, extra, wrote("b")] });
+    for (const again of [one, repeat, resume]) await assert.rejects(open(again), changed);
+  }
   Object.assign(run, { activity: [write, { ...checked, target: "pnpm lint" }, wrote("b")] });
   for (const again of [repeat, resume]) await assert.rejects(open(again), changed);
   Object.assign(replay, { frozen: { role_id: "reader", text_materials: [{ material_id: "rerun-check" }] },

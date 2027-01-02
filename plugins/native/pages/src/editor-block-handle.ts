@@ -1,6 +1,6 @@
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
-import { followScroll, pinAt } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, followScroll, pinAt } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DragPreview, commitDrag } from "./drag-preview.js";
 import { dragRows, dropLevelRange, previewCopySpan, previewSpan, spanRoots, spanRows } from "./reorder.js";
 import type { DragRow } from "./reorder.js";
@@ -60,6 +60,7 @@ export function createHandlePosition(view: EditorView, handle: HTMLElement) {
 }
 
 export type Drag = {
+  source: EditorState["doc"];
   pointerId: number;
   from: number;
   anchor: number;
@@ -84,8 +85,10 @@ export function createDragRendering(view: EditorView, ghost: HTMLElement,
   const INDENT = 24;
   let dragFrame = 0;
   const rowBox = (rowPos: number) => {
+    const box = readMotion()?.sourceBox(rowPos);
+    if (box) return box;
     const el = view.nodeDOM(rowPos);
-    return readMotion()?.sourceBox(rowPos) ?? (el instanceof HTMLElement ? el.getBoundingClientRect() : null);
+    return el instanceof HTMLElement ? el.getBoundingClientRect() : null;
   };
   const gapAt = (clientY: number, rows: readonly DragRow[]) => rowGapAt(clientY, rows.map(row => {
     const rect = rowBox(row.pos);
@@ -200,7 +203,7 @@ export function createBlockDrag(view: EditorView, handle: HTMLElement, translate
   const stopDrag = (commit: boolean) => {
     if (!drag) return;
     rendering.flush(commit);
-    const { from, anchor, head, gap, level, active: wasActive, pointerId, alt } = drag;
+    const { source, from, anchor, head, gap, level, active: wasActive, pointerId, alt } = drag;
     drag = null;
     if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
     if (wasActive) suppressClick = true;
@@ -210,16 +213,19 @@ export function createBlockDrag(view: EditorView, handle: HTMLElement, translate
     const apply = () => {
       committed = valid && commitDrag(view, anchor, head, gap, level,
         tr => tr.setMeta(hoverKey, { span: null, pos: -1, dragging: false }), alt);
-      if (!committed) setHover(motion && motion.source !== view.state.doc ? -1 : from, false);
+      if (!committed) setHover(source !== view.state.doc ? -1 : from, false);
     };
-    if (wasActive && motion) motion.finish(apply, ghost.getBoundingClientRect());
-    else apply();
-    ghost.classList.remove("is-copy");
-    ghost.hidden = true;
-    ghost.replaceChildren();
-    ghost.style.transform = "";
-    handle.classList.remove("is-dragging");
-    document.documentElement.classList.remove("is-pages-dragging");
+    try {
+      if (wasActive && motion) motion.finish(apply, ghost.getBoundingClientRect());
+      else apply();
+    } finally {
+      ghost.classList.remove("is-copy");
+      ghost.hidden = true;
+      ghost.replaceChildren();
+      ghost.style.transform = "";
+      handle.classList.remove("is-dragging");
+      document.documentElement.classList.remove("is-pages-dragging");
+    }
     if (committed) view.focus();
   };
   return {
@@ -229,6 +235,8 @@ export function createBlockDrag(view: EditorView, handle: HTMLElement, translate
     schedule: rendering.schedule,
     stop: stopDrag,
     begin(event: PointerEvent, pos: number) {
+      if (drag || event.button !== 0) return;
+      suppressClick = false;
       const target = event.target as HTMLElement;
       const plus = target.closest("[data-pages-plus]");
       if (!plus && (!grip.contains(target) || pos < 0)) return;
@@ -242,6 +250,7 @@ export function createBlockDrag(view: EditorView, handle: HTMLElement, translate
       const covered = hover.anchor >= 0
         && spanRows(view.state.doc, hover.anchor, hover.head).some((row) => row.pos === pos);
       drag = {
+        source: view.state.doc,
         pointerId: event.pointerId,
         from: pos,
         anchor: covered ? hover.anchor : pos,
@@ -298,7 +307,10 @@ export function createBlockDrag(view: EditorView, handle: HTMLElement, translate
       return true;
     },
     update() {
-      if (drag?.active && motion && motion.source !== view.state.doc) stopDrag(false);
+      if (drag && drag.source !== view.state.doc) {
+        suppressClick = true;
+        stopDrag(false);
+      }
     },
     destroy() {
       drag = null;
@@ -325,6 +337,7 @@ export function createBlockHandle(view: EditorView, translate: Translate | undef
   handle.hidden = true;
   const position = createHandlePosition(view, handle);
   const blockMenu = new PagesBlockMenu(view, translate, () => position.pos, onNote);
+  let documentAtUpdate = view.state.doc;
   const menu = blockMenu.dom;
   let menuTick = 0;
   const events = new AbortController();
@@ -364,6 +377,7 @@ export function createBlockHandle(view: EditorView, translate: Translate | undef
     closeMenu();
   };
   const onKey = (event: KeyboardEvent) => {
+    if (composing(event)) return;
     if ((drag.busy && event.key === "Escape") || drag.active) {
       stopEvent(event);
       if (event.key === "Escape") drag.stop(false);
@@ -404,6 +418,10 @@ export function createBlockHandle(view: EditorView, translate: Translate | undef
   const stopScroll = followScroll(menu, onScroll);
   return {
     update() {
+      if (documentAtUpdate !== view.state.doc) {
+        documentAtUpdate = view.state.doc;
+        closeMenu();
+      }
       drag.update();
       if (drag.active) return;
       const hover = hoverState();
@@ -523,6 +541,7 @@ export function hoverHandlePlugin(translate: Translate | undefined, onNote: (ind
     },
     props: {
       handleKeyDown(view, event) {
+        if (composing(event) || view.composing) return false;
         const { state } = view;
         if (blockMenuShortcut(event.key, event.metaKey || event.ctrlKey, event.altKey, event.shiftKey)
           && !slashKey.getState(state)?.open

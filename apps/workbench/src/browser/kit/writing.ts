@@ -163,7 +163,7 @@ const caseFieldsOf = (form: SkillCaseFields): SkillCaseFields => ({ title: form.
 
 async function saveWorkshop(c: WritingContext, w: Workshop): Promise<void> {
   const { project, view, draw, say } = c;
-  if (w.saving || w.asking) return;
+  if (w.saving || w.asking || w.savingCase) return;
   w.errors = check(w.fields);
   if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
   w.saving = true; w.saveFailure = undefined; draw();
@@ -179,7 +179,7 @@ async function saveWorkshop(c: WritingContext, w: Workshop): Promise<void> {
       } catch (cause) { casesFailed = { cause }; break; }
     }
     if (casesFailed) {
-      w.saveFailure = { ...casesFailed, title: readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim() }) };
+      w.saveFailure = { ...casesFailed, cases: true, title: readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim() }) };
       w.saving = false;
       if (view.workshop === w) draw("au-failure");
       return;
@@ -236,29 +236,59 @@ export function editorTurns(
     w.running = caseId; w.runFailure = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
     draw();
     const tried = JSON.stringify(sentFields(w.fields));
+    // Saving this example replaces the row, even if its ID stays the same.
+    const current = () => view.workshop === w && w.cases.includes(known);
     try {
       const trial = await runTrial(project, w, caseFieldsOf(known));
-      if (view.workshop === w) w.trial = { case_id: caseId, ...trial, fields: tried };
-    } catch (cause) { w.runFailure = { cause }; }
+      if (current()) w.trial = { case_id: caseId, ...trial, fields: tried };
+    } catch (cause) { if (current()) w.runFailure = { cause, case_id: caseId }; }
     finally { w.running = undefined; }
-    if (view.workshop === w) draw(w.runFailure ? "sk-side" : "sk-replay");
+    if (view.workshop === w) drawCase(w, !current() ? undefined : w.runFailure ? "sk-side" : "sk-replay");
+  }
+
+  function clearTrial(w: Workshop, caseId: string) {
+    if (w.trial?.case_id === caseId) w.trial = undefined;
+    if (w.runFailure?.case_id === caseId) w.runFailure = undefined;
   }
 
   async function saveCase(w: Workshop): Promise<void> {
     const form = w.caseForm;
-    if (!form) return;
+    if (!form || w.savingCase || w.saving) return;
+    w.unfinishedCase = false;
     w.caseErrors = {};
     for (const key of ["title", "task", "expected"] as const) if (!form[key]?.trim()) w.caseErrors[key] = readText("workbench.skill-improve.case-error-empty");
     if (Object.keys(w.caseErrors).length) return draw("sk-case");
-    const fields = caseFieldsOf(form);
+    const fields = caseFieldsOf(form), sent = JSON.stringify(form);
+    const previous = w.cases.find(item => item.case_id === form.case_id);
+    if (w.skill_id) { w.savingCase = true; draw(); }
     try {
-      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, w.cases.some(item => item.local && item.case_id === form.case_id) ? undefined : form.case_id) : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
+      const kept = w.skill_id ? await putCase(project, w.scope, w.skill_id, fields, previous?.local ? undefined : form.case_id)
+        : { ...fields, case_id: form.case_id ?? `local-${crypto.randomUUID()}`, local: true as const };
       if (view.workshop !== w || w.caseForm !== form) return;
-      const at = w.cases.findIndex(item => item.case_id === kept.case_id);
+      // A local example can receive its first stored ID after a partial save.
+      const at = previous ? w.cases.indexOf(previous) : -1;
       if (at >= 0) w.cases[at] = kept; else w.cases.push(kept);
-      if (w.trial?.case_id === kept.case_id) w.trial = undefined;
-      w.caseForm = undefined; draw("sk-side");
-    } catch (cause) { w.caseErrors = { title: { cause } }; if (view.workshop === w) draw("sk-case"); }
+      if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
+      if (form.case_id) clearTrial(w, form.case_id);
+      if (JSON.stringify(form) === sent) w.caseForm = undefined;
+      else form.case_id = kept.case_id;
+    } catch (cause) {
+      if (view.workshop !== w || w.caseForm !== form) return;
+      w.caseErrors = { title: { cause } };
+    } finally { w.savingCase = false; }
+    drawCase(w, w.caseForm ? "sk-case" : "sk-side");
+  }
+
+  function drawCase(w: Workshop, focus?: WritingFocus) {
+    const active = c.root.ownerDocument?.activeElement;
+    if (w.caseForm && active?.matches("[data-sk-case]") && c.root.contains(active)) {
+      const field = active as HTMLInputElement | HTMLTextAreaElement;
+      const { selectionStart, selectionEnd } = field;
+      draw();
+      const current = c.root.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[data-sk-case="${field.dataset.skCase}"]`);
+      current?.focus();
+      current?.setSelectionRange(selectionStart, selectionEnd);
+    } else draw(focus);
   }
 
   async function dropCase(w: Workshop, caseId: string): Promise<void> {
@@ -266,7 +296,8 @@ export function editorTurns(
     if (!known) return;
     if (!known.local && w.skill_id) await removeCase(project, w.scope, w.skill_id, caseId);
     w.cases = w.cases.filter(item => item.case_id !== caseId);
-    if (w.trial?.case_id === caseId) w.trial = undefined;
+    if (w.saveFailure?.cases && !w.cases.some(item => item.local)) w.saveFailure = undefined;
+    clearTrial(w, caseId);
     if (view.workshop === w) draw("sk-side");
   }
 
@@ -283,9 +314,13 @@ export function editorTurns(
     if (name === "sk-compare") { w.compare = value as Workshop["compare"]; return draw("sk-side"); }
     if (name === "sk-out" && value) { const [consumer, side] = value.split(":"); w.out = { consumer: consumer!, side: side as "editing" }; w.compare = "out"; w.side = w.tab = "compare"; return draw("sk-side"); }
     if (name === "sk-run" && value) return replay(w, value);
+    if ((name === "sk-save" || name === "sk-case-edit") && !w.savingCase && caseFormDirty(w)) {
+      w.side = w.tab = "try"; w.unfinishedCase = true;
+      return draw("sk-case");
+    }
     if (name === "sk-case-add") { w.caseForm = { title: "", task: "", expected: "" }; w.caseErrors = {}; return draw("sk-case"); }
     if (name === "sk-case-edit" && value) { const known = w.cases.find(item => item.case_id === value); if (known) { w.caseForm = { ...known }; w.caseErrors = {}; } return draw("sk-case"); }
-    if (name === "sk-case-cancel") { w.caseForm = undefined; return draw("sk-side"); }
+    if (name === "sk-case-cancel") { w.caseForm = undefined; w.unfinishedCase = false; return draw("sk-side"); }
     if (name === "sk-case-remove" && value) return dropCase(w, value);
     if (name === "sk-save") return saveWorkshop(c, w);
   }
@@ -315,7 +350,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     } finally { undeleting = false; }
   }
 
-  async function open(name: string, entry: SkillEntry): Promise<void> {
+  async function open(name: string, entry: SkillEntry, origin: HTMLElement): Promise<void> {
     if (name === "au-auto") { await setState(project, entry.skill, "auto"); await c.reload(); return say(readText("workbench.skill-authoring.now-auto", { n: entry.name })); }
     if (name === "skill-delete") {
       const confirmed = await globalThis.molisWorkPageConfirm({
@@ -333,14 +368,24 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
       draw("detail");
       return say(readText("workbench.skill-authoring.deleted", { n: source.name }), "success", { label: readText("workbench.skill-authoring.restore-content"), attrs: act("au-undelete") });
     }
-    if (name === "skill-edit") {
-      const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id;
-      const [source, cases] = await Promise.all([readSource(project, entry.skill), listCases(project, scope, skillId)]);
-      const fields = fieldsOfSource(source);
-      return edit.opened({ scope, kind: "own", skill_id: skillId, fields, live: fields, name: entry.name, cases });
+    // Both edit and copy can finish after the person has left the originating detail.
+    const current = () => origin.isConnected && view.item === entry.key && !view.asking && !view.workshop;
+    let next: Parameters<EditorTyping["opened"]>[0];
+    try {
+      if (name === "skill-edit") {
+        const scope = entry.skill.pack.scope, skillId = entry.skill.ref.skill_id;
+        const [source, cases] = await Promise.all([readSource(project, entry.skill), listCases(project, scope, skillId)]);
+        const fields = fieldsOfSource(source);
+        next = { scope, kind: "own", skill_id: skillId, fields, live: fields, name: entry.name, cases };
+      } else {
+        const copy = await readSourceFields(project, c.pageScope, { ref: entry.skill.ref });
+        next = { scope: c.pageScope, kind: "copy", fields: copy.fields, live: copy.fields, source: copy.source, name: copy.source.name };
+      }
+    } catch (cause) {
+      if (current()) throw cause;
+      return;
     }
-    const copy = await readSourceFields(project, c.pageScope, { ref: entry.skill.ref });
-    return edit.opened({ scope: c.pageScope, kind: "copy", fields: copy.fields, live: copy.fields, source: copy.source, name: copy.source.name });
+    if (current()) edit.opened(next);
   }
 
   async function start(name: string, value: string | undefined, origin: HTMLElement): Promise<boolean> {
@@ -354,7 +399,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     const entry = c.skillOf(value);
     if (!entry) return true;
     (origin as HTMLButtonElement).disabled = true;
-    try { await open(name, entry); return true; } finally { if (origin.isConnected) (origin as HTMLButtonElement).disabled = false; }
+    try { await open(name, entry, origin); return true; } finally { if (origin.isConnected) (origin as HTMLButtonElement).disabled = false; }
   }
 
   function decorate(box: HTMLElement, entry: SkillEntry): void {
@@ -391,7 +436,13 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
     if (target.dataset?.auField) { if (!(event as InputEvent).isComposing) edit.typedField(w, target); }
     else if (target.dataset?.skPlaceholder) { if (!(event as InputEvent).isComposing) edit.typedPlaceholder(w, target as HTMLInputElement); }
     else if (target.dataset?.skAskInput !== undefined) w.ask = target.value;
-    else if (target.dataset?.skCase && w.caseForm) w.caseForm[target.dataset.skCase as "title"] = target.value;
+    else if (target.dataset?.skCase && w.caseForm) {
+      w.caseForm[target.dataset.skCase as "title"] = target.value;
+      if (w.unfinishedCase && !caseFormDirty(w)) {
+        w.unfinishedCase = false;
+        root.querySelector("[data-sk-unfinished]")?.remove();
+      }
+    }
   });
   root.addEventListener("compositionend", event => {
     const target = event.target as HTMLInputElement | HTMLTextAreaElement, w = view.workshop;
@@ -415,15 +466,20 @@ function listen(c: WritingContext, edit: EditorTyping, turns: EditorTurns): void
 }
 
 const hasText = (value?: string) => Boolean(value?.trim());
-const caseFormDirty = (w: Workshop) =>
-  Boolean(w.caseForm && (hasText(w.caseForm.title) || hasText(w.caseForm.task) || hasText(w.caseForm.expected) || hasText(w.caseForm.material)));
+function caseFormDirty(w: Workshop): boolean {
+  const form = w.caseForm;
+  if (!form) return false;
+  const previous = w.cases.find(item => item.case_id === form.case_id);
+  if (!previous) return hasText(form.title) || hasText(form.task) || hasText(form.expected) || hasText(form.material);
+  return JSON.stringify(caseFieldsOf(form)) !== JSON.stringify(caseFieldsOf(previous));
+}
 const workshopDirty = (w: Workshop) =>
   JSON.stringify(sentFields(w.opened)) !== JSON.stringify(sentFields(w.fields))
   || hasText(w.ask) || Object.keys(w.replacements).length > 0 || w.cases.some(item => item.local) || caseFormDirty(w);
-const confirmDiscard = (): Promise<boolean> =>
+export const confirmDiscard = (body = readText("workbench.skill-improve.discard-body")): Promise<boolean> =>
   globalThis.molisWorkPageConfirm({
     title: readText("workbench.skill-improve.discard-title"),
-    body: readText("workbench.skill-improve.discard-body"),
+    body,
     confirmLabel: readText("workbench.skill-improve.discard-confirm"),
     tone: "danger",
   });
@@ -462,9 +518,9 @@ export function skillWriting(page: WritingPage) {
   }
 
   function leaving(name: string): true | Promise<boolean> {
-    if (name.startsWith("au-") || name.startsWith("sk-") || name.startsWith("skill-")) return true;
+    if (name.startsWith("au-") || name.startsWith("sk-") || (name.startsWith("skill-") && name !== "skill-new")) return true;
     const asking = view.asking, workshop = view.workshop;
-    const leaveAsking = Boolean(asking && !asking.busy), leaveWorkshop = Boolean(workshop && !workshop.saving);
+    const leaveAsking = Boolean(asking && (!asking.busy || name === "skill-new")), leaveWorkshop = Boolean(workshop && !workshop.saving);
     if (!leaveAsking && !leaveWorkshop) return true;
     const dirty = (leaveAsking && hasText(asking!.intent)) || (leaveWorkshop && workshopDirty(workshop!));
     const clear = () => {
@@ -472,11 +528,19 @@ export function skillWriting(page: WritingPage) {
       if (leaveWorkshop && view.workshop === workshop && !workshop!.saving) view.workshop = undefined;
     };
     if (!dirty) { clear(); return true; }
-    return confirmDiscard().then(ok => { if (!ok) return false; clear(); return true; });
+    return confirmDiscard().then(ok => {
+      if (!ok || view.asking !== asking || view.workshop !== workshop) return false;
+      clear(); return true;
+    });
   }
 
   return {
     run, leaving, decorate: skill.decorate,
+    editing() {
+      const { asking, workshop: w } = view;
+      return Boolean(asking && (asking.busy || hasText(asking.intent))
+        || w && (w.saving || w.savingCase || w.asking || w.running || workshopDirty(w)));
+    },
     focus(body: HTMLElement, where?: string) {
       const alert = (selector: string, failure?: KitFailure) => {
         const box = failure && body.querySelector(selector);

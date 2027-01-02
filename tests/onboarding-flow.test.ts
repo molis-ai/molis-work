@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ArrangementProposal } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { keepFirstTask, readFirstTask } from "../apps/workbench/src/browser/first-task.js";
 import { createFlow } from "../apps/workbench/src/browser/onboarding/flow.js";
 import { folderTaker, planView, type PlanHost } from "../apps/workbench/src/browser/onboarding/plan.js";
 import { createSelection } from "../apps/workbench/src/browser/onboarding/selection.js";
@@ -11,20 +12,25 @@ import { Choices, createSaves, journeyRequests, Page, Progress, Selection, type 
 const ASKS = "11111111-1111-4111-8111-111111111111", CODE = "22222222-2222-4222-8222-222222222222", CODING = "33333333-3333-4333-8333-333333333333", BOTH = "44444444-4444-4444-8444-444444444444";
 const TODO = "55555555-5555-4555-8555-555555555555";
 const words = (literal: string) => ({ literal });
+const TOPIC = "66666666-6666-4666-8666-666666666666";
 const pack = (plugin_id: string, rest: { plugins?: string[] } & Record<string, unknown>) => ({ source: { kind: "package", plugin_id, version: "1", digest: "d" }, title: words("一套"), work: words("做事"), first_task: words("先做这件"), part_ids: ["one"], plugins: [], ...rest });
 const PACKS = [
+  pack(TOPIC, { ask: { prompt: words("行业？"), options: [words("交通")], title: words("{answer}观察"), first_task: words("跟进{answer}") }, first_task: undefined }),
   pack(ASKS, { place: "personal", ask: { prompt: words("盯哪个？"), options: [words("甲"), words("乙")], title: words("{answer}观察"), first_task: words("跟进{answer}") } }),
   pack(CODE, { plugins: [CODING] }),
   pack(BOTH, { plugins: [CODING], ask: { prompt: words("叫什么？"), options: [], title: words("{answer}网站"), first_task: words("做{answer}") } }),
 ];
 
 type Message = { text: string; request_id: string; purpose?: boolean };
-function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
+function openRound(t: test.TestContext, { named = "", send, space, reserved, apply }: {
+  apply?: (body: Record<string, unknown>) => unknown;
   named?: string; space?: () => Promise<Space>; reserved?: boolean;
   send?: (message: Message, accept: () => Journey) => Journey | Promise<Journey>;
 } = {}) {
   let host: Journey = { id: "round", phase: "selecting", sources: [], model: null, error: null, summary: null, project_id: space ? "project" : "", existing: !!space }, talk: Talk | null = null, change = 0, picked = "", due: (() => void) | undefined;
   const previews: { path: string; target: { kind: string } }[] = [], said: string[] = [];
+  const routes: string[] = [];
+  let rejectPreview = false;
   const selections: boolean[] = [], applied: Record<string, unknown>[] = [], saved = new Map<string, string>();
   let missed = "";
   const project = space ? "?project=project" : "";
@@ -50,8 +56,11 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
       };
       return send ? send(message, accept) : accept();
     }
+    if (path.endsWith("/preview") && rejectPreview) { rejectPreview = false; throw new Error("preview unavailable"); }
     if (path.endsWith("/preview")) { previews.push({ path, target: body!.target as { kind: string } }); return { preview_id: "p", target: body!.target, source: body!.source, parts: (PACKS.find(one => one.source.plugin_id === (body!.source as { plugin_id?: string }).plugin_id)?.plugins ?? host.arrangement?.proposal?.plugins ?? []).map(id => ({ part_id: id, decision: "create", proposal: { kind: "plugin", plugin_uuid: id, name: words("插件") } })) }; }
-    if (path.endsWith("/apply")) { applied.push(body!); throw Object.assign(new Error("not now"), { status: reserved === undefined ? undefined : 409 }); }
+    if (apply && path === "/projects/made/api/blueprints/apply") return { target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] };
+    if (apply && path.endsWith("/adopt")) return host = { ...host, phase: "complete", project_id: "made" };
+    if (path.endsWith("/apply")) { applied.push(body!); if (apply) return apply(body!); throw Object.assign(new Error("not now"), { status: reserved === undefined ? undefined : 409 }); }
     if (path === "/api/blueprints/library?preview=p") return { adoptions: reserved ? [{ project_id: "screening" }] : [] };
     if (path.includes("/draft?")) return { draft: { blueprint: { parts: [{ part_id: "one" }] } } };
     if (path === (space ? "/projects/project/api/assistant/works/work" : "/api/assistant/works/work")) return talk;
@@ -61,8 +70,8 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
   const listeners = () => {}, told = { text: (key: unknown) => typeof key === "string" ? key : "" };
   const globals = {
     document: { hidden: false, addEventListener: listeners, querySelector: () => null }, window: { addEventListener: listeners, setTimeout: (next: () => void) => { due = next; return 0; } }, sessionStorage: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value), removeItem: (key: string) => saved.delete(key) },
-    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (space ? "&project=project&tidy" : named && "&name=" + encodeURIComponent(named)), assign: listeners }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
-    molisWorkRequest: async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)),
+    location: { href: "http://local/onboarding?journey=round", search: "?journey=round" + (space ? "&project=project&tidy" : named && "&name=" + encodeURIComponent(named)), assign: (path: string) => routes.push(path) }, t: told, say: told, format: { list: (items: string[]) => items.join("、") },
+    molisWorkRequest: Object.assign(async (path: string, { body }: { body?: Record<string, unknown> }) => structuredClone(await answer(path, body)), { text: (error: Error) => error.message }),
   };
   for (const [name, value] of Object.entries(globals)) {
     const had = Object.getOwnPropertyDescriptor(globalThis, name);
@@ -85,7 +94,8 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
   };
   const opened = open(), { flow, selection, page } = opened;
   return {
-    ...opened, previews, selections, applied, said, open,
+    ...opened, previews, selections, applied, said, open, opened: routes,
+    refuseNextPreview() { rejectPreview = true; },
     miss(path: string) { missed = path; },
     /** Notes or a folder the person brought, already read by the Host. */
     bring(kind: "files" | "directory", path: string) {
@@ -115,6 +125,65 @@ function openRound(t: test.TestContext, { named = "", send, space, reserved }: {
   };
 }
 const draft = (id: string) => ({ kind: "draft", draft_id: id, revision: 1 }) as ArrangementProposal["source"];
+
+for (const resume of ["retry", "reload"]) test(`ONB-28 ${resume} after a lost creation reply finishes the original project`, async t => {
+  const round = openRound(t, { named: "春季  计划", apply: () => {
+    if (round.applied.length === 1) throw new TypeError("lost reply");
+    return { target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] };
+  } });
+  const { flow, previews, applied: requests } = round;
+  await flow.load(); await flow.choosePack(CODE);
+  await assert.rejects(flow.adopt(), /lost reply/);
+  assert.equal(previews.length, 1);
+  const plan = planView({ ...flow, selection: round.selection, page: round.page, choices: round.choices } as unknown as PlanHost);
+  assert.equal(flow.adopting().state, "unconfirmed");
+  assert.ok(plan.left.includes("workbench.arrange.adopt.unconfirmed"));
+  assert.match(plan.actions ?? "", /data-action="adopt"/);
+  assert.doesNotMatch(plan.left, /data-state="failed"/);
+  const continued = resume === "reload" ? round.open().flow : flow;
+  if (resume === "reload") { await continued.load(); await round.read(); }
+  else await continued.adopt();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], requests[0]);
+  assert.deepEqual(requests[1]!.part_ids, [CODING]);
+  assert.equal(continued.adopting().state, "done");
+  continued.land();
+  assert.deepEqual(round.opened, ["/projects/made/"]);
+});
+
+test("ONB-45 skipping an unconfirmed creation opens the workbench without starting a blank project", async t => {
+  const { flow, opened } = openRound(t);
+  await flow.load(); await flow.choosePack(CODE);
+  await assert.rejects(flow.adopt(), /not now/);
+  await flow.skipAction().run();
+  assert.deepEqual(opened, ["/projects/personal/"]);
+});
+
+test("ONB-50 changing where to apply a setup requires a new preview, even when the first read fails", async t => {
+  const round = openRound(t), { flow, selection, page, choices } = round;
+  const view = () => planView({ ...flow, selection, page, choices } as unknown as PlanHost);
+  await flow.load();
+  await flow.choosePack(CODE);
+  assert.equal(flow.preview()?.target.kind, "new_project");
+  choices.title = "我的  项目";
+  choices.firstTask = "检查 A+B";
+  for (const personal of [true, false]) {
+    round.refuseNextPreview();
+    await flow.where();
+    assert.equal(flow.personal(), personal);
+    assert.equal(round.kept().pick?.personal, personal);
+    assert.doesNotMatch(view().actions ?? "", /data-action="adopt"/u);
+    assert.match(view().actions ?? "", /data-action="plan-again"/u);
+    assert.equal(flow.preview(), null);
+    await flow.showPlan();
+    assert.equal(round.previews.at(-1)?.path, personal ? "/projects/personal/api/blueprints/preview" : "/api/blueprints/preview");
+    assert.equal(flow.preview()?.target.kind, personal ? "current_project" : "new_project");
+    assert.equal(flow.title(), "我的  项目");
+    assert.equal(flow.firstTask(), "检查 A+B");
+    assert.match(view().actions ?? "", /data-action="adopt"/u);
+    assert.equal(flow.adopting().state, "idle");
+  }
+});
 
 test("returning from mail sign-in reads the new account without having to save the sources again", async t => {
   const round = openRound(t), kept = round.kept();
@@ -354,6 +423,29 @@ test("118-3 a scene the person picked speaks for itself: what the Assistant said
   assert.deepEqual([page.at, gaps()], ["plan", false]);
 });
 
+test("118-3 leaving the topic open keeps the message empty after a reload and when the project opens", async t => {
+  const round = openRound(t, { apply: () => ({ target: { kind: "project", project_id: "made" }, adoption_id: "a", steps: [] }) });
+  const { flow } = round;
+  await flow.load(); await flow.choosePack(TOPIC);
+  flow.replies.set(1, { indexes: new Set([1]), words: "" });
+  await flow.answer();
+  assert.deepEqual([flow.title(), flow.firstTask()], ["交通观察", "跟进交通"]);
+  await flow.back(); await flow.choosePack(TOPIC);
+  flow.replies.set(1, { indexes: new Set(), words: "材料 $&  与设备" });
+  await flow.answer();
+  assert.equal(flow.firstTask(), "跟进材料 $&  与设备");
+  await flow.back(); await flow.choosePack(TOPIC); await flow.answer();
+  assert.deepEqual([flow.title(), flow.firstTask()], ["一套", ""]);
+  const next = round.open().flow;
+  await next.load();
+  assert.equal(next.firstTask(), "");
+  keepFirstTask("made", "earlier example");
+  await next.adopt();
+  assert.equal(next.adopting().state, "done");
+  next.land();
+  assert.deepEqual([round.opened, readFirstTask("made"), round.said], [["/projects/made/"], null, []]);
+});
+
 test("118-3 a new project the person named is made, also by a scene that usually goes in the personal space", async t => {
   const { flow, previews } = openRound(t, { named: "半导体周报" });
   await flow.load();
@@ -381,7 +473,10 @@ for (const reserved of [undefined, true, false]) {
     round.choices.left.add(TODO);
     await assert.rejects(round.flow.adopt(), /not now/);
     if (reserved === false) {
+      assert.equal(round.flow.adopting().state, "idle");
       assert.equal(round.previews.length, 2, "the person can change the plan");
+      await round.flow.where();
+      assert.equal(round.flow.preview()?.target.kind, "current_project");
       return;
     }
     await assert.rejects(round.flow.adopt(), /not now/);

@@ -83,7 +83,7 @@ export function cadenceFor(
       historySufficient &&
       createdAt !== null &&
       createdAt < start &&
-      activity.every((activityAt) => activityAt < start)
+      activity.every((activityAt) => activityAt < start || activityAt > end)
     ) stalled += 1;
   }
   return {
@@ -442,16 +442,18 @@ function momentumGraph(
     if (current !== goalId || parentGoalIds.has(goalId)) return current;
     return null;
   };
+  let standaloneId = "__standalone__";
+  while (byId.has(standaloneId)) standaloneId += "_";
   const groupIdByGoal = new Map<string, string>();
-  for (const goal of orderedGoals) groupIdByGoal.set(goal.goal_id, groupRootFor(goal.goal_id) ?? "__standalone__");
+  for (const goal of orderedGoals) groupIdByGoal.set(goal.goal_id, groupRootFor(goal.goal_id) ?? standaloneId);
   const groupedGoals = new Map<string, GoalMomentumGoalInput[]>();
   for (const goal of orderedGoals) {
     const groupId = groupIdByGoal.get(goal.goal_id)!;
     groupedGoals.set(groupId, [...(groupedGoals.get(groupId) ?? []), goal]);
   }
   const orderedGroupIds = [...groupedGoals.keys()].sort((left, right) => {
-    if (left === "__standalone__") return -1;
-    if (right === "__standalone__") return 1;
+    if (left === standaloneId) return -1;
+    if (right === standaloneId) return 1;
     return compareGoal(byId.get(left)!, byId.get(right)!);
   });
 
@@ -491,8 +493,8 @@ function momentumGraph(
     const memberLevels = members.map((member) => levels.get(member.goal_id) ?? 0);
     groups.push({
       group_id: groupId,
-      title: groupId === "__standalone__" ? standaloneTitle : byId.get(groupId)?.title ?? groupId,
-      root_goal_id: groupId === "__standalone__" ? null : groupId,
+      title: groupId === standaloneId ? standaloneTitle : byId.get(groupId)?.title ?? groupId,
+      root_goal_id: groupId === standaloneId ? null : groupId,
       goal_count: members.length,
       level_start: memberLevels.length ? Math.min(...memberLevels) : 0,
       level_end: Math.max(0, ...memberLevels),
@@ -519,7 +521,7 @@ function momentumGraph(
       ...goal,
       level: levels.get(goal.goal_id) ?? 0,
       row: rowByGoal.get(goal.goal_id) ?? 1,
-      group_id: groupIdByGoal.get(goal.goal_id) ?? "__standalone__",
+      group_id: groupIdByGoal.get(goal.goal_id) ?? standaloneId,
       provider_goal_ids: providerGoalIds,
       consumer_goal_ids: consumers.get(goal.goal_id) ?? [],
       unsatisfied_provider_goal_ids: unsatisfiedProviderGoalIds,
@@ -620,7 +622,7 @@ export function goalMomentumInput(item: GoalsMomentumItem): GoalMomentumGoalInpu
     priority: item.goal.priority,
     created_at: item.goal.created_at,
     updated_at: item.goal.updated_at,
-    completed: item.goal.fulfillment_state === "satisfied" || item.status === "archived" || item.work_state === "archived",
+    completed: item.goal.fulfillment_state === "satisfied",
     reasons: (item.reasons ?? []).map((reason) => ({ code: reason.code })),
     events: item.events.map((event) => ({ type: event.type, at: event.at, payload: event.payload })),
   };

@@ -1,3 +1,4 @@
+import { unavailableReason } from "../skill-cards.js";
 import { skillStateText } from "../skill-client.js";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { KitEntry, KitKind } from "@molis-ai/molis-work-contracts/platform/kit-report";
@@ -21,7 +22,7 @@ import {
 export interface SkillUi {
   getScenes?(): readonly SkillSceneChoice[];
   setScenes?(scenes: readonly SkillSceneChoice[]): void;
-  detail(box: HTMLElement, skill: unknown, project: string, hooks: { notice: HTMLElement; redraw(): void }): HTMLElement;
+  detail(box: HTMLElement, skill: unknown, project: string, hooks: { notice: HTMLElement; redraw(): void; reload(): void }): HTMLElement;
   importPanel(panel: HTMLElement, project: string, reload: () => Promise<void>): void;
 }
 const page = globalThis as typeof globalThis & { molisWorkRequest: UiRequest; molisSkillUI?: SkillUi };
@@ -31,9 +32,9 @@ export const esc = escapeHtml;
 export const skillUi = (): SkillUi | undefined => page.molisSkillUI;
 export { listArg };
 
-/** One of the page's actions (apps/local-host/src/kit-settings-http.ts), as the person, in the page's project or personal space. */
+/** The catalog is queried by POST in the page's project or personal space. */
 export function post<T>(project: string, path: string, body: object = {}): Promise<T> {
-  return page.molisWorkRequest((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/kit/" + path, { body }) as Promise<T>;
+  return page.molisWorkRequest<T>((project ? "/projects/" + encodeURIComponent(project) : "") + "/api/kit/" + path, { body, readOnly: path === "list" });
 }
 
 export const KIND_GLYPH: Record<KitKind, PluginIconName> = { role: "user", prompt: "text", skill: "book", mcp: "network", tool: "wand" };
@@ -62,11 +63,18 @@ export const note = (text: string) => `<p class="kit-note">${esc(text)}</p>`;
 export interface Kit { catalog: KitCatalog; byKey: Map<string, KitEntry> }
 export const kitOf = (catalog: KitCatalog): Kit => ({ catalog, byKey: new Map(catalog.entries.map(entry => [entry.key, entry])) });
 /** A Skill link names the installation and the Skill as they are now; a role link names the Plugin (its `plugin_uuid`) and the role. */
-export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams): KitEntry | undefined {
-  return catalog.entries.find(entry => entry.kind === "skill"
-    ? entry.skill.ref.install_id === link.get("install") && entry.skill.ref.skill_id === link.get("skill")
-    : entry.kind === "role" && entry.source.kind === "plugin" && entry.ref.kind === "plugin"
-      && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role"));
+export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams, project: string): KitEntry | undefined {
+  if (!link.has("skill")) return catalog.entries.find(entry => entry.source.kind === "plugin"
+    && entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role"));
+  const install = link.get("install"), skill = link.get("skill");
+  if (!install || !skill || link.getAll("install").length !== 1 || link.getAll("skill").length !== 1 || link.has("owner") || link.has("role")) return;
+  const matches = catalog.entries.filter(entry => entry.kind === "skill" && entry.skill.ref.install_id === install && entry.skill.ref.skill_id === skill);
+  const entry = matches[0];
+  if (matches.length !== 1 || entry?.kind !== "skill" || entry.scope !== entry.skill.pack.scope || (!project && entry.scope === "project")) return;
+  const { source } = entry, owner = entry.skill.ref.source.plugin_id;
+  if (owner !== entry.skill.pack.plugin_id || !catalog.packs.some(pack => pack.pack_id === entry.pack && pack.skills.includes(entry.key))) return;
+  if (source.kind === "plugin" && source.install_id === install && source.plugin_id === owner) return entry;
+  if (source.kind === "system" && source.module === owner) return entry;
 }
 
 export const entriesOf = (kit: Kit, keys: readonly string[]) => keys.map(key => kit.byKey.get(key)).filter((entry): entry is KitEntry => Boolean(entry));
@@ -115,13 +123,8 @@ export const bothWord = (scope?: SkillScope) => {
   return names.length ? readText("workbench.settings-skills.assistant-and-plugins", { list: listArg(names) }) : readText("workbench.common.assistant");
 };
 
-/** An owner's own reason codes the page has words for; any other code reads 「暂时用不了」 with the owner's detail beside it. */
-const REASON: Record<string, string> = {
-  plugin_disabled: "workbench.kit.plugin-off", resource_invalid: "workbench.settings-skills.its-text-or-files-are-missing", requires_unmet: "workbench.kit.missing-capability",
-  connection_missing: "workbench.kit.service-disconnected", native_only: "workbench.kit.native-only",
-};
 export const reasonWord = (entry: KitEntry) => entry.availability.available ? ""
-  : readText(REASON[entry.availability.reason] ? REASON[entry.availability.reason]! : "workbench.settings-skills.unavailable-for-now");
+  : unavailableReason(entry.availability.reason);
 
 /** The directory and reader show the same recorded server status. Being enabled alone does not imply connectivity. */
 export function serverMark(entry: Extract<KitEntry, { kind: "mcp" }>, plain = false): string {

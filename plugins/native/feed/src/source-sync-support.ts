@@ -45,8 +45,10 @@ export interface FeedSourceSyncResult {
 }
 
 export type ConnectorSyncMode = NonNullable<Parameters<IntegrationProviderPort["sync"]>[0]["mode"]>;
+export interface FeedRetryResult { recovered: number; blocked: number; conflicts: number; set_aside: number }
 export interface FeedConnectorListener {
-  run(operationId: string, mode: ConnectorSyncMode, execution?: FeedSyncExecution & { retry_set_aside?: boolean }): Promise<ListenerRunReceipt>;
+  run(operationId: string, mode: ConnectorSyncMode, execution?: FeedSyncExecution & { retry_set_aside?: boolean; onStart?(): void }): Promise<ListenerRunReceipt>;
+  retry?(beforeEffect: () => Promise<void>): Promise<FeedRetryResult>;
   checkpoint(): ListenerCheckpoint;
   account?(cursor: unknown): IntegrationAccountPresentation | null;
 }

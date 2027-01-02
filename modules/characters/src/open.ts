@@ -38,7 +38,7 @@ export interface CharacterRuns {
   byPanel(panelId: string): CharacterRunRecord | null;
   start(run: CharacterRunStart): CharacterRunRecord;
   /** Records whether the terminal took the request and returns the run as it now reads. */
-  settle(run: CharacterNativeRun, status: Exclude<CharacterRunStatus, "starting">, message: string): CharacterNativeRun;
+  settle(run: CharacterNativeRun, status: Exclude<CharacterRunStatus, "starting">, message: string | null): CharacterNativeRun;
 }
 
 /** A type literal, not an interface, so a row SQLite returns can be read as one. */

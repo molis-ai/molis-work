@@ -17,8 +17,9 @@ const read = serviceAction("intercom.conversation.read", {
   account, effect: "read", input: objectSchema({ id }),
   output: objectSchema({ id: str, state: str, subject: nullable, body: nullable,
     parts: arraySchema(objectSchema({ id: str, type: str, body: nullable })), incomplete: { type: "boolean" } }),
-}, async ({ id }, { request }) => {
+}, async ({ id }, { request, refuse }) => {
   const { data } = await request(`/conversations/${id}?display_as=plaintext`, { response: conversation });
+  if (data.id !== id) return refuse("upstream");
   const { conversation_parts: parts, total_count } = data.conversation_parts;
   // Intercom returns at most the latest 500 parts.
   return { id: data.id, state: data.state, subject: text(data.source, "subject"), body: text(data.source, "body"),
@@ -50,7 +51,7 @@ const search = serviceAction("intercom.conversation.search", {
 function nextPage(pages: Record<string, unknown>, cursor: ServiceCall["cursor"], refuse: ServiceCall["refuse"]) {
   const next = pages.next;
   const token = next && typeof next === "object" && "starting_after" in next ? next.starting_after : null;
-  if (next && (typeof token !== "string" || !token)) return refuse("upstream");
+  if (next != null && (typeof token !== "string" || !token || token === cursor.read())) return refuse("upstream");
   return typeof token === "string" ? cursor.next(token) : null;
 }
 

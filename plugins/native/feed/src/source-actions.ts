@@ -7,7 +7,7 @@ import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
 import { addAccountInput, registerInput, scheduleInput, sourceBefore as beforeSchema, sourceId as id, sourceMade, updateSourceInput, type FeedSourceBefore, type FeedSourceMade } from "./page-schema.js";
-import type { FeedSourceSyncResult } from "./source-sync-support.js";
+import type { FeedRetryResult, FeedSourceSyncResult } from "./source-sync-support.js";
 import { removeFeedSource } from "./source-history.js";
 import { sourceBefore, type FeedSourceService } from "./source-service.js";
 import { pullDueSource, type FeedDuePullOutcome } from "./source-scheduler.js";
@@ -64,12 +64,15 @@ export const feedSourceActions = {
   enabled: undoable(define<FeedSourceChanged>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), changedResult), restoreUndo),
   // What the one page of things that run by themselves stops a source with. It answers nothing of the source, so it asks for no reading of Feed (U-01).
-  stop: undoable(define<{ stopped: true }>()("stop", "停下自动拉取", "Stop fetching from a source by itself. It keeps everything already received and is resumed in Feed.", "local_write",
+  stop: undoable(define<{ stopped: true }>()("stop", "暂停来源", "Pause scheduled and manual pulls for this source. Existing messages remain available. Resume the source in Feed to pull again.", "local_write",
     closed({ source_id: id }, ["source_id"]), closed({ stopped: { const: true } }, ["stopped"]), [...SHARED, "workflow"], [FEED_SOURCES_PERMISSION]), { nothing_to_undo: true }),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
   sync: undoable(define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
     syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }), { nothing_to_undo: true }),
+  retry: undoable(define<FeedRetryResult>()("retry", "重试补收消息", "Retry local messages left pending by an interrupted account pull. Verify the original account and range first. Do not fetch from the provider.", "local_write",
+    closed({ source_id: id }, ["source_id"]), closed({ recovered: { type: "integer" }, blocked: { type: "integer" }, conflicts: { type: "integer" }, set_aside: { type: "integer" } },
+      ["recovered", "blocked", "conflicts", "set_aside"]), LOCAL, undefined, "concurrent", { cost: "metered" }), { nothing_to_undo: true }),
   // Each source records its own failure, so a wake that got as far as pulling is over whatever came of it.
   wake: define<{ outcome: FeedDuePullOutcome }>()("wake", "拉取到期来源", "平台到点叫醒 Feed 时拉取这一个来源，并把它的下一次往后排", "local_write",
     closed({ source_id: id, due_at: { type: "string", minLength: 1 } }, ["source_id", "due_at"]), closed({ outcome: { enum: ["completed", "failed", "skipped"] } }, ["outcome"]), ["plugin"], ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
@@ -80,7 +83,7 @@ export const FEED_SOURCE_ACTIONS: readonly ActionDefinition[] = Object.values(fe
 export interface FeedSourceActionPorts {
   feed(): FeedApplication;
   sources(caller: ActionExecutionContext): FeedSourceService;
-  connectorSync(caller: ActionExecutionContext): Pick<FeedConnectorSync, "sync">;
+  connectorSync(caller: ActionExecutionContext): Pick<FeedConnectorSync, "sync" | "retry">;
   accountSources?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginConnectorSourceClient, "catalog">;
   /** Wraps the commit of a deletion with what releasing its history found; the Runtime Feed hands it to the history port. */
   retire?: Parameters<typeof removeFeedSource>[3];
@@ -146,6 +149,7 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return { source: ports.sources(caller).disconnect(input.source_id) };
     }),
     bindWaiting(a.sync, sync),
+    bindWaiting(a.retry, (input, caller) => ports.connectorSync(caller).retry(input.source_id, { signal: caller.signal, beforeEffect: caller.beforeEffect })),
     bindWaiting(a.wake, async (input, caller) => {
       // Only Feed itself, woken by the platform for this source, pulls it on its plan: another plugin is refused before anything is read.
       if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Feed can wake its source pulls", { text_key: "common.error.forbidden" });

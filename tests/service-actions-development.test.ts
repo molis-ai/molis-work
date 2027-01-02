@@ -36,6 +36,12 @@ test("development and task actions reach the provider through the selected accou
     }
     return {
       invoke, calls, replies,
+      async refuses(id: string, fields: object, reply: unknown, code = "service.upstream") {
+        assert.deepEqual(calls, []);
+        replies.push(reply);
+        await assert.rejects(invoke(id, fields), { code });
+        assert.equal(calls.splice(0).length, 1);
+      },
       async invalid(id: string, fields: object) {
         await assert.rejects(invoke(id, fields), { code: "actions.input_invalid" });
         assert.deepEqual(calls, []);
@@ -96,6 +102,9 @@ test("development and task actions reach the provider through the selected accou
     ], { ...issue, comments: [comment], next_cursor: null });
     // What a person sends to a pull request: every field but those in the path is the body, as it stood on the card.
     const to = { owner: "a", repository: "b", number: 9 }, made = { node_id: "IC_1", html_url: "https://github.com/a/b/pull/9#1" }, written = { id: "IC_1", url: made.html_url }, long = "a  b\n".repeat(3000), commit_id = "c0";
+    await github.refuses("github.issue.read", to, { ...issue, number: 8 });
+    await github.refuses("github.file.read", { owner: "a", repository: "b", path: ["README.md"] },
+      { path: "other.md", sha: "c0", content: "", encoding: "base64" });
     await github.send("github.issue.comment", "/repos/a/b/issues/9/comments", "repo", { ...to, body: long }, made, written, { method: "POST", body: { body: long } });
     await github.send("github.pull.reply", "/repos/a/b/pulls/9/comments/77/replies", "repo", { ...to, comment_id: 77, body: "Done" }, made, written, { method: "POST", body: { body: "Done" } });
     const onLine = { path: "src/order.ts", line: 8, side: "RIGHT", body: "Close it" };
@@ -113,6 +122,10 @@ test("development and task actions reach the provider through the selected accou
     const settled = { data: { result: { record: { id: "T_1" } } } };
     for (const [id, name] of [["github.thread.resolve", "resolveReviewThread"], ["github.thread.unresolve", "unresolveReviewThread"]] as const)
       await github.send(id, "/graphql", "repo", { thread_id: "T_1" }, settled, { id: "T_1" }, { method: "POST", body: { query: `mutation($thread_id:ID!){result:${name}(input:{threadId:$thread_id}){record:thread{id}}}`, variables: { thread_id: "T_1" } } });
+    await github.refuses("github.thread.resolve", { thread_id: "T_2" }, settled, "actions.outcome_unknown");
+    const reopened = await github.send("github.issue.reopen", "/graphql", "repo", { id: "T_1" }, settled, { id: "T_1" }, "reopenIssue");
+    await github.refuses("github.issue.reopen", reopened, { data: { result: { record: { id: "T_2" } } } }, "actions.outcome_unknown");
+    await github.refuses("github.issue.reopen", reopened, { ...settled, errors: [{ type: "FORBIDDEN" }] }, "actions.outcome_unknown");
     for (const blank of [{ body: "" }, { body: " \n" }]) await github.invalid("github.issue.comment", { ...to, ...blank });
     // Pull requests: fixed queries, and what may not be read told apart from what is not there.
     const where = { owner: "a", repository: "b" };
@@ -122,6 +135,21 @@ test("development and task actions reach the provider through the selected accou
       review: "changes_requested", review_requested: true, reviewed_sha: null, open_threads: 0, checks: null, checks_unreadable: false };
     await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 1, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 1, more: false, merged: [] });
     await github.query("github.pull.list", where, [], "/graphql", where, { viewer: { login: "me" }, repository: { open: { totalCount: 2, nodes: [pull] }, merged: { nodes: [] } } }, { viewer: "me", open: [row], open_total: 2, more: true, merged: [] });
+    const viewer = { login: "me" }, empty = { nodes: [], pageInfo: { hasNextPage: false } };
+    await github.refuses("github.pull.list", where, { data: { viewer, repository: { open: null, merged: empty } },
+      errors: [{ type: "FORBIDDEN", path: ["repository", "open"] }] }, "service.forbidden");
+    await github.refuses("github.pull.list", where, { data: { viewer, repository: { open: empty, merged: empty } } });
+    await github.refuses("github.pull.read", { ...where, number: 10 }, { data: { viewer, repository: { pullRequest: pull } } });
+    const discussion = { id: "PR_9", headRefOid: "c0", reviewThreads: empty, comments: empty, reviews: empty };
+    await github.refuses("github.pull.discussion", to, { data: { repository: { pullRequest: { ...discussion, comments: null } } },
+      errors: [{ type: "RATE_LIMITED", path: ["repository", "pullRequest", "comments"] }] }, "service.rate_limited");
+    for (const incomplete of [{ reviewThreads: { nodes: [] } }, { reviews: null }, { comments: { ...empty, nodes: [null] } }]) {
+      await github.refuses("github.pull.discussion", to, { data: { repository: { pullRequest: { ...discussion, ...incomplete } } } });
+    }
+    await github.refuses("github.check.read", { id: "CR_1" }, { data: { node: { id: "CR_2", name: "Other" } } });
+    github.replies.push(viewer, Response.json([], { headers: { link: '<https://api.github.com/users/me/ssh_signing_keys?page=2>; rel="next"' } }));
+    await assert.rejects(github.invoke("github.signing-key.list", {}), { code: "service.upstream" });
+    assert.equal(github.calls.splice(0).length, 2);
     // The person's account cannot put its own query in place of the declared one.
     await assert.rejects(github.invoke("github.pull.list", { ...where, query: "{viewer{email}}" }), { code: "actions.input_invalid" });
     for (const [errors, code] of [[[{ type: "NOT_FOUND", path: ["repository"] }], "service.not_found"], [[{ type: "FORBIDDEN", path: ["repository"] }], "service.forbidden"], [[{ type: "RATE_LIMITED" }], "service.rate_limited"], [undefined, "service.upstream"]] as const) {
@@ -191,6 +219,9 @@ test("development and task actions reach the provider through the selected accou
     const file = { file_path: "src/a b", blob_id: "abc", content: "YQ==", encoding: "base64" };
     await gitlab.read("gitlab.file.read", { project: "19", path: file.file_path, ref: "a/b" }, ["read_api"],
       [["/api/v4/projects/19/repository/files/src%2Fa%20b?ref=a%2Fb", { ...file, size: 1 }]], file);
+    await gitlab.refuses("gitlab.file.read", { project: "19", path: "src/other", ref: "a/b" }, file);
+    await gitlab.refuses("gitlab.issue.read", { project: "19", kind: "issues", iid: 4 },
+      { id: 917, iid: 8, title: "Other", state: "opened", web_url: "https://gitlab.com/a/b/-/issues/8" });
     await gitlab.send("gitlab.merge.state", "/api/graphql", "api", { projectPath: "a/b", iid: "4", state: "OPEN" },
       { data: { result: { errors: [], record: { id: "mr4" } } } }, { id: "mr4" }, "mergeRequestUpdate");
   });
@@ -215,6 +246,7 @@ test("development and task actions reach the provider through the selected accou
     assert.deepEqual(await bitbucket.invoke("bitbucket.pull.read", { ...repo, id: 3, cursor: next_cursor }),
       { ...pull, description: "Ready", comments: [{ id: 4, body: "First" }], next_cursor: null });
     assert.equal(bitbucket.calls.splice(0).at(-1)?.url, "https://api.bitbucket.org" + path + "/3/activity?ctx=m%2F2");
+    await bitbucket.refuses("bitbucket.pull.read", { ...repo, id: 3 }, { ...pull, id: 4, description: "Other" });
     const content = { raw: "Thanks!" };
     const input = { ...repo, id: 3, content };
     await bitbucket.send("bitbucket.pull.comment", path + "/3/comments", "pullrequest:write", input,
@@ -236,6 +268,7 @@ test("development and task actions reach the provider through the selected accou
       ["/v3/deployments/dpl_1/events?teamId=t1&follow=0&limit=-1", [{ created: 1, type: "stdout", payload: { text: "built" } }]],
     ], { ...detail, logs: [{ created: 1, type: "stdout", text: "built" }] });
     const next = { ...detail, id: "dpl_2", readyState: "BUILDING" };
+    await vercel.refuses("vercel.deployment.read", { deploymentId: detail.id }, next);
     const body = { name: "site", deploymentId: "dpl_1" };
     await vercel.send("vercel.deployment.redeploy", "/v13/deployments?teamId=t1", "read-write:deployment",
       { ...body, teamId: "t1" }, { ...next, projectSettings: {} }, next, { method: "POST", body });
@@ -247,6 +280,8 @@ test("development and task actions reach the provider through the selected accou
     await cloudflare.read("cloudflare.zone.list", { accountId: "tenant" }, [], [
       ["/client/v4/zones?account.id=tenant&page=1", { success: true, result: [zone], result_info: { page: 1, total_pages: 1 } }],
     ], { items: [zone], next_cursor: null });
+    await cloudflare.refuses("cloudflare.zone.list", { accountId: "tenant" },
+      { success: true, result: [zone], result_info: { page: 0, total_pages: 1 } });
     const worker = { id: "w1", name: "cache" };
     await cloudflare.read("cloudflare.worker.list", { accountId: "tenant" }, ["workers-scripts.read"], [
       ["/client/v4/accounts/tenant/workers/workers?page=1", { success: true, result: [worker], result_info: { page: 1, total_pages: 1 } }],
@@ -266,9 +301,13 @@ test("development and task actions reach the provider through the selected accou
       ["/api/0/organizations/org/issues/7/", issue],
       ["/api/0/organizations/org/issues/7/events/latest/", { eventID: "e", entries: [{ type: "exception", data: { values: [{ stacktrace }] } }] }],
     ], { ...issue, eventID: "e", stacks: [[frame]] });
+    await sentry.refuses("sentry.issue.read", { organization: "org", issue: "8" }, issue);
     await sentry.send("sentry.issue.status", "/api/0/organizations/org/issues/7/", "event:write",
       { organization: "org", issue: "7", status: "resolved" }, { ...issue, status: "resolved" },
       { id: "7", status: "resolved" }, { method: "PUT", body: { status: "resolved" } });
+    for (const reply of [{ id: "8", status: "resolved" }, { id: "7", status: "ignored" }]) {
+      await sentry.refuses("sentry.issue.status", { organization: "org", issue: "7", status: "resolved" }, reply, "actions.outcome_unknown");
+    }
   });
 
   await t.test("Supabase reads table definitions without running SQL", async context => {
@@ -277,6 +316,9 @@ test("development and task actions reach the provider through the selected accou
     await supabase.read("supabase.project.list", { organization: "work" }, ["projects:read"], [
       ["/v1/organizations/work/projects?offset=0", { projects: [project], pagination: { offset: 0, count: 1 } }],
     ], { items: [project], next_cursor: null });
+    for (const page of [{ projects: [], pagination: { offset: 0, count: 2 } }, { projects: [project], pagination: { offset: 1, count: 2 } }]) {
+      await supabase.refuses("supabase.project.list", { organization: "work" }, page);
+    }
     const definitions = { tasks: { properties: { title: { type: "string" } } } };
     await supabase.read("supabase.table.schema", { ref: "abcdefghijklmnopqrst", schema: "team" }, ["database:read"],
       [["/v1/projects/abcdefghijklmnopqrst/database/openapi?schema=team", { definitions, paths: {} }]], { definitions });
@@ -307,9 +349,13 @@ test("development and task actions reach the provider through the selected accou
       { searchIssues: { nodes: [task], pageInfo } }, { items: [task], next_cursor: null });
     await linear.query("linear.task.read", { id: "abc" }, [], "/graphql", { id: "abc" },
       { issue: { ...task, comments: { nodes: [comment], pageInfo } } }, { ...task, comments: [comment], next_cursor: null });
+    await linear.refuses("linear.task.read", { id: "DEV-2" }, { data: { issue: task } });
+    await linear.refuses("linear.task.read", { id: "DEV-1" }, { data: { issue: task }, errors: [{ path: ["issue", "comments"] }] });
+    await linear.refuses("linear.task.search", { query: "Test" }, { data: { searchIssues: { nodes: [task], pageInfo: { hasNextPage: true, endCursor: "" } } } });
     const variables = { id: "abc", input: { stateId: "done", dueDate: "2027-03-04" } };
     const update = await linear.send("linear.task.update", "/graphql", "issues:create", variables,
       { data: { result: { success: true, record: { id: "abc" } } } }, { id: "abc" }, "issueUpdate");
+    await linear.refuses("linear.task.update", update, { data: { result: { success: true, record: { id: "wrong" } } } }, "actions.outcome_unknown");
     for (const [status, code] of [[400, "service.invalid"], [403, "service.forbidden"]] as const) {
       linear.replies.push(new Response(null, { status }));
       await assert.rejects(linear.invoke("linear.task.update", update), { code });
@@ -323,6 +369,10 @@ test("development and task actions reach the provider through the selected accou
       ["/rest/api/3/search/jql?jql=project+%3D+DEMO&fields=summary%2Cstatus",
         { issues: [{ id: "10007", key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }] }],
     ], { items: [{ id: "10007", key: "DEMO-1", summary: "Ship", status: "Ready" }], next_cursor: null });
+    await jira.refuses("jira.task.search", { jql: "project = DEMO" }, { issues: [], isLast: false });
+    jira.replies.push({ key: "DEMO-1", fields: { summary: "Ship", status: { name: "Ready" } } }, { total: 1, comments: [] });
+    await assert.rejects(jira.invoke("jira.task.read", { key: "DEMO-1" }), { code: "service.upstream" });
+    assert.equal(jira.calls.splice(0).length, 2, "a server cannot advance by zero comments");
     await jira.send("jira.task.create", "/rest/api/3/issue", "write:jira-work",
       { fields: { project: { id: "10001" }, issuetype: { id: "5" }, summary: "Review" } },
       { id: "6", key: "DEMO-2", self: "private" }, { id: "6", key: "DEMO-2" });
@@ -347,6 +397,10 @@ test("development and task actions reach the provider through the selected accou
         { gid: "a", resource_subtype: "assigned", text: "Assigned" }, { gid: "b", resource_subtype: "comment_added", text: "Hi" },
       ], next_page: null }],
     ], { ...task, comments: [{ gid: "b", text: "Hi" }], next_cursor: null });
+    await asana.refuses("asana.task.read", { task: "2" }, { data: task });
+    asana.replies.push({ data: task }, { data: [], next_page: {} });
+    await assert.rejects(asana.invoke("asana.task.read", { task: "1" }), { code: "service.upstream" });
+    assert.equal(asana.calls.splice(0).length, 2);
     await asana.send("asana.task.create", "/api/1.0/tasks", "tasks:write", { data: { workspace: "7", name: "Sketch" } },
       { data: { gid: "2", name: "Sketch" } }, { gid: "2" });
     const update = { relative_path: "/tasks/2", method: "put", data: { completed: true } };
@@ -354,6 +408,8 @@ test("development and task actions reach the provider through the selected accou
     await asana.invalid("asana.task.update", { data: { actions: [{ ...update, method: "delete" }] } });
     await asana.send("asana.task.update", "/api/1.0/batch", "tasks:write", { data: { actions: [update] } },
       { data: [{ status_code: 200, body: { data: { gid: "2" } } }] }, { gid: "2" });
+    await asana.refuses("asana.task.update", { data: { actions: [update] } },
+      { data: [{ status_code: 200, body: { data: { gid: "3" } } }] }, "actions.outcome_unknown");
     const comment = { relative_path: "/tasks/2/stories", method: "post", data: { text: "Looks good!" } };
     await asana.invalid("asana.task.comment", { data: { actions: [{ ...comment, relative_path: "/projects/2" }] } });
     await asana.send("asana.task.comment", "/api/1.0/batch", "stories:write", { data: { actions: [comment] } },
@@ -369,6 +425,7 @@ test("development and task actions reach the provider through the selected accou
     await clickup.read("clickup.task.search", { workspace: "7", tag: "a & b" }, [], [
       ["/api/v2/team/7/task?page=0&include_closed=true&tags%5B%5D=a+%26+b", { tasks: [{ ...task, status: { status: "open" } }], last_page: true }],
     ], { items: [{ ...task, status: "open" }], next_cursor: null });
+    await clickup.refuses("clickup.task.read", { id: "two" }, { ...task, status: { status: "open" }, description: "" });
     const update = { status: "active", assignees: { add: [7], rem: [8] }, due_date: 1799193600000 };
     const comment = { comment_text: "Review\n  next", notify_all: false };
     await clickup.invalid("clickup.task.update", { task_id: "../other", ...update });
@@ -394,11 +451,13 @@ test("development and task actions reach the provider through the selected accou
       { boards: [{ items_page: { items: [item], cursor: null } }] }, { items: [item], next_cursor: null });
     await monday.query("monday.task.read", { id: "43" }, ["boards:read", "updates:read"], "/v2", { id: "43", page: 1 },
       { items: [{ ...item, updates: [comment] }] }, { ...item, comments: [comment], next_cursor: null });
+    await monday.refuses("monday.task.read", { id: "44" }, { data: { items: [{ ...item, updates: [comment] }] } });
     // A column added by the person has an ID monday made up: the list gives it, and the edit takes it.
     const columns = [{ id: "name", title: "Name", type: "name" }, { id: "text_mkq1z2", title: "负责组", type: "text" }];
     await monday.query("monday.board.columns", { board: "1" }, ["boards:read"], "/v2", { board: "1" }, { boards: [{ columns }] }, { items: columns });
-    await monday.send("monday.task.update", "/v2", "boards:write", { board: "1", item: "43", column: "text_mkq1z2", value: "设计" },
+    const change = await monday.send("monday.task.update", "/v2", "boards:write", { board: "1", item: "43", column: "text_mkq1z2", value: "设计" },
       { data: { result: { id: "43" } } }, { id: "43" }, "change_simple_column_value");
+    await monday.refuses("monday.task.update", change, { data: { result: { id: "44" } } }, "actions.outcome_unknown");
     await monday.send("monday.task.comment", "/v2", "updates:write", { item: "43", body: "Check this" },
       { data: { result: { id: "5" } } }, { id: "5" }, "create_update");
   });
@@ -409,12 +468,14 @@ test("development and task actions reach the provider through the selected accou
     await airtable.read("airtable.record.read", { base: "app1", table: "Notes & tasks", id: "rec1" }, ["data.records:read"],
       [["/v0/app1/Notes%20%26%20tasks/rec1", record]], record);
     const target = { base: "app1", table: "Notes & tasks" };
+    await airtable.refuses("airtable.record.read", { ...target, id: "rec2" }, record);
     const path = "/v0/app1/Notes%20%26%20tasks";
     await airtable.send("airtable.record.create", path, "data.records:write", { ...target, fields: record.fields },
       record, { id: record.id }, { method: "POST", body: { fields: record.fields } });
     const fields = { Done: false };
     await airtable.send("airtable.record.update", path + "/rec1", "data.records:write", { ...target, id: record.id, fields },
       { ...record, fields }, { id: record.id }, { method: "PATCH", body: { fields } });
+    await airtable.refuses("airtable.record.update", { ...target, id: "rec2", fields }, record, "actions.outcome_unknown");
   });
 
   await t.test("P1-74: declared HTTP refusals map deterministically while undeclared ambiguous refusals stay actions.outcome_unknown", async context => {

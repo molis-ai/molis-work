@@ -894,8 +894,9 @@ test("FSS-36 OAuth validation and directory labels share the declaring reader wi
 });
 
 
-test("FSS-36 a locale preview cannot start an unopened integration registry", async () => {
-  const home = "/tmp/batch16-connector-words-cold-registry";
+test("FSS-36 a locale preview cannot start an unopened integration registry", async t => {
+  const home = mkdtempSync(join(tmpdir(), "connector-words-cold-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
   await assert.rejects(runWithLocale("en", () => homeIntegrationRegistry(home), "explicit", true), { code: "actions.unavailable" });
   const registry = await homeIntegrationRegistry(home);
   assert.equal(await runWithLocale("en", () => homeIntegrationRegistry(home), "explicit", true), registry);

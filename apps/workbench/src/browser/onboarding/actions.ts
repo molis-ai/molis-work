@@ -1,4 +1,4 @@
-import type { AskHost } from "./ask.js";
+import { sessionCountIssue, type AskHost } from "./ask.js";
 import type { Flow } from "./flow.js";
 import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
@@ -50,7 +50,7 @@ function createSourceActions(host: ActionHost, change: Changer) {
         return;
       }
     }
-    if (kind === "mail") { await flow.reopen(); return flow.bringMail(); }
+    if (kind === "mail") { if (await flow.reopen()) await flow.bringMail(); return; }
     await change(() => bring(kind, asProject));
   };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
@@ -97,12 +97,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "read-again": () => run(() => flow.readAgain()),
     "say-more": () => { const words = document.querySelector<HTMLTextAreaElement>("#ob-more")?.value.trim(); if (words) return run(() => flow.tell(words)); },
     "plan-again": () => run(() => flow.showPlan()),
-    adopt: () => run(async () => {
-      const journey = selection.journey;
-      // A lost reply can leave this page in selection after the Host has already finished.
-      if (journey?.pick && journey.phase === "selecting" && flow.adopting().state === "idle") await saves.save();
-      await flow.adopt();
-    }),
+    adopt: () => run(() => flow.adopt()),
     "undo-tidy": () => run(() => flow.undoTidy()),
     land: () => flow.land(),
     // While the space is being set up nothing else can be pressed, but this can: it is said on that very step.
@@ -113,6 +108,9 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "setups-sort": () => flow.setups.sort(),
     "to-packs": () => run(async () => { page.at = "ask"; }),
     "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
+    "sessions-refresh": () => run(async () => {
+      if (selection.existing() && sessionCountIssue(host)) await host.sessions.refresh();
+    }),
     "sessions-permit": () => run(async () => { await host.sessions.allow(); source("sessions").selected = Boolean(selection.sessions?.allowed); await saves.save(); }),
     "skip-auth": () => run(() => flow.skipMail()),
     "model-settings": () => run(async () => { await saves.flush(); location.assign("/settings/models"); }),
@@ -129,8 +127,12 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     "more-files": () => { page.shown += 400; render(); },
     "stop-scan": () => { uploads.stop(); directories.stopDirectoryScan(); },
     "continue-scan": button => run(async () => {
-      const kind = button.dataset.kind as SourceKind, paused = progress.pausedScan ?? progress.pausedUploads.get(kind);
-      if (paused) { await uploads.resume(paused); progress.pausedUploads.delete(kind); } else await directories.metadata(source(kind), source(kind).metadata?.total_entries ?? 0);
+      const kind = button.dataset.kind as SourceKind, place = selection.source(kind);
+      if (!place?.metadata?.cancelled) return;
+      const paused = progress.pausedUploads.get(kind);
+      if (paused) await uploads.resume(paused);
+      else if (directory(place) && place.selected) await directories.metadata(place, place.metadata.total_entries ?? 0);
+      else return;
       await saves.save();
     }),
     resume: () => run(async () => { await saves.flush(); const url = new URL(location.href); url.searchParams.set("journey", selection.config.resume!.id); url.searchParams.delete("oauth"); location.assign(url); }),
@@ -151,6 +153,7 @@ function handleDatasetPress(
   button: HTMLButtonElement,
 ): boolean {
   const { selection, choices, render, flow, sources } = host, { dataset: data } = button;
+  if (data.part || data.draft || "documentsNext" in data || "takeNext" in data) host.page.planEdits++;
   if (data.choose) { setOpening("openFolder" in data); document.getElementById("ob-pick-" + data.choose)?.click(); }
   else if (data.bring) {
     const kind = data.bring as SourceKind, asProject = "openFolder" in data;
@@ -164,7 +167,14 @@ function handleDatasetPress(
   else if (data.setupTrim) void flow.setups.trim(data.setupTrim);
   else if (data.setupCopy) void flow.setups.copy(data.setupCopy);
   else if (data.setupDelete) void flow.setups.remove(data.setupDelete);
-  else if (data.wish) { selection.journey!.wish = data.wish; void run(() => flow.begin()); }
+  else if (data.wish) {
+    const wish = data.wish;
+    void run(() => {
+      if (selection.journey!.wish) return;
+      selection.journey!.wish = wish; render();
+      return flow.begin();
+    });
+  }
   else if (data.secret) void run(() => flow.decideSecret(data.secret!, data.decision as "strip" | "exclude"));
   else if ("mailDays" in data) void run(() => change(() => { const mail = source("mail"); invalidateSource(mail); mail.days = mail.days === 7 ? 30 : 7; }));
   else if ("mailAccount" in data) void run(() => change(() => { const mail = source("mail"), all = sources.mailConnections(mail); invalidateSource(mail); mail.connection_id = all[(all.findIndex(one => one.connection_id === mail.connection_id) + 1) % all.length]!.connection_id; }));
@@ -250,7 +260,7 @@ export function bindActions(host: ActionHost) {
     }
     page.busy = false; progress.counting = null; render(focus);
   }
-  const change = async (work: () => Promise<unknown> | void) => { await flow.reopen(); await work(); await saves.save(); };
+  const change = async (work: () => Promise<unknown> | void) => { if (!await flow.reopen()) return; await work(); await saves.save(); };
   const sourceOps = createSourceActions(host, change);
   const actions = createActionMap(host, run, sourceOps);
 
@@ -264,7 +274,7 @@ export function bindActions(host: ActionHost) {
     if (button?.closest("#ob-sources") && !button.disabled) document.getElementById("ob-sources")?.hidePopover();
     if (!button || button.disabled) return;
     if (button.dataset.action) void actions[button.dataset.action]?.(button);
-    else if (button.dataset.group) { toggleGroup(host, button.dataset.group); saveChoices(); }
+    else if (button.dataset.group && page.at === "materials") { toggleGroup(host, button.dataset.group); saveChoices(); }
     else if ("folderDays" in button.dataset) void run(async () => {
       const ranges = [7, 30, 90, 0], places = selection.picked().filter(directory), next = ranges[(ranges.indexOf(places[0]?.days ?? 30) + 1) % ranges.length]!;
       for (const place of places) { place.days = next; invalidateSource(place); await host.directories.metadata(place); }
@@ -277,7 +287,7 @@ export function bindActions(host: ActionHost) {
   host.frame.addEventListener("input", event => {
     const field = event.target as HTMLElement & { value: string }, journey = selection.journey;
     if (!journey) return;
-    if (field.id === "ob-wish") { journey.wish = field.value; if (journey.phase === "selecting") later(); render(); }
+    if (field.id === "ob-wish") { page.wishEdits++; journey.wish = field.value; if (journey.phase === "selecting") later(); render(); }
     else if (field.dataset.sourceField) {
       const page_ = sourceOps.source("browser"), key = field.dataset.sourceField as "text" | "url";
       invalidateSource(page_); page_[key] = field.value; later();
@@ -289,6 +299,7 @@ export function bindActions(host: ActionHost) {
       host.replies.set(index, reply); render();
     }
     else if (field.id === "ob-title-word" || field.id === "ob-first-word") {
+      page.planEdits++;
       const title = field.id === "ob-title-word", words = field.textContent;
       if (title) choices.title = words;
       else choices.firstTask = words;
@@ -315,7 +326,7 @@ export function bindActions(host: ActionHost) {
       opening = false;
       if (files.length) void run(() => change(() => sourceOps.take(kind, files, asProject)), "ob-wish");
     }
-    else if (field.dataset.file) { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); saveChoices(field.id); }
+    else if (field.dataset.file && page.at === "materials") { setPaths(sourceOps.source(field.dataset.file), [field.dataset.path!], field.checked); saveChoices(field.id); }
   });
   host.frame.addEventListener("toggle", event => {
     const list = event.target as HTMLDetailsElement;

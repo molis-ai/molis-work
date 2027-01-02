@@ -21,7 +21,7 @@ import {
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/management-action-client.js";
+import { connectResidentAccount } from "../apps/local-host/dist/management-action-client.js";
 import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
@@ -195,7 +195,7 @@ test("ASR-02 RAC-105-S-08: the shipped installation CLI cannot open anonymous Ho
     { env: cliEnv(f.home), encoding: "utf8", timeout: 60_000 });
   const assertRefused = async () => {
     let diagnostic = "";
-    await assert.rejects(connectResidentAccount(f.home, "http://127.0.0.1:1", cliAccountUncertain, undefined, true), (error: unknown) => {
+    await assert.rejects(connectResidentAccount(f.home, "http://127.0.0.1:1", undefined, true), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "actions.forbidden");
       assert.equal(error.text_key, "workbench.mcp-access.error.installation-credential");
@@ -414,7 +414,7 @@ test("RAC-105-S-11 S-07: successful purge leaves exactly the original empty lock
   assert.equal(plan.status, "ready");
   const result = await service.confirm({ plan_id: plan.plan_id, decision: "confirmed",
     purge_confirmation: { home_directory: f.home, user_project_count: plan.user_project_count } });
-  assert.equal(result.status, "purged"); assert.match(result.message, /Home 目录仍在，仅保留锁定所需的文件和目录/u);
+  assert.equal(result.status, "purged"); assert.equal(result.message, readWorkbenchText("workbench.installer.uninstall.purged"));
   assert.deepEqual(await fs.readdir(f.home), ["agent-runtime"]);
   assert.deepEqual(await fs.readdir(runtime), [".molis-runtime-owner.db"]);
   assert.equal((await fs.lstat(lock)).ino, identity.ino); assert.equal((await fs.lstat(runtime)).ino, directory.ino);

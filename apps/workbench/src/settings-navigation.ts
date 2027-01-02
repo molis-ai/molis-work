@@ -108,6 +108,7 @@ export interface WebProjectNavigation {
   display_name: string;
   database_path?: string;
   can_delete?: boolean;
+  recycle_only?: boolean;
   /** Host observation only; never an installation or activation request. */
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }
@@ -346,9 +347,8 @@ export function renderProjectSettingsWorkSurface(
   primitives: SettingsDirectoryPrimitives,
   project?: ProjectSettingsFoldProject,
 ): string {
-  const { readText, escapeHtml, icon } = primitives;
+  const { escapeHtml, icon } = primitives;
   const folds = createProjectSettingsFolds({
-    readText,
     escapeHtml,
     icon: (name) => icon(name),
     projectDeletionLabels: primitives.projectDeletionLabels,

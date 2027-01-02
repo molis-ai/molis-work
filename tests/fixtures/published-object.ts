@@ -17,7 +17,7 @@ export const emptyFixedVersions: PluginFixedVersionsClient = {
 
 /** Integration across the personal and project ExtensionHost instances, real version store and publishing permissions. */
 export async function publishingProject(t: TestContext, manifest: PluginManifest, ...peers: PluginManifest[]) {
-  const { home, host, createProject } = await openTestHome(t);
+  const { home, host, createProject, close } = await openTestHome(t);
   const plugins = [manifest, ...peers];
   const { reference } = await createProject("Destination", plugins.map(p => p.plugin_uuid));
   const space = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
@@ -58,5 +58,5 @@ export async function publishingProject(t: TestContext, manifest: PluginManifest
     };
     return { here, file: opened.file, save, version_uuid: publication.version.asset_uuid };
   }
-  return { personal, project, publish, me, project_id, home, host };
+  return { personal, project, publish, me, project_id, home, host, close, reference };
 }

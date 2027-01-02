@@ -1,6 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -9,6 +9,7 @@ import { withConnectorConnections } from "@molis-ai/molis-work-service-connector
 import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
@@ -50,7 +51,7 @@ test("Images returns focus to New after leaving the composer with Enter", { time
   await waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
 });
 
-for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "en"]] as const) test(`RAC-58 Images ${locale} ${width}px: a picked model whose key or service is gone stays the pick and says so, then the person picks another and generates`, { timeout: 90_000 }, async t => {
+for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "en"], [1024, "ja"], [390, "ja"]] as const) test(`RAC-58 Images ${locale} ${width}px: a picked model whose key or service is gone stays the pick and says so, then the person picks another and generates`, { timeout: 90_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
@@ -82,12 +83,11 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("images")}'`);
   await clientReady();
   await waitFor("document.querySelector('[data-images-history-empty] strong') && typeof molisWorkControlHeaders === 'function'");
-  assert.equal(await evaluate("document.querySelector('[data-images-history-empty] strong').textContent"), locale === "en" ? "No images yet" : "还没有图片");
-  assert.equal(await evaluate("document.querySelector('[data-images-prompt]').placeholder"), locale === "en"
-    ? "For example: A desk at dawn, coffee and an open book, sunlight from the left, film photography, warm tones."
-    : "例如：清晨的书桌，一杯咖啡和翻开的书，阳光从左侧照入，胶片摄影，暖色调。");
+  const words = pageText(locale, "images");
+  assert.equal(await evaluate("document.querySelector('[data-images-history-empty] strong').textContent"), words("images.history.empty"));
+  assert.equal(await evaluate("document.querySelector('[data-images-prompt]').placeholder"), words("images.compose.example"));
   const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
-  assert.ok(text.includes(locale === "zh" ? "描述你想要的图片" : "Describe your image"));
+  assert.ok(text.includes(words("images.compose.prompt")));
   if (locale === "en") {
     assert.ok(text.includes("Image studio"));
     const labels = await evaluate<string>(`[...document.querySelectorAll("[data-images=workbench] [placeholder], [data-images=workbench] [aria-label], [data-images=workbench] [title]")]
@@ -114,17 +114,35 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   await removeImageService(homeDirectory, chosen.model.provider_id); await click("[data-images-workspace] [data-images-refresh]");
   await waitFor("document.querySelector('[data-images-model-gone]') && document.querySelector('[data-images-generate]').disabled");
   assert.equal(await evaluate("document.querySelector('[data-images-model-unavailable]').checkVisibility()"), false, "a service that is gone has no key to look at");
-  assert.match(await picked(), locale === "en" ? /The selected image model is no longer available/ : /所选的生图模型已移除或不可用/);
+  assert.equal(await picked(), words("images.service.option-unavailable"));
+  assert.equal(await evaluate("document.querySelector('[data-images-model-reselect]').innerText"), words("images.service.choose-another"));
+  for (const theme of ["light", "dark"]) {
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+    await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    assert.equal(await evaluate(`["[data-images-model-field] [data-mw-select-label]", "[data-images-model-reselect]"].every(selector => {
+      const node = document.querySelector(selector);
+      return node.checkVisibility() && node.scrollWidth <= node.clientWidth;
+    })`), true, "the model status and next step are visible without ellipses");
+    const facts = await evaluate<string>("document.querySelector('[data-images-submit-facts]').innerText");
+    assert.ok(facts.includes(words("images.compose.cost")), facts);
+    if (process.env.BL_SCREENSHOT_DIR) {
+      await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+      await writeFile(join(process.env.BL_SCREENSHOT_DIR, `images-${locale}-${width}-${theme}.png`), Buffer.from(shot.data, "base64"));
+    }
+  }
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "雨后树叶上的水珠");
   assert.equal(calls, 0); await screenshot("missing");
   await pick(backup.model);
+  assert.equal(await evaluate("document.querySelector('[data-images-model-reselect]').checkVisibility()"), false);
   await waitFor("!document.querySelector('[data-images-generate]').disabled"); await click("[data-images-generate]");
   await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0", 30_000).catch(async error => {
     throw new Error(JSON.stringify({calls, persisted:await api("GET","/jobs"), view:await evaluate("({content:document.querySelector('[data-images-result]').textContent,images:[...document.querySelectorAll('[data-images-result] img')].map(img=>({src:img.src,title:img.title}))})")}), { cause: error });
   });
   assert.equal(calls, 1);
-  assert.equal(await evaluate("document.querySelector('[data-images-title]').textContent"), locale === "en" ? "Results" : "生成结果");
-  assert.equal(await evaluate("document.querySelector('[data-images-result] h2').textContent"), locale === "en" ? "Generated" : "已生成");
+  assert.equal(await evaluate("document.querySelector('[data-images-title]').textContent"), words("images.result.title"));
+  assert.equal(await evaluate("document.querySelector('[data-images-result] h2').textContent"), words("images.status.succeeded"));
   assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-images=workbench]').textContent"), /images\.(?:compose|service|history|account|result|status|error)\./);
   const downloads = join(homeDirectory, "image-downloads"); await mkdir(downloads);
   await command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
@@ -160,6 +178,137 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), "New draft");
   assert.equal(await visibleSettings(), 1);
   assert.equal(calls, 1);
+});
+
+test("Images: retry after a lost receipt and deletion preserves the draft without a second charge", { timeout: 90_000 }, t => retryGeneration(t, true));
+test("Images: retry with the original write key finds the accepted job through history", { timeout: 90_000 }, t => retryGeneration(t, false));
+
+async function retryGeneration(t: TestContext, remove: boolean) {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  let calls = 0;
+  const provider = await httpsImageProvider(t, async (req, res) => {
+    for await (const _ of req) { /* drain */ }
+    calls++;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["images"], requireChrome: true });
+  assert.ok(browser?.projectId);
+  const { web, homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  await saveImageService(homeDirectory, { name: "Studio", base_url: provider.origin + "/v1", key: "fixture-only-key" });
+  const plugin = imagesManifest.plugin_uuid, page = `/projects/${projectId}/?openPlugin=${plugin}`;
+  const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, plugin);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(page)}` }, sessionId));
+  await browser.surfaceReady(plugin);
+  await click("[data-images-new]");
+  const prompt = "海边的竹林\n  细雨";
+  await frameCommand("Input.insertText", { text: prompt });
+  const ready = "!document.querySelector('[data-images-generate]').disabled";
+  await waitFor(ready);
+  await evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const submit = init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/jobs");
+      if (submit) (window.submittedKeys ??= []).push(init.key);
+      const result = await request(url, init);
+      if (submit && !window.lostJobId) {
+        window.lostJobId = result.job.id;
+        throw Object.assign(new Error("Lost reply"), { code: "ui_host.outcome_unknown", recovery: "check_result" });
+      }
+      return result;
+    }, request);
+  })()`);
+  await click("[data-images-generate]");
+  await waitFor(`window.lostJobId && ${ready} && document.querySelector('[data-images-job] img')`);
+  const id = await evaluate<string>("window.lostJobId");
+  const jobs = `/projects/${projectId}/api/plugins/${plugin}/jobs`;
+  if (!remove) {
+    await click("[data-images-generate]");
+    await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+    const keys = await evaluate<string[]>("window.submittedKeys");
+    assert.ok(keys[0]);
+    assert.deepEqual(keys, [keys[0], keys[0]]);
+    assert.deepEqual((await web.get<{ items: { id: string }[] }>(jobs)).items.map(job => job.id), [id]);
+    assert.equal(calls, 1);
+    return;
+  }
+  await web.delete(`${jobs}/${id}`);
+  await click("[data-images-generate]");
+  const warning = pageText("zh", "images")("images.error.generation-unavailable");
+  await waitFor(`${ready} && document.querySelector('[data-images-note]').innerText.includes(${JSON.stringify(warning)})`);
+  assert.equal(calls, 1);
+  assert.deepEqual((await web.get<{ items: unknown[] }>(jobs)).items, []);
+  assert.equal(await evaluate("document.querySelector('[data-images-prompt]').value"), prompt);
+  // Only another explicit click after the warning starts a fresh request.
+  await click("[data-images-generate]");
+  await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+  assert.equal(calls, 2);
+}
+
+test("Images reuses the original prompt and a slow receipt leaves the next draft and selection alone", { timeout: 90_000 }, async t => {
+  const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
+  const prompts: string[] = [];
+  const provider = await httpsImageProvider(t, async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    prompts.push(JSON.parse(body).prompt);
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ b64_json: PNG }] }));
+  });
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["images"], requireChrome: true });
+  assert.ok(browser?.projectId);
+  const { web, homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  const { model } = await saveImageService(homeDirectory, { name: "Studio", base_url: provider.origin + "/v1", key: "fixture-only-key" });
+  const plugin = imagesManifest.plugin_uuid;
+  const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, plugin);
+  const prompt = "Window light\r\n  窓辺の光\r\n\r\n  雨后";
+  const jobs = `/projects/${projectId}/api/plugins/${plugin}/jobs`;
+  const { job } = await web.post<{ job: { id: string } }>(jobs, { model, request_id: "first", prompt });
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin}` }, sessionId));
+  await browser.surfaceReady(plugin);
+  const row = `[data-images-job="${job.id}"]`;
+  await click(row);
+  await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+  await click("[data-images-reuse]");
+  const field = "document.querySelector('[data-images-prompt]')";
+  const generate = "document.querySelector('[data-images-generate]')";
+  await waitFor(`!${generate}.disabled && ${field}.checkVisibility()`);
+  assert.equal(await evaluate(field + ".value"), prompt.replaceAll("\r\n", "\n"));
+  await evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const result = await original(url, init);
+      if (init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/jobs")) {
+        window.molisWorkRequest = original;
+        window.submitted = result.job;
+        await new Promise(resolve => { window.releaseImage = resolve; });
+      }
+      return result;
+    }, original);
+  })()`);
+  await click("[data-images-generate]");
+  await waitFor("!!window.releaseImage");
+  assert.equal(await evaluate("window.submitted.prompt"), prompt);
+  const next = "A garden\n  静かな朝";
+  await click("[data-images-prompt]");
+  await evaluate(field + ".select()");
+  await frameCommand("Input.insertText", { text: next });
+  await click("[data-images-back]");
+  await click(row);
+  await waitFor("document.querySelector('[data-images-result] img')?.checkVisibility()");
+  await evaluate("window.releaseImage()");
+  await waitFor(`!${generate}.disabled`);
+  const context = "JSON.parse(document.querySelector('[data-images=workbench]').dataset.assistantContext)";
+  assert.equal(await evaluate(context + ".object.id"), job.id);
+  await click("[data-images-back]");
+  await click("[data-images-new]");
+  assert.equal(await evaluate(field + ".value"), next);
+  await waitFor("document.querySelectorAll('[data-images-job] img').length === 2");
+  assert.deepEqual(prompts, [prompt, prompt]);
 });
 
 test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without regenerating", { timeout: 180_000 }, async t => {
@@ -215,7 +364,17 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
     await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
     await click(row);
     await waitFor("document.querySelector('[data-images-copy-text]')");
-    if (kind === "generated_image") await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+    if (kind === "generated_image") {
+      await waitFor("document.querySelector('[data-images-result] img')?.naturalWidth > 0");
+      const words = pageText("zh", "images");
+      const name = words("images.publication.picture");
+      assert.equal(open.title, name);
+      assert.equal(await evaluate("document.querySelector(" + JSON.stringify(row + " strong") + ").textContent"), name);
+      assert.equal(await evaluate("document.querySelector('[data-images-result] img').alt"), name);
+      assert.equal(await evaluate("document.querySelector('[data-images-copy-text]').placeholder"), words("images.result.caption"));
+      assert.equal(await evaluate("document.querySelector('[data-images-copy-text]').value"), "");
+      assert.equal(await evaluate("JSON.parse(document.querySelector('[data-images=workbench]').dataset.assistantContext).object.title"), name);
+    }
     const reopen = async (expected: string) => {
       await click('[data-images-job="' + job.id + '"]');
       await waitFor("!document.querySelector('[data-images-copy-text]')");
@@ -292,6 +451,41 @@ test("RAC-58 Images zh 1440px: pinned recipes edit and refresh locally without r
     await click("[data-images-back]");
     assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
     await reopen("另一处保存的描述");
+    // Let a second writer win between this window's press and the route receiving its request.
+    const local = label + " 保留草稿", remote = label + " 另一处先保存";
+    await input("[data-images-copy-text]", local);
+    await evaluate(`(() => {
+      const request = window.molisWorkRequest;
+      window.resumeImageSave = null;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        if (init?.method === "POST" && new URL(url, "http://plugin.invalid").pathname.endsWith("/edit")) {
+          window.molisWorkRequest = request;
+          await new Promise(resolve => window.resumeImageSave = resolve);
+        }
+        return request(url, init);
+      }, request);
+    })()`);
+    await click("[data-images-save-copy]");
+    await waitFor("!!window.resumeImageSave");
+    await api("POST", "/jobs/" + open.id + "/edit", { prompt: remote });
+    await evaluate("window.resumeImageSave()");
+    const conflict = "document.querySelector('[data-images-note].is-error')?.checkVisibility()";
+    await waitFor(conflict);
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, remote);
+    await click("[data-images-workspace] [data-images-refresh]");
+    await waitFor("document.querySelector('[data-images-copy-text]')?.value === " + JSON.stringify(local)
+      + " && document.querySelector('[data-images-result]')?.innerText.includes(" + JSON.stringify(remote) + ")");
+    await click("[data-images-save-copy]");
+    await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === " + JSON.stringify(local)
+      + " && document.querySelector('[data-images-note]:not(.is-error)')?.checkVisibility()");
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, local);
+    // The deletion is for the version visible when the dialog opened, even if an update redraws the page.
+    await click("[data-images-delete-job]");
+    await waitFor("document.querySelector('dialog[data-page-dialog=confirm]')?.open");
+    await api("POST", "/jobs/" + open.id + "/edit", { prompt: remote });
+    await click("dialog[data-page-dialog=confirm] button[type=submit]");
+    await waitFor(conflict);
+    assert.equal((await api("GET", "/jobs/" + open.id)).job.prompt, remote);
   }
   assert.equal(calls, 1, "saving or editing a local copy never generates again");
 });
@@ -323,6 +517,9 @@ test("91B-3 Images: setting a service up in the model settings comes first when 
   // Nothing to generate with yet: setting a service up is what the page says, where it is seen without scrolling, and it leads to the model settings.
   const connect = "[data-images-directory-model-empty] a[href='/settings/models']";
   await waitFor(seen(connect));
+  const help = pageText("en", "images")("images.service.connect-help");
+  assert.equal(await evaluate("document.querySelector('[data-images-directory-model-empty] p').innerText"), help);
+  assert.equal(await evaluate("document.querySelector('[data-images-model-empty] p').textContent"), help);
   assert.equal(await evaluate(seen("[data-images-history-empty]")), false);
   assert.ok(await evaluate(`document.querySelector(${JSON.stringify(connect)}).getBoundingClientRect().bottom < innerHeight`));
 

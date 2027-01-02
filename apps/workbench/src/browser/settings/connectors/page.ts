@@ -149,23 +149,27 @@ function createUsageLoader(box: HTMLElement) {
       }
     });
   const rereadUsages = (item: HTMLElement) => {
-    usagesRead.clear();
     if (!item) return;
-    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => delete node.dataset.loaded);
+    // Other services can still be waiting for their first read.
+    item.querySelectorAll<HTMLElement>("[data-connection-usages]").forEach((node) => {
+      usagesRead.delete(node.dataset.connectionUsages!);
+      delete node.dataset.loaded;
+    });
     loadUsages(item);
   };
   return { usagesOf, displayUsages, loadUsages, rereadUsages, forgetUsages };
 }
 
 /** The page as the Host draws it now, in the language it is shown in. */
-async function readConnectorPage(box: HTMLElement, url: string): Promise<HTMLElement | null> {
+async function readConnectorPage(box: HTMLElement, url: string, updated = false): Promise<HTMLElement | null> {
   let locale, html;
   do {
     locale = document.documentElement.dataset.uiLanguageTag;
     html = await molisWorkRequest<string>(url, {
       as: "text",
       headers: { Accept: "text/html" },
-      fallback: globalThis.t.text("workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"),
+      fallback: globalThis.t.text(updated ? "workbench.connectors-settings.connection-was-updated-but-page-couldn-t-refresh"
+        : "workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"),
     });
     if (!box.isConnected) return null;
   } while (locale !== document.documentElement.dataset.uiLanguageTag);
@@ -183,13 +187,14 @@ async function reloadConnectorPage(
   rebind: (next: HTMLElement, page: SettingsPage) => void,
   id: string,
   notice?: Notice,
+  fresh?: HTMLElement,
 ) {
   stopWaiting();
   if (notice) {
     connectorRemember(noticeKey, { service: id, ...notice });
     connectorRemember(draftKey(id), null);
   }
-  const next = await readConnectorPage(box, pageUrl(id));
+  const next = fresh ?? await readConnectorPage(box, pageUrl(id), Boolean(notice));
   if (!next) return;
   next.dataset.openConnector = id;
   page.replaced?.(box, next);
@@ -283,10 +288,13 @@ export function createConnectionPage(
     updateConnectionProgress(node, { at, state });
   };
   const recheck = (node: HTMLElement) => {
-    const at = Date.parse(node.dataset.connectionRetryAt || "");
-    const button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement>("[data-connection-check]")!;
+    const retry = node.dataset.connectionRetryAt, at = Date.parse(retry || "");
+    const button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement & { molisRecheck?: ReturnType<typeof setTimeout> }>("[data-connection-check]");
     if (!button || !(at > Date.now())) return;
-    setTimeout(() => { if (box.isConnected && !button.disabled) button.click(); }, Math.min(at - Date.now(), 3600000) + 500);
+    clearTimeout(button.molisRecheck);
+    button.molisRecheck = setTimeout(() => {
+      if (node.isConnected && button.isConnected && !button.disabled && node.dataset.connectionRetryAt === retry) button.click();
+    }, Math.min(at - Date.now(), 3600000) + 500);
   };
   const reach = (id: string, kind: string, at: string) => {
     const node = rowFor(id)?.querySelector<HTMLElement>("[data-connection-state]")!;
@@ -313,8 +321,8 @@ export function createConnectionPage(
     box.dispatchEvent(new CustomEvent("connection-checked", { detail: id }));
   };
   const readPage = (id: string) => readConnectorPage(box, pageUrl(id));
-  const reload = (id: string, notice?: Notice) =>
-    reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice);
+  const reload = (id: string, notice?: Notice, fresh?: HTMLElement) =>
+    reloadConnectorPage(box, page, pageUrl, noticeKey, draftKey, stopWaiting, rebind, id, notice, fresh);
   const completed = (result: Connected, service: string, message: string, replaces?: string) =>
     reload(service, { id: result.connection?.connection_id || result.connectionId || result.connection_id, message, ...(replaces ? { replaces } : {}) });
   const resultFor = (area: HTMLElement) => area.querySelector<HTMLElement>("[data-protocol-result]")!;
@@ -362,7 +370,7 @@ export function createConnectionPage(
     connectionAddress, editAddress: (id: string) => connectionAddress.edit?.(id) ?? false,
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
-    isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
+    busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
     template, ...usages, usageWords: connectorUsageWords, readPage, openService, leaveService, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
@@ -463,14 +471,18 @@ function watchConnectorAuthorization(
     message: globalThis.t.text("workbench.connectors-settings.signed-below-what-account-can-do-now"),
     ...(replaces ? { replaces } : {}),
   };
-  const refreshFailed = (error: unknown) => {
+  const refreshFailed = (error: unknown, ended?: string) => {
     finish();
     const result = resultFor(area);
-    output(result, globalThis.t.text("workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection"), true);
+    const feedback = box.dataset.setupId && box.querySelector<HTMLElement>("[data-connector-feedback]");
+    if (feedback) feedback.textContent = ended ?? notice.message;
+    output(result, globalThis.t.text(ended
+      ? "workbench.connectors-settings.page-couldn-t-refresh-reopen-service-connections"
+      : "workbench.connectors-settings.account-authorized-but-page-failed-refresh-reload-connection"), true);
     if (error) {
       const detail = make("p");
       molisWorkRequest.show(detail, error);
-      result.append(detail);
+      if (detail.textContent !== result.textContent) result.append(detail);
     }
     const retry = make("button");
     retry.type = "button";
@@ -478,7 +490,7 @@ function watchConnectorAuthorization(
     retry.textContent = globalThis.t.text("workbench.connectors-settings.reload-connection-info");
     retry.addEventListener("click", async () => {
       busy(retry, true);
-      try { await reload(service, notice); } catch (err) { refreshFailed(err); }
+      try { await reload(service, ended ? undefined : notice); } catch (err) { refreshFailed(err, ended); }
     });
     result.append(retry);
   };
@@ -495,18 +507,13 @@ function watchConnectorAuthorization(
     ended: (status) => {
       finish();
       step(area, "login", 0, status === "cancelled" ? "cancelled" : "failed");
-      if (box.dataset.setupId) { reload(service).catch(refreshFailed); return; }
-      output(
-        resultFor(area),
-        globalThis.t.text(
-          status === "cancelled"
-            ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
-            : status === "expired"
-              ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
-              : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if",
-        ),
-        status !== "cancelled",
-      );
+      const message = globalThis.t.text(status === "cancelled"
+        ? "workbench.connectors-settings.not-connected-sign-page-was-closed-cancelled-service"
+        : status === "expired"
+          ? "workbench.connectors-settings.signing-timed-out-nothing-changed-here-can-connect"
+          : "workbench.connectors-settings.sign-didn-t-finish-nothing-changed-here-if");
+      if (box.dataset.setupId) { void reload(service).catch(error => refreshFailed(error, message)); return; }
+      output(resultFor(area), message, status !== "cancelled");
     },
     refreshFailed,
     alive: () => box.isConnected,
@@ -515,14 +522,14 @@ function watchConnectorAuthorization(
     schedule: (run, delay) => setTimeout(run, delay),
     unschedule: (timer) => clearTimeout(timer),
   });
-  const session = { authorizationId, stop: () => { monitor.stop(); busy(start, false); } };
+  const session = { authorizationId, stop: () => { monitor.stop(); delete area.dataset.waiting; busy(start, false); } };
   wait(session);
   createWaitControls(context, area, url, session, monitor.check);
 }
 
 export function bindAuthorization(context: ConnectionPage) {
   const {
-    box, click, protocolAction, api, protocolBody, connectionPath, isWaiting,
+    box, click, protocolAction, api, protocolBody, connectionPath,
     output, make, busy, fail, resultFor, detailOf, step, validate, completed, say,
   } = context;
   const watchConnection = (area: HTMLElement, id: string | undefined, url: string | null, expires: number | undefined, authorizationId: string) =>
@@ -588,7 +595,7 @@ export function bindAuthorization(context: ConnectionPage) {
       else fail(resultFor(area), error);
     } finally {
       area.removeEventListener("connection-stop", stopped);
-      if (!isWaiting()) busy(button, false);
+      if (area.dataset.waiting === undefined) busy(button, false);
     }
   });
   protocolAction("[data-oauth-complete]", async (area) => {

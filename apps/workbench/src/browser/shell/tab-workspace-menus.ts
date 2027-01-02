@@ -1,7 +1,8 @@
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CATEGORY_LABEL_KEYS } from "@molis-ai/molis-work-design-system/browser";
 import type { CarryDetail } from "../contextual/carry-source.js";
-import type { Group, LayoutNode, Pane, Tab } from "./ports.js";
+import type { Group, LayoutNode, Pane, Tab, WorkspaceState } from "./ports.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 import {
   fillAllTabsMenu,
   fillPlusMenu,
@@ -194,10 +195,13 @@ function fillGroupMenu(
     workspace.ops.ungroup(workspace.state, paneId, group.id),
   );
   add(globalThis.t.text("workbench.tab-workspace-menus.close-group"), "x", "close-group", () => {
+    const close = (state: WorkspaceState) => workspace.ops.closeGroup(state, paneId, group.id);
     workspace.places.closing(
-      (state) => workspace.ops.closeGroup(state, paneId, group.id),
-      () => {
-        workspace.ops.closeGroup(workspace.state, paneId, group.id);
+      close,
+      async () => {
+        const ready = beforeTabChange(workspace, close);
+        if (ready && !(await ready)) return;
+        close(workspace.state);
         workspace.panes.apply();
         workspace.panes.persist();
         if (!document.activeElement || document.activeElement === document.body) workspace.strip.focusActiveTab();
@@ -227,9 +231,11 @@ function fillLayoutMenu(
     split = state.panes.length > 1,
     solo = Boolean(state.solo),
     narrow = workspace.panes.narrow();
-  const act = (run: () => void) => () => {
+  const act = (run: (layout: WorkspaceState) => void, canRemove = false) => async () => {
     closeLayoutMenu(false);
-    run();
+    const ready = canRemove && beforeTabChange(workspace, run);
+    if (ready && !(await ready)) return;
+    run(state);
     workspace.panes.apply();
     workspace.panes.persist();
     workspace.strip.focusActiveTab();
@@ -255,7 +261,7 @@ function fillLayoutMenu(
             menuRow(
               globalThis.t.text("workbench.tab-workspace-menus.merge-into-one-pane"),
               "frame",
-              act(() => ops.mergePanes(state)),
+              act(layout => ops.mergePanes(layout), true),
               { data: { layoutAction: "merge" } },
             ),
             menuRow(
@@ -277,7 +283,7 @@ function fillLayoutMenu(
             menuRow(
               globalThis.t.text("workbench.tab-workspace-menus.move-to-other-pane"),
               "arrow",
-              act(() => ops.moveTab(state, pane.id, tab!.id, next!.id)),
+              act(layout => ops.moveTab(layout, pane.id, tab!.id, next!.id), true),
               { disabled: !tab, data: { layoutAction: "move" } },
             ),
             soloRow,
@@ -420,10 +426,11 @@ export function createMenus(workspace: MenusWorkspace) {
         menuRow(
           label,
           icon,
-          () => {
+          async () => {
             workspace.tabMenu.hidePopover();
             workspace.state.focusedPaneId = paneId;
-            const stay = action();
+            const result = action();
+            const stay = result instanceof Promise ? await result : result;
             workspace.panes.apply();
             workspace.panes.persist();
             if (refocus && stay !== false) workspace.strip.focusActiveTab();

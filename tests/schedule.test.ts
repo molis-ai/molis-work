@@ -4,7 +4,7 @@ import { ActionError, type SelfRunningCollection } from "@molis-ai/molis-work-co
 import { SCHEDULE_PLUGIN_ID, scheduleActions, scheduleDirectoryAction, scheduleSentenceAction, type ScheduleItem, type ScheduleSentence, type ScheduleWritten } from "@molis-ai/molis-work-plugin-schedule";
 import { dateArg, installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
-import { daily, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
+import { daily, PROJECT, scheduleBench, weekly } from "./fixtures/schedule-bench.js";
 
 test.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("schedule") }));
 
@@ -69,6 +69,45 @@ test("125-4b a single time runs once and is over; about an object, that object g
   assert.deepEqual((await bench.call<{ items: unknown[] }>(scheduleActions.list, { subject: { kind: "risk", id: "other" } })).items, []);
 });
 
+test("Schedule paginates one subject without truncating unpaged review requests", async t => {
+  const bench = await scheduleBench(t), subject = { kind: "risk", id: "first" };
+  const first = await bench.create({ subject, at: "2026-12-14T11:00:00Z" }), second = await bench.create({ subject, at: "2026-12-14T12:00:00Z" });
+  await bench.create({ subject: { ...subject, id: "other" }, at: "2026-12-14T10:00:00Z" });
+  const list = (input: object) => bench.call<Awaited<ReturnType<typeof bench.list>>>(scheduleActions.list, { subject, ...input });
+  assert.deepEqual((await list({})).items.map(item => item.id), [first.id, second.id]);
+  const page = await list({ page_size: 1 });
+  assert.deepEqual(page.items.map(item => item.id), [first.id]);
+  assert.ok(page.next_cursor);
+  const next = await list({ cursor: page.next_cursor });
+  assert.deepEqual([next.items.map(item => item.id), next.next_cursor], [[second.id], null]);
+  await assert.rejects(list({ subject: { ...subject, id: "other" }, cursor: page.next_cursor }), refused("actions.input_invalid", "common.error.invalid"));
+});
+
+test("Schedule handles a synced id with colons for missed, manual and scheduled runs", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: daily() }), id = "a:b";
+  await bench.call(scheduleActions.setEnabled, { id: task.id, enabled: false });
+  bench.db.prepare("UPDATE schedule_tasks SET task_id=? WHERE task_id=?").run(id, task.id);
+  await bench.call(scheduleActions.setEnabled, { id, enabled: true });
+  await bench.at("2026-12-15T08:00:00.000Z");
+  assert.deepEqual(bench.told.map(notice => notice.open?.id), [id]);
+  const stop = new AbortController();
+  bench.world.open = async () => { stop.abort(); throw new Error("stopped"); };
+  await assert.rejects(bench.call(scheduleActions.run, { id }, { signal: stop.signal }), { name: "AbortError" });
+  await bench.at("2026-12-15T08:01:30.000Z");
+  assert.equal((await bench.item(id)).runs[0]!.state, "failed");
+  bench.world.open = async () => {};
+  await bench.at("2026-12-15T15:00:00.000Z");
+  assert.equal(bench.works.get("work-1")?.input.request_id, id + ":2026-12-15T15:00:00.000Z");
+});
+
+test("Schedule still shows a one-off task at the end of the grace period", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ at: "2026-12-14T11:00:00Z" });
+  bench.set("2026-12-14T11:10:00.000Z");
+  assert.equal((await bench.item(task.id)).next_at, task.run_at);
+  await bench.at("2026-12-14T11:10:00.000Z");
+  assert.deepEqual([(await bench.item(task.id)).state, bench.works.size], ["ended", 1]);
+});
+
 test("125-4b a time nothing was running for is missed, never made up, and said as missed", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") });
   await bench.at("2026-12-16T08:00:00.000Z");
@@ -85,6 +124,28 @@ test("125-4b a time nothing was running for is missed, never made up, and said a
   assert.equal(bench.works.size, 1, "within the ten minutes of grace it still runs");
   await bench.start();
   assert.equal(bench.told.length, 1, "after a run, what was missed before it is not said again");
+});
+
+test("Schedule deletion confirms the version the person saw, even for two writes in one clock tick", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: weekly([1]) });
+  const id = task.id;
+  await bench.call(scheduleActions.run, { id });
+  const seen = await bench.item(id);
+  await bench.call(scheduleActions.update, { task_id: id, instructions: "只汇总本月的进展。" });
+  assert.notEqual((await bench.item(id)).updated_at, seen.updated_at, "local revisions advance in the same tick");
+  // A synced replacement can still carry an equal timestamp.
+  bench.db.prepare("UPDATE schedule_tasks SET updated_at = ? WHERE task_id = ?").run(seen.updated_at, id);
+  const newer = await bench.item(id);
+  assert.equal(seen.updated_at, newer.updated_at);
+  assert.notEqual(seen.revision, newer.revision);
+  await assert.rejects(bench.call(scheduleActions.remove, { id, expected_revision: seen.revision }), refused("actions.conflict", "schedule.error.delete-changed"));
+  assert.deepEqual(await bench.item(id), newer);
+  assert.equal(newer.instructions, "只汇总本月的进展。");
+  assert.equal(bench.kept(), 1);
+  assert.equal(bench.entries().length, 1);
+  await bench.call(scheduleActions.remove, { id, expected_revision: newer.revision });
+  assert.deepEqual([(await bench.list()).items, bench.entries(), bench.kept()], [[], [], 0]);
+  assert.equal(bench.works.size, 1);
 });
 
 test("125-4b turned off it waits for nothing; changed, it keeps what was left out; run now leaves its times alone; deleted, nothing is left", async t => {
@@ -110,7 +171,8 @@ test("S-agent-undo each change to a task is taken back by its id, whole, and ref
   await assert.rejects(revert(renamed.change_id!), refused("schedule.conflict", "schedule.error.changed-since"));
   await revert(off.change_id);
   await revert(renamed.change_id!);
-  const { updated_at: _then, ...before } = task, { updated_at: _now, ...after } = await bench.item(task.id);
+  const { updated_at: _then, revision, ...before } = task, { updated_at: _now, revision: current, ...after } = await bench.item(task.id);
+  assert.notEqual(current, revision);
   assert.deepEqual(after, before);
   await assert.rejects(revert(off.change_id), refused("schedule.not_found", "schedule.error.change-gone"), "once");
   await bench.call(scheduleActions.run, { id: task.id });
@@ -127,6 +189,7 @@ test("S-agent-undo each change to a task is taken back by its id, whole, and ref
 test("125-4b what cannot be a time is refused in words, and nothing is kept", async t => {
   const bench = await scheduleBench(t);
   for (const [input, key] of [
+    [{ at: "2027-02-29T20:00:00Z" }, "date-invalid"],
     [{}, "timing-missing"], [{ at: "2026-12-14T20:00:00+08:00", repeat: weekly([1]) }, "timing-both"], [{ at: "2026-12-01T20:00:00+08:00" }, "time-past"], [{ at: "2026-12-20T20:00:00" }, "time-zone"],
     [{ repeat: { ...weekly([1]), rule: { unit: "week", every: 1, weekdays: [] } } }, "repeat-invalid"], [{ repeat: { ...daily(), rule: { unit: "day", every: 1, until: "2026-12-05" } } }, "repeat-over"],
   ] as const) await assert.rejects(bench.create(input), refused("schedule.invalid", `schedule.error.${key}`), key);
@@ -183,6 +246,82 @@ test("125-4b what comes next is listed as running by itself and in the directory
   await bench.at("2026-12-14T12:00:00.000Z");
   await bench.call(scheduleActions.update, { task_id: later.id, title: "改了名" });
   assert.deepEqual(await rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);
+});
+
+test("a missed task cannot be undone after the list forgets it, even when the first wake comes over a month late", async t => {
+  const bench = await scheduleBench(t);
+  const make = (request_id: string, at: string) => bench.call<ScheduleWritten>(
+    scheduleActions.create, { title: "简报", instructions: "整理本周进度", request_id, at });
+  const old = await make("old", "2026-12-15T03:00:00Z");
+  const late = await make("late", "2026-12-17T03:00:00Z");
+  const future = await make("future", "2027-06-01T03:00:00Z");
+  const undo = (task: typeof old) => bench.call(scheduleActions.revert, { change_id: task.change_id });
+  await bench.at("2026-12-15T06:00:00Z");
+  assert.equal((await bench.item(old.item.id)).runs[0]?.state, "missed");
+  await bench.at("2027-02-12T00:00:00Z");
+  assert.deepEqual(bench.due.expired({ partition_id: PROJECT }).items, []);
+  await bench.start();
+  await make("new", "2027-07-01T03:00:00Z"); // Run undo cleanup after the other changes have aged.
+  for (const task of [old, late]) {
+    await assert.rejects(undo(task), refused("schedule.conflict", "schedule.error.changed-since"));
+    assert.equal((await bench.item(task.item.id)).state, "ended");
+  }
+  assert.deepEqual(await undo(future), { reverted: true });
+  await assert.rejects(undo(future), refused("schedule.not_found", "schedule.error.change-gone"));
+  assert.equal(bench.works.size, 0);
+});
+
+test("past the grace period, undo cannot beat the next timer scan on restart or disable", async t => {
+  const bench = await scheduleBench(t);
+  const make = (request_id: string, timing: object) => bench.call<ScheduleWritten>(
+    scheduleActions.create, { title: "简报", instructions: "整理本周进度", request_id, ...timing });
+  const once = await make("once", { at: "2026-12-14T03:00:00Z" });
+  const recurring = await make("daily", { repeat: daily("11:00") });
+  const disabledFirst = await make("disabled-first", { repeat: daily("11:00") });
+  const boundary = await make("boundary", { at: "2026-12-14T03:00:01Z" });
+  const undo = (task: typeof once) => bench.call(scheduleActions.revert, { change_id: task.change_id });
+  bench.set("2026-12-14T03:10:01Z");
+  await bench.start();
+  assert.deepEqual(await undo(boundary), { reverted: true }, "exactly ten minutes is still within grace");
+  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("schedule.conflict", "schedule.error.changed-since"));
+  bench.set("2026-12-14T03:09:59Z");
+  for (const task of [once, recurring]) await assert.rejects(undo(task), refused("schedule.conflict", "schedule.error.changed-since"), "moving the clock back cannot restore an expired receipt");
+  bench.set("2026-12-14T03:10:01Z");
+  bench.due.clearInstall("schedule-install", PROJECT);
+  bench.set("2026-12-14T03:09:59Z");
+  await bench.start();
+  for (const task of [once, recurring, disabledFirst]) await assert.rejects(undo(task), refused("schedule.conflict", "schedule.error.changed-since"));
+  assert.equal((await bench.list()).items.length, 3);
+  assert.equal(bench.works.size, 0);
+});
+
+test("an occurrence skipped during a hold does not spend a creation receipt", async t => {
+  const bench = await scheduleBench(t);
+  const task = await bench.call<ScheduleWritten>(scheduleActions.create,
+    { title: "阅读", instructions: "整理本周进度", repeat: daily(), request_id: "held" });
+  bench.due.hold(PROJECT, "2026-12-16T03:00:00Z");
+  await bench.at("2026-12-16T04:00:00Z");
+  await bench.start();
+  assert.deepEqual((await bench.item(task.item.id)).runs, []);
+  assert.deepEqual(await bench.call(scheduleActions.revert, { change_id: task.change_id }), { reverted: true });
+});
+
+test("Schedule page receipts require the person even at the handler", async t => {
+  const bench = await scheduleBench(t);
+  const input = { title: "简报", instructions: "整理本周进度", repeat: daily("23:00"), request_id: "before" };
+  const { item: made, change_id } = await bench.call<ScheduleWritten>(scheduleActions.create, input);
+  assert.ok(change_id);
+  const forbidden = refused("actions.forbidden", "common.error.forbidden");
+  for (const caller of [
+    { audience: "plugin", principal: { kind: "plugin", plugin_uuid: OTHER } },
+    { audience: "user", principal: { kind: "plugin", plugin_uuid: OTHER } },
+    { audience: "user", delegated_by: "other" },
+    { audience: "user", calling_plugin_uuid: OTHER },
+  ] as const) {
+    assert.deepEqual(await bench.call(scheduleActions.created, { request_id: input.request_id }, caller), { item: null });
+    await assert.rejects(bench.call(scheduleActions.revert, { change_id }, caller), forbidden);
+  }
+  assert.deepEqual((await bench.list()).items.map(item => item.id), [made.id]);
 });
 
 test("125-4b only Schedule takes its own times", async t => {
@@ -247,6 +386,30 @@ test("125-4b turned off or changed just before its time, it is let go or carried
   assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["新的说法"]);
 });
 
+test("Schedule skips an old wake if the person moves it to a new repeat during authorization", async t => {
+  const bench = await scheduleBench(t);
+  const due_at = "2026-12-14T15:00:00.000Z";
+  const once = await bench.create({ at: due_at }), repeating = await bench.create({ repeat: daily("23:00") });
+  bench.set(due_at);
+  for (const { id } of [once, repeating]) {
+    // The registry already handed this time to the plugin. Move it through the public action just before the run starts.
+    let changed = false;
+    await bench.call({ capability_id: "schedule.times.wake" }, { entry_key: "task:" + id, due_at }, {
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: SCHEDULE_PLUGIN_ID },
+      beforeEffect: async () => {
+        if (changed) return;
+        changed = true;
+        await bench.call(scheduleActions.update, { task_id: id, instructions: "明早再看", repeat: daily("08:00") });
+      },
+    });
+    const task = await bench.item(id);
+    assert.deepEqual([task.next_at, task.runs], ["2026-12-15T00:00:00.000Z", []]);
+  }
+  assert.equal(bench.works.size, 0);
+  await bench.at("2026-12-15T00:00:00.000Z");
+  assert.deepEqual([...bench.works.values()].map(work => work.input.text), ["明早再看", "明早再看"]);
+});
+
 test("125-4b a run cut off by the Host's stop is said once, not also as a time nobody was there for", async t => {
   const bench = await scheduleBench(t), task = await bench.create({ repeat: daily("23:00") }), due_at = "2026-12-14T15:00:00.000Z";
   bench.db.prepare("INSERT INTO schedule_runs (timer_id, due_at, state, started_at) VALUES (?, ?, 'starting', ?)").run(task.id, due_at, due_at);
@@ -276,6 +439,25 @@ test("125-3a one that did not open is told, except to the person who runs it now
   assert.deepEqual(bench.told, []);
 });
 
+test("Schedule removes queued notices when deleting a task and keeps other notices", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: daily() }), other = await bench.create({ repeat: daily() });
+  const pending = bench.db.prepare("INSERT INTO schedule_pending_notifications (key, payload_json, created_at) VALUES (?, ?, ?)");
+  for (const { id } of [task, other]) pending.run(id, JSON.stringify({ key: id, channel_id: "failed", title: id, open: { surface: SCHEDULE_PLUGIN_ID, id } }), "2026-12-13T15:00:00.000Z");
+  await bench.call(scheduleActions.remove, { id: task.id });
+  await bench.start();
+  assert.deepEqual(bench.told.map(sent => sent.open?.id), [other.id]);
+});
+
+test("Schedule ignores a late failure for a task removed while opening its conversation", async t => {
+  const bench = await scheduleBench(t), task = await bench.create({ repeat: daily() });
+  bench.world.open = async () => {
+    await bench.call(scheduleActions.remove, { id: task.id });
+    throw new Error("The conversation did not open");
+  };
+  await bench.at("2026-12-14T15:00:00.000Z");
+  assert.deepEqual([bench.failures, bench.told, bench.kept(), (await bench.list()).items], [[], [], 0, []]);
+});
+
 test("R-46 a sentence is read into a time and the person's own words, and keeps nothing; one that says no time, or came back unreadable, is all handed back", async t => {
   // Noon in UTC is the same day nearly everywhere this may run.
   const bench = await scheduleBench(t, "2026-12-14T12:00:00.000Z"), given: unknown[] = [], text = "每天早上 8 点看一眼周六的天气";
@@ -288,6 +470,15 @@ test("R-46 a sentence is read into a time and the person's own words, and keeps 
   answer({ once: { date: "2026-12-01", time: "08:00" } });
   const { once, repeat, instructions } = await read();
   assert.deepEqual([once, repeat, instructions], [null, null, "看一眼周六的天气"], "a time gone by is no time");
+  for (const timing of [
+    { once: { date: "2027-02-29", time: "08:00" } },
+    { once: { date: "2026-12-19", time: "08:00" }, repeat: { rule: { unit: "day", every: 1 }, time: "09:00" } },
+    { repeat: { rule: { unit: "day", every: 1, until: "2026-12-14" }, time: "00:00" } },
+  ]) {
+    answer(timing);
+    const result = await read();
+    assert.deepEqual([result.once, result.repeat, result.instructions], [null, null, "看一眼周六的天气"]);
+  }
   answer({ what: "查询周六天气并汇报", repeat: { rule: { unit: "day", every: 1 }, time: "08:00" } });
   assert.equal((await read()).instructions, text, "words of the model's own are not kept: the person's whole sentence is");
   bench.world.sentence = async () => ({ json_invalid: true });

@@ -43,7 +43,6 @@
   "workbench.import.warning-office-too-old": "Any AI that reads the project's materials",
   "workbench.import.warning-unreadable": "Any AI that reads the project's materials",
   "workbench.installer.uninstall.change-agent-runtime": "The runtime's data, for all agents",
-  "workbench.object-kind.agent": "A kind of object",
   "workbench.placement.after-moves-personal-space-assistants-runtimes-workflows-origina": "The assistants of a project, whoever they belong to",
   "workbench.placement.after-moves-project-that-project-s-assistants-runtimes": "The assistants of a project, whoever they belong to",
   "workbench.placement.assistants-runtimes-workflows-authorized-clients-project": "The assistants of a project, whoever they belong to",

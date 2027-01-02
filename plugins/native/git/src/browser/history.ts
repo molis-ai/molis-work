@@ -79,15 +79,40 @@ async function keep(page: GitPage, record: OperationRecord, button: HTMLButtonEl
   }
 }
 
+function records(page: GitPage, recent = false): HTMLElement[] {
+  if (page.recordsReady && (recent || page.records.length)) {
+    return (recent ? page.records.slice(0, 8) : page.records).map(record => drawRecord(page, record));
+  }
+  const item = document.createElement("li"), status = document.createElement("span");
+  item.innerHTML = icon(page.recordsReady ? "history" : "alert");
+  status.setAttribute("role", "status");
+  status.textContent = uiText.text(page.recordsReady ? "git.history.empty" : "git.history.failed");
+  item.append(status);
+  if (!page.recordsReady) {
+    const retry = document.createElement("button");
+    retry.type = "button"; retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    retry.textContent = uiText.text("common.control.retry");
+    page.lifetime.listen(retry, "click", async () => {
+      if (!retry.isConnected || retry.disabled || page.busy) return;
+      retry.disabled = true;
+      try { await page.hooks.refreshPrepared("history"); }
+      finally { retry.disabled = false; }
+    });
+    item.append(retry);
+  }
+  return [item];
+}
+
 export function drawHistory(page: GitPage): void {
   if (page.resultSelection.kind !== "history") return;
-  page.operations.replaceChildren(...page.records.map(record => drawRecord(page, record)));
-  page.q("[data-git-operations-more]").hidden = page.operationsCursor === null;
+  page.operations.replaceChildren(...records(page));
+  page.q("[data-git-operations-more]").hidden = !page.recordsReady || page.operationsCursor === null;
 }
 
 export function drawRecent(page: GitPage): void {
-  page.q("[data-git-recent-title]").hidden = !page.records.length;
-  page.q("[data-git-recent]").replaceChildren(...page.records.slice(0, 8).map(record => drawRecord(page, record)));
+  const rows = records(page, true);
+  page.q("[data-git-recent-title]").hidden = !rows.length;
+  page.q("[data-git-recent]").replaceChildren(...rows);
 }
 
 export async function openHistory(page: GitPage, source?: HTMLElement | null): Promise<void> {

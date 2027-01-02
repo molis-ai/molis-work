@@ -22,6 +22,17 @@ function carry(from: LingguangStore, to: LingguangStore, id: string): void {
   assert.equal(from.removeCarried(id, carried.revision), true);
 }
 
+test("Lingguang summarizes the first nonblank line even after a long indented preface", t => {
+  const store = fixture(t);
+  const line = "日".repeat(199) + "🌿", body = "\r\n \u3000".repeat(500) + line + "尾\r次の行";
+  const spark = store.create({ title: "A note", body });
+  assert.equal(store.list()[0]!.summary, line);
+  assert.equal(store.get(spark.id).body, body);
+  store.update(spark.id, { title: "", body: "First\rSecond" });
+  assert.equal(store.get(spark.id).title, "First");
+  assert.equal(store.list()[0]!.summary, "First");
+});
+
 test("a request id names one save: the same input repeats, another input under it is refused and nothing is lost", t => {
   const store = fixture(t);
   const first = store.create({ title: "A idea", body: "A body", request_id: "req-1" });

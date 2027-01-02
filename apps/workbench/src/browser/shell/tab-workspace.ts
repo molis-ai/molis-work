@@ -32,6 +32,7 @@ import {
   type Workspace,
 } from "./ports.js";
 import { createSidePane } from "./side-panel.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 import { bindWorkItemLayouts, createFileHandlers, createScrollMemory, createSystemTabs } from "./system-tabs.js";
 import { bindSash, createDrag } from "./tab-workspace-drag.js";
 import { createMenus, placeLayoutMenu } from "./tab-workspace-menus.js";
@@ -62,27 +63,25 @@ export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace
 function restoreWorkspaceLayout(
   workspace: Workspace,
   paneParams: URLSearchParams,
-  windowLayout: { state?: unknown; item?: unknown } | null,
+  layout: ReturnType<Workspace["readLayout"]>,
   historyKey: string,
   offeredPlugin: (plugin: string) => boolean,
   requested: { plugin: string; itemId: string } | null = null,
 ) {
   const { ops, panes, places, plugins, placeOf, setDirectory } = workspace;
   try {
-    const id = workspace.currentWorkItemId;
-    const item = id ? workspace.readItemLayouts()[id] : null;
-    workspace.openingSource = Boolean(item?.openingSource);
-    const stored = windowLayout?.state ?? (id ? item?.state : JSON.parse(localStorage.getItem(workspace.storageKey) || "null"));
+    workspace.openingSource = Boolean(layout?.openingSource);
+    const stored = layout?.state;
     const saved = panes.readSaved(stored);
     if (saved) {
       workspace.state = ops.normalizeLayout(saved);
     } else if (stored) {
       workspace.state = ops.create();
       workspace.tabHistory.clear();
-      sessionStorage.removeItem(historyKey);
+      if (!workspace.currentWorkItemId) sessionStorage.removeItem(historyKey);
     }
     // A project just made from a saved setup stands as that one did, once; from then on it is the person's own layout (118-4).
-    const opening = saved || id ? null : takeOpening(workspace.host.getProjectId());
+    const opening = saved || workspace.currentWorkItemId ? null : takeOpening(workspace.host.getProjectId());
     const stands = opening && workspaceFrom(opening, offeredPlugin, (plugin) => ops.pluginTitle(plugin));
     if (stands) {
       workspace.state = ops.normalizeLayout({ ...ops.create(), ...stands });
@@ -124,11 +123,9 @@ function restoreWorkspaceLayout(
   if (requestedPlugin && placeOf(requestedPlugin) && requestedItem && offeredPlugin(requestedPlugin)) {
     ops.setExclusive(workspace.state, null);
     if (paneParams.has("openAt")) workspace.askedAt.set(JSON.stringify([requestedPlugin, requestedItem]), paneParams.get("openAt")!);
-    const opened =
-      !plugins.recall(requestedPlugin, requestedItem) &&
-      ops.openItem(workspace.state, requestedPlugin, requestedItem, paneParams.get("openTitle") || undefined);
-    if (opened && paneParams.has("openView"))
-      ops.writeView(workspace.state, ops.focused(workspace.state).id, paneParams.get("openView")!, opened.id);
+    const view = paneParams.get("openView") ?? undefined, title = paneParams.get("openTitle") || undefined;
+    if (!plugins.recall(requestedPlugin, requestedItem, view, title))
+      ops.openItem(workspace.state, requestedPlugin, requestedItem, title, view);
     dropParams("openPlugin", "openItem", "openTitle", "openView", "openAt");
   }
   const requestedRecord = paneParams.get("openRecord");
@@ -309,8 +306,10 @@ function createWorkspacePersistenceAndWatchers(
   return {
     tabMenu,
     saveRecords() {
+      const ws = getWorkspace();
+      if (ws.currentWorkItemId) return;
       try {
-        localStorage.setItem(saved.recordsKey, JSON.stringify(getWorkspace().openRecords));
+        localStorage.setItem(saved.recordsKey, JSON.stringify(ws.openRecords));
       } catch {
         /* Ignore storage quota or private-mode write failure. */
       }
@@ -319,6 +318,7 @@ function createWorkspacePersistenceAndWatchers(
       const ws = getWorkspace();
       for (const paneId of ws.tabHistory.keys())
         if (!ws.state.panes.some((pane) => pane.id === paneId)) ws.tabHistory.delete(paneId);
+      if (ws.currentWorkItemId) return;
       try {
         sessionStorage.setItem(saved.historyKey, JSON.stringify(Object.fromEntries(ws.tabHistory)));
       } catch {
@@ -469,6 +469,7 @@ function buildTabWorkspaceCore(
     openRecords: saved.openRecords,
     tabHistory: saved.tabHistory,
     readItemLayouts: saved.readItemLayouts,
+    readLayout: saved.readLayout,
     storageKey: saved.storageKey,
     itemsStorageKey: saved.itemsStorageKey,
     windowStorageKey: saved.windowStorageKey,
@@ -529,13 +530,15 @@ function buildTabWorkspaceApi(
   drag: ReturnType<typeof createDrag>,
   fileHandlers: ReturnType<typeof createFileHandlers>,
   paneParams: URLSearchParams,
-  windowLayout: { state?: unknown; item?: unknown } | null,
+  layout: ReturnType<Workspace["readLayout"]>,
   historyKey: string,
   offeredPlugin: (plugin: string) => boolean,
 ) {
   const { ops, panes, places, plugins } = workspace;
   return {
     apply: panes.apply,
+    itemAtOpen: workspace.currentWorkItemId,
+    saveBeforeItemSwitch: () => beforeTabChange(workspace, null),
     returnToTab: places.returnToTab,
     recordRoot: plugins.recordRoot,
     readView: panes.readView,
@@ -563,7 +566,7 @@ function buildTabWorkspaceApi(
     closeItem: plugins.closeItem,
     setExclusive: places.setExclusive,
     restore: (requested: { plugin: string; itemId: string } | null = null) =>
-      restoreWorkspaceLayout(workspace, paneParams, windowLayout, historyKey, offeredPlugin, requested),
+      restoreWorkspaceLayout(workspace, paneParams, layout, historyKey, offeredPlugin, requested),
     landAtProjectRoot: panes.landAtProjectRoot,
     matchFileHandlers: fileHandlers.matchFileHandlers,
     openFileWithHandler: fileHandlers.openFileWithHandler,
@@ -589,7 +592,8 @@ function buildTabWorkspaceApi(
     front: () => {
       const tab = ops.activeTab(workspace.state),
         plugin = workspace.state.exclusive ? null : ops.shownPlugin(ops.focused(workspace.state));
-      return { plugin, item: (tab?.kind === "item" ? tab.itemId : plugin && workspace.openRecords[plugin]) || null };
+      return { plugin, item: (tab?.kind === "item" ? tab.itemId : plugin && workspace.openRecords[plugin]) || null,
+        ...(tab?.kind === "item" && tab.view && { view: tab.view }) };
     },
     exclusive: () => workspace.state.exclusive,
     isExclusive: () => Boolean(workspace.state.exclusive),
@@ -738,6 +742,7 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
   });
   workspace.sidePane = createSidePane({
     ops,
+    showToast: workspace.showToast,
     getState: () => workspace.state,
     save: () => {
       if (workspace.state.solo) workspace.panes.apply();
@@ -789,7 +794,7 @@ export function createTabWorkspace(host: TabHost): TabWorkspaceHandle {
     drag,
     fileHandlers,
     paneParams,
-    saved.windowLayout,
+    saved.windowLayout?.state ? { ...saved.layout, state: saved.windowLayout.state } : saved.layout,
     saved.historyKey,
     offeredPlugin,
   );

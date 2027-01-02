@@ -44,6 +44,41 @@ test("CUI-27/28: quoted code and object names stay literal and formatting cannot
   }
 });
 
+test("CUI-27: a newer namesake never inherits an old reply link when the original is gone or unreadable", () => {
+  const say = pageText("zh"), title = "**周报**", name = "「" + title + "」";
+  const current: AssistantWorkObject = {
+    title, subject: { kind: "page", id: "new" }, relation: "material", state: "current",
+    recorded_revision: "2", current_revision: "2", recorded_at: "", open: { surface: builtinPluginUuid("pages"), id: "new" },
+  };
+  for (const state of ["missing", "moved", "unavailable"] as const) {
+    const original: AssistantWorkObject = {
+      title, subject: { kind: "page", id: "old" }, relation: "result", state,
+      recorded_revision: "1", current_revision: null, recorded_at: "",
+    };
+    for (const objects of [[current, original], [original, current], [current, { ...original, subject: { kind: "file", id: "new" } }]]) {
+      const html = assistantTextHtml(name, objects, say), draw = assistantTextStream(objects, say);
+      assert.ok(html.includes(name) && !html.includes("<button"), state);
+      const head = draw(name.slice(0, -1)), tail = draw(name.slice(-1));
+      assert.equal(head.html.slice(0, tail.from) + tail.html, html);
+    }
+  }
+});
+
+test("CUI-27: a repeated subject keeps its single destination and a new destination refreshes the button", () => {
+  const say = pageText("en"), title = "Report", quote = "“Report”";
+  const open = { surface: builtinPluginUuid("pages"), id: "document" };
+  const source: AssistantWorkObject = { title, subject: { kind: "page", id: "a" }, open, relation: "material", state: "current",
+    recorded_revision: "1", current_revision: "1", recorded_at: "" };
+  const initial = assistantTextHtml(quote, [source], say);
+  assert.ok(initial.includes("<button"));
+  assert.equal(assistantTextHtml(quote, [source, { ...source, relation: "result" }], say), initial);
+  assert.equal(assistantTextHtml(quote, [{ ...source, recorded_at: "later" }], say), initial);
+  const next = { ...source, open: { ...open, id: "replacement" } };
+  assert.notEqual(assistantTextHtml(quote, [next], say), initial);
+  assert.notEqual(assistantTextHtml(quote, [{ ...source, subject: { ...source.subject, id: "b" } }], say), initial);
+  assert.ok(assistantTextHtml(quote, [source, next], say).includes(quote));
+});
+
 test("CUI-01 CUI-03: every streamed Markdown prefix equals a fresh render including ambiguous list, table, quote and fence tails", () => {
   const say = pageText("zh");
   const fence = String.fromCharCode(96).repeat(3);

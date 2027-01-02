@@ -14,7 +14,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
     <button type="button" class="mw-btn mw-btn--ghost" data-mw-open-directory data-lingguang-position aria-label="${uiText("lingguang.editor.switch")}"></button>
     ${renderButton({ label: uiText.text("lingguang.editor.next"), icon: "chevron-down", iconOnly: true, variant: "ghost", attrs: { "data-lingguang-next": "" } })}
   </div>`;
-  const heading = `<div class="lingguang-heading" data-lingguang-heading data-draft-kept>
+  const heading = `<div class="lingguang-heading">
     ${side ? back : ""}
     <textarea class="mw-textarea lingguang-title" data-fit rows="1" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}"></textarea>
     <h1 data-lingguang-editor-title></h1>
@@ -97,7 +97,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
       <div class="lingguang-reader" data-lingguang-reader>
         ${heading}
         ${side ? "" : views}
-        <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
+        <div class="lingguang-editor" data-lingguang-pane="editor">
           <textarea class="mw-textarea lingguang-body" data-lingguang-body data-fit rows="1" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
           <div class="lingguang-links" data-lingguang-links></div>
         </div>
@@ -110,7 +110,8 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
         </div>
       </div>
       <form class="lingguang-chat-form" data-lingguang-chat hidden>
-        <textarea class="mw-textarea" data-lingguang-chat-input data-fit rows="1" aria-label="${uiText("lingguang.chat.input")}" placeholder="${uiText("lingguang.chat.input")}"></textarea>
+        <p class="lingguang-hint" id="lingguang-chat-scope">${uiText("lingguang.chat.scope")}</p>
+        <textarea class="mw-textarea" data-lingguang-chat-input data-fit rows="1" aria-describedby="lingguang-chat-scope" aria-label="${uiText("lingguang.chat.input")}" placeholder="${uiText("lingguang.chat.input")}"></textarea>
         <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-chat-stop hidden>${uiText("lingguang.chat.stop")}</button>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.chat.send")}</button>
       </form>
@@ -125,7 +126,7 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
     </dialog>
     <dialog class="mw-dialog creative-confirm" data-lingguang-link aria-label="${uiText("lingguang.action.link")}">
       <form class="creative-confirm-form" method="dialog">
-        <label class="lingguang-link-field">${uiText("lingguang.link.label")}<input class="mw-input" type="url" data-lingguang-link-input placeholder="https://" autocomplete="off"></label>
+        <label class="lingguang-link-field">${uiText("lingguang.link.label")}<textarea class="mw-textarea" inputmode="url" rows="2" data-lingguang-link-input placeholder="https://" autocomplete="off" spellcheck="false"></textarea></label>
         <div class="creative-confirm-actions">
           <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-link-cancel>${uiText("lingguang.dialog.cancel")}</button>
           <button class="mw-btn mw-btn--primary" value="ok">${uiText("lingguang.link.read")}</button>

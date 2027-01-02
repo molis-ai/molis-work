@@ -50,13 +50,13 @@ export function personalAccessAttention(host: Pick<HostAuthorizationAccess, "per
  * expired, raced by a second press) or naming another conversation than the card's is refused and changes nothing.
  */
 export async function answerPersonalAccess(host: HostAuthorizationAccess, clientId: string, answer: PersonalAccessAnswer,
-  conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
+  conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }, requestId: string) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
   if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
   const person = settingsPerson(PERSONAL_SPACE_PROJECT_ID), subjectKey = clientSubjectKey(clientId);
   await control.beforeEffect();
   control.assertCurrent();
-  const request = requests.take(clientId, answer === "conversation" ? conversationId ?? "" : undefined);
+  const request = requests.take(clientId, requestId, conversationId ?? (answer === "conversation" ? "" : undefined));
   if (!request) throw mcpErrors.grant_invalid("Personal access request no longer pending", { key: "workbench.personal.error.request-expired" });
   try {
     if (answer === "allow") await service.patchToggle(person, { scope: PERSONAL_SCOPE, subjectKey, capability: capability.clientUse, enabled: true });
@@ -84,18 +84,26 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();
+    if (!webManagementAuthenticated(request)) {
+      throw new ActionError("actions.forbidden", "Only the person may answer an access request", { text_key: "common.error.forbidden" });
+    }
     const input = await readLocalWebBody(request);
-    const { client_id: clientId, answer, conversation_id: conversationId } = input;
-    if (Object.keys(input).some(key => !["client_id", "answer", "conversation_id"].includes(key)) || typeof clientId !== "string"
+    const { client_id: clientId, request_id: requestId, answer, conversation_id: conversationId } = input;
+    if (Object.keys(input).some(key => !["client_id", "request_id", "answer", "conversation_id"].includes(key))
+      || typeof requestId !== "string" || !requestId.trim() || typeof clientId !== "string"
       || !isExternalRuntimeClient(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
       || (conversationId !== undefined && conversationId !== null && (typeof conversationId !== "string" || !conversationId.trim()))
       || (answer === "conversation" && typeof conversationId !== "string")) {
       throw mcpErrors.grant_invalid("Invalid personal access decision", { key: "common.error.invalid" });
     }
-    sendLocalWebJson(response, 200, await answerPersonalAccess(host, clientId, answer as PersonalAccessAnswer,
-      typeof conversationId === "string" ? conversationId : null, control));
+    const result = await answerPersonalAccess(host, clientId, answer as PersonalAccessAnswer,
+      typeof conversationId === "string" ? conversationId : null, control, requestId);
+    control.assertCurrent();
+    sendLocalWebJson(response, 200, result);
   } catch (error) {
-    sendLocalWebRefusal(response, error);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
+  } finally {
+    control.dispose();
   }
   return true;
 }
@@ -189,8 +197,13 @@ export async function updatePersonalCrossSpaceSettings(
       desiredProjects.add(id);
     }
   }
+  // A list alone replaces the full selection. With a boolean it changes only the named projects.
+  const group = desiredProjects !== undefined && body.project_enabled !== undefined;
+  if (desiredProjects && (body.project_id !== undefined || (group && typeof body.project_enabled !== "boolean"))) {
+    throw new ActionError("actions.input_invalid", "Expected a project selection or a single project toggle", { text_key: "common.error.invalid" });
+  }
   let singleToggle: { readonly id: string; readonly enabled: boolean } | undefined;
-  if (body.project_id !== undefined || body.project_enabled !== undefined) {
+  if (!group && (body.project_id !== undefined || body.project_enabled !== undefined)) {
     if (typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.project_enabled !== "boolean") {
       throw new ActionError("actions.input_invalid", "a single toggle needs project_id and a boolean project_enabled", { text_key: "common.error.invalid" });
     }
@@ -215,9 +228,12 @@ export async function updatePersonalCrossSpaceSettings(
     });
   };
 
+  // Close before changing the list. Reopen last so an interrupted request cannot restore a wider saved selection.
   if (desiredEnabled === false) await toggle(capability.spaceCross, false);
-  if (desiredAllProjects !== undefined) await toggle(capability.spaceUse("all"), desiredAllProjects);
-  if (desiredProjects !== undefined) {
+  if (desiredAllProjects === false) await toggle(capability.spaceUse("all"), false);
+  if (desiredProjects && group) {
+    for (const id of desiredProjects) await toggle(capability.spaceUse(id), body.project_enabled === true);
+  } else if (desiredProjects) {
     beforeEffect?.();
     const existing = await service.listGrants(personReadCaller(), {
       scopeKey: PERSONAL_SCOPE_KEY, subjectKey: PERSONAL_SUBJECT_KEY, capabilityPrefix: SPACE_USE_PREFIX, effect: "allow",
@@ -230,7 +246,8 @@ export async function updatePersonalCrossSpaceSettings(
     for (const id of desiredProjects) await toggle(capability.spaceUse(id), true);
   }
   if (singleToggle !== undefined) await toggle(capability.spaceUse(singleToggle.id), singleToggle.enabled);
-  if (desiredEnabled) await toggle(capability.spaceCross, true);
+  if (desiredAllProjects === true) await toggle(capability.spaceUse("all"), true);
+  if (desiredEnabled === true) await toggle(capability.spaceCross, true);
   beforeEffect?.();
   return readPersonalCrossSpaceSettings(service, partitions);
 }
@@ -249,7 +266,7 @@ export const personalAccessSettingsActions = {
   setCrossSpace: personalAccessDoor.define({
     capability_id: "personal_access.cross_space.set",
     title: "Update personal cross-space access settings",
-    description: "Update the Personal Space cross-space switch and allowed projects in UnifiedPermissionService.",
+    description: "Choose which projects can share access with Personal Space. Pass project_ids to replace the selection, or pair project_enabled with project_id or project_ids to change only those projects. Pass join alone to include one project without restoring old selections when access is off.",
     scope: "home",
     effect: "local_write",
     input_schema: {
@@ -316,7 +333,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
         entry: { service, partitions, assertCurrent: control.assertCurrent },
         signal: responseAbortSignal(response),
         assertCurrent: control.assertCurrent,
-      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean });
+      }, personalAccessSettingsActions.setCrossSpace.definition, body as { enabled?: boolean; all_projects?: boolean; project_ids?: string[]; project_id?: string; project_enabled?: boolean; join?: string });
       control.assertCurrent();
       sendLocalWebJson(response, 200, state);
       return true;

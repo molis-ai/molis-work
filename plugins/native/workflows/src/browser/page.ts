@@ -9,7 +9,7 @@ import type { StepGaps } from "../uses.js";
 import type { AutoLook, AutoView } from "../auto-actions.js";
 import type { Ability, JudgeRule, ObjectSource, StepRoles } from "../catalog.js";
 import type { RunItem, Workflow } from "../run.js";
-import type { WorkflowStart, WorkflowStep } from "../shape.js";
+import type { JudgeStep, WorkflowStart, WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
 export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
@@ -52,7 +52,7 @@ export interface Ui {
   sources: readonly ObjectSource[];
   objects: PickedObject[] | null;
   /** The sources that hold more than was read so far, each with where it goes on; they are read when the person looks for something by name. */
-  rest: { readonly source: ObjectSource; readonly cursor: string }[];
+  rest: { readonly source: ObjectSource; readonly cursor: string | null; readonly failed?: true }[];
   /** More is being read just now. */
   seeking: boolean;
   rules: readonly JudgeRule[] | null;
@@ -72,6 +72,8 @@ export interface Ui {
   folds: Record<string, boolean>;
   /** The thing of a run that is opened, and what was read of it. */
   opened: { readonly run: string; readonly step: string; readonly item: string; /** It waited for the person when it was opened: once dealt with, the next one opens. */ readonly asked?: true; readonly whole?: RunItem } | null;
+  /** The request is on its way. Only the returned run can say it has stopped. */
+  stopping?: string;
   busy: boolean;
   starting?: boolean;
 }
@@ -188,7 +190,7 @@ async function readObjects(page: WorkflowsPage, from: readonly { readonly source
       return items.map((entry): PickedObject => ({ owner: source.owner, group: source.group, kind: entry.subject.kind, id: entry.subject.id, title: entry.title || t.text("workflows.page.untitled") }));
     } catch {
       // What could not be read on is not all there is: it is gone on with the next time something is typed.
-      if (cursor !== null) rest.push({ source, cursor });
+      rest.push({ source, cursor, failed: true });
       return [];
     }
   }));
@@ -202,11 +204,13 @@ export async function seekObjects(page: WorkflowsPage, show: () => void): Promis
   if (ui.seeking || !ui.objects) return;
   ui.seeking = true;
   try {
-    for (let pages = 0; ui.rest.length && ui.query.trim() && pages < PAGES_AT_ONCE; pages++) {
-      const { items, rest } = await readObjects(page, ui.rest);
-      const stuck = !items.length && rest.length === ui.rest.length;
-      ui.objects.push(...items); ui.rest = rest;
-      if (stuck) break;
+    let pending = ui.rest;
+    const failed: Ui["rest"] = [];
+    for (let pages = 0; pending.length && ui.query.trim() && pages < PAGES_AT_ONCE; pages++) {
+      const { items, rest } = await readObjects(page, pending);
+      failed.push(...rest.filter(one => one.failed));
+      pending = rest.filter(one => !one.failed);
+      ui.objects.push(...items); ui.rest = [...pending, ...failed];
       show();
     }
   } finally { ui.seeking = false; show(); }
@@ -224,3 +228,4 @@ export const isUnsaved = (page: WorkflowsPage, id: string) => page.held.get(id)?
 
 export const abilityFor = (ui: Ui, step: WorkflowStep) => step.type === "ability"
   ? ui.abilities?.find(one => one.action.capability_id === step.action.capability_id && one.action.provider_id === step.action.provider_id) : undefined;
+export const ruleFor = (ui: Ui, { rule }: JudgeStep) => rule && ui.rules?.find(one => one.action.capability_id === rule.capability_id && one.action.provider_id === rule.provider_id);

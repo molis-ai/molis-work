@@ -24,6 +24,7 @@ import {
 import { renderDialog } from "@molis-ai/molis-work-design-system";
 import type { JudgmentModelOption } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ConnectorConnectionView, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { managedCreditText } from "./settings-credit.js";
 import type { JudgmentSettingsView } from "./settings-view.js";
 
 /**
@@ -173,17 +174,6 @@ export const CHECK_FAILURES: Readonly<Record<string, readonly [() => string, Sta
   "model_provider.output_truncated": [() => uiText.text("workbench.settings-models.check-output-truncated"), "failed", "attention"],
 };
 
-const MANAGED_UNITS_PER_CREDIT = 100_000_000n;
-
-/** Canonical minimum-unit amounts render as two-decimal Credits; the integer string itself never passes through Number. */
-function managedCreditText(value: string): string | null {
-  if (!/^(?:0|[1-9][0-9]*)$/u.test(value)) return null;
-  const units = BigInt(value);
-  const whole = units / MANAGED_UNITS_PER_CREDIT;
-  const cents = ((units % MANAGED_UNITS_PER_CREDIT) * 100n + MANAGED_UNITS_PER_CREDIT / 2n) / MANAGED_UNITS_PER_CREDIT;
-  return cents === 100n ? (whole + 1n).toString() : `${whole}.${cents.toString().padStart(2, "0")}`;
-}
-
 export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
   const spaceLabel = uiText(managed.space_kind === "team"
     ? "workbench.settings-models.managed-space-team"
@@ -191,8 +181,8 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
       ? "workbench.settings-models.managed-space-personal"
       : "workbench.settings-models.managed-space-local");
   const subscribe = `<a class="mw-btn mw-btn--secondary mw-btn--sm model-managed-subscribe" href="/settings/subscription" data-managed-subscribe><span>${uiText("workbench.settings-models.managed-manage-subscription")}</span>${p.icon("chevron-right")}</a>`;
-  const availableText = managed.available_credits === null ? null : managedCreditText(managed.available_credits);
-  const usedText = managed.monthly_used_credits === null ? null : managedCreditText(managed.monthly_used_credits);
+  const availableText = managedCreditText(managed.available_credits);
+  const usedText = managedCreditText(managed.monthly_used_credits);
   const credits = availableText === null
     ? uiText("workbench.settings-models.managed-credits-unavailable")
     : uiText("workbench.settings-models.managed-credits-value", { credits: availableText });
@@ -201,10 +191,11 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
     : uiText("workbench.settings-models.managed-credits-value", { credits: usedText });
   const usageSub = managed.monthly_request_count === null || managed.monthly_used_credits === null
     ? ""
-    : uiText("workbench.settings-models.managed-monthly-usage", {
-      count: managed.monthly_request_count,
-      ratio: managed.cache_hit_ratio === null ? 0 : Math.round(managed.cache_hit_ratio * 100),
-    });
+    : managed.cache_hit_ratio === null
+      ? uiText("workbench.settings-models.managed-monthly-count", { count: managed.monthly_request_count })
+      : uiText("workbench.settings-models.managed-monthly-usage", {
+        count: managed.monthly_request_count, ratio: Math.round(managed.cache_hit_ratio * 100),
+      });
   const billed = managed.owner_kind === "TENANT"
     ? uiText("workbench.settings-models.managed-billed-tenant")
     : uiText("workbench.settings-models.managed-billed-user");
@@ -294,9 +285,10 @@ function renderImageModel(view: ModelSettingsModel["image_model"]): string {
 }
 
 /** A plugin's rule and one of the person's own with its name are asked about once; which of them is in use can be changed on the rule's own page. */
-const renderNamesake = ({ function_key, own_id, name }: JudgmentSettingsView["namesakes"][number]) => {
+const renderNamesake = ({ function_key, own_id, name }: JudgmentSettingsView["namesakes"][number], ambiguous: boolean) => {
   const answer = (own: boolean, label: string) => renderButton({ label, size: "sm", variant: own ? "secondary" : "ghost", attrs: { "data-judgment-namesake": function_key, "data-own": own_id, "data-use-own": String(own) } });
   return renderSettingRow({ name: uiText.text("workbench.connection-lines.judgment-same-name", { name }),
+    hint: ambiguous ? uiText.text("workbench.connection-lines.judgment-rule-key", { key: function_key }) : undefined,
     control: answer(false, uiText.text("workbench.connection-lines.judgment-keep")) + answer(true, uiText.text("workbench.connection-lines.judgment-use-mine")) });
 };
 
@@ -321,7 +313,8 @@ function renderJudgment(view: JudgmentSettingsView | undefined): string {
       control: current || options.length || typesafe ? `<select class="mw-select" data-judgment-pick aria-label="${uiText("workbench.connection-lines.judgment-which")}">${choices}</select>` : "" })}
     ${typesafe ? `<form class="model-judgment-key" data-judgment-key="${escapeHtml(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${key}" aria-label="${key}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : ""}
     <p class="settings-form-error" data-judgment-error role="alert" hidden></p>
-    ${view.namesakes.filter((one) => one.choice === "undecided").map(renderNamesake).join("")}
+    ${view.namesakes.filter((one) => one.choice === "undecided").map((row, _, rows) => renderNamesake(row,
+      rows.some(other => other !== row && other.name === row.name))).join("")}
   </div>`;
 }
 

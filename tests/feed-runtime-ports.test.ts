@@ -100,8 +100,8 @@ const FEED_ITEMS = "feed_items";
 const ingestSource = { project_id: PROJECT, source_id: "source", kind: "rss", name: "来源" } as never;
 const ingestInput = (externalId: string) => ({ source: ingestSource, externalId, title: `T ${externalId}`, summary: "", occurredAt: AT, attention: { reason: "source_rule" as const } });
 
-test("RAC-506 an item and its Inbox entry are written in the transaction Feed is bound to: one commit, or neither", () => {
-  const w = world();
+test("RAC-506 an item and its Inbox entry are written in the transaction Feed is bound to: one commit, or neither", t => {
+  const w = world(); t.after(() => w.db.close());
   const first = w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.app.ingestItem(ingestInput("a"))));
   assert.equal(w.count(FEED_ITEMS), 1);
   const [entry] = w.entries();
@@ -117,8 +117,8 @@ test("RAC-506 an item and its Inbox entry are written in the transaction Feed is
   assert.deepEqual(w.created, [entry!.entry_id], "nothing is queued for judgment for the entry that was never made");
 });
 
-test("RAC-506 outside a bound transaction Feed reads through the platform's readers and every write is refused before it is sent", () => {
-  const w = world();
+test("RAC-506 outside a bound transaction Feed reads through the platform's readers and every write is refused before it is sent", t => {
+  const w = world(); t.after(() => w.db.close());
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.app.ingestItem(ingestInput("a"))));
   const item = w.app.snapshot(PROJECT).feed_items[0]!;
   assert.equal(w.app.listInboxEntries(PROJECT).length, 1, "reads need no transaction");
@@ -137,8 +137,8 @@ test("RAC-506 outside a bound transaction Feed reads through the platform's read
   assert.throws(() => kept.commands.ensureFeedItem(PROJECT, item.item_id, "manual"), /outside a write transaction/, "a port kept past the transaction cannot write");
 });
 
-test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's", () => {
-  const w = world();
+test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's", t => {
+  const w = world(); t.after(() => w.db.close());
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.app.ingestItem(ingestInput("a"))));
   const [own] = w.entries();
   const foreign: Entry = { ...own!, entry_id: "entry-goals", owner_plugin_uuid: GOALS, subject_type: "goal_decision", subject_id: "goal-1", reason: "goal_decision" };
@@ -148,8 +148,9 @@ test("RAC-506 Feed lists and finds the entries it owns, and not another plugin's
   assert.throws(() => w.app.getInboxEntry(PROJECT, "entry-goals"), { code: "feed.entry_not_found" });
 });
 
-test("RAC-506 the Inbox port acts for this project and for Feed's own entries only: an input naming another owner is refused, and the reads and deletes name no owner", () => {
+test("RAC-506 the Inbox port acts for this project and for Feed's own entries only: an input naming another owner is refused, and the reads and deletes name no owner", t => {
   const w = world(), attention = w.ports.attention({} as never);
+  t.after(() => w.db.close());
   const create = (input: object) => attention.commands.create({ project_id: PROJECT, subject_type: "feed_item", subject_id: "item", reason: "manual", ...input });
   assert.throws(() => create({ project_id: "another-project" }), { code: "actions.forbidden" });
   assert.throws(() => create({ owner_plugin_uuid: GOALS }), { code: "actions.forbidden" });
@@ -162,8 +163,8 @@ test("RAC-506 the Inbox port acts for this project and for Feed's own entries on
   assert.equal(w.entries().length, 0);
 });
 
-test("RAC-507 Feed's goal edge is written with its item and under the key Feed names; the platform adds the owner", () => {
-  const w = world();
+test("RAC-507 Feed's goal edge is written with its item and under the key Feed names; the platform adds the owner", t => {
+  const w = world(); t.after(() => w.db.close());
   const item = w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.item(w.module, "a")));
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.module.commands.linkGoal(PROJECT, item.item_id, "goal-1", "promoted")));
   assert.deepEqual(w.edges().map(edge => [edge.key, edge.type, edge.target.id]), [[`feed.goal:${item.item_id}`, "feed.goal", "goal-1"]], "the key is Feed's own, bare");
@@ -178,8 +179,8 @@ test("RAC-507 Feed's goal edge is written with its item and under the key Feed n
   assert.throws(() => w.ports.ledger.list("another-project"), { code: "actions.forbidden" });
 });
 
-test("RAC-508 Feed's events go to the bound transaction's journal as the original caller, under Feed's own bare names", () => {
-  const w = world();
+test("RAC-508 Feed's events go to the bound transaction's journal as the original caller, under Feed's own bare names", t => {
+  const w = world(); t.after(() => w.db.close());
   w.transact(() => w.ports.within(w.transaction, ACTOR, () => w.item(w.module, "a")));
   const [event] = w.journal();
   assert.ok(event);

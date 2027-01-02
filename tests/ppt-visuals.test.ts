@@ -85,6 +85,13 @@ test("a picture is kept with its deck once, stays through edits that do not name
   const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   assert.throws(() => store.addPicture(deck.id, slide, Buffer.from("<svg/>").toString("base64"), ""), { code: "ppt.invalid", text_key: "ppt.image.unsupported" });
   assert.throws(() => store.addPicture(deck.id, "gone", PNG, ""), { code: "ppt.not_found", text_key: "ppt.error.slide-gone" });
+  for (const [source, byte] of [[PNG, 4], [PNG, 12], [GIF, 3]] as const) {
+    const bad = Buffer.from(source, "base64");
+    bad[byte] = bad[byte]! ^ 128;
+    assert.throws(() => store.addPicture(deck.id, slide, bad.toString("base64"), ""), { code: "ppt.invalid" });
+  }
+  const truncated = Buffer.from("ffd8ffc000110800040004", "hex");
+  assert.throws(() => store.addPicture(deck.id, slide, truncated.toString("base64"), ""), { code: "ppt.invalid" });
   assert.deepEqual(pictures(), [], "a refused picture leaves nothing behind");
   const added = store.addPicture(deck.id, slide, GIF, " 月色 "), image = added.slides[0]!.image!;
   assert.deepEqual({ ...image, id: "" }, { id: "", alt: "月色", width: 2, height: 1 });
@@ -148,6 +155,9 @@ test("a copy and a move carry pictures and charts; a copy's picture is its own",
   const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   store.addPicture(deck.id, slide, PNG, "月色");
   const full = store.setCharts(deck.id, new Map([[slide, { chart: CHART }]])), { record } = store.exportRecord(deck.id);
+  const wrongSize = JSON.parse(String(record.slides_json));
+  wrongSize[0].image.width += 1;
+  assert.throws(() => other.store.putRecord({ ...record, slides_json: JSON.stringify(wrongSize) }, "copy-0"), { code: "ppt.invalid" });
   const copy = other.store.putRecord(record, "copy-1");
   assert.notEqual(copy.slides[0]!.image!.id, full.slides[0]!.image!.id);
   assert.deepEqual([copy.slides[0]!.chart, other.store.fixed(copy.id).slides], [DETACHED, store.fixed(deck.id).slides], "a copy, like a fixed version, does not say which table the figures are from");
@@ -192,6 +202,9 @@ test("another device gets the pictures and charts; a picture's bytes travel once
   const deck = from.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   from.addPicture(deck.id, slide, PNG, "月色");
   from.setCharts(deck.id, new Map([[slide, { chart: CHART }]]));
+  const mutation = sender.next()!;
+  const malformed = { ...mutation.value as object, children: { presentation_pictures: [null] } };
+  await assert.rejects(async () => from.binding!.content!.encode(mutation.key, malformed), { code: "ppt.invalid" });
   assert.equal(await send(), 1);
   assert.deepEqual(to.fixed(deck.id), from.fixed(deck.id));
   from.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: [], notes: "" }] });
@@ -202,7 +215,7 @@ test("another device gets the pictures and charts; a picture's bytes travel once
 test("everything drawn on a slide stays inside its place, whatever the names, the count and the signs", () => {
   const words = { locale: "zh-CN", blank: "（空）", rows: "行数", rest: (count: number) => `其他 ${count} 项` };
   const point = (label: string, value: string | null) => ({ label, value });
-  const cases = [[point("黄昏", "165"), point("夜场", "41")], [point("a", "-3"), point("b", "2")], [point("只有一项", "0")], [point("空", null)], [],
+  const cases = [[point("Long title".repeat(1_000), "1e999"), point("small", "1e-999"), point("low", "-1e999")], [point("黄昏", "165"), point("夜场", "41")], [point("a", "-3"), point("b", "2")], [point("只有一项", "0")], [point("空", null)], [],
     Array.from({ length: 12 }, (_, index) => point(`一个很长很长很长很长很长的街道名字 ${index}`, String(index * 1_000_000 - 3)))];
   for (const image of [undefined, { width: 4000, height: 20 }, { width: 20, height: 4000 }]) for (const hasWords of [true, false]) for (const points of cases) {
     const boxes = slideBoxes({ image, chart: { ...CHART, points } }, hasWords), chart = boxes.chart!;
@@ -217,6 +230,8 @@ test("everything drawn on a slide stays inside its place, whatever the names, th
 test("the largest value stands out; the bar for all the others never does", () => {
   const words = { locale: "zh-CN", blank: "", rows: "", rest: () => "其他" };
   const strong = (points: PptChart["points"]) => chartMarks({ ...CHART, points }, { width: 800, height: 300 }, words).flatMap(mark => mark.kind === "bar" ? [mark.tone === "strong"] : []);
+  assert.deepEqual(strong([{ label: "a", value: null }, { label: "b", value: "-1" }]), [false, true]);
+  assert.deepEqual(strong([{ label: "a", value: "9007199254740992" }, { label: "b", value: "9007199254740993" }]), [false, true]);
   assert.deepEqual(strong([{ label: "a", value: "9" }, { label: "b", value: "12" }, { label: "", value: "500", rest: 40 }]), [false, true, false]);
 });
 
@@ -240,32 +255,39 @@ const states = async (client: Awaited<ReturnType<typeof project>>["client"], id:
 
 test("a chart takes totals and bars together, including when groups span pages", async () => {
   const caller: ActionCallContext = { actor_id: "me", project_id: "p", principal: { kind: "human", entry: "workbench" }, audience: "workflow", permissions: DATASET_ACTION_PERMISSIONS };
-  const unchanged = { rows: 2, sum: "3", seats: "2", name: "晚场" };
-  let later = unchanged;
+  const reads: (string | undefined)[] = [];
+  const unchanged = { rows: 2, sum: "0.3", hours: "0.2", name: "晚场" };
+  let later = unchanged, paged = false;
   const { actions, boundActions } = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{
     id: DATASET_PLUGIN_ID, actions: [datasetContentActions.list, datasetContentActions.summary!].map(action => ({
       ...action, provider: { provider_id: DATASET_PLUGIN_ID, kind: "plugin", title: "Tables" }, availability: { available: true } })),
     invoke: (_ref, input) => {
       const { by, cursor } = input as { by?: string; cursor?: string };
-      // One person before the grouping request, two when it arrives.
-      const sums = (sum: string) => [{ key: "seats", sum }];
-      const item = { value: cursor ? later.name : "午场", row_count: 1, sums: sums(cursor ? later.seats : "1") };
-      return { title: "报名", columns: [{ key: "slot", title: "场次", numeric: false }, { key: "seats", title: "人数", numeric: true }],
-        row_count: !by ? 1 : cursor ? later.rows : 2, sums: sums(cursor ? later.sum : "3"),
-        groups: by ? { items: cursor && !later.seats ? [] : [item], next_cursor: cursor ? null : "next" } : null };
+      reads.push(by);
+      const sums = (sum: string) => [{ key: "hours", sum }];
+      const item = { value: cursor ? later.name : "午场", row_count: paged ? 1 : 2, sums: sums(!paged ? "0.3" : cursor ? later.hours : "0.1") };
+      return { title: "报名", columns: [{ key: "slot", title: "场次", numeric: false }, { key: "hours", title: "时长", numeric: true }],
+        row_count: !by ? 1 : cursor ? later.rows : 2, sums: sums(cursor ? later.sum : "0.3"),
+        groups: by ? { items: cursor && !later.hours ? [] : [item], next_cursor: paged && !cursor ? "next" : null } : null };
     },
   }] });
   const charts = createPptCharts({ ...boundActions, check: async () => {}, invoke: <Output>(ref: ActionReference, input: unknown) => actions.invoke(caller, ref, input) as Promise<Output> });
   const choice = { provider_id: DATASET_PLUGIN_ID, item_id: "signups", group_by: "slot" };
+  const first = (await charts.read(choice)).chart!;
+  assert.deepEqual([first.total, first.points, reads], ["2", [{ label: "午场", value: "2" }], ["slot"]]);
+  paged = true;
   const { chart } = await charts.read(choice);
   assert.deepEqual([chart!.total, chart!.points], ["2", [{ label: "午场", value: "1" }, { label: "晚场", value: "1" }]]);
-  const seats = { ...choice, value: "seats" };
-  assert.deepEqual((await charts.read(seats)).chart!.points, [{ label: "午场", value: "1" }, { label: "晚场", value: "2" }]);
-  later = { ...unchanged, seats: "" }; // All signups moved to the first group between pages.
-  await assert.rejects(charts.read(choice), { code: "actions.output_invalid" });
-  for (const change of [{ rows: 3 }, { sum: "4" }, { seats: "1" }, { name: "午场" }]) {
+  const hours = { ...choice, value: "hours" };
+  assert.deepEqual((await charts.read(hours)).chart!.points, [{ label: "午场", value: "0.1" }, { label: "晚场", value: "0.2" }]);
+  // A missing group or a new row must invalidate counts as well.
+  for (const change of [{ hours: "" }, { rows: 3 }]) {
     later = { ...unchanged, ...change };
-    await assert.rejects(charts.read(seats), { code: "actions.output_invalid" });
+    await assert.rejects(charts.read(choice), { code: "actions.output_invalid" });
+  }
+  for (const change of [{ rows: 3 }, { sum: "0.4" }, { hours: "0.4" }, { name: "午场" }]) {
+    later = { ...unchanged, ...change };
+    await assert.rejects(charts.read(hours), { code: "actions.output_invalid" });
   }
 });
 

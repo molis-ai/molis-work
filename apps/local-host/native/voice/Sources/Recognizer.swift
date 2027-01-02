@@ -48,7 +48,8 @@ enum Recognizer {
 
     /// The recognizer puts spaces around full-width punctuation, where Chinese and Japanese write none.
     private static func spaced(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\s*([，。！？、；：「」『』（）])\\s*", with: "$1", options: .regularExpression)
+        // Only space separators. Keep paragraph breaks and tabs from the transcript.
+        text.replacingOccurrences(of: "\\p{Zs}*([，。！？、；：「」『』（）])\\p{Zs}*", with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

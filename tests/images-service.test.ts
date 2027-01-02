@@ -36,7 +36,46 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   assert.equal((await client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id })).base64, IMAGE_PNG);
 });
 
-test("W5-01-IMGPORT-02: two-job Home limit, cancellation and ignored late replies", async t => {
+test("Images: a lost receipt after deletion cannot send the original request again, even after restart", async t => {
+  const f = await imageRuntimeFixture(t), client = f.client(), { model } = await f.service();
+  const input = { request_id: "lost-response", model, prompt: "雨后\r\n  纸雕狐狸" };
+  await client.invoke(actions.start, input);
+  const otherWindow = f.client(), { items: [accepted] } = await otherWindow.invoke(actions.list, {});
+  assert.ok(accepted);
+  assert.equal((await imageTerminal(otherWindow, accepted.id)).status, "succeeded");
+  await otherWindow.invoke(actions.delete, { id: accepted.id });
+  assert.deepEqual(f.assets(), []);
+  await f.platform.runtime.stop(f.supervisor.installation(imagesManifest.plugin_uuid)!.install_id);
+  await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
+  const retry = { ...input, request_id: "  " + input.request_id + "  " };
+  await assert.rejects(client.invoke(actions.start, retry), { code: "images.request_unavailable", text_key: "images.error.generation-unavailable" });
+  await assert.rejects(client.invoke(actions.start, { ...retry, prompt: "changed" }), { code: "images.request_conflict" });
+  assert.deepEqual((await client.invoke(actions.list, {})).items, []);
+  assert.deepEqual(f.assets(), []);
+  assert.equal(f.calls.length, 1);
+  const fresh = await client.invoke(actions.start, { ...input, request_id: "new-generation" });
+  assert.equal((await imageTerminal(client, fresh.job.id)).status, "succeeded");
+  const other = f.client("project-b"), independent = await other.invoke(actions.start, input);
+  assert.equal((await imageTerminal(other, independent.job.id)).status, "succeeded");
+  assert.deepEqual(f.calls.map(call => call.prompt), [input.prompt, input.prompt, input.prompt]);
+});
+
+test("Images rejects corrupt stored files on read without another provider call", async t => {
+  const f = await imageRuntimeFixture(t), client = f.client(), { model } = await f.service();
+  const { job } = await client.invoke(actions.start, { request_id: "check-file", model, prompt: "Blue leaves" });
+  const done = await imageTerminal(client, job.id);
+  const image = done.images[0]!, bytes = Buffer.from(IMAGE_PNG, "base64"), path = join(f.assetsDirectory(), image.filename);
+  const read = () => client.invoke(actions.image, { id: job.id, image_id: image.id });
+  for (const invalid of [bytes.subarray(1), Buffer.alloc(bytes.length)]) {
+    writeFileSync(path, invalid);
+    await assert.rejects(read(), { code: "images.invalid_image" });
+  }
+  writeFileSync(path, bytes);
+  assert.equal((await read()).base64, IMAGE_PNG);
+  assert.equal(f.calls.length, 1);
+});
+
+test("W5-01-IMGPORT-02: two-job partition limit, cancellation and ignored late replies", async t => {
   const replies = new Map<string, () => void>();
   const f = await imageRuntimeFixture(t, { respond: (input, response) => { replies.set(String(input.prompt), () => imageReply(response)); } });
   // Each partition's Images counts the generations in its own library (batch 108), so the cap is reached within one partition.
@@ -287,6 +326,7 @@ for (const count of [16_001, 40_000]) {
     const done = await imageTerminal(client, job.id);
     assert.equal(done.status, "succeeded", done.error);
     assert.ok(done.prompt === prompt, "the stored job keeps the whole prompt");
+    assert.equal(f.calls[0]?.prompt, prompt, "the provider sees every line of the original prompt");
     assert.equal(f.calls.length, 1, "the provider was called once");
   });
 }
@@ -339,7 +379,7 @@ test("RAC-2119 the action schema stays the outer gate for ids: a request id past
   assert.deepEqual(await client.invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0);
 });
 
-test("ARF-3 settled generations stop consuming Home capacity and disappear from active background tasks", async t => {
+test("ARF-3 settled generations release partition capacity and remain reportable for ten minutes", async t => {
   const held: ServerResponse[] = [];
   const f = await imageRuntimeFixture(t, { respond: (_input, response) => {
     if (f.calls.length > 2) imageReply(response); else held.push(response);

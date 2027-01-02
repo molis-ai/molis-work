@@ -99,17 +99,22 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const original = feed.getFeedItem(board, item_id);
       // The source is answered for before the item: whoever rechecks a source before keeping a paid result (C-09) learns that it is gone
       // or no longer allowed even when the item was ignored meanwhile. Only then is an ignored item, or one with no body, not available.
-      if (!original.source_id) throw new ActionError("actions.subject_unavailable", "Original material is archived or missing", { text_key: "feed.error.material-removed" });
-      const source = feed.sources.get(board, original.source_id);
+      const sourceId = original.source_id;
+      if (!sourceId) throw new ActionError("actions.source_unavailable", "Original material has no source", { text_key: "feed.error.source-not-found" });
+      const source = feed.sources.get(board, sourceId);
       const authorization = await ports.authorize(source);
       if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason, { text_key: authorization.text_key });
-      const current = feed.getFeedItem(board, item_id), latest = feed.sources.get(board, original.source_id);
       // The source changed while it was checked (paused, disconnected, reconfigured): what it allowed may no longer hold, so read again. The
       // item itself being edited meanwhile is no reason to refuse: the material returned is the item as it is now (spec slimming §5.8).
-      if (sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "Source changed during authorization", { text_key: "feed.error.source-changed" });
-      if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "Original material is archived or missing", { text_key: "feed.error.material-removed" });
-      caller.signal?.throwIfAborted();
-      const item = await ports.hydrate(current);
+      const readable = () => {
+        caller.signal?.throwIfAborted();
+        const latest = feed.sources.get(board, sourceId), current = feed.getFeedItem(board, item_id);
+        if (current.source_id !== sourceId || sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "Source changed during authorization", { text_key: "feed.error.source-changed" });
+        if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "Original message was ignored", { text_key: "feed.error.material-removed" });
+        return current;
+      };
+      const item = await ports.hydrate(readable());
+      readable(); // Reading retained bodies can outlast an ignore or a change of source.
       const body = feedItemBody(item);
       if (!body.trim()) throw new ActionError("actions.subject_unavailable", "Selected material has no readable body", { text_key: "feed.ui.message-has-no-displayable-body" });
       return { item_id: item.item_id, revision: item.revision, title: item.title, body: feedItemWhole(item), url: item.url ?? null, source_label: item.source_label ?? null,

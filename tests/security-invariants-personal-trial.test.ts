@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {createDesktopWebHost,openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {say} from '@molis-ai/molis-work-plugin-sdk/ui';
 import {createWebCatalogAccess,ProjectDeletionService,NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 
 // PTR-01 / S-124: a forged confirmation cannot bypass the trusted personal Home policy.
@@ -59,7 +60,9 @@ test('ASR-02 PTR-01 S-124 authenticated personal cleanup refuses while complete 
   const item=(await json(items,{filename:'unique.bin',mime:'application/octet-stream',bytes_base64:bytes.toString('base64')})).item;
   const beforeDocument=(await json(prefix+'/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/'+document.id)).document;
   for(const path of ['/api/sync/purge-trash','/api/sync/history/purge']){
-   const refused=await request(path,{namespace:'any',key:'original',revision:1,confirm:true});assert.equal(refused.status,409);assert.match((await refused.json()).error,/永久清理暂未开放/);
+   const refused=await request(path,{namespace:'any',key:'original',revision:1,confirm:true});assert.equal(refused.status,409);
+   const text_key='common.error.sync-purge-disabled';
+   assert.deepEqual(await refused.json(),{code:'actions.conflict',text_key,error:say.text({owner:'workbench',key:text_key})});
   }
   const deletion=await request('/api/settings/projects/'+project.project_id+'/delete',{delete_confirmed:true,idempotency_key:'trial-personal-delete-original'});
   assert.equal(deletion.status,503);assert.equal((await deletion.json()).code,'catalog.personal_deletion_unavailable');

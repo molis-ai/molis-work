@@ -166,7 +166,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
         reads += 1;
         if (mode === "fail-read") throw structuredReadError;
         if (mode === "fail-read-unreachable") throw unreachable;
-        return { brief: null, version: null, proposal: null, marks: [] };
+        return { brief: null, version: null, proposal: null, edits: [], marks: [] };
       }
       if (capability_id === "work-brief.briefs.refresh") {
         refreshes += 1;
@@ -235,6 +235,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(showCalls.length, 2);
   assert.equal((showCalls[1]!.error as Error).message, "Failed to fetch");
   assert.equal(showCalls[1]!.error, unreachable);
+  assert.equal(unreachable.recovery, "retry");
   mode = "fail-read";
   showCalls[1]!.steps!.retry!();
   await flush();
@@ -684,12 +685,18 @@ test("images: showFailure ignores AbortError and dead scope", () => {
   scope.dispose();
 });
 
+function probeClient(context: ReturnType<typeof createContext>) {
+  const source = readFileSync("examples/probe-plugin/src/client.ts", "utf8");
+  const { code } = transformSync(source, { loader: "ts", format: "cjs", platform: "browser" });
+  return runInContext(`(() => { const module = { exports: {} };\n${code}\nreturn module.exports.default; })()`, context) as (host: unknown) => Promise<void>;
+}
+
 test("probe-plugin: client uses t.text for textContent (no double-escaping) and catches click load() rejection cleanly", async () => {
   const { doc, context, showCalls } = createBaseVm("en", null);
   const rawMessages: Record<string, string> = {
     "probe.name": "Probe & Notes <1>",
-    "probe.notes.list": "Refresh & List 'Now'",
-    "probe.notebook": "Open <Side>",
+    "probe.refresh": "Refresh & List 'Now'",
+    "probe.open-side": "Open <Side>",
   };
   const escapeHtml = (s: string) => s.replace(/&/gu, "&amp;").replace(/</gu, "&lt;").replace(/'/gu, "&#39;");
   const translate = Object.assign(
@@ -698,9 +705,7 @@ test("probe-plugin: client uses t.text for textContent (no double-escaping) and 
   );
   context.t = translate;
 
-  const source = readFileSync("examples/probe-plugin/src/client.ts", "utf8");
-  const { code } = transformSync(source, { loader: "ts", format: "cjs", platform: "browser" });
-  const showNotes = runInContext(`(() => { const module = { exports: {} };\n${code}\nreturn module.exports.default; })()`, context) as (host: unknown) => Promise<void>;
+  const showNotes = probeClient(context);
 
   const root = doc.createElement("div");
   doc.body.append(root);
@@ -764,5 +769,37 @@ test("probe-plugin: client uses t.text for textContent (no double-escaping) and 
   } finally {
     process.off("unhandledRejection", onUnhandled);
     scope.dispose();
+  }
+});
+
+test("probe-plugin: the side panel shares its first read with a refresh still in flight", async () => {
+  const { doc, context } = createBaseVm("en", null);
+  context.t = { text: (key: string) => key };
+  const show = probeClient(context);
+  const root = doc.createElement("div"), scope = makeScope();
+  const first = Promise.withResolvers<{ notes: { title: string }[] }>();
+  let calls = 0;
+  const opening = show({
+    root, scope, pluginId: "probe-id", mount: { surface: "aside" },
+    invokeAction: async () => ++calls === 1 ? first.promise : { notes: [{ title: "Second" }] },
+  });
+  try {
+    const button = root.querySelector("button")!;
+    button.dispatchEvent({ type: "click", target: button });
+    await flush();
+    assert.equal(calls, 1);
+    assert.equal(button.ariaBusy, "true");
+    first.resolve({ notes: [{ title: "First" }] });
+    await opening;
+    assert.equal(root.querySelector("li")!.textContent, "First");
+    assert.equal(button.ariaBusy, null);
+    button.dispatchEvent({ type: "click", target: button });
+    await flush();
+    assert.equal(calls, 2);
+    assert.equal(root.querySelector("li")!.textContent, "Second");
+  } finally {
+    first.resolve({ notes: [] });
+    scope.dispose();
+    await opening;
   }
 });

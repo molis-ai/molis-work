@@ -1,6 +1,8 @@
 // QEA-26: Todo organizer public actions, replay and adopted records after migration to the shared binder.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,12 +14,13 @@ import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, TODO_PLUGIN_ID, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { createTextReader, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchNoteRef } from "../plugins/native/todo/dist/shared.js";
-import { chinesePagePacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 /** Todo's words in Chinese for one test; the returned function puts the previous text context back. */
 const inChinese = () => installTextForTest({ locale: "zh", packs: chinesePagePacks("todo") });
@@ -76,6 +79,90 @@ const exampleAnswer = (existing?: { id: string; relation: string; changes?: Reco
       evidence: [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], uncertain: [], depends_on: [] },
   ],
   reference_only: [{ summary: "下周团建改到周四（通知）", material: 1 }],
+});
+
+test("Todo review clears the inherited deadline time when the date is removed", async t => {
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "Review",
+    evidence: [{ material: 1, excerpt: "Review Friday at noon" }], due: { phrase: "Friday at noon", when: { kind: "weekday", weekday: 5, time: "12:00" } } }] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ ...MAIL, text: "Review Friday at noon" }] });
+  const one = batch.candidates[0]!;
+  assert.equal(one.due_time, "12:00");
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: one.candidate_id, action: "add", edits: { due_date: null } }] });
+  const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+  assert.deepEqual([item.due_date, item.due_time], [null, null]);
+});
+
+test("Todo organizer keeps generated refs distinct from literal ones and contacts whole", async t => {
+  const names = ["ask", "ask", "ask#1"];
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: names.map((ref, i) => ({
+    ref, kind: "waiting", title: "Contact " + i, depends_on: i ? [] : ["ask#1"],
+    waiting: { who: "Lee", what: "Review", address: i === 0 ? "lee@example.org" : "slee@example.org" },
+    evidence: [{ material: 1, excerpt: "Review" }],
+  })) }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Review <slee@example.org>" }] });
+  const [first, second, third] = batch.candidates;
+  assert.deepEqual(batch.candidates.map(c => c.waiting?.address), [null, "slee@example.org", "slee@example.org"]);
+  assert.notEqual(first!.candidate_id, third!.candidate_id);
+  assert.notEqual(first!.candidate_id, second!.candidate_id);
+  assert.deepEqual(first!.depends_on, [third!.candidate_id]);
+});
+
+test("Todo organizer cannot cite materials outside the current call", async t => {
+  let first = true;
+  const f = fixture(t, () => {
+    if (!first) return JSON.stringify({ reference_only: [], candidates: [] });
+    first = false;
+    return JSON.stringify({ reference_only: [{ material: 2, summary: "Wrong source" }], candidates: [{ kind: "request", title: "Verify", evidence: [{ material: 2, excerpt: "Same words" }] }] });
+  });
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "First", text: "a".repeat(40_000) }, { title: "Second", text: "Same words" }] });
+  assert.equal(f.prompts.length, 2);
+  assert.deepEqual(batch.reference_only, []);
+  assert.deepEqual(batch.candidates[0]!.evidence, []);
+  assert.ok(batch.candidates[0]!.unverified);
+});
+
+test("Repeated titles keep only the sourced draft, in either call order, and mixed quotes stay unverified", async t => {
+  const materials = [{ title: "First", text: "First ".padEnd(40_000, "a") }, { title: "Second", text: "Second" }];
+  for (const material of [1, 2]) {
+    let call = 0;
+    const f = fixture(t, () => {
+      call++;
+      return JSON.stringify({ reference_only: [], candidates: [
+        { kind: "request", title: "Review", why: "From " + call, evidence: [{ material, excerpt: materials[material - 1]!.title }] },
+        { kind: "request", title: "Verify", evidence: [{ material: call, excerpt: "First" }] },
+      ] });
+    });
+    const { batch } = await f.me.invoke(organize.extract, { materials });
+    assert.equal(call, 2);
+    const [review, verify] = batch.candidates;
+    assert.deepEqual([review!.selected, review!.why, review!.evidence.map(item => item.material)], [true, "From " + material, [material]]);
+    assert.deepEqual([verify!.selected, verify!.unverified], [false, true]);
+  }
+});
+
+test("Todo suggestions never replace a title or notes with JSON null, but keep literal text", async t => {
+  for (const mode of ["original", "manually edited", "literal"] as const) {
+    let answer = "";
+    const f = fixture(t, () => answer);
+    const { item } = await f.me.invoke(todoActions.create, { title: "Check totals", notes: "Use  June\\nFigures" });
+    const prior = mode === "manually edited"
+      ? (await f.me.invoke(todoActions.update, { id: item.id, title: "Check expenses", notes: "Keep  this" })).item : item;
+    const value = mode === "literal" ? "null" : null;
+    const date = "2026-10-02";
+    const text = "Check expenses on " + date + (value ? " using the label null" : "");
+    answer = JSON.stringify({ reference_only: [], candidates: [{
+      kind: "request", title: "Check expenses", owner: { who: "Lee", stated: true }, evidence: [{ material: 1, excerpt: text }],
+      existing: { id: prior.id, relation: "update", changes: { title: value, notes: value, planned_date: date } },
+    }] });
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text }] });
+    const suggestion = batch.candidates[0]!;
+    assert.equal(suggestion.selected, true);
+    await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: suggestion.candidate_id, action: "update" }] });
+    const saved = (await f.me.invoke(todoActions.get, { id: prior.id })).item;
+    assert.deepEqual([saved.title, saved.notes, saved.planned_date], [value ?? prior.title, value ?? prior.notes, date], mode);
+    assert.deepEqual(suggestion.existing?.protected, [], mode);
+    assert.deepEqual(suggestion.existing?.changes, value ? { title: value, notes: value, planned_date: date } : { planned_date: date }, mode);
+  }
 });
 
 test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and time despite contradictory model dates", async t => {
@@ -247,6 +334,46 @@ test("an existing todo: the same thing merges sources, a hand-edited date stays 
   await f.me.invoke(organize.apply, { id: second.batch_id, decisions: [{ candidate_id: second.candidates[0]!.candidate_id, action: "complete" }] });
   item = (await f.me.invoke(todoActions.get, { id: existing.id })).item;
   assert.equal(item.status, "done");
+});
+
+test("TDF-05 a conflict shows the other changes that accepting it writes, including when the edited date is kept", async t => {
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/review.ts"], bundle: true,
+    platform: "browser", format: "iife", globalName: "review", write: false }).outputFiles[0]!.text;
+  let answer = "";
+  const f = fixture(t, () => answer);
+  const notes = "Add  Q4 + Q1";
+  for (const relation of ["conflict", "maybe_done"]) {
+    const { item } = await f.me.invoke(todoActions.create, { title: "原方案", notes: "Q4" });
+    await f.me.invoke(todoActions.update, { id: item.id, due_date: "2026-10-06" });
+    answer = JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "核对预算", owner: { who: "我", stated: true },
+      due: { phrase: "周五前", when: { kind: "weekday", weekday: 5 } }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }],
+      existing: { id: item.id, relation, changes: { notes } } }] });
+    const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
+    const candidate = batch.candidates[0]!;
+    const updates = relation === "conflict";
+    assert.equal(candidate.existing?.relation, relation);
+    if (updates) assert.equal(candidate.selected, false);
+    const displayed: [string, boolean, boolean][] = [];
+    let decisions: TodoCandidateDecision[] = [];
+    for (const locale of ["zh", "en", "ja"]) {
+      const text = pageTextForPacks(locale, ["workbench", "todo"].map(owner => shippedPagePack(owner, locale)));
+      const review = runInNewContext(script + "\nreview", { t: { text }, format: { list: { text: (parts: string[]) => parts.join(" ") } },
+        document: { createElement: (tag: string) => new MiniElement(tag) } });
+      const reviewEl = new MiniElement("div");
+      const page = { host: { scope: { signal: new AbortController().signal } }, state: { batches: [batch], closingBatches: new Set(), choices: new Map() }, el: { reviewEl }, settled: (draw: () => void) => draw(),
+        dayLabel: (day: string) => day, timeLabel: () => "", renderReview() {} };
+      review.installReview(page);
+      page.renderReview();
+      const option = text("todo.review.protected", { field: text("todo.field.due-date"), value: "2026-10-02" });
+      displayed.push([locale, reviewEl.textContent.includes(notes), reviewEl.textContent.includes(option)]);
+      review.choiceFor(page, batch, candidate).picked = true;
+      decisions = review.keptDecisions(page, batch);
+    }
+    await f.me.invoke(organize.apply, { id: batch.batch_id, decisions });
+    const { item: saved } = await f.me.invoke(todoActions.get, { id: item.id });
+    assert.deepEqual([saved.notes, saved.due_date, saved.status], [updates ? notes : "Q4", "2026-10-06", updates ? "open" : "done"]);
+    assert.deepEqual(displayed, ["zh", "en", "ja"].map(locale => [locale, updates, updates]));
+  }
 });
 
 test("a field the person edits after the review was made stays theirs: the review shows it held back, applying takes the material's value only when they choose, and the decided candidate records what was done", async t => {
@@ -744,8 +871,7 @@ test("RAC-1677: organizing preserves full AI candidate titles past 200 character
 });
 
 test("RAC-1678: adopting a candidate keeps its whole why as the source's reason, and ignoring one keeps the person's whole reason", async t => {
-  // A candidate's why is cut to the 500 characters a todo source's reason counts (RAC-1656); apply's schema allows a 100-character
-  // ignore reason. One 🟢 is one character but two UTF-16 units.
+  // Exercise the former limits with a non-BMP character that uses two UTF-16 units.
   const wide = (count: number) => "🟢".repeat(count);
   const why = "a" + wide(499), reason = "a" + wide(99);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];
@@ -785,6 +911,77 @@ test("RAC-1698: organizing reads every character of a long material: it goes in 
   assert.ok(calls.flat().every(entry => entry.units === [...entry.text].join("").length && !/[\uD800-\uDBFF]$/u.test(entry.text)), "no piece ends in half a character");
   assert.equal(calls[2]![0]!.text, whole.text);
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read"], "both were read whole");
+});
+
+test("A split material cannot verify an unseen passage, date or address when its other piece failed", async t => {
+  const quote = "Get confirmation from Lee", address = "lee@example.org";
+  const f = fixture(t, wire => {
+    const [piece] = givenMaterials(wire);
+    if (piece!.piece === "2/2") throw new Error("unavailable");
+    return JSON.stringify({ reference_only: [], candidates: [
+      { kind: "request", title: "Get confirmation", evidence: [{ material: 1, excerpt: quote }] },
+      { kind: "waiting", title: "Review numbers", evidence: [{ material: 1, excerpt: "Review numbers" }],
+        waiting: { who: "Lee", what: "Review", address }, due: { date: "2026-09-29", phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+    ] });
+  });
+  const text = "Review numbers ".padEnd(40_000, "a") + " " + quote + " tomorrow <" + address + ">";
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text, received_at: MAIL.received_at }] });
+  assert.deepEqual(f.prompts.map(prompt => givenMaterials(prompt)[0]!.text.includes(quote)), [false, true]);
+  assert.equal(batch.materials[0]!.read, "truncated");
+  const [unseen, seen] = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch.candidates;
+  assert.deepEqual([unseen!.selected, unseen!.unverified, unseen!.evidence], [false, true, [{ material: 1, excerpt: quote }]]);
+  assert.deepEqual([seen!.selected, seen!.due_date, seen!.suggested_date, seen!.waiting?.address], [true, null, "2026-09-29", null]);
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: seen!.candidate_id, action: "add" }] });
+  const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+  assert.deepEqual([item.due_date, item.due_time, item.waiting?.contact], [null, null, null]);
+});
+
+test("A split material dates the quote in this piece, including a leading stamp before the cut", async t => {
+  const quote = "Review tomorrow";
+  const line = "[2026-09-21 09:00] " + quote + "\n[2026-09-27 11:00] ";
+  // The first call receives an earlier copy of the quote, and the beginning of the second message.
+  const text = line + "🟢".repeat(40_000 - line.length) + quote;
+  for (const received_at of [null, "2026-09-25T17:00:00+02:00"]) {
+    const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece === "1/2" ? [] : [
+      { kind: "waiting", title: "Review", evidence: [{ material: 1, excerpt: quote }],
+        due: { phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+    ] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Chat", text, received_at }] });
+    assert.equal(givenMaterials(f.prompts[1]!)[0]!.text, quote);
+    const candidate = batch.candidates[0]!;
+    assert.deepEqual([candidate.selected, candidate.waiting?.since, candidate.due_date],
+      received_at ? [true, "2026-09-25", "2026-09-26"] : [true, "2026-09-27", "2026-09-28"]);
+  }
+});
+
+test("A split material never treats the cut as a mailbox boundary", async t => {
+  const address = "lee@example.org";
+  const left = "Review ".padEnd(40_000 - address.length, " ") + address;
+  for (const [text, part] of [[left + ".com", "1/2"], ["s".repeat(40_000) + address + " Review", "2/2"]] as const) {
+    const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece !== part ? [] : [
+      { kind: "waiting", title: "Review", evidence: [{ material: 1, excerpt: "Review" }], waiting: { who: "Lee", what: "Review", address } },
+    ] }));
+    const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text }] });
+    assert.equal(batch.candidates[0]!.waiting?.address, null);
+  }
+});
+
+test("an earlier piece cannot back a later call, even when both succeed and the material number is unchanged", async t => {
+  const first = "Request approval <lee@example.org>", second = "Review tomorrow <chen@example.org>";
+  const text = first + "🟢".repeat(30_000) + "\n" + second.repeat(400);
+  const f = fixture(t, wire => JSON.stringify({ reference_only: [], candidates: givenMaterials(wire)[0]!.piece !== "2/2" ? [] : [
+    { kind: "request", title: "Approval", evidence: [{ material: 2, excerpt: first }] },
+    { kind: "waiting", title: "Review", evidence: [{ material: 2, excerpt: "Review tomorrow" }],
+      waiting: { who: "Chen", what: "Review", address: "chen@example.org" }, due: { phrase: "tomorrow", when: { kind: "days", offset: 1 } } },
+  ] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [
+    { title: "Other", text: first, read: "failed" }, { title: "Mail", text, received_at: MAIL.received_at },
+  ] });
+  assert.deepEqual(f.prompts.map(wire => givenMaterials(wire)[0]!.material), [2, 2]);
+  assert.equal(givenMaterials(f.prompts[1]!)[0]!.text, second.repeat(400));
+  const [unseen, seen] = batch.candidates;
+  assert.deepEqual([unseen!.selected, unseen!.unverified], [false, true]);
+  assert.deepEqual([seen!.selected, seen!.evidence[0]!.material, seen!.due_date, seen!.waiting?.address], [true, 2, "2026-09-29", "chen@example.org"]);
 });
 
 test("a long material with line breaks is split after a line break, and nothing is lost", () => {

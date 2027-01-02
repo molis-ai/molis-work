@@ -153,6 +153,7 @@ export interface WorkspaceGitSummary {
   branch: string | null;
   head_commit: string | null;
   upstream: string | null;
+  upstream_gone?: true;
   ahead: number;
   behind: number;
   branches: readonly string[];
@@ -179,8 +180,10 @@ export interface GitOperationRecord {
   summary_text: OwnedTextRef;
   /** `unconfirmed`: an unknown one a person looked at and went on from; it never became known, and holds nothing up. */
   outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "unknown" | "unconfirmed";
-  /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
+  /** What the operation produced (a commit, a push, a branch), in Git's words, when it succeeded and this was recorded. */
   detail_text?: OwnedTextRef;
+  /** A local commit with one verified parent, so the page can offer to undo this very commit. */
+  committed?: { readonly id: string; readonly branch: string | null };
   /** Why it failed, as the platform recorded it: a code and the words for a person. */
   failure?: ReviewNotice;
   requested_at: string;
@@ -286,6 +289,7 @@ const indexReviewIdentity = object({ review_id: id, outcome: outcomeSchema, path
 const failureSchema = object({ code: text, text: OWNED_TEXT_REF_SCHEMA, reason: OWNED_TEXT_REF_SCHEMA }, ["code", "text"]);
 /** What became of one Git operation (`GitOperationRecord`). */
 const operationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome: { enum: [...outcomeSchema.enum, "unconfirmed"] }, detail_text: OWNED_TEXT_REF_SCHEMA, failure: failureSchema,
+  committed: object({ id, branch: nullable(text) }),
   requested_at: text, decided_by: nullable(text), decided_at: nullable(text), paths: { type: "array", items: text }, saved_version: integer }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
 /** A settled stage or unstage with its review (`GitReviewedResult`). */
 const result = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"] }, summary: text,
@@ -394,7 +398,7 @@ const read = ["artifact:read", "storage:private"], write = [...read, "artifact:w
 const readingRepository = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, owner_only: true,
   permissions: [...new Set([...definition.action.permissions, "workspace:read", PLUGIN_VCS_PERMISSION])] } });
 const listItem = object({ kind: { enum: ["staged", "changes", "conflicts"] }, path, orig_path: path, label: text, code: text }, ["kind", "path", "label", "code"]);
-const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer })),
+const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer, gone: { const: true } }, ["name", "ahead", "behind"])),
   counts: object({ conflicts: integer, staged: integer, changes: integer }), message: text,
   reason: { const: "directory_not_created" }, recovery: text, truncated: boolean, committable: boolean, selected: listItem }, ["phase", "head", "upstream", "counts", "message", "truncated", "committable"]);
 const selected = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] }, previous_path: path, changed_mode: fileMode, revision: id, version: integer, reference }, ["workspace_id", "path", "side", "revision", "version", "reference"]);
@@ -404,7 +408,7 @@ const failureResult = object({ outcome: { enum: ["denied", "not-a-repository", "
 const saved = object({ reference, version: integer, result, saved_at: text });
 // Source control: where the repository stands, the operations asked for, and one operation to put under a person's review.
 const count = { type: "integer", minimum: 0 };
-const summary = object({ outcome: { const: "summary" }, branch: nullable(text), head_commit: nullable(text), upstream: nullable(text), ahead: count, behind: count,
+const summary = object({ outcome: { const: "summary" }, branch: nullable(text), head_commit: nullable(text), upstream: nullable(text), upstream_gone: { const: true }, ahead: count, behind: count,
   branches: { type: "array", items: text }, main_branch: nullable(text), remotes: { type: "array", items: object({ name: text, url: text }) },
   staged: { type: "array", items: object({ path: text, status: text }) }, unstaged: count, conflicted: { type: "array", items: text }, merging: boolean, merging_from: text, revision: id },
   ["outcome", "branch", "head_commit", "upstream", "ahead", "behind", "branches", "main_branch", "remotes", "staged", "unstaged", "conflicted", "merging", "revision"]);
@@ -493,7 +497,7 @@ const gitActionDefinitions = {
   commitsHandOver: define<{ surface: string; item_id: string }>()("git.commits.hand-over", "将本轮改动交由 Git 提交", "Keep the files of one round of work and a message for them, for Git's page to open on. Nothing is staged or committed.", "operation", ["storage:private"], commitHandoverInput, object({ surface: text, item_id: text }), ["user", "plugin"]),
   commitsTake: forPerson(define<{ handed: CommitHandover | null }>()("git.commits.take", "接收移交的改动", "Take the files and the message another page handed over for this folder. They are given once.", "operation", ["storage:private"], objectSchema({ workspace_id: sId }), object({ handed: nullable(object({ paths: { type: "array", items: text }, message: { type: "string" } })) }))),
   // For another plugin's page in the same folder: GitHub is not asked, so it takes no account.
-  pullsHere: readingRepository(define<{ pull: PullHere | null }>()("git.pulls.here", "读取当前分支的 PR", "Read which open pull request the folder's branch belongs to and where it stood when Git last read it. GitHub is not queried again.", "query", [], pullsInput, pullHereOutput, ["user", "plugin"])),
+  pullsHere: readingRepository(define<{ pull: PullHere | null }>()("git.pulls.here", "读取当前分支的 PR", "Read the open pull request for the current branch in the default working folder and its last known status. Returns null for other folders. GitHub is not queried again.", "query", [], pullsInput, pullHereOutput, ["user", "plugin"])),
   pullsRead: readingPulls(define<PullDetail>()("git.pulls.read", "读取 PR 详情", "Read one pull request of the folder's repository: checks, files, commits, reviewers, and deployments.", "query", [], pullInput, pullOutputs.read)),
   pullsDiscussion: readingPulls(define<PullTalk>()("git.pulls.discussion", "读取 PR 讨论", "Read the threads, comments, and reviews on one pull request, with any hidden text listed separately.", "query", ["storage:private"], pullInput, pullOutputs.talk)),
   pullsHandle: forPerson(define<{ handled: boolean }>()("git.pulls.handle", "标记评论为已处理", "Mark on this computer whether a plain comment has been handled. Does not update GitHub.", "operation", ["storage:private"], pullHandleInput, pullHandleOutput)),
@@ -501,7 +505,7 @@ const gitActionDefinitions = {
   pullsCheck: readingGithub(define<PullCheck>()("git.pulls.check", "读取检查结果", "Read why one check of a pull request ended as it did.", "query", [], pullCheckInput, pullOutputs.check)),
   // What was staged, committed or said by git is of the files in the folder.
   operations: tellsOf(withResultItems(define<Page<GitOperationRecord> & { workspace: Workspace }>()("git.operations", "读取 Git 操作记录", "Read staging, commit, branch, and push review results and outputs for the selected or default project folder. Do not count pending or unknown outcomes as successful.", "query", read, operationsInput, historyPage(operationRecord)), { list: "items", id: "review_id" }), "workspace:read"),
-  prepareOperation: changesNothing(concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome }>()("git.prepare-operation", "准备本地 Git 操作审批", "Prepare a review for a local Git operation (commit, commit-undo, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. A commit they press for on Git's own page is approved by that press.", "operation", read, localOperationInput, pressedIdentity))),
+  prepareOperation: changesNothing(concurrent(define<{ review_id: string; outcome?: PluginReviewOutcome }>()("git.prepare-operation", "准备本地 Git 操作审批", "Prepare a review for a local Git operation (commit, commit-undo, branch-create, branch-switch, merge, resolve, or merge-abort) against the inspected repository state. Runs only after the person approves and is refused if the repository changes during review. On Git's own page, pressing commit or undo is itself approval.", "operation", read, localOperationInput, pressedIdentity))),
   prepareRemoteOperation: pushing(changesNothing(external(define<{ review_id: string; outcome?: PluginReviewOutcome }>()("git.prepare-remote-operation", "准备远端 Git 操作审批", "Prepare a review for a remote Git operation (push, pull, or commit-push) against the inspected repository state. Runs only after the person approves, or at once where they always allow pushing to this repository: outcome then says what came of it, and denied means it was not done, because they do not allow it or nobody is asked during scheduled work: leave it out and say so in the result. Refused if the repository changes during review. A pull request is not opened here: use github.pull.create once the branch is pushed.", "operation", read, remoteOperationInput, pressedIdentity)))),
   // The Host's word that an operation ended reaches Git outside any call: what it means for the person is told from this one, Git's own.
   pushesFollow: concurrent(readingRepository(define<{ followed: true }>()("git.pushes.follow", "跟进推送结果", "Notify the person when a push they approved failed or couldn't be confirmed, and clear the notification once the branch is pushed or deleted. What happened is what Git itself recorded; the caller only names the operation that ended.", "operation", ["storage:private", "notifications:write"], pushesFollowInput, object({ followed: { const: true } }), pluginOnly))),

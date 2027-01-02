@@ -1,5 +1,7 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createSaveWatcher, fieldAfterSave, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { fieldText } from "../whole-characters.js";
 import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -104,7 +106,8 @@ async function readLibrary(page: PagesPage, target?: InvalidateTarget, signal = 
       : readAllPages("", path => page.api<Page<PagesRecord>>("GET", path, undefined, signal), signal),
     subjects ? readChanged([...folderIds], async id => {
       const folder = await page.api<ActionSubjectContext>("GET", "/folders" + pageTail(id), undefined, signal);
-      return { id: folder.subject.id, title: folder.title };
+      // The subject title is a display name. Its content is the original, possibly empty, folder name.
+      return { id: folder.subject.id, title: folder.content };
     }, signal) : readAllPages("/folders", path => page.api<Page<Folder>>("GET", path, undefined, signal), signal),
   ]);
   if (signal?.aborted) return;
@@ -187,7 +190,7 @@ export function remember(page: PagesPage, record: PagesRecord) {
   }
   page.unshowable = unsupported;
   syncEditability(page);
-  if (page.titleInput.value.trim() !== record.title) {
+  if (fieldText(page.titleInput.value, record.title).trim() !== record.title) {
     const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
     page.titleInput.value = record.title;
     if (document.activeElement === page.titleInput && selectionStart != null && selectionEnd != null) {
@@ -239,12 +242,9 @@ function ensureEditor(page: PagesPage, body: unknown) {
       return result;
     },
     onCreateFromAi: async (input, current) => {
-      const content = String(input.text || "").split(/\n{2,}/).map((part) => (
-        part.trim()
-          ? { type: "paragraph", content: [{ type: "text", text: part.trim() }] }
-          : { type: "paragraph" }
-      ));
-      await createPage(page, { title: input.title, body: { type: "doc", content }, request_id: input.request_id }, current);
+      const text = String(input.text || "");
+      const content = [text ? { type: "paragraph", content: [{ type: "text", text }] } : { type: "paragraph" }];
+      return createPage(page, { title: input.title, body: { type: "doc", content }, request_id: input.request_id }, current);
     },
   });
 }
@@ -255,7 +255,7 @@ export function draftOf(page: PagesPage): Draft | null {
   if (!sel || page.unshowable) return null;
   return {
     id: sel.id,
-    title: page.titleInput.value,
+    title: fieldText(page.titleInput.value, sel.title),
     body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
     version: page.editRev,
     server_version: sel.version, baseTitle: sel.title,
@@ -284,7 +284,7 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
     page.filling = true;
     try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
   }
-  page.titleInput.value = fieldAfterSave(page.titleInput.value, draft.title, saved.title);
+  page.titleInput.value = fieldAfterSave(fieldText(page.titleInput.value, draft.title), draft.title, saved.title);
   if (saved.version !== page.sel.version) setCreationToken(page);
   page.sel = saved;
   if (page.pendingGoalId === saved.goal_id) page.pendingGoalId = undefined;
@@ -302,6 +302,25 @@ export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): P
  */
 export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord> {
   const run = page.saveQueue.then(async () => {
+    const attempt = page.unconfirmed;
+    let unresolved: Draft | undefined;
+    if (attempt?.id === draft.id && page.sel?.id === draft.id) {
+      // Reconcile before computing a diff. An edit back to the old title or paragraph may itself need a write.
+      const { document } = await page.api<DocumentAnswer>("GET", pageTail(draft.id));
+      if (page.unconfirmed !== attempt) return document;
+      if (document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
+      assertReadable(page, document);
+      if (document.version !== attempt.server_version) {
+        if (!page.Editor.hasSavedEdits(attempt.body, attempt.base, document.body)) {
+          unresolved = attempt;
+        } else {
+          // Keep a title not yet stored as well as any later typing.
+          const pending = document.title !== attempt.title.trim() && fieldText(page.titleInput.value, attempt.title) === attempt.title;
+          adoptSaved(page, pending ? { ...attempt, title: attempt.baseTitle } : attempt, document);
+        }
+      }
+      if (!unresolved) delete page.unconfirmed;
+    }
     if (page.roomKey && page.sel?.id === draft.id && page.editor) {
       const result = page.roomReadOnly ? "read-only" : await page.Editor.confirmSave(page.editor);
       if (result === "read-only") throw new Error(uiText.text("pages.realtime.save-read-only"));
@@ -315,8 +334,11 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
     const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
     const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
     // The space kept in the box while the next word is on its way is not a change to send.
-    const titleChanged = sending.title.trim() !== sending.baseTitle;
-    const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    const titleChanged = sending.title.trim() !== sending.baseTitle || Boolean(unresolved && unresolved.title.trim() !== sending.title.trim());
+    let edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    // If the attempted blocks differ on disk, leave concurrent changes to the store's three-way merge.
+    const later = unresolved && page.Editor.editedBlocks(sending.body, unresolved.body);
+    if (later) edited = [...new Set([...(edited ?? []), ...later])];
     if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
       setDraftKept(page, true);
       return page.sel;
@@ -326,8 +348,12 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
       ...(titleChanged ? { title: sending.title } : {}),
       ...(edited !== null ? { body: sending.body, edited_blocks: edited } : {}),
       read_version: sending.server_version,
+    }).catch((error: unknown) => {
+      if (stepOf(error) === "check_result" && page.sel?.id === sending.id) page.unconfirmed = sending;
+      throw error;
     });
     if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
+    if (page.unconfirmed === attempt) delete page.unconfirmed;
     return adoptSaved(page, sending, payload.document);
   });
   page.saveQueue = run.then(() => undefined, () => undefined);
@@ -346,6 +372,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
   page.saveTimer = 0;
   page.filling = true;
   page.sel = record;
+  delete page.unconfirmed;
   page.pendingGoalId = undefined;
   bench.setAttribute("data-expanded", "true");
   workspace.hidden = false; delete workspace.dataset.missing;
@@ -382,7 +409,7 @@ export function fillEditor(page: PagesPage, record: PagesRecord) {
         if (page.dirty) queueSave(page);
       }
     }, record.body.room_checkpoint, {
-      title: () => page.titleInput.value,
+      title: () => fieldText(page.titleInput.value, page.sel?.title ?? ""),
       receiveTitle(title) {
         page.titleInput.value = page.titleEl.textContent = title;
         if (!page.roomReadOnly) queueSave(page);
@@ -413,6 +440,8 @@ export function closeEditor(page: PagesPage) {
   clearTimeout(page.saveTimer);
   unwatchSave(page);
   page.sel = null; page.editorEpoch += 1;
+  setDraftKept(page, true);
+  delete page.unconfirmed;
   page.pendingGoalId = undefined;
   syncEditorChrome(page);
   setCreationToken(page);
@@ -496,10 +525,15 @@ export function showDocument(page: PagesPage, record: PagesRecord) {
   page.editRev += 1;
 }
 
+/** Reserve the selection at the person's click, before reading a document or its template. */
+export function beginSelection(page: PagesPage) {
+  page.openingId = null;
+  return ++page.selectionSeq;
+}
+
 export async function openDocument(page: PagesPage, record: PagesRecord | null | undefined, current = () => true): Promise<boolean> {
   if (!record || !current()) return false;
-  const seq = ++page.selectionSeq;
-  page.openingId = null;
+  const seq = beginSelection(page);
   if (page.sel && page.sel.id === record.id) {
     revealEditor(page);
     return true;
@@ -512,14 +546,14 @@ export async function openDocument(page: PagesPage, record: PagesRecord | null |
 /** Tell the workbench what just happened, so it can say where the result is and what comes next. */
 export const placed = (detail: PlacedDetail) => { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); };
 
-const safeName = (title: string) => [...title.replace(/[\\/:*?"<>|]/g, "_")].slice(0, 80).join("");
+const safeName = (title: string) => [...title.replace(/[\\/:*?"<>|\p{Cc}]/gu, "_")].slice(0, 80).join("");
 
 const htmlDocument = (page: PagesPage, rawTitle: string, body: unknown) => {
   const title = escapeHtml(rawTitle);
   // The exported/printed page keeps the language the page is shown in; the frame's `lang` already follows the language switch.
   const lang = escapeHtml(document.documentElement.lang || "");
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + title
-    + "</title><style>" + STANDALONE_PAGE_COLORS + "@media screen{body{background:var(--page)}}body{max-width:760px;margin:40px auto;padding:0 20px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:var(--ink)}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Yu Gothic','Meiryo','Noto Sans JP',sans-serif}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid var(--line-strong);padding:4px 8px}</style></head><body><h1>"
+    + "</title><style>" + STANDALONE_PAGE_COLORS + "@media screen{body{background:var(--page)}}body{max-width:760px;margin:40px auto;padding:0 20px;font:15px/1.7 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;color:var(--ink)}:lang(ja) body{font-family:-apple-system,BlinkMacSystemFont,'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Yu Gothic','Meiryo','Noto Sans JP',sans-serif}h1,h2,h3,p,figcaption,strong,li{white-space:pre-wrap;overflow-wrap:anywhere}img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid var(--line-strong);padding:4px 8px}</style></head><body><h1>"
     + title + "</h1>" + page.Editor.toHTML(body) + "</body></html>";
 };
 
@@ -560,38 +594,49 @@ export async function exportDocument(page: PagesPage, wanted: string) {
     if (!written) return;
     const { blob, name, format } = fileOf(written);
     if (await page.host.download(blob, name)) placed({ verb: "exported", title: written.title, file: { name, format }, ...leftOut(written.missing) });
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+  } catch (error) { noteFailure(page, error, uiText.text("pages.export.failed")); }
 }
 
 export async function printDocument(page: PagesPage) {
   try {
     const written = await writtenDocument(page, "html");
     if (written && await page.host.printDocument(written.html)) placed({ verb: "printed", title: written.title, ...leftOut(written.missing) });
-  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+  } catch (error) { noteFailure(page, error, uiText.text("pages.export.print-failed")); }
 }
 
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */
-export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true) {
-  const epoch = page.editorEpoch, requested = page.selectionSeq;
-  if (!await leaveDocument(page) || page.editorEpoch !== epoch || !current()) return;
+export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true, target?: { selection: number; warning?: string }) {
+  if (!current()) return false;
+  const epoch = page.editorEpoch, requested = target?.selection ?? beginSelection(page);
+  // A later choice leaves this creation in the library without saving or leaving the newly opened draft.
+  const selected = () => page.selectionSeq === requested && page.editorEpoch === epoch;
+  if (selected() && !await leaveDocument(page)) return false;
+  if (page.editorEpoch !== epoch || !current() || page.lifetime?.signal?.aborted) return false;
   const records = page.records;
   const { document, creation_token } = await page.api<CreatedPagesDocument>("POST", "", body || {});
-  placed({ verb: "created", title: document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: document.id } });
+  placed({ verb: "created", title: document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: document.id },
+    ...(!selected() && target?.warning ? { note: target.warning } : {}) });
+  // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
   try {
     // A refresh during creation may already have seen a saved version or a removal.
     if (records === page.records) storeDocument(page, document);
     else if (!page.records.some(record => record.id === document.id && record.version >= document.version)) await readDocuments(page, [document.id]);
-    if (page.editorEpoch !== epoch || page.selectionSeq !== requested) return;
-    const latest = page.records.find(record => record.id === document.id);
-    const opening = openDocument(page, latest, current), selection = page.selectionSeq;
-    if (!await opening || page.selectionSeq !== selection) return;
-    if (!body?.title && !body?.body && !body?.template_id && !page.dirty &&
-        page.sel?.id === document.id && page.sel.version === document.version && !page.sel.fixed_ordinal) {
-      setCreationToken(page, creation_token);
+    if (selected() && current()) {
+      const latest = page.records.find(record => record.id === document.id);
+      if (!latest) return true;
+      const opening = openDocument(page, latest, current), selection = page.selectionSeq;
+      if (await opening && page.selectionSeq === selection) {
+        if (target?.warning) showNote(page, target.warning, true);
+        if (!body?.title && !body?.body && !body?.template_id && !page.dirty &&
+            page.sel?.id === document.id && page.sel.version === document.version && !page.sel.fixed_ordinal) {
+          setCreationToken(page, creation_token);
+        }
+        page.titleInput.focus();
+        page.titleInput.select();
+      }
     }
-    page.titleInput.focus();
-    page.titleInput.select();
   } catch (error) { noteFailure(page, error, uiText.text("pages.error.request")); }
+  return true;
 }
 
 export async function toggleStar(page: PagesPage, id: string) {
@@ -619,9 +664,9 @@ export async function publishPage(page: PagesPage, id: string) {
     const { sel } = page, open = sel?.id === id;
     storeDocument(page, { ...(open ? sel : page.records.find(record => record.id === id) ?? current), fixed_ordinal: ordinal });
     if (open) { setCreationToken(page); page.sel = { ...sel, fixed_ordinal: ordinal }; syncEditorChrome(page); }
-    if (recovered) showNote(page, uiText.text("pages.version.recovered"), false);
-    placed({ verb: "versioned", title: current.title, object: { kind: "pages_document", id }, artifact,
-      note: uiText.text("pages.version.saved-note", { version: ordinal }) });
+    const note = recovered ? uiText.text("pages.version.recovered", { version: ordinal }) : uiText.text("pages.version.saved-note", { version: ordinal });
+    if (recovered && open && page.editorEpoch === epoch) showNote(page, note, false);
+    placed({ verb: "versioned", title: current.title, object: { kind: "pages_document", id }, artifact, ordinal, note });
   } catch (error) {
     // This read may contain somebody else's edits. It is not an acknowledgement of our draft.
     try {
@@ -681,13 +726,13 @@ export function bindDocument(page: PagesPage) {
       const status = statusOf(error);
       if (status === 404 || status === 403) bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       if (!page.sel && (!detail?.quiet || status === 403)) { bench.setAttribute("data-expanded", "true"); page.workspace.hidden = false; page.workspace.dataset.missing = ""; page.titleEl.textContent = uiText.text("pages.doc.name"); }
-      noteFailure(page, error, uiText.text("pages.error.save"));
+      noteFailure(page, error, uiText.text("pages.error.open"));
     }).finally(() => { if (seq === page.selectionSeq) page.openingId = null; });
   });
   window.addEventListener?.("molis:placement-flush", (event) => {
     const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id: string }; settle?: unknown[] } | undefined>).detail || {};
     if (detail.mode === "move" && detail.object?.kind === "pages_document") detail.settle?.push(saveOpen(page, detail.object.id));
-  });
+  }, { signal: page.lifetime?.signal });
   saveOnDraftFlush(
     document,
     () => (hasUnsaved(page) ? persist(page) : null),

@@ -218,7 +218,7 @@ export const SHELF_STYLES = `
     }
     .shelf-row .shelf-name__ext { flex: none; }
     .shelf-row.is-on .shelf-name { color: var(--ink); }
-    /* DropAgent stamps a result H:mm and marks a failure; the row actions replace both on hover. */
+    /* The shelf stamps a result H:mm and marks a failure; the row actions replace both on hover. */
     .shelf-row .shelf-when {
       flex: none; max-width: 8rem; overflow: hidden; opacity: 1;
       font-size: 11px; color: var(--da-faint); font-variant-numeric: tabular-nums;
@@ -453,7 +453,7 @@ export const SHELF_STYLES = `
     .shelf-confirm-title {
       margin: 0 0 4px; font-size: 15px; font-weight: var(--weight-title, 600); color: var(--da-text);
     }
-    .shelf-confirm-count { margin-left: auto; font-size: 12px; color: var(--da-muted); }
+    .shelf-confirm-count { flex: none; white-space: nowrap; margin-left: auto; font-size: 12px; color: var(--da-muted); }
     .shelf-confirm-out {
       margin: 0 0 12px; font-size: 12px; color: var(--da-muted);
     }
@@ -462,7 +462,7 @@ export const SHELF_STYLES = `
     .shelf-choice-label { font-size: 12px; color: var(--da-muted); }
     .shelf-choice-hint { font-size: 12px; color: var(--da-muted); }
     .shelf-seg {
-      position: relative; display: inline-flex; gap: 4px; padding: 4px;
+      position: relative; display: inline-flex; gap: 4px; padding: 4px; max-width: 100%; box-sizing: border-box; overflow-x: auto;
       border: 1px solid var(--da-line); border-radius: 9px; background: var(--da-panel);
     }
     .shelf-seg-plate {
@@ -471,7 +471,7 @@ export const SHELF_STYLES = `
       transition: transform 250ms var(--da-spring);
     }
     .shelf-seg-item {
-      position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px;
+      position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px; flex: none; white-space: nowrap;
       background: transparent; font: inherit;
       display: inline-flex; align-items: center; font-size: 12px; color: var(--da-text);
       cursor: pointer; transition: background var(--da-t) var(--ease-quint);
@@ -593,7 +593,7 @@ export const SHELF_STYLES = `
     .shelf-settings-body > .mw-settings-section:first-child { margin-top: 0; }
     /* POLISH-30: a block is one stretch of a section's card, parted from the next by a line (the platform's mw-settings-section__block). */
     .shelf-settings-block h3 { margin: 0 0 8px; font-size: 12px; font-weight: var(--weight-title, 600); color: var(--da-muted); }
-    .shelf-settings-line { margin: 0 0 8px; font-size: 13px; color: var(--da-text); line-height: 1.55; }
+    .shelf-settings-line { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 13px; color: var(--da-text); line-height: 1.55; }
   }
   [data-shelf="settings"] .settings-hint { margin: 8px 0 12px; font-size: 12px; color: var(--da-muted); line-height: 1.55; }
   /* What the Mac asks for and why: a sentence of the card at a setting row's height, with nothing to press. */
@@ -609,7 +609,7 @@ export const SHELF_STYLES = `
     .shelf-action-row:hover { background: var(--da-hover); }
     .shelf-action-name { color: var(--da-text); overflow-wrap: anywhere; }
     .shelf-action-tag { color: var(--ochre); }
-    .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; white-space: nowrap; }
+    .shelf-action-ops { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
     .shelf-action-row[draggable="true"] .shelf-act-grip { cursor: grab; }
     .shelf-action-row[data-dragging="1"] { background: var(--da-press); opacity: .5; }
     .shelf-action-row[data-dragging="1"] .shelf-act-grip { cursor: grabbing; }
@@ -669,7 +669,7 @@ export const SHELF_STYLES = `
     .shelf-act-wrap[data-dragging="1"] { opacity: .35; }
     .shelf-act-wrap { position: relative; }
     @media (prefers-reduced-motion: reduce) {
-      * { animation: none; transition: none; }
+      *, .shelf-seg-plate { animation: none; transition: none; }
     }
 
     @container shelf (max-width: 440px) {
@@ -701,6 +701,11 @@ export const SHELF_STYLES = `
       .shelf-tools .shelf-act { height: var(--compact-h); }
       .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: 30vh; }
       .shelf-slide { min-height: 30vh; }
+      @container shelf (width < 265px) {
+        /* Leave room for two rows of tabs, a two-line filename and the file actions. */
+        .plugin-stage-list:not(.is-detail) .shelf-preview { max-height: clamp(48px, 100vh - 224px, 30vh); }
+        .plugin-stage-list:not(.is-detail) .shelf-slide { min-height: 0; }
+      }
     }
   }
   @container shelf (width < 265px) {

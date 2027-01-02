@@ -29,6 +29,7 @@ let sequence = 0;
 export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options: { route(path: string): string; headers(): Record<string, string> }): AgentNetworkMenu {
   const id = `agent-network-${++sequence}`;
   let session: AgentSessionRef | null = null, state: AgentNetworkState | undefined, failed = false, rules = false, busy = false, generation = 0, said = "";
+  let refreshAfterSave = false;
   /** While the menu is open: a side view cannot see what the window around it draws over it, such as a toast with a page's own words. */
   let watching: AbortController | undefined, refused: ReturnType<typeof watchCover> | undefined;
   place.classList.add("agent-network");
@@ -55,7 +56,11 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
   place.innerHTML = `<span data-agent-network-button></span>${renderPopover({ body: `<div class="agent-network__body" data-agent-network-body></div>`, className: "mw-anchored-menu agent-network__menu", attrs: { id, role: "dialog", "aria-label": uiText.text("workbench.agent-network.rules") } })}`;
   const slot = place.querySelector<HTMLElement>("[data-agent-network-button]")!, menu = place.querySelector<HTMLElement>(`#${id}`)!, panel = menu.querySelector<HTMLElement>("[data-agent-network-body]")!;
   const draw = () => {
-    const off = offline(), name = uiText.text(off ? "workbench.agent-network.offline" : "workbench.agent-network.online"), label = uiText.text("workbench.agent-network.label", { state: name });
+    const off = offline();
+    const name = uiText.text(!state ? "workbench.agent-network.settings" : off ? "workbench.agent-network.offline" : "workbench.agent-network.online");
+    const label = uiText.text("workbench.agent-network.label", {
+      state: state ? name : uiText.text(failed ? "workbench.agent-network.failed" : "workbench.agent-network.loading"),
+    });
     let button = slot.querySelector<HTMLButtonElement>("button");
     if (!button) {
       slot.innerHTML = renderButton({ label: name, variant: "ghost", size: "sm", icon: "globe", attrs: { id: `${id}-button`, "data-anchored-menu": true, popovertarget: id, "aria-controls": id, "aria-haspopup": "dialog", "aria-expanded": String(menu.matches(":popover-open")) } });
@@ -72,6 +77,8 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
     if (key) (panel.querySelector<HTMLElement>(`[${key.name}="${CSS.escape(key.value)}"]`) ?? panel.querySelector<HTMLElement>("button, input"))?.focus();
   };
   const ask = async (change?: Change) => {
+    // Opening the menu or hearing of another grant must not supersede a pending write with an earlier state.
+    if (busy && !change) { refreshAfterSave = true; return; }
     const mine = ++generation, query = session ? `?${new URLSearchParams({ runtime: session.runtime_id, session: session.session_id })}` : "";
     try {
       const next = await molisWorkRequest<AgentNetworkState>(options.route("/api/agent/network") + query, { headers: options.headers(), scope, ...(change ? { body: change } : {}) });
@@ -79,10 +86,11 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
       state = next; failed = false;
     } catch (error) {
       if (mine !== generation || !scope.alive) return;
-      // A change that was refused leaves what was last read; only a read that never succeeded says so in the menu.
-      if (change) toastFailure(error); else failed = state === undefined;
+      if (change) toastFailure(error);
+      state = undefined; failed = true;
     }
     busy = false; draw();
+    if (refreshAfterSave) { refreshAfterSave = false; void ask(); }
   };
   const save = (change: Change) => {
     if (busy) return;
@@ -117,7 +125,8 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
   scope.listen(window, "molis:authorization-changed", () => { void ask(); });
   draw();
   return { show(next) {
-    if (state && next?.session_id === session?.session_id) return;
-    session = next; state = undefined; draw(); void ask();
+    if (generation && next?.session_id === session?.session_id && next?.runtime_id === session?.runtime_id) return;
+    session = next; state = undefined; failed = busy = rules = refreshAfterSave = false; said = "";
+    draw(); void ask();
   } };
 }

@@ -3,9 +3,9 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { admitFiles, copyFiles, saveSettings } from "./admit.js";
 import { benchClick } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
-import { actionOrder, clipById, itemById, renderBar, showHintFailure, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage, turnSlide } from "./preview.js";
-import { applySnapshot, paintLists, setMultiMode, updateFoot } from "./rows.js";
+import { beginSelection, actionOrder, clipById, itemById, renderBar, showHintFailure, syncShelfLayout, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, saveCopy, startEdit, syncShelfContext, syncShelfStage, turnSlide } from "./preview.js";
+import { applySnapshot, stopEdit, paintLists, setMultiMode, updateFoot } from "./rows.js";
 import { cancelJob, runJob } from "./run.js";
 
 const uiText = globalThis.t;
@@ -32,14 +32,18 @@ function openSelection(page: ShelfPage): void {
 }
 
 export async function selectChild(page: ShelfPage, itemId: string, relative: string): Promise<void> {
+  const request = beginSelection(page);
   await flushEdit(page);
+  if (request !== page.selectionRequest || !page.lifetime.alive) return;
   page.editing = false;
   page.selClip = null;
   const folder = itemById(page, itemId);
   if (!folder) return;
+  if (page.multiMode) setMultiMode(page, false);
   page.clipSelection.clear();
   page.selected = folder;
-  page.selection = new Set([itemId]);
+  // The folder locates the child for reading. It was never picked for a batch.
+  page.selection.clear();
   page.selectedChild = { item_id: itemId, relative };
   page.pending = null;
   page.compare = false;
@@ -47,9 +51,11 @@ export async function selectChild(page: ShelfPage, itemId: string, relative: str
 }
 
 export async function selectItem(page: ShelfPage, id: string): Promise<void> {
+  const request = beginSelection(page);
+  await flushEdit(page);
+  if (request !== page.selectionRequest || !page.lifetime.alive) return;
   const item = itemById(page, id);
   if (!item) return;
-  await flushEdit(page);
   if (!page.selection.has(id)) page.selection = new Set([id]);
   page.selected = item;
   page.selClip = null;
@@ -58,7 +64,9 @@ export async function selectItem(page: ShelfPage, id: string): Promise<void> {
 }
 
 export async function selectClip(page: ShelfPage, id: string): Promise<void> {
+  const request = beginSelection(page);
   await flushEdit(page);
+  if (request !== page.selectionRequest || !page.lifetime.alive) return;
   if (!page.clipSelection.has(id)) page.clipSelection = new Set([id]);
   page.selClip = clipById(page, id) ?? null;
   page.selected = null;
@@ -71,6 +79,7 @@ const idOf = (row: HTMLElement) => row.dataset.shelfItem ?? row.dataset.shelfCli
 const optionRows = (list: Element) => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-shelf-child])")];
 
 export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" | "all" | "clear", start = row): void {
+  beginSelection(page);
   const list = row.parentElement!;
   const rows = optionRows(list);
   const id = idOf(row);
@@ -104,6 +113,7 @@ export function pick(page: ShelfPage, row: HTMLElement, how: "toggle" | "range" 
   page.clipSelection = clips ? chosen : new Set();
   page.selected = !clips && current ? itemById(page, current) ?? null : null;
   page.selClip = clips && current ? clipById(page, current) ?? null : null;
+  syncShelfContext(page);
   for (const entry of page.directory.querySelectorAll<HTMLElement>("[role=option]")) {
     const on = entry.parentElement === list && !entry.dataset.shelfChild && chosen.has(idOf(entry));
     entry.classList.toggle("is-on", on);

@@ -239,9 +239,12 @@ export const toggleFolder = (page: PagesPage, key: string) => {
 /** Shift: the documents from the last one picked by itself (or from `from`) to this one, and no others. */
 export const pickTo = (page: PagesPage, to: HTMLElement, from = to) => {
   const rows = visibleRows(page.rowsEl).filter((row) => row.dataset.pageId);
-  const last = page.picked.has(page.pickAnchor) ? rows.find((row) => row.dataset.pageId === page.pickAnchor) : undefined;
+  const last = page.picked.has(page.pickAnchor) ? rows.find(row => row.dataset.pageId === page.pickAnchor
+    && row.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId === page.pickFolder) : undefined;
   const start = rows.indexOf(last ?? from), end = rows.indexOf(to);
+  if (start < 0 || end < 0) return;
   page.pickAnchor = rows[start]!.dataset.pageId!;
+  page.pickFolder = rows[start]!.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
   page.picked.clear();
   for (const row of rows.slice(Math.min(start, end), Math.max(start, end) + 1)) page.picked.add(row.dataset.pageId!);
   paintPicked(page);
@@ -262,7 +265,7 @@ export const bindListKeyboard = (page: PagesPage) => {
     const key = event.key;
     if ((key === " " || event.code === "Space") && button.dataset.pageId) {
       event.preventDefault();
-      if (!event.repeat) togglePicked(page, button.dataset.pageId);
+      if (!event.repeat) togglePicked(page, button.dataset.pageId, row);
       return;
     }
     if ((event.metaKey || event.ctrlKey) && key.toLowerCase() === "a") {
@@ -382,13 +385,14 @@ const paintList = (page: PagesPage) => {
     shown.forEach((record) => rowsEl.append(renderRow(page, record, 1)));
   } else {
     const starred = shown.filter((record) => record.starred);
-    if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.add"), starred, !closed.has("starred")));
+    if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.group"), starred, !closed.has("starred")));
     const documents = shown.filter((record) => !record.template_key), templates = shown.filter((record) => record.template_key);
     page.folders.forEach((folder) => {
       const items = documents.filter((record) => record.folder_id === folder.id);
       rowsEl.append(renderFold(page, folder.id, folder.title || uiText.text("pages.folder.untitled"), items, !closed.has(folder.id), folderActions(page, folder)));
     });
-    const unfiled = documents.filter((record) => !record.folder_id);
+    const folders = new Set(page.folders.map(folder => folder.id));
+    const unfiled = documents.filter((record) => !record.folder_id || !folders.has(record.folder_id));
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));
     if (templates.length) rowsEl.append(renderFold(page, TEMPLATES, uiText.text("pages.template.group"), templates, !closed.has(TEMPLATES)));
   }

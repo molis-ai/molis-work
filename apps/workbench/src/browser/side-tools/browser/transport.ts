@@ -70,8 +70,6 @@ export function createFrameDrawer(canvas: HTMLCanvasElement, painted: () => void
   };
 }
 
-const encoder = new TextEncoder();
-
 export interface BrowserSocketOptions {
   root: HTMLElement;
   projectId: string;
@@ -94,6 +92,7 @@ export interface BrowserSocketOptions {
 }
 
 export function createBrowserSocket(opts: BrowserSocketOptions) {
+  const encoder = new TextEncoder();
   const {
     root,
     projectId,

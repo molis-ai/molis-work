@@ -343,7 +343,8 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
 
 export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (source: HTMLElement) => () => void) {
   // Targets declaring a placement_relation are read when the person opens the control, not with every detail.
-  const targetReads = new WeakMap<HTMLDetailsElement, AbortController>();
+  const targetReads = new WeakMap<HTMLDetailsElement, { lifetime: AbortController; choice: string }>();
+  const labels = new WeakMap<HTMLOptionElement, { noun: string; target: string }>();
   const artifactTargetOf = (form: HTMLFormElement) => {
     const project_id = document.body.dataset.projectId || "";
     const ref = JSON.parse(form.dataset.artifactReference!);
@@ -358,13 +359,16 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       if (!(box instanceof HTMLDetailsElement) || !box.matches("[data-artifact-attach-target]")) return;
       // While recording, reopening shows the same choice and the same pending write.
       if (box.querySelector('button[type=submit][aria-busy=true]')) return;
-      targetReads.get(box)?.abort();
+      const prior = targetReads.get(box);
+      prior?.lifetime.abort();
       if (!box.open) return;
       const lifetime = new AbortController();
-      targetReads.set(box, lifetime);
       const form = box.querySelector<HTMLFormElement>("[data-artifact-attach-target-form]")!,
         select = box.querySelector("select")!,
         status = box.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
+      const read = { lifetime, choice: select.value || prior?.choice || "" };
+      targetReads.set(box, read);
+      select.onchange = () => { read.choice = select.value; };
       const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
       const subject = artifactTargetOf(form);
       const pending: PlacementTargetPage[] = [];
@@ -376,7 +380,9 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       more.textContent = globalThis.t.text("workbench.placement.load-more");
       more.hidden = true;
       select.after(more);
-      select.replaceChildren();
+      const placeholder = new Option(globalThis.t.text("workbench.browser-ui.loading-targets"), "");
+      select.replaceChildren(placeholder);
+      status.textContent = "";
       let several = false;
       const load = async (page: (typeof pending)[number]) => {
         form.ariaBusy = "true";
@@ -393,20 +399,20 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
             },
           );
           if (lifetime.signal.aborted) return;
-          more.textContent = globalThis.t.text("workbench.placement.load-more");
           several ||= payload.kinds.length > 1;
           for (const kind of payload.kinds) {
-            for (const target of kind.targets)
-              select.add(
-                new Option(
-                  several ? kind.noun + " · " + target.title : target.title,
-                  JSON.stringify({ kind: kind.kind, id: target.id }),
-                ),
-              );
+            for (const target of kind.targets) {
+              const value = JSON.stringify({ kind: kind.kind, id: target.id });
+              const option = new Option(several ? kind.noun + " · " + target.title : target.title, value);
+              labels.set(option, { noun: kind.noun, target: target.title });
+              select.add(option);
+              if (!select.value && value === read.choice) select.value = value;
+            }
             if (kind.next_cursor != null) pending.push({ target_kind: kind.kind, cursor: kind.next_cursor });
           }
+          more.textContent = globalThis.t.text("workbench.placement.load-more");
           status.textContent =
-            select.options.length || pending.length
+            select.options.length > 1 || pending.length
               ? ""
               : globalThis.t.text("workbench.attach-target-client.nothing-to-attach-yet");
         } catch (error) {
@@ -417,7 +423,8 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
         } finally {
           if (!lifetime.signal.aborted) {
             form.ariaBusy = null;
-            submit.disabled = select.disabled = !select.options.length;
+            placeholder.text = globalThis.t.text("workbench.browser-ui.choose-target");
+            submit.disabled = select.disabled = select.options.length <= 1;
             more.hidden = !pending.length;
             more.disabled = false;
           }
@@ -432,11 +439,13 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
     const form = (event.target as HTMLElement).closest?.<HTMLFormElement>("[data-artifact-attach-target-form]");
     if (!form) return;
     event.preventDefault();
-    const select = form.querySelector("select")!,
+    const select = (form.elements as HTMLFormControlsCollection & { target: HTMLSelectElement }).target,
+      chosen = select.value,
+      label = labels.get(select.selectedOptions[0]!),
       more = form.querySelector<HTMLButtonElement>("[data-attach-more]"),
       button = form.querySelector<HTMLButtonElement>("button[type=submit]")!,
       status = form.querySelector<HTMLElement>("[data-artifact-attach-target-status]")!;
-    if (!select.value || button.disabled) return;
+    if (!chosen || !label || button.disabled) return;
     const refresh = refreshArtifactAfterWrite(form);
     await globalThis.molisBusy(button, async () => {
       select.disabled = true;
@@ -444,13 +453,15 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       status.textContent = "";
       try {
         await molisWorkRequest(route("/api/placement/attach"), {
-          body: { ...artifactTargetOf(form), target: JSON.parse(select.value), mode: "fixed" },
+          body: { ...artifactTargetOf(form), target: JSON.parse(chosen), mode: "fixed" },
           fallback: globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"),
         });
-        // The detail reloads so 「被谁引用」 shows the target.
-        refresh();
+        // A full refresh would replace a later choice. Name the target of the completed write instead.
+        if (form.isConnected && select.value === chosen) refresh();
+        else window.molisToast?.(globalThis.t.text("workbench.placement.linked-to-target", label));
       } catch (error) {
-        showTargetFailure(status, error);
+        if (form.isConnected && select.value === chosen) showTargetFailure(status, error);
+        else toastFailure(error, globalThis.t.text("workbench.attach-target-client.input-was-not-recorded"));
       } finally {
         select.disabled = false;
         if (more) more.disabled = false;

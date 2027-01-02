@@ -41,7 +41,7 @@ function loadDrawFlow() {
   });
   vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("workflows")) + bundle.outputFiles[0]!.text, context);
   const { drawFlow } = context.workflowsDrawMod as { drawFlow(page: unknown): void };
-  return (href: string, label: string): string => {
+  return (href: string, label: string, imported = true, past = false): string => {
     rendered = "";
     const step = {
       step_id: "step-1",
@@ -70,6 +70,7 @@ function loadDrawFlow() {
         state: "done",
         ended_at: "2026-12-22T00:00:01.000Z",
         presentation: { summary: "已记入", link: { label, href } },
+        undo: { reference: { capability_id: "ledger.rows.undo", provider_id: "ledger" }, input: { id: "row-1" } },
       }],
       created_at: "2026-12-22T00:00:00.000Z",
       updated_at: "2026-12-22T00:00:01.000Z",
@@ -79,8 +80,8 @@ function loadDrawFlow() {
       view: { contains: () => false, querySelector: () => null, childNodes: [], appendChild() {} },
       ui: {
         loaded: true, list: [], listCursor: null, flow, gaps: {}, auto: null, asking: null, timing: false, ai: true,
-        past: false, asked: false, busy: false, undo: null,
-        run: { run, steps: [{ id: "step-1", title: "账本 · 记一行", state: "done" }], imported: true, items: {} },
+        past, asked: false, busy: false, undo: null,
+        run: { run, steps: [{ id: "step-1", title: "账本 · 记一行", state: "done" }], imported, items: {} },
         runs: [], runsCursor: null, folds: {}, opened: null,
         abilities: [], objects: null, sources: [], rest: [], roles: null, rules: null, menu: null, within: null, query: "",
       },
@@ -88,6 +89,16 @@ function loadDrawFlow() {
     return rendered;
   };
 }
+
+test("only a local run offers undo, and history does not promise the current start conditions", () => {
+  const render = loadDrawFlow();
+  const imported = render("/entries/1", "条目", true, true);
+  const local = render("/entries/1", "条目", false, true);
+  assert.ok(local.includes('data-wf="undo-step"'));
+  assert.ok(!imported.includes('data-wf="undo-step"'));
+  assert.ok(!local.includes('data-about="start"') && !imported.includes('data-about="start"'));
+  assert.ok(render("/entries/1", "条目", false, false).includes('data-about="start"'));
+});
 
 test("P2-5 C-05: drawFlow renders presentation.link as <a href> only for internal paths and falls back to plain text for unsafe URLs", () => {
   const renderLink = loadDrawFlow();
@@ -116,7 +127,7 @@ test("P2-5 C-05: drawFlow renders presentation.link as <a href> only for interna
 
 class WorkflowsElement extends MiniElement {
   override set innerHTML(html: string) {
-    this.replaceChildren(...parseMiniHtml<MiniElement>(html, tag => new WorkflowsElement(tag)));
+    this.replaceChildren(...parseMiniHtml(html, tag => new WorkflowsElement(tag)).childNodes);
   }
   override append(...nodes: Array<MiniElement | string>) {
     super.append(...nodes.map(node => {

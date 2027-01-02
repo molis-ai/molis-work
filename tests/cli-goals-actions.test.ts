@@ -2,7 +2,7 @@
 // replaced the source-shape scans of the CLI management port (batch 113, the scan-to-test table on PR #2427). When Goals is flattened,
 // move or rename this file; do not delete it whole.
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -194,7 +194,7 @@ test("PEQ-15 H6 the command line's port refuses a Goals action, and the decision
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     t.after(() => { server.closeAllConnections(); server.close(); });
     const resident = residentManagementActions({ home, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, controlToken: "resident-token",
-      databasePath: reference.storage_key, projectId: PROJECT, uncertain: stage => stage, fallback: () => assert.fail("the resident answered") });
+      databasePath: reference.storage_key, projectId: PROJECT, fallback: () => assert.fail("the resident answered") });
     calls.length = 0;
     const answer = { reference: { id: "r", version: "1", owner: { kind: "trusted-decision", scope: "project", project_id: PROJECT, provider_id: "p" } }, choice_id: "apply", request_key: "k" };
     for (const port of [bindStandaloneReviewActions(host, reference), resident]) {
@@ -224,4 +224,47 @@ test("PEQ-15 C-05 the command line answers only the review read: a retired decis
   assert.deepEqual(sent, []);
   await dispatchCliProjectCommand(port, ["review-request"], { project_id: "p-1", request_key: "k" });
   assert.deepEqual(sent, [[trustedReviewActions.read, { request_key: "k" }]], "control: the review read goes through");
+});
+
+test("a management read reports an incomplete reply as a read and never repeats it locally", async t => {
+  const home = await mkdtemp(join(tmpdir(), "management-read-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let sent = 0;
+  const server = createServer((request, response) => {
+    sent++;
+    request.resume();
+    response.end("{}");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const resident = residentManagementActions({
+    home, origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, controlToken: "test",
+    projectId: PROJECT, databasePath: join(home, "project.db"), fallback: () => assert.fail("already sent"),
+  });
+  await assert.rejects(resident.invoke(trustedReviewActions.read, { request_id: "pending" }),
+    { code: "actions.delivery_unknown", text_key: "workbench.cli.management-incomplete" });
+  assert.equal(sent, 1);
+});
+
+test("a management read can run locally without a service credential, but not when reading it failed", async t => {
+  const home = await mkdtemp(join(tmpdir(), "management-credential-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  let local = 0;
+  const resident = residentManagementActions({
+    home, origin: "http://127.0.0.1:9", projectId: PROJECT, databasePath: join(home, "project.db"),
+    fallback: () => ({ async invoke<Output>() { local++; return {} as Output; } }),
+  });
+  const read = () => resident.invoke(trustedReviewActions.read, { request_id: "pending" });
+  await read();
+  assert.equal(local, 1);
+  const tokenFile = join(home, "config", "web-control-token");
+  const refused = { code: "actions.service_unavailable", text_key: "workbench.http.service-credential-unreadable" };
+  await mkdir(tokenFile, { recursive: true });
+  await assert.rejects(read(), refused);
+  await rm(tokenFile, { recursive: true });
+  for (const invalid of ["", "incomplete", "a".repeat(31) + "\nb", "a".repeat(513)]) {
+    await writeFile(tokenFile, invalid);
+    await assert.rejects(read(), refused);
+  }
+  assert.equal(local, 1);
 });

@@ -1,7 +1,8 @@
 import { type GoalsDecisionPresentationPrimitives, createGoalsDecisionPresentation } from "./decision-ui.js";
 import { t as uiText, format, say, storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
+import type { GoalTreeGoalCreatePayload, GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
 import { goalRelationLabel } from "./relation-ui.js";
+import { proposalGoalName, proposalRelationChange } from "./proposal-words.js";
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import { goalTreeProposalNeedsDecision } from "./decision-ui.js";
 
@@ -30,14 +31,7 @@ function proposedGoalName(
   view: GoalsProposalView,
   proposal?: GoalTreeProposalRecord,
 ): string {
-  const goalId = String(value ?? "");
-  if (!goalId) return uiText.text("goals.proposal-presentation.unspecified-goal");
-  const proposed = proposal?.items
-    .filter((item) => item.kind === "goal")
-    .map((item) => item.payload)
-    .find((goal) => String(goal.goal_id ?? "") === goalId);
-  if (proposed?.title) return String(proposed.title);
-  return findGoalView(view, goalId)?.goal.title ?? goalId;
+  return proposalGoalName(value, proposal, id => findGoalView(view, id)?.goal.title);
 }
 
 /** One relation per item: its payload is the relation. */
@@ -100,33 +94,6 @@ export function createProposalRenderer(primitives: GoalsProposalUiPrimitives) {
 const { translate: readText, escapeHtml, icon } = primitives;
 const { renderNewDecisionBadge, renderDecisionGuidance, renderDecisionScenario, proposedGoalNextStage } = createGoalsDecisionPresentation(primitives);
 const { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy } = createGoalsProposalPresentation(readText);
-function goalTreeRelationScenario(
-  item: GoalTreeProposalRecord["items"][number],
-  view: GoalsProposalView,
-  proposal: GoalTreeProposalRecord,
-  subjectGoalId?: string,
-): string | null {
-  const relation = goalTreeRelationPayloads(item.payload)[0];
-  if (!relation) return null;
-  const fromGoalId = String(relation.from_goal_id ?? "");
-  const from = proposedGoalName(relation.from_goal_id, view, proposal);
-  const to = proposedGoalName(relation.to_goal_id, view, proposal);
-  const type = String(relation.type ?? "");
-  if (type === "part_of") {
-    if (subjectGoalId && fromGoalId === subjectGoalId) {
-      return uiText.text("goals.proposal-ui.becomes-child-parent", { parent: to });
-    }
-    return uiText.text("goals.proposal-ui.goal-child-becomes-child-parent", { child: from, parent: to });
-  }
-  if (type === "depends_on") {
-    if (subjectGoalId && fromGoalId === subjectGoalId) {
-      return uiText.text("goals.proposal-ui.waits-dependency-finish-first", { dependency: to });
-    }
-    return uiText.text("goals.proposal-ui.goal-goal-waits-dependency-finish-first", { goal: from, dependency: to });
-  }
-  const relationLabel = goalRelationLabel(type, "out") ?? uiText.text("goals.proposal-ui.create-relation");
-  return uiText.text("goals.proposal-ui.goal-get-relation-relationship", { from, to, relation: relationLabel });
-}
 
 function renderGoalTreeProposalScenario(
   proposal: GoalTreeProposalRecord,
@@ -144,7 +111,7 @@ function renderGoalTreeProposalScenario(
     ? uiText.text("goals.proposal-ui.goal-title-added", { title: goalTitle })
     : uiText.text("goals.proposal-ui.goal-title-has-its-relationships-updated-proposed", { title: goalTitle });
   const relationEffect = relationItem
-    ? goalTreeRelationScenario(relationItem, view, proposal, goalId)
+    ? proposalRelationChange(relationItem, proposal, id => findGoalView(view, id)?.goal.title, goalId)
     : uiText.text("goals.proposal-ui.proposal-does-not-automatically-change-goal-title-ownership", { title: goalTitle });
   const nextStage = goal ? proposedGoalNextStage() : uiText.text("goals.proposal-ui.whether-existing-goals-can-start-still-depends-their");
   return renderDecisionScenario({
@@ -173,15 +140,21 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   const problemItems = undecidedItems.filter((item) => item.state === "conflict" || issuesByItem.has(item.item_id));
   const otherItems = undecidedItems.filter((item) => !problemItems.includes(item));
   const problemCount = problemItems.length;
-  const contractItem = proposal.items.find((item) =>
+  const contractItem = undecidedItems.find((item) =>
     item.kind === "goal" && String(item.payload.goal_id ?? "") === String(proposal.root_goal_id ?? ""),
-  ) ?? proposal.items.find((item) => item.kind === "goal");
+  ) ?? undecidedItems.find((item) => item.kind === "goal");
   const contractPayload = contractItem ? contractItem.payload : null;
   const proposedTitle = String(contractPayload?.title ?? findGoalView(view, proposal.root_goal_id)?.goal.title ?? uiText.text("goals.proposal-ui.goal-plan"));
   const proposedOutcome = String(contractPayload?.outcome ?? proposal.summary).trim();
-  const requirements = Array.isArray(contractPayload?.requirements)
-    ? contractPayload.requirements as Array<Record<string, unknown>>
-    : [];
+  // The summary names one goal. A decision covers the whole plan, so show every remaining goal's own requirements.
+  const requirementSections = undecidedItems.map(item => {
+    if (item.kind !== "goal") return "";
+    const { title, requirements } = item.payload as GoalTreeGoalCreatePayload;
+    if (!Array.isArray(requirements) || !requirements.length) return "";
+    const heading = proposal.items.length === 1 ? uiText("goals.proposal-ui.completion-requirement") : escapeHtml(title);
+    const rows = requirements.map(requirement => `<li><strong>${escapeHtml(requirement.statement)}</strong>${requirement.human_decision_required ? `<small>${uiText("goals.proposal-ui.needs-user-acceptance")}</small>` : ""}</li>`).join("");
+    return `<section class="goal-tree-proposal-acceptance"><h4>${heading}</h4><ol>${rows}</ol></section>`;
+  }).join("");
   const semanticItemCopies = new Map(
     proposal.items.map((item) => [item.item_id, goalTreeProposalItemCopy(item, view, proposal)]),
   );
@@ -240,14 +213,15 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     ? `<section class="goal-tree-proposal-readiness" role="alert"><div>${icon("blocked")}</div><div><h4>${uiText("goals.proposal-ui.proposal-cannot-be-applied-yet")}</h4><p>${invalidSummary}</p><strong>${uiText("goals.proposal-ui.what-do-now-select-return-correction-return-reason")}</strong></div></section>`
     : "";
   // One primary per form: using the plan when it can be used, otherwise sending it back for correction, which is then what to do.
-  const confirmable = !problemCount && actionableItems.length > 0;
+  const partial = proposal.state === "partially_applied";
+  const confirmable = !partial && !problemCount && actionableItems.length > 0;
   return `<form class="decision-record goal-tree-proposal-decision" data-goal-tree-decision-form data-live-form="goal-tree-${escapeHtml(proposal.proposal_id)}" data-goal-tree-proposal-id="${escapeHtml(proposal.proposal_id)}" data-review-version="${escapeHtml(primitives.proposalReviewVersion(proposal.proposal_id))}" data-has-system-issues="${problemCount ? "true" : "false"}" novalidate>
     <header class="decision-record-heading"><span class="decision-kind">${icon("tree")} ${uiText("goals.proposal-ui.goal-summary")}${renderNewDecisionBadge(proposal.created_at, view, "goalTree", proposal.proposal_id)}</span><details class="decision-record-tech"><summary>${uiText("goals.proposal-ui.record-details")}</summary><small>${uiText("goals.proposal-ui.plan-version-version", { version: proposal.version })} · ${escapeHtml(proposal.proposal_id)}</small></details></header>
-    <div class="decision-record-body"><h3>${invalidItemCount ? invalidHeading : uiText("goals.proposal-ui.use-goal-plan-send-back-changes")}</h3><p>${invalidItemCount ? uiText("goals.proposal-ui.can-still-review-rest-proposal-but-cannot-be") : uiText("goals.proposal-ui.runtime-has-organized-goal-completion-conditions-relationship-ch")}</p>
+    <div class="decision-record-body"><h3>${partial ? uiText("goals.proposal-ui.review-remaining") : invalidItemCount ? invalidHeading : uiText("goals.proposal-ui.use-goal-plan-send-back-changes")}</h3><p>${partial ? uiText("goals.proposal-ui.return-remaining-note") : invalidItemCount ? uiText("goals.proposal-ui.can-still-review-rest-proposal-but-cannot-be") : uiText("goals.proposal-ui.runtime-has-organized-goal-completion-conditions-relationship-ch")}</p>
       <div class="goal-tree-proposal-summary"><small>${uiText("goals.proposal-ui.goal-ready-approval")}</small><strong>${escapeHtml(proposedTitle)}</strong><p>${escapeHtml(proposedOutcome)}</p></div>
       ${narrativeSummary}
-      ${invalidMessage}
-      ${renderDecisionGuidance({
+      ${partial ? "" : invalidMessage}
+      ${partial ? "" : renderDecisionGuidance({
         whyNow: invalidItemCount
           ? invalidWhy
           : uiText.text("goals.proposal-ui.goal-fully-organized-remaining-step-confirm-that-plan"),
@@ -263,19 +237,17 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
               { choice: uiText.text("goals.proposal-ui.use-whole-plan"), effect: uiText.text("goals.proposal-ui.listed-goal-relationship-changes-take-effect-together-goal") },
               { choice: uiText.text("goals.proposal-ui.send-back-changes"), effect: uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise") },
             ],
-      })}${renderGoalTreeProposalScenario(proposal, view, undecidedItems)}
+      })}${confirmable ? renderGoalTreeProposalScenario(proposal, view, undecidedItems) : ""}
     </div>
     ${problemCount
       ? `<details class="decision-details goal-tree-proposal-changes" open><summary><span>${uiText("goals.proposal-ui.handle-these-count-item-s-first", { count: problemCount })}<small>${uiText("goals.proposal-ui.choose-option-have-runtime-complete-item")}</small></span>${icon("chevron-down")}</summary><ol>${problemRows}</ol>${conflictMessage}</details>${otherItems.length ? `<details class="decision-details goal-tree-proposal-changes"><summary><span>${uiText("goals.proposal-ui.view-other-count-change-s", { count: otherItems.length })}<small>${uiText("goals.proposal-ui.no-action-needed-these-items-right-now")}</small></span>${icon("chevron-down")}</summary><ol>${otherRows}</ol></details>` : ""}`
-      : `<details class="decision-details goal-tree-proposal-changes"><summary><span>${uiText("goals.proposal-ui.view-count-count-will-apply", { count: undecidedItems.length })}<small>${uiText("goals.proposal-ui.expand-review-each-change")}</small></span>${icon("chevron-down")}</summary><ol>${itemRows}</ol></details>`}
-    ${requirements.length ? `<details class="decision-details"><summary>${uiText("goals.proposal-ui.view-completion-requirements")}${icon("chevron-down")}</summary><div class="goal-tree-proposal-details">
-      <section class="goal-tree-proposal-acceptance"><h4>${uiText("goals.proposal-ui.completion-requirement")}</h4><ol>${requirements.map((requirement) => `<li><strong>${escapeHtml(requirement.statement)}</strong>${requirement.human_decision_required ? `<small>${uiText("goals.proposal-ui.needs-user-acceptance")}</small>` : ""}</li>`).join("")}</ol></section>
-    </div></details>` : ""}
+      : `<details class="decision-details goal-tree-proposal-changes"><summary><span>${partial ? uiText("goals.proposal-ui.review-remaining") : uiText("goals.proposal-ui.view-count-count-will-apply", { count: undecidedItems.length })}<small>${uiText("goals.proposal-ui.expand-review-each-change")}</small></span>${icon("chevron-down")}</summary><ol>${itemRows}</ol></details>`}
+    ${requirementSections ? `<details class="decision-details"><summary>${uiText("goals.proposal-ui.view-completion-requirements")}${icon("chevron-down")}</summary><div class="goal-tree-proposal-details">${requirementSections}</div></details>` : ""}
     ${problemCount
       ? `<label class="decision-reason"><span>${uiText("goals.proposal-ui.decision-reason-revision-note")}${uiText.text("common.punctuation.in-parens", { value: uiText("goals.proposal-ui.optional") })}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.proposal-ui.prefilled-issues-below-submit-rewrite")}">${escapeHtml(prefilledRejectReason)}</textarea></label>`
       : `<label class="decision-reason"><span>${uiText("goals.proposal-ui.decision-reason-revision-note")}${uiText.text("common.punctuation.in-parens", { value: uiText("goals.proposal-ui.optional") })}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.proposal-ui.when-using-say-why-plan-accurate-when-sending")}"></textarea></label>`}
     <p class="form-error" data-decision-error role="alert" hidden></p>
-    <footer class="decision-actions"><button class="mw-btn ${confirmable ? "mw-btn--secondary" : "mw-btn--primary"}" type="submit" name="decision" value="reject">${problemCount ? uiText("goals.proposal-ui.return-correction") : uiText("goals.proposal-ui.send-back-changes")}</button><button class="mw-btn ${confirmable ? "mw-btn--primary" : "mw-btn--secondary"}" type="submit" name="decision" value="confirm"${confirmable ? "" : ` disabled aria-disabled="true"`}>${invalidItemCount ? uiText("goals.proposal-ui.correct-proposal-first") : conflictCount ? uiText("goals.proposal-ui.update-conflicting-items-first") : uiText("goals.proposal-ui.use-whole-plan")}</button></footer>
+    <footer class="decision-actions"><button class="mw-btn ${confirmable ? "mw-btn--secondary" : "mw-btn--primary"}" type="submit" name="decision" value="reject">${partial ? uiText("goals.decision.return-undecided-items") : problemCount ? uiText("goals.proposal-ui.return-correction") : uiText("goals.proposal-ui.send-back-changes")}</button><button class="mw-btn ${confirmable ? "mw-btn--primary" : "mw-btn--secondary"}" type="submit" name="decision" value="confirm"${confirmable ? "" : ` disabled aria-disabled="true"`}>${partial ? uiText("goals.proposal-ui.apply-full-proposal-currently-unavailable") : invalidItemCount ? uiText("goals.proposal-ui.update-conflicting-items-first") : uiText("goals.proposal-ui.use-whole-plan")}</button></footer>
   </form>`;
 }
 return { renderGoalTreeProposalDecision, renderGoalTreeProposalList: (proposals: readonly GoalTreeProposalRecord[], view: GoalsProposalView) => renderProposalList(primitives, proposals, view) };

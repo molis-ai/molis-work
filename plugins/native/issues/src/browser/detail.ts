@@ -1,11 +1,11 @@
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, isAbort, readStoredJson, statusOf, stepOf, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, isAbort, readStoredJson, statusOf, stepOf, writeStoredJson, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { kindLabel } from "./list.js";
 import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
 import type {
-  CaptureWait, CreatedIssue, Current, Issue, IssueImage, IssuesHost, IssuesPage,
+  CaptureWait, CreatedIssue, Current, EditorData, Issue, IssueImage, IssuesHost, IssuesPage,
   NamedResult, PageReport, Pending, QuestionResult, ReviewJob, SavedResult, TitledResult,
 } from "./types.js";
 
@@ -18,12 +18,26 @@ const UNSENT = "molis:issue-unsent";
 export const isPending = (current: Current | null): current is Pending => current !== null && !("version" in current);
 const isUnreadable = (error: unknown) => { const status = statusOf(error); return status === 404 || status === 403; };
 
+// Keep the last submission in this frame only. The stored draft carries field names, never a second copy of the words or images.
+const submitted = new WeakMap<Pending, EditorData>();
+const fields = ["title", "type", "description", "images"] as const;
+const differs = (left: EditorData, right: EditorData, key: keyof EditorData) =>
+  left[key] !== right[key] && (key !== "images" || JSON.stringify(left.images) !== JSON.stringify(right.images));
+
+const draftValues = (item: Pending): EditorData => ({
+  title: item.card?.title ?? "", type: item.card?.type ?? "", description: item.text, images: item.images,
+});
+
 export function retainDraft(page: IssuesPage): void {
-  const { current, edits } = page.state;
+  const { current } = page.state;
   if (!isPending(current)) return;
-  current.text = page.el.detailInput.value;
-  current.images = edits;
-  current.card = { title: page.el.titleInput.value, type: page.el.editor.dataset.type ?? "" };
+  const data = page.values(), initial = submitted.get(current);
+  const previous = initial ?? draftValues(current);
+  current.edited = fields.filter(key => (!initial && current.edited?.includes(key)) || differs(data, previous, key));
+  const { title, type, description, images } = data;
+  current.text = description;
+  current.images = images;
+  current.card = { title, type };
   page.remember();
 }
 
@@ -60,7 +74,7 @@ export function installDetail(page: IssuesPage): void {
     $("edit").hidden = $("delete").hidden = state.editing;
     $("cancel").textContent = page.draft() ? t.text("issues.editor.discard") : t.text("issues.editor.cancel");
     if (!page.draft()) { page.primary("save"); page.primary("redo", false); }
-    if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
+    if (state.editing) page.scope.frame(() => { page.fit(el.titleInput); page.fit(el.detailInput); });
   };
   const draw = (issue: Issue) => {
     $("type").textContent = kindLabel(issue.type);
@@ -101,12 +115,21 @@ export function installDetail(page: IssuesPage): void {
       if (!signal.aborted && page.scope.alive && !state.current) reportUnreadable(page, current.id, error);
     }
   };
+  const leave = async () => {
+    if (isPending(state.current)) retainDraft(page);
+    else if (state.editing && Object.keys(page.changed()).length) return page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"));
+    return true;
+  };
   page.open = async (id) => {
     if (state.saving) return;
-    await page.stopReview();
+    const epoch = ++state.readEpoch;
+    if (state.editing && state.current?.id === id) return;
+    const active = () => page.scope.alive && epoch === state.readEpoch && !state.saving;
     const item = state.pending.find((entry) => entry.id === id);
     if (item) {
       if (item.state === "organizing") { page.toast(t.text("issues.detail.still-organizing")); return; }
+      if (!await leave() || !active() || !state.pending.includes(item)) return;
+      void page.stopReview();
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
@@ -122,14 +145,14 @@ export function installDetail(page: IssuesPage): void {
       if (asked) { el.detailInput.focus(); el.detailInput.setSelectionRange(el.detailInput.value.length, el.detailInput.value.length); } else el.titleInput.focus();
       return;
     }
-    const epoch = ++state.readEpoch;
-    const issue = await page.read(id);
-    if (epoch === state.readEpoch) page.show(issue);
+    try {
+      const issue = await page.read(id);
+      if (active() && await leave() && active()) page.show(issue);
+    } catch (error) { if (active()) throw error; }
   };
   page.back = async (signal = page.scope.signal) => {
     const current = state.current;
-    if (isPending(current)) retainDraft(page);
-    else if (state.editing && Object.keys(page.changed()).length && !await page.confirm(t.text("issues.editor.leave-title"), t.text("issues.editor.leave-text"), t.text("issues.editor.leave-ok"))) return;
+    if (!await leave() || current !== state.current) return;
     void page.stopReview();
     const id = current?.id;
     ++state.readEpoch;
@@ -150,9 +173,10 @@ export function installDetail(page: IssuesPage): void {
     if (state.saving || state.importing || !state.editing) return;
     await page.stopReview();
     const data = page.values(), focus = document.activeElement as HTMLElement | null;
-    if (!data.title || !data.type) {
-      page.flag(t.text(data.title ? "issues.editor.need-type" : data.type ? "issues.editor.need-title" : "issues.editor.need-title-type"));
-      (data.title ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
+    const hasTitle = Boolean(data.title.trim());
+    if (!hasTitle || !data.type) {
+      page.flag(t.text(hasTitle ? "issues.editor.need-type" : data.type ? "issues.editor.need-title" : "issues.editor.need-title-type"));
+      (hasTitle ? el.editor.querySelector<HTMLElement>("[data-type]") : el.titleInput)?.focus();
       return;
     }
     const target = state.current;
@@ -214,7 +238,7 @@ export function installReview(page: IssuesPage): void {
     if (!active()) return;
     await page.stopReview();
     if (JSON.stringify(page.values()) !== JSON.stringify(data) || state.importing) { page.flag(t.text("issues.review.changed")); return; }
-    if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.flag(t.text("issues.review.done")); }
+    if (result.status === "named") { page.fill({ ...data, title: result.title, type: result.type ?? data.type }); page.fit(page.el.titleInput); page.flag(t.text("issues.review.done")); }
     else page.flag(t.text("issues.review.need-more", { question: result.question }), false, undefined, true);
   };
 }
@@ -318,6 +342,7 @@ function storedPending(): StoredPending[] {
 
 function failureNote(error: unknown): IssueNote {
   const code = codeOf(error);
+  if (stepOf(error) === "check_result") return issueNote("issues.capture.unconfirmed");
   if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down");
   if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
   if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
@@ -357,21 +382,55 @@ async function releaseDraft(page: IssuesPage, item: Pending): Promise<Issue | nu
   }
 }
 
+/** Refresh can replace the record object while a deletion is awaiting confirmation. */
+export async function leaveRemovedIssue(page: IssuesPage, id: string): Promise<void> {
+  const { state } = page;
+  state.rows = state.rows.filter(row => row.id !== id);
+  if (state.current?.id === id && !state.editing && !state.saving) await page.back();
+  else page.render();
+}
+
+function withoutSubmitted(items: IssueImage[], submittedImages: IssueImage[]): IssueImage[] {
+  const left = items.slice();
+  for (const sent of submittedImages) {
+    const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
+    if (index >= 0) left.splice(index, 1);
+  }
+  return left;
+}
+
 async function undoCapture(page: IssuesPage, issue: Issue, item: Pending, creationToken: string): Promise<void> {
   const { el, state } = page;
   await page.api("discard", { id: issue.id, creation_token: creationToken });
-  state.rows = state.rows.filter((row) => row.id !== issue.id);
-  page.render();
-  if (!el.desc.value.trim() && !state.images.length) {
+  await leaveRemovedIssue(page, issue.id);
+  const empty = () => !el.desc.value && !state.importing;
+  if (!empty() || state.images.length || state.restoring) { page.toast(t.text("issues.capture.undone")); return; }
+  // The other view may have started another report since this page last read the composer.
+  // Keep the only remaining copy of the pictures in this frame if local storage fails.
+  let restore = false, failed = false;
+  state.restoring = true;
+  page.ready();
+  try {
+    await page.pictures(items => {
+      restore = !items.length && empty();
+      return restore ? item.images : items;
+    }, { undoOnFailure: false });
+    if (restore && !empty()) {
+      restore = false;
+      if (item.images.length) await page.pictures(items => withoutSubmitted(items, item.images));
+    }
+  } catch (error) {
+    if (isAbort(error)) return;
+    failed = true;
+  } finally { state.restoring = false; page.paint(); }
+  if (restore && empty()) {
     el.desc.value = item.text;
-    const restored = page.pictures(() => item.images);
     page.composerDraft.save();
     page.paint();
     page.fit(el.desc);
-    el.desc.focus();
-    page.toast(t.text("issues.capture.undone-restored"));
-    await restored;
-  } else page.toast(t.text("issues.capture.undone"));
+    if (!state.current) el.desc.focus();
+  }
+  page.toast(failed ? t.text("issues.capture.undone-unsaved") : restore ? t.text("issues.capture.undone-restored") : t.text("issues.capture.undone"));
 }
 
 async function closeEditor(page: IssuesPage): Promise<void> {
@@ -380,12 +439,16 @@ async function closeEditor(page: IssuesPage): Promise<void> {
   await page.back();
 }
 
+function recordedMessage(title: string): string {
+  return toastText(t.text("issues.capture.recorded", { title }), () => t.text("issues.editor.saved"));
+}
+
 function showSavedCapture(page: IssuesPage, item: Pending, created: CreatedIssue): void {
   const { record, token } = splitToken(created);
   dropPending(page, item);
   prependSaved(page, record);
   page.render();
-  page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? () => undoCapture(page, record, item, token) : undefined);
+  page.toast(recordedMessage(record.title), token ? () => undoCapture(page, record, item, token) : undefined);
 }
 
 async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIssue, original?: Pending): Promise<void> {
@@ -393,19 +456,46 @@ async function settleCapture(page: IssuesPage, item: Pending, created: CreatedIs
   dropPending(page, item);
   prependSaved(page, record);
   await closeEditor(page);
-  page.toast(t.text("issues.capture.recorded", { title: record.title }), original && token ? () => undoCapture(page, record, original, token) : undefined);
+  page.toast(recordedMessage(record.title), original && token ? () => undoCapture(page, record, original, token) : undefined);
 }
 
-async function organizeCapture(page: IssuesPage, item: Pending, prepared?: () => Promise<unknown>): Promise<void> {
+/** A lost reply confirms only the original submission. Review later edits on the saved record before writing any of them. */
+async function recoverCapture(page: IssuesPage, item: Pending, saved: Issue, data: EditorData, inspect = false): Promise<void> {
+  const missing = item.edited?.includes("images") && item.missingShots && !data.images.length;
+  const edits = fields.filter(key => item.edited?.includes(key) && !(key === "images" && missing) && differs(data, saved, key));
+  const changed = edits.length || missing;
+  if (!changed && !inspect) return settleCapture(page, item, saved);
+  dropPending(page, item);
+  // The record may be older than the first page. Re-read its position when returning to the list.
+  page.state.dirtyRows.add(saved.id);
+  page.render();
+  page.show(saved);
+  if (!changed) return;
+  page.state.editing = true;
+  page.fill({ ...saved, ...Object.fromEntries(edits.map(key => [key, data[key]])) });
+  page.mode();
+  page.flag(t.text("issues.capture.review-edits"), missing);
+}
+
+async function organizeCapture(page: IssuesPage, item: Pending, handOver?: () => Promise<void>): Promise<void> {
   const { state, scope } = page;
+  submitted.set(item, { title: "", type: "", description: item.text, images: item.images });
   item.state = "organizing";
   delete item.note;
   delete item.failure;
   page.render();
   const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
+  // Start the next composer draft before another paste can append to the pictures already sent.
+  if (handOver) {
+    try { await handOver(); }
+    catch (error) {
+      if (!isAbort(error) && live()) markAttention(page, item, issueNote("issues.shots.draft-unsaved"));
+      return;
+    }
+    if (!live()) return;
+  }
   try {
     await prepareDraft(page, item.id, item.text, item.images, item.page);
-    await prepared?.();
     const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
     if (!live()) return;
     if (result.status === "saved") showSavedCapture(page, item, result.issue);
@@ -449,40 +539,61 @@ export function installCapture(page: IssuesPage): void {
     page.paint();
     page.fit(el.desc);
     el.desc.focus();
-    const handedOver = () => page.pictures(items => {
-      const left = items.slice();
-      for (const sent of item.images) {
-        const index = left.findIndex(image => image.name === sent.name && image.data_url === sent.data_url);
-        if (index >= 0) left.splice(index, 1);
-      }
-      return left;
-    });
-    await organizeCapture(page, item, handedOver);
+    const handOver = () => page.pictures(items => withoutSubmitted(items, item.images));
+    await organizeCapture(page, item, item.images.length ? handOver : undefined);
+  };
+  // A list refresh can miss this record on a later page, and the held row hides its saved counterpart.
+  page.checkCapture = async item => {
+    const id = item.id, epoch = ++state.readEpoch;
+    const active = () => page.scope.alive && epoch === state.readEpoch && !state.saving && !state.importing
+      && (!state.current || state.current === item) && item.id === id && state.pending.includes(item);
+    let saved: Issue;
+    try { saved = await page.read(id); }
+    catch (error) { if (active()) throw error; return; }
+    if (active()) await recoverCapture(page, item, saved, state.current ? page.values() : draftValues(item), true);
   };
   page.keep = async (item, data) => {
     const already = await releaseDraft(page, item);
-    if (already) return settleCapture(page, item, already);
+    if (already) return recoverCapture(page, item, already, data);
     // Retain the request identity before dispatch: a lost receipt is checked before another write.
     if (!item.manual) item.id = crypto.randomUUID();
-    Object.assign(item, { manual: true, text: data.description, images: data.images, card: { title: data.title, type: data.type } });
+    submitted.set(item, data);
+    Object.assign(item, { manual: true, restored: false, edited: [], text: data.description, images: data.images, card: { title: data.title, type: data.type } });
     page.remember();
     await prepareDraft(page, item.id, data.description, data.images, item.page);
     const issue = await page.api<CreatedIssue>("capture", { draft_id: item.id, title: data.title, type: data.type });
     await settleCapture(page, item, issue, item);
   };
+  // Going back and reopening the same object starts a new edit, even with identical fields.
+  const watchDraft = (item: Pending, data: EditorData) => {
+    const id = item.id, epoch = ++state.readEpoch;
+    return () => {
+      if (!page.scope.alive || state.current !== item || state.saving || state.readEpoch !== epoch || item.id !== id || !state.pending.includes(item)) return false;
+      const now = page.values();
+      if (!state.importing && !fields.some(key => differs(data, now, key))) return true;
+      page.flag(t.text("issues.review.changed"));
+      return false;
+    };
+  };
   page.redo = async (item) => {
-    const text = el.detailInput.value, shot = state.edits;
+    if (state.current !== item || state.importing || state.saving) return;
+    const data = page.values(), { description: text, images: shot } = data;
     if (!text.trim() && !shot.length) { page.flag(t.text("issues.composer.need-words")); return; }
+    const current = watchDraft(item, data);
     const already = await releaseDraft(page, item);
-    if (already) return settleCapture(page, item, already);
+    if (!current()) return;
+    if (already) return recoverCapture(page, item, already, data);
     const next: Pending = { id: crypto.randomUUID(), text, images: shot, page: item.page };
     state.pending[state.pending.indexOf(item)] = next;
     await closeEditor(page);
     await organizeCapture(page, next);
   };
   page.abandon = async (item) => {
-    if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard"))) return;
+    if (state.current !== item || state.saving) return;
+    const current = watchDraft(item, page.values());
+    if (!await page.confirm(t.text("issues.capture.abandon-title"), t.text("issues.capture.abandon-text"), t.text("issues.editor.discard")) || !current()) return;
     const already = await releaseDraft(page, item);
+    if (!current()) return;
     if (already) return settleCapture(page, item, already);
     dropPending(page, item);
     await closeEditor(page);

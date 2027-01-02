@@ -33,6 +33,33 @@ async function libraryPage(t: TestContext, completion: Parameters<typeof openPro
   return { browser, library, create, enter };
 }
 
+test("Cognia keeps the untouched field's line breaks when editing a title or body", { timeout: 90_000 }, async t => {
+  const { browser, library, enter } = await libraryPage(t);
+  const title = "[data-cognia-editor] textarea[name=title]", save = "[data-cognia-save]";
+  const original = { title: "冬季\r\n来源", body: "\r\n  首行\t末尾\r\n下一行\r\n" };
+  const create = async () => (await browser.web.post<{ material: Material }>(library + "/materials", original)).material;
+  const first = await create(), second = await create();
+  const frame = await enter();
+  for (const [material, selector, text] of [[first, title, "新标题"], [second, body, "新正文"]] as const) {
+    await frame.waitFor(visible(row(material)));
+    await frame.click(row(material));
+    await frame.waitFor(shown(material));
+    await frame.click(edit);
+    await frame.waitFor(visible(body));
+    assert.deepEqual(await frame.evaluate(`[document.querySelector('${title}').value, document.querySelector('${body}').value, document.querySelector('${save}').disabled]`),
+      [original.title.replaceAll("\r\n", "\n"), original.body.replaceAll("\r\n", "\n"), true]);
+    await frame.evaluate(`document.querySelector('${selector}').select()`);
+    await frame.frameCommand("Input.insertText", { text });
+    await frame.click(save);
+    await frame.waitFor(shown({ ...material, revision: 2 }));
+    const { material: saved } = await browser.web.get<{ material: Material }>(library + "/materials/" + material.id);
+    assert.equal(saved.title, selector === title ? text : original.title);
+    assert.equal(saved.body, selector === body ? text : original.body);
+    if (selector === title) assert.equal(saved.hash, material.hash);
+    await frame.click(back);
+  }
+});
+
 test("Cognia keeps the material and its toolbar on the window axis when reading, editing and returning", { timeout: 120_000 }, async t => {
   const { browser, create, enter } = await libraryPage(t);
   const material = await create("Field notes");
@@ -268,6 +295,7 @@ test("Cognia opens the editable current version from the directory while reading
     { title: original.title, body: "New river measurements", domain_id: null });
   assert.equal(latest.id, original.id);
   assert.equal(latest.revision, original.revision + 1);
+  const { domain } = await browser.web.post<{ domain: { id: string } }>(library + "/domains", { name: "River studies" });
 
   const frame = await enter();
   await frame.waitFor(visible(row(report)));
@@ -275,8 +303,11 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.waitFor(visible(edit));
   await frame.click(edit);
   await frame.waitFor(visible(body));
-  const extra = "Early field notes";
+  const extra = "Early field notes", picker = "[data-cognia-editor] select[name=domain_id]";
   await frame.evaluate(`(() => {
+    const domain = document.querySelector('${picker}');
+    domain.value = ${JSON.stringify(domain.id)};
+    domain.dispatchEvent(new Event("change", { bubbles: true }));
     const field = document.querySelector('${body}');
     field.value += "\\n\\n${extra}";
     field.setSelectionRange(3, 8);
@@ -298,6 +329,7 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.waitFor(`${visible(body)} && ${visible(open)}`);
   await frame.click("#cognia-proof header button");
   assert.deepEqual(await frame.evaluate(cursor), [3, 8, true], "opening a fixed version keeps the draft and its selection");
+  assert.equal(await frame.evaluate(`document.querySelector('${picker}').value`), domain.id);
   await frame.click(back);
   await frame.waitFor(shown(report));
   assert.equal((await frame.evaluate<string>(reading)).includes(extra), false);
@@ -498,6 +530,32 @@ test("words not saved yet survive leaving by the directory and a reload, and go 
   await frame.waitFor(visible(body));
   assert.equal(await frame.evaluate(value), first.body);
   assert.equal((await browser.web.get<{ material: Material }>(`${library}/materials/${first.id}`)).material.revision, first.revision);
+});
+
+test("D6 Cognia a draft survives a reload and merges with a later rename and line", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  const item = await create("Ferry"), title = "新时刻表\nWinter", next = "First departure at 6";
+  let frame = await enter();
+  await frame.waitFor(visible(row(item)));
+  await frame.click(row(item));
+  await frame.waitFor(shown(item));
+  await frame.click(edit);
+  await frame.waitFor(visible(body));
+  await frame.evaluate(`document.querySelector('${body}').select()`);
+  await frame.frameCommand("Input.insertText", { text: next });
+  await frame.waitFor("JSON.parse(document.querySelector('[data-assistant-context]').dataset.assistantContext).draft_kept === true");
+  const path = library + "/materials/" + item.id;
+  const { material: updated } = await browser.web.post<{ material: Material }>(path + "/update", { title, body: item.body + "\nLast at 9" });
+  frame = await enter();
+  await frame.waitFor(`${visible(row(item))} || ${visible(edit)}`);
+  if (!await frame.evaluate(visible(edit))) await frame.click(row(item));
+  await frame.waitFor(shown(updated));
+  await frame.click(edit);
+  await frame.waitFor(`document.querySelector('${body}')?.value === ${JSON.stringify(next)} && !document.querySelector('[data-cognia-save]').disabled`);
+  await frame.click("[data-cognia-save]");
+  await frame.waitFor(shown({ ...updated, revision: updated.revision + 1 }));
+  const saved = (await browser.web.get<{ material: Material }>(path)).material;
+  assert.deepEqual([saved.title, saved.body], [title, next + "\nLast at 9"]);
 });
 
 test("a sheet being written on is never taken by a read under way, saves once however often it is asked, and goes on with the words typed meanwhile", { timeout: 90_000 }, async t => {

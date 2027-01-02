@@ -165,6 +165,7 @@ export const LINGGUANG_STYLES = `${PLACEMENT_LINE_STYLES}
     border-radius: var(--r-card); border: 1px solid var(--line); box-shadow: var(--lift-1);
     &:focus-within { border-color: var(--control-ring); box-shadow: none; }
     @media (forced-colors: active) { &:focus-within { outline: var(--focus-stroke); } }
+    > .lingguang-hint { grid-column: 1 / -1; overflow-wrap: anywhere; }
     .mw-textarea { min-height: var(--compact-h); max-height: min(200px, 28dvh); padding: 4px 0; line-height: 20px; border: 0; background: none; box-shadow: none; }
     .mw-textarea:focus { background: transparent; box-shadow: none; }
     .mw-btn { min-height: var(--compact-h); padding-block: 0; }

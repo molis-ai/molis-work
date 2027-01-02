@@ -125,7 +125,7 @@ export function formDrafts(host: FormDraftsHost) {
         form.closest("dialog:not([open])") ? undefined : retries.get(keyOf(form))?.(form)));
       if (failing && (unread.size || store.unsaved)) say(problem);
     } else if (isDraftChanged(problem) && reason !== problem) say(problem);
-    else if (store.unsaved) await store.retry().catch(say);
+    else if (store.unsaved) await store.retry(reason).catch(say);
   });
   const store: DraftStore = new DraftStore(host.drafts, { changed: (state, reason) => {
     problem = reason;
@@ -134,6 +134,7 @@ export function formDrafts(host: FormDraftsHost) {
   } });
   /** How many template fields the page drew in each form. */
   const drawn = new WeakMap<HTMLFormElement, number>();
+  const reading = new WeakMap<HTMLFormElement, symbol>();
   const planKey = (form: HTMLFormElement) => "plan:" + (form.dataset.goalTreeProposalId || "");
   const keyOf = (form: HTMLFormElement) => form.matches(PLAN_FORM) ? planKey(form) : form.matches(CREATE_FORM) ? "create"
     : form.matches(TRASH_FORM) ? "trash:" + form.dataset.trashGoal : "form:" + eventFormKey(form);
@@ -151,6 +152,7 @@ export function formDrafts(host: FormDraftsHost) {
   // The list can be drawn again with just its reason carried over. Another view may have edited the same plan since.
   const seen = new WeakMap<HTMLFormElement, KeptForm | string>();
   const clear = (form: HTMLFormElement) => {
+    reading.delete(form);
     const value = seen.get(form) ?? (form.matches(PLAN_FORM) ? planReason(form)?.value : undefined);
     if (value === undefined) return;
     seen.delete(form);
@@ -159,6 +161,7 @@ export function formDrafts(host: FormDraftsHost) {
   };
   /** Keeps what the form holds now; one that says again what the page drew has no draft. */
   const save = (form: HTMLFormElement) => {
+    reading.delete(form);
     const reason = form.matches(PLAN_FORM) ? planReason(form) : null;
     const value = reason ? asDrawn(reason) ? null : reason.value : entered(form);
     if (value === null) clear(form);
@@ -201,17 +204,18 @@ export function formDrafts(host: FormDraftsHost) {
   for (const type of ["input", "change", "click"]) root.addEventListener(type, changed, { signal });
 
   const read = <T>(form: HTMLFormElement, show: (target: HTMLFormElement, value: T) => void) => {
-    const key = keyOf(form), before = store.entry(key).saved;
+    const key = keyOf(form), before = store.entry(key).saved, token = Symbol();
+    reading.set(form, token);
     // The list can redraw before or during a retry. The same plan may also be open in the detail.
     const matches = (target: HTMLFormElement) => target.isConnected && keyOf(target) === key && !target.closest("dialog:not([open])");
     const attempt = async (initial: HTMLFormElement) => {
       const entry = await store.read<T>(key).catch(() => null);
-      if (signal.aborted) return;
+      if (signal.aborted || (initial === form && reading.get(initial) !== token)) return;
       if (entry) unread.delete(key); else unread.set(key, attempt);
       const targets = matches(initial) ? [initial] : [...root.querySelectorAll<HTMLFormElement>(FORMS)].filter(matches);
       for (const target of targets) {
         target.toggleAttribute("data-draft-kept", kept());
-        if (entry && entry.value !== null && entry.saved === before) show(target, entry.value);
+        if (entry && entry.value !== null && entry.saved === before && !target.dataset.writeReceipt) show(target, entry.value);
       }
     };
     return attempt(form);
@@ -220,9 +224,10 @@ export function formDrafts(host: FormDraftsHost) {
   return {
     save, clear,
     /** Puts the draft of a form now shown back into it and says so. The form takes nothing until its draft was read. */
-    async restore(form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void): Promise<void> {
+    async restore(form: HTMLFormElement, cite?: (form: HTMLFormElement, cited: Cited) => void, afterRetry?: () => void): Promise<void> {
       if (form.dataset.liveDirty === "true") return;
       if (!drawn.has(form)) drawn.set(form, rowsOf(form));
+      let retry = false;
       form.inert = true;
       try {
         await read<KeptForm>(form, (target, value) => {
@@ -230,8 +235,9 @@ export function formDrafts(host: FormDraftsHost) {
           putBack(target, value, cite);
           seen.set(target, value);
           sayRestored(target, value.at);
+          if (retry && target === form) afterRetry?.();
         });
-      } finally { form.inert = false; }
+      } finally { retry = true; form.inert = false; }
     },
     /** Puts back the reasons half written for the plans `within` shows. They hold no refresh back: drawn again, they are put back again. */
     async restorePlans(within: ParentNode) {

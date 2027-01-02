@@ -215,6 +215,15 @@ export function installTable(page: DatasetPage): void {
     page.showView();
   };
 
+  const previous = required<HTMLButtonElement>(el.pager, "[data-dataset-previous]");
+  const next = required<HTMLButtonElement>(el.pager, "[data-dataset-next]");
+  const updatePager = () => {
+    const at = s.selected?.at, pending = el.filterInput.value.trim() !== s.query;
+    previous.disabled = pending || !at?.start || previous.hasAttribute("aria-busy");
+    next.disabled = pending || !at?.next_cursor || next.hasAttribute("aria-busy");
+  };
+  el.filterInput.addEventListener("input", updatePager, { signal: page.scope.signal });
+
   /** One view at a time: the rows with their pages, or the same figures gathered by a column. */
   page.showView = () => {
     const table = s.selected;
@@ -237,8 +246,7 @@ export function installTable(page: DatasetPage): void {
     el.pager.hidden = s.grouped || !(table.at.start || table.at.next_cursor !== null);
     required(el.pager, "[data-dataset-range]").textContent = uiText.text("dataset.pager.range", {
       from: numberArg(table.at.start + 1, "decimal"), to: numberArg(table.at.start + shown, "decimal"), count: numberArg(count, "decimal") });
-    required<HTMLButtonElement>(el.pager, "[data-dataset-previous]").disabled = !table.at.start;
-    required<HTMLButtonElement>(el.pager, "[data-dataset-next]").disabled = table.at.next_cursor === null;
+    updatePager();
   };
 
   page.renderTotals = () => {
@@ -246,7 +254,7 @@ export function installTable(page: DatasetPage): void {
     if (!table || !foot) return;
     const { columns } = table, { totals = [], row_count = table.row_count, groups = null } = s.totals ?? {};
     foot.replaceChildren(...row_count ? [totalsRow(columns, row_count, totals, Boolean(s.query))] : []);
-    if (!s.grouped || !groups) return;
+    if (!s.grouped || !groups) { el.groupsEl.replaceChildren(); return; }
     const by = columns.find(column => column.id === el.groupBy.value), numbers = columns.filter(column => column.type === "number" && column !== by);
     const head = document.createElement("tr");
     for (const [index, name] of [by?.name ?? "", uiText.text("dataset.group.count"), ...numbers.map(column => column.name)].entries()) {
@@ -344,7 +352,7 @@ export async function addRow(page: DatasetPage): Promise<void> {
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {
   const cell = button.closest<HTMLElement>("[data-dataset-column]"), id = cell?.dataset.columnId;
   if (!cell || !id) return;
-  offerPutBack(page, open, id);
+  offerPutBack(page, open, "column", id);
   cell.remove();
   const draft = page.readDraft();
   page.s.selected = { ...open, ...draft };
@@ -357,7 +365,7 @@ export function removeRow(page: DatasetPage, open: Dataset, button: Element): vo
   const row = button.closest<HTMLElement>("[data-dataset-row]");
   if (!row) return;
   if (row.dataset.rowId) {
-    offerPutBack(page, open, row.dataset.rowId);
+    offerPutBack(page, open, "row", row.dataset.rowId);
     s.removedRows.add(row.dataset.rowId);
   }
   row.remove();

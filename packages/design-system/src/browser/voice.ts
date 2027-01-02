@@ -1,4 +1,4 @@
-import type { VoiceServerMessage, VoiceServiceChoice, VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { sameVoiceChoice, type VoiceServerMessage, type VoiceServiceChoice, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { VOICE_BARS, type VoiceAct, type VoiceCard, type VoiceView } from "../voice-parts.js";
 import type { VoicePort, VoiceStripField } from "../voice-port.js";
@@ -44,6 +44,8 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
 
   async function asked<T>(ask: () => Promise<T>, then: (value: T) => void) {
     const mine = ++turn;
+    // Let the person cancel immediately, even if reading or saving the choice takes time.
+    show({ kind: "preparing", route: null, fetching: false });
     try { const value = await ask(); if (mine === turn) then(value); }
     catch (error) { if (mine === turn) failed(error instanceof Error && error.message ? error.message : t.text("common.error.unavailable")); }
   }
@@ -56,24 +58,36 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
       settings = now;
       if (!now.availability.available) unavailable(now);
       else if (introduced()) begin();
-      else card({ kind: "first", route: now.availability.route, services: now.services.length });
+      else if (now.availability.route.kind === "device") card({ kind: "first", route: now.availability.route, services: now.services.length });
+      else if (now.chosen) card({ kind: "first", route: { kind: "service", ...now.chosen }, services: now.services.length });
+      else failed(t.text("common.voice.choice-changed"));
     });
   }
 
   function begin() {
-    introduce();
     hangUp();
     const mine = ++turn;
     target.mark(); done = false; levels = [];
     const connection = line = port.open(message => { if (mine === turn) heard(message, connection); }, () => { if (mine === turn && view && view.kind !== "ready") { line = null; failed(t.text("common.voice.connection-lost")); } });
-    if (settings?.availability.available) show({ kind: "preparing", route: settings.availability.route, fetching: false });
+    if (view?.kind !== "preparing") show({ kind: "preparing", route: null, fetching: false });
   }
 
   function heard(message: VoiceServerMessage, connection: NonNullable<typeof line>) {
     switch (message.type) {
-      case "ready": connection.send({ type: "start", language: document.documentElement.lang || navigator.language }); return;
+      case "ready":
+        if (!settings || !message.availability.available || !sameVoiceChoice(settings.chosen, message.chosen)) {
+          turn++;
+          hangUp();
+          if (settings && !message.availability.available) unavailable({ ...settings, availability: message.availability });
+          else failed(t.text("common.voice.choice-changed"));
+          return;
+        }
+        connection.send({ type: "start", language: document.documentElement.lang || navigator.language });
+        return;
       case "preparing": show({ kind: "preparing", route: message.route, fetching: message.fetching_language }); return;
       case "recording":
+        // Even a ready connection can be refused if another window changed the choice before recording.
+        if (view?.kind !== "recording") introduce();
         levels = [...levels, message.level].slice(-VOICE_BARS);
         show({ kind: "recording", route: message.route, seconds: message.seconds, levels, ...(message.seconds_left === undefined ? {} : { seconds_left: message.seconds_left }) });
         return;
@@ -109,7 +123,12 @@ export function createDictation(port: VoicePort, target: VoiceTarget): Dictation
       case "services": card({ kind: "services", services, device: settings?.device ?? false }); return;
       case "agree": case "device": {
         const service = name === "agree" ? offered : null;
-        void asked(() => port.choose(service), now => { settings = now; if (now.availability.available) begin(); else unavailable(now); });
+        void asked(() => port.choose(service), now => {
+          settings = now;
+          if (!now.availability.available) unavailable(now);
+          else if (!sameVoiceChoice(service, now.chosen)) failed(t.text("common.voice.choice-changed"));
+          else begin();
+        });
         return;
       }
       case "settings": end(); port.openModelSettings(); return;

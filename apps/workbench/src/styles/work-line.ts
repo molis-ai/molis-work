@@ -522,13 +522,14 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-create-form .mw-toggle-group{justify-self:start;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:wrap;padding:3px;gap:2px;border-radius:var(--r-control)}
 .ml-create-form .mw-toggle{min-width:40px;max-width:100%;padding:3px 5px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .ml-create-form .mw-btn{grid-column:2/4;justify-self:end;gap:0;padding-inline:9px}
+.ml-create-form [data-ml-create-notice]{grid-column:1/-1;min-width:0;overflow-wrap:anywhere;color:var(--ink);font-size:13px;line-height:1.5}
 .ml-create-form .mw-btn.mw-btn--primary .mw-btn__key{margin-inline-start:4px;min-height:0;padding:0;border:0;background:none;color:inherit;font-size:13px}
 .ml-create-form:has([data-ml-create-types][hidden]){padding-block:5px}
 .ml-create-form:has([data-ml-create-types][hidden]) .mw-input{grid-column:1}
 .ml-create-form:has([data-ml-create-types][hidden]) .mw-btn{grid-column:3}
 @media (max-width:760px),(pointer:coarse){
   .ml-create-form .mw-input{min-height:44px;font-size:16px}
-  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:var(--compact-h);min-height:var(--compact-h)}
+  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:44px;min-height:44px}
   .ml-create-form .mw-btn__key{display:none}
 }
 .ml-create-input{flex:1 1 auto;min-width:0;height:32px;min-height:32px;padding:0 10px;font-size:12px;box-sizing:border-box}

@@ -26,6 +26,7 @@ const ACTION_TEXT = {
   "jelly.series.create": ["jelly.cap.series-create.title", "jelly.cap.series-create.description"],
   "jelly.series.update": ["jelly.cap.series-update.title", "jelly.cap.series-update.description"],
   "jelly.series.delete": ["jelly.cap.series-delete.title", "jelly.cap.series-delete.description"],
+  "jelly.entries.delete": ["jelly.cap.entries-delete.title", "jelly.cap.entries-delete.description"],
   "jelly.entries.change": ["jelly.cap.entries-change.title", "jelly.cap.entries-change.description"],
   "jelly.category.save": ["jelly.cap.category-save.title", "jelly.cap.category-save.description"],
   "jelly.category.delete": ["jelly.cap.category-delete.title", "jelly.cap.category-delete.description"],
@@ -73,7 +74,7 @@ export const jellyManifest: PluginManifest = {
   presentation: jellyPresentation,
   mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
   sync: jellySync,
-  ui: { style_features: ["list-stage"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
+  ui: { style_features: ["list-stage", "recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
       default_topic: "page",
       topics: [{

@@ -149,6 +149,7 @@ export const RISK_STYLES = `
   > header { justify-content: space-between; margin-bottom: 10px; }
   h2 { margin: 0; font-size: 18px; }
   form, .rk-fields { display: grid; gap: 15px; }
+  .rk-review-form, .rk-review-form .rk-fields { gap: 10px; }
   [data-rk-problem] { margin-block: 10px 0; font-size: 14px; color: var(--tone-blocked); }
   .rk-actions { justify-content: flex-end; }
   .mw-directory-views { justify-content: space-between; width: 100%; gap: 4px; overflow: visible; flex-wrap: wrap; height: auto; }

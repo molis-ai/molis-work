@@ -3,6 +3,7 @@ import { readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk
 import { keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { make, type PagesHost } from "./browser/dom.js";
+import { fieldText } from "./whole-characters.js";
 import type { CommentCommandResult, CommentDraft } from "./comment-side-client.js";
 
 // Only unsent top-level comments are resumable by target. Replies always belong to a posted thread.
@@ -155,7 +156,7 @@ function createBlockNoteRow({ id, version, note, noteKey, value, selection, savi
   });
   const saveNote = async () => {
     if (savingNotes.has(noteKey)) return;
-    const submitted = area.value;
+    const submitted = fieldText(area.value, value);
     error("");
     savingNotes.add(noteKey);
     try {
@@ -176,19 +177,19 @@ function createBlockNoteRow({ id, version, note, noteKey, value, selection, savi
     void work.catch(e => { if (getContext()?.object_ref.id === id) showFailure(e); });
   });
   save.className = "mw-btn mw-btn--secondary mw-btn--sm";
-  save.disabled = area.value === note.note;
+  save.disabled = fieldText(area.value, note.note) === note.note;
   area.addEventListener("input", () => {
-    const changed = area.value !== note.note;
+    const text = fieldText(area.value, note.note);
+    const changed = text !== note.note;
     save.disabled = !changed || save.hasAttribute("aria-busy");
     // Reverting to the old text while a different value is being saved is itself a new edit.
     const keep = changed || savingNotes.has(noteKey);
-    drafts.writeNote(noteKey, keep ? area.value : undefined);
+    drafts.writeNote(noteKey, keep ? text : undefined);
     trackDraft(keep);
     if (!drafts.teamDrafts) { drafts.persist(); return; }
-    const text = area.value;
     keepDraft([area], false);
     void drafts.teamDrafts.write(noteKey, keep ? text : null).then(() => {
-      if (area.value === text) keepDraft([area], true);
+      if (fieldText(area.value, text) === text) keepDraft([area], true);
     }, onDraftFailed);
   });
   const actions = document.createElement("footer");

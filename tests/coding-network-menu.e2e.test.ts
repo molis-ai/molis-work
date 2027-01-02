@@ -94,6 +94,7 @@ test("115-2: the network menu switches a conversation and its project off, lists
     await page.wait(`document.querySelector('${button}')?.checkVisibility({ visibilityProperty: true })`, { timeoutMs: 30_000 });
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-network]').childElementCount"), 0, "the page holds only the empty place");
     const label = () => page.evaluate<string>(`document.querySelector('${button}').textContent.trim()`);
+    await page.wait("!!document.querySelector('[data-agent-network-switch=task]:not(:disabled)')");
     const online = await label();
     await shot("header");
     await page.click(button);
@@ -102,11 +103,31 @@ test("115-2: the network menu switches a conversation and its project off, lists
     const checked = (name: string) => page.evaluate<boolean>(`document.querySelector('[data-agent-network-switch=${name}]').checked`);
     assert.deepEqual([await checked("project"), await checked("task")], [false, false]);
 
-    await page.evaluate("document.querySelector('[data-agent-network-switch=task]').click()");
+    // Two grant notifications arrive while the task's change is still in flight. The menu should read once, after the write.
+    await page.evaluate(`(() => {
+      const send = window.fetch;
+      window.networkChanges = [];
+      window.restoreNetwork = () => { window.fetch = send; };
+      window.fetch = async (url, init) => {
+        if (!String(url).includes('/api/agent/network')) return send(url, init);
+        if (!init?.body) { window.networkChanges.push('read'); return send(url, init); }
+        window.networkChanges.push('write');
+        window.dispatchEvent(new CustomEvent('molis:authorization-changed'));
+        window.dispatchEvent(new CustomEvent('molis:authorization-changed'));
+        const response = await send(url, init);
+        window.networkChanges.push('saved');
+        return response;
+      };
+      document.querySelector('[data-agent-network-switch=task]').click();
+    })()`);
+    await page.wait("window.networkChanges.includes('read') && window.networkChanges.includes('saved')");
+    assert.deepEqual(await page.evaluate("window.networkChanges"), ["write", "saved", "read"]);
     await page.wait(`document.querySelector('${button}').hasAttribute('data-offline') && document.querySelector('[data-agent-network-body]').getAttribute('aria-busy') === 'false'`);
+    await page.evaluate("window.restoreNetwork()");
     assert.equal((await adapter.conversation!.read(talk)).network, "off");
     assert.equal(service.agentNetworkOpen(project), true, "the project's switch is its own");
-    assert.notEqual(await label(), online);
+    const offline = await label();
+    assert.notEqual(offline, online);
     await shot("offline");
     await page.evaluate("document.querySelector('[data-agent-network-switch=project]').click()");
     await page.wait("document.querySelector('[data-agent-network-switch=project]').checked && document.querySelector('[data-agent-network-body]').getAttribute('aria-busy') === 'false'");
@@ -135,6 +156,22 @@ test("115-2: the network menu switches a conversation and its project off, lists
     await page.wait(`${open} && !!document.querySelector('[data-agent-network-switch=project]')`);
     assert.equal(await page.evaluate(`(() => { const r = document.querySelector('${menu}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()`), true);
     await shot("narrow");
+
+    // A failed refresh cannot leave the last answer on the button or present switches from that answer.
+    await page.command("Network.enable");
+    await page.command("Network.setBlockedURLs", { urls: ["*/api/agent/network*"] });
+    await page.evaluate("window.dispatchEvent(new CustomEvent('molis:authorization-changed'))");
+    await page.wait("!!document.querySelector('[data-agent-network-retry]')");
+    assert.notEqual(await label(), online);
+    assert.notEqual(await label(), offline);
+    assert.equal(await page.evaluate("document.querySelectorAll('[data-agent-network-switch]').length"), 0);
+    await shot("unavailable");
+    await page.command("Network.setBlockedURLs", { urls: [] });
+    await page.click("[data-agent-network-retry]");
+    await page.wait("!!document.querySelector('[data-agent-network-switch=task]:not(:disabled)')");
+    assert.equal(await label(), online);
+    assert.deepEqual([await checked("project"), await checked("task")], [false, false]);
+
     // Taking the rule back stops the turns that used it, not what the page was reading: a command rule is no grant of the plugin's page.
     assert.deepEqual(await page.evaluate("performance.getEntriesByType('resource').filter(entry => entry.responseStatus === 403).map(entry => entry.name.replace(location.origin, ''))"), []);
   } finally { await browser.close(); }

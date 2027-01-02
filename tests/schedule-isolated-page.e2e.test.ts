@@ -9,6 +9,7 @@ import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { fireScheduleDue } from "./fixtures/schedule-runtime.js";
@@ -38,8 +39,9 @@ async function schedulePage(t: TestContext, model: Parameters<typeof openGoalBro
   return { browser, child, projectId, client, caller, list,
     create: async (title: string, input: object) => (await client.invoke(caller, scheduleActions.create, { title, instructions: "Read the project", ...input }) as { item: ScheduleItem }).item,
     text: (selector: string) => child.evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.textContent.replace(/\\s+/gu, " ").trim() ?? ""`),
-    async open() {
-      await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${SCHEDULE}` }, browser.sessionId));
+    async open(lang = "zh") {
+      const next = `/projects/${projectId}/?openPlugin=${SCHEDULE}`;
+      await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${lang}&next=${encodeURIComponent(next)}` }, browser.sessionId));
       await browser.surfaceReady(SCHEDULE);
       await child.waitFor(`document.querySelector('${act("new")}')?.getClientRects().length > 0`, 20_000);
     },
@@ -121,6 +123,99 @@ test("renaming a paused schedule preserves both recurrence limits without enabli
   assert.deepEqual([saved.id, saved.title, saved.repeat, saved.state, saved.next_at], [task.id, "跟进活动报名", repeat, "paused", null]);
 });
 
+test("Schedule saves only edited fields when another caller updates the same task", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const time = new Date(Date.now() + 3_600_000);
+  time.setUTCSeconds(37, 125);
+  const at = time.toISOString(), form = "document.querySelector('[data-schedule-form]')";
+  const task = await page.create("周报", { at, instructions: "查上周记录。\r\n列出全部进展。" });
+  const edit = async () => {
+    await child.click(act("edit"));
+    await child.waitFor(form);
+  };
+  const save = async () => {
+    await child.click(act("save"));
+    await child.waitFor(`!${form} && document.querySelector('${act("edit")}')`);
+    const [saved] = await page.list();
+    assert.ok(saved);
+    assert.equal(saved.id, task.id);
+    return saved;
+  };
+  await page.open();
+  await child.click(row(task.id));
+  await edit();
+  await child.evaluate(`${form}.elements.title.value = '报名进展'`);
+  const latest = "只查今天的报名。\r\n按部门汇总。";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, instructions: latest });
+  const renamed = await save();
+  assert.deepEqual([renamed.title, renamed.instructions, renamed.run_at, renamed.next_at], ["报名进展", latest, at, at]);
+
+  // In the other direction, a new title and a pause must both survive an edit to the instructions.
+  await edit();
+  await child.evaluate(`${form}.elements.instructions.value = '只列新增人数。'`);
+  const title = "报名进展\r\n第二期";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title });
+  await client.invoke(caller, scheduleActions.setEnabled, { id: task.id, enabled: false });
+  const edited = await save();
+  assert.deepEqual([edited.title, edited.instructions, edited.run_at, edited.state, edited.next_at], [title, "只列新增人数。", at, "paused", null]);
+
+  // A browser shows LF in a textarea. Saving the other field must keep the original line endings.
+  await edit();
+  assert.equal(await child.evaluate(`${form}.elements.title.value`), "报名进展\n第二期");
+  await child.evaluate(`${form}.elements.instructions.value = '列出取消报名的人数。'`);
+  const paused = await save();
+  assert.deepEqual([paused.title, paused.instructions, paused.run_at, paused.state, paused.next_at], [title, "列出取消报名的人数。", at, "paused", null]);
+  await edit();
+  assert.deepEqual(await save(), paused, "saving an untouched form must not write a new revision");
+});
+
+test("Schedule reopens the updated task when it changed while deletion was being confirmed", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, caller, client } = page;
+  const year = new Date().getFullYear() + 2;
+  const task = await page.create("月报", { at: new Date(year, 3, 8, 14, 22).toISOString() });
+  await page.open();
+  await child.click(row(task.id));
+  await child.waitFor(`document.querySelector('${act("delete")}')`);
+  assert.ok((await page.text(`${row(task.id)} .sch-when`)).includes(String(year)));
+  assert.ok((await page.text(".sch-open .sch-meta")).includes(String(year)));
+  assert.ok(await child.evaluate(`Array.from(document.querySelectorAll('.sch-when')).every(el => el.scrollWidth <= el.clientWidth)`));
+  await page.menu("delete");
+  await child.waitFor(`document.querySelector('dialog[data-page-dialog="confirm"]')?.open`);
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title: "季度报告" });
+  await page.confirm("danger");
+  await child.waitFor(`document.querySelector('[data-schedule-error]')?.textContent.includes(${JSON.stringify(pageText("zh", "schedule")("schedule.error.delete-changed"))})`);
+  assert.equal((await page.list())[0]?.title, "季度报告");
+  assert.ok((await page.text(row(task.id))).includes("季度报告"));
+  await page.menu("delete");
+  await page.confirm("danger");
+  await child.waitFor(`!document.querySelector('${row(task.id)}')`);
+  assert.equal((await page.list()).length, 0);
+});
+
+test("Schedule removes the confirmed deletion even if the following list read fails", { timeout: 90_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page;
+  const removed = await page.create("月报", { repeat: daily("07:00") });
+  const kept = await page.create("晚报", { repeat: daily("18:00") });
+  browser.observePageClient(SCHEDULE, `const read = host.view.readData;
+    host.view.readData = async query => {
+      if (window.offline) { window.failedRead = true; throw new Error("offline"); }
+      return read(query);
+    };`);
+  await page.open();
+  await child.click(row(removed.id));
+  await child.waitFor(`document.querySelector('${act("delete")}')`);
+  await page.menu("delete");
+  await child.evaluate("window.offline = true");
+  await page.confirm("danger");
+  await child.waitFor(`window.failedRead && !document.querySelector('${row(removed.id)}')`);
+  assert.equal(await child.evaluate(`document.querySelector('${act("delete")}')`), null);
+  assert.ok((await page.text(row(kept.id))).includes(kept.title));
+  assert.deepEqual((await page.list()).map(item => item.id), [kept.id]);
+});
+
 test("Schedule centres the empty state below the heading, including after cancelling a new task", { timeout: 90_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { browser, child } = page;
@@ -184,6 +279,16 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value"), "月报");
   await child.click('[data-schedule-mode="once"]');
   await child.waitFor("document.querySelector('[data-schedule-form]').elements.date");
+  for (const name of ["date", "time"]) {
+    const field = `document.querySelector('[data-schedule-form]').elements.${name}`;
+    const original = await child.evaluate<string>(`${field}.value`);
+    await child.evaluate(`${field}.value = ''`);
+    await child.click(act("save"));
+    await child.waitFor(`${field}.hasAttribute('aria-invalid')`);
+    assert.equal(await child.evaluate(`${field}.value`), "");
+    assert.ok((await page.list())[0]!.repeat, "clearing the field cannot submit an old one-time date");
+    await child.evaluate(`${field}.value = ${JSON.stringify(original)}`);
+  }
   await child.click(act("save"));
   await child.waitFor("!document.querySelector('[data-schedule-form]') && document.querySelector('.sch-title')?.textContent === '月报'");
   const [changed] = await page.list();
@@ -197,7 +302,7 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   assert.deepEqual((await page.list()).map(item => [item.state, item.next_at]), [["paused", null]]);
   await child.click(act("on"));
   await child.waitFor(`document.querySelector('${act("off")}')`);
-  // Deleting cannot be undone (C-08): it is asked about, by its verb.
+  // The detail page asks about deletion by name. The creation undo is only offered on creation.
   await page.menu("delete");
   await page.confirm("cancel");
   assert.equal((await page.list()).length, 1);
@@ -206,6 +311,84 @@ test("125-4b the page sets a repeating time, changes it, turns it off and on, an
   await child.waitFor("!document.querySelector('[data-schedule-row]') && !document.querySelector('.sch-box[open]') && document.querySelector('.sch-open').hidden");
   assert.deepEqual(await page.list(), []);
   assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "nothing offers to undo it");
+});
+
+test("restoring a repeat time before saving keeps a paused schedule off and preserves newer rules", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, client, caller } = page;
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const base = { start: day(2), time: "10:00", time_zone: "Asia/Shanghai" };
+  const ends = { count: 3, until: day(900) };
+  const tasks: ScheduleItem[] = [];
+  for (const rule of [
+    { unit: "week", every: 1, weekdays: [4, 2], ...ends },
+    { unit: "month", every: 1, day: { on: "date", date: 31 }, missing: "last", ...ends },
+    { unit: "year", every: 1, month: 6, day: { on: "date", date: 15 }, missing: "skip", ...ends },
+  ]) {
+    const task = await page.create("检查报名", { repeat: { rule, ...base } });
+    await client.invoke(caller, scheduleActions.setEnabled, { id: task.id, enabled: false });
+    tasks.push(task);
+  }
+  await page.open();
+  const edit = async () => {
+    await child.waitFor(`document.querySelector('${act("edit")}')?.checkVisibility()`);
+    await child.click(act("edit"));
+    await child.click(".sch-repeat > summary");
+    await child.waitFor("document.querySelector('[data-rec=time]')?.checkVisibility()");
+  };
+  const set = (name: string, value: string) => child.evaluate(`(() => {
+    const control = document.querySelector('[data-rec="${name}"]');
+    control.value = ${JSON.stringify(value)};
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  const save = async (id: string) => {
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    const saved = (await page.list()).find(item => item.id === id);
+    assert.ok(saved);
+    return saved;
+  };
+  for (const task of tasks) {
+    if (task !== tasks[0]) await child.click(act("close"));
+    await child.click(row(task.id));
+    await edit();
+    if (task === tasks[0]) {
+      for (const [field, empty, restore] of [["time", "", base.time], ["until", "", ends.until], ["count", "2.5", "3"]] as const) {
+        await set(field, empty);
+        assert.deepEqual(await child.evaluate(`[
+          document.querySelector('${act("save")}').disabled,
+          document.querySelector('[data-rec="${field}"]').value,
+          document.querySelectorAll('[data-rec-next] time').length
+        ]`), [true, empty, 0], field);
+        await child.evaluate("document.querySelector('[data-schedule-form]').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))");
+        assert.deepEqual((await page.list()).find(item => item.id === task.id)?.repeat, task.repeat);
+        await set(field, restore);
+        assert.equal(await child.evaluate(`document.querySelector('${act("save")}').disabled`), false);
+      }
+    }
+    await set("time", "11:30");
+    await child.click('[data-schedule-mode="once"]');
+    await child.click('[data-schedule-mode="repeat"]');
+    await child.click(".sch-repeat > summary");
+    await set("time", base.time);
+    await child.evaluate("document.querySelector('[data-schedule-form]').elements.title.value = '报名进展'");
+    const saved = await save(task.id);
+    assert.deepEqual([saved.title, saved.repeat, saved.state, saved.next_at], ["报名进展", task.repeat, "paused", null]);
+  }
+  const last = tasks.at(-1)!;
+  await edit();
+  await set("time", "12:00");
+  await set("time", base.time);
+  const latest = { ...base, rule: { unit: "day", every: 1, ...ends } };
+  await client.invoke(caller, scheduleActions.update, { task_id: last.id, repeat: latest });
+  await client.invoke(caller, scheduleActions.setEnabled, { id: last.id, enabled: false });
+  await child.evaluate("document.querySelector('[data-schedule-form]').elements.instructions.value = '列出新增报名'");
+  const updated = await save(last.id);
+  assert.deepEqual([updated.instructions, updated.repeat, updated.state], ["列出新增报名", latest, "paused"]);
+  await edit();
+  await set("count", "4");
+  const changed = await save(last.id);
+  assert.deepEqual([changed.repeat?.rule, changed.state], [{ ...latest.rule, count: 4 }, "on"]);
 });
 
 test("changing a repeat time keeps both limits until the person selects just one", { timeout: 120_000 }, async t => {
@@ -313,6 +496,50 @@ test("search, task navigation and the position picker follow one order and keep 
   assert.equal((await page.list()).find(item => item.id === first.id)?.runs.length, 0);
 });
 
+test("Schedule explains restarting an inactive task and does not report a failed manual run as started", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t, async () => "OK"); if (!page) return;
+  const { child, browser } = page;
+  const item = await page.create("Review", { at: new Date(Date.now() + 3_600_000).toISOString() });
+  await page.client.invoke(page.caller, scheduleActions.setEnabled, { id: item.id, enabled: false });
+  // A run can fail to open a conversation even though the action returns a task and HTTP succeeds.
+  browser.observePageClient(SCHEDULE, `const { invokeAction, showToast } = host;
+    host.showToast = (...args) => { window.notice = args[0]; return showToast(...args); };
+    host.invokeAction = async (action, input) => {
+      if (action.capability_id !== "schedule.tasks.run") return invokeAction(action, input);
+      const { item } = await invokeAction({ capability_id: "schedule.tasks.get" }, input);
+      const failed = { due_at: new Date().toISOString(), work_id: null, state: "failed", problem: null, reply: null };
+      return { item: { ...item, runs: [failed] } };
+    };`);
+  for (const lang of ["en", "ja"] as const) {
+    const words = pageText(lang, "schedule");
+    await browser.setViewport(lang === "en" ? 1024 : 390, 900);
+    await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" },
+      { name: "prefers-color-scheme", value: lang === "en" ? "light" : "dark" }] }, browser.sessionId);
+    await page.open(lang);
+    await child.click(row(item.id));
+    await page.menu("run");
+    await page.accept();
+    await child.waitFor("window.notice !== undefined");
+    assert.equal(await child.evaluate("window.notice"), words("schedule.run.failed"));
+    if (lang === "ja") await page.menu("edit");
+    else await child.click(act("edit"));
+    await child.waitFor("document.querySelector('[data-schedule-form]')");
+    assert.ok((await page.text("[data-schedule-form]")).includes(words("schedule.form.restart")));
+    assert.ok(await child.evaluate("document.documentElement.scrollWidth <= innerWidth"));
+    const title = `Review ${lang}`;
+    await child.evaluate(`(() => {
+      document.querySelector('[data-schedule-form]').elements.title.value = ${JSON.stringify(title)};
+      window.originalNow = Date.now;
+      Date.now = () => ${Date.parse(item.run_at!) + 60_000};
+    })()`);
+    await child.click(act("save"));
+    await child.waitFor("!document.querySelector('[data-schedule-form]')");
+    await child.evaluate("Date.now = window.originalNow");
+    const [updated] = await page.list();
+    assert.deepEqual([updated!.state, updated!.title, updated!.run_at], ["paused", title, item.run_at]);
+  }
+});
+
 test("129-2 the page follows the list's cursor, keeps what it shows on a change, and opens a row beyond it", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page, made: ScheduleItem[] = [];
@@ -372,6 +599,58 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
 });
 
+test("Schedule creation no longer exposes an invisible undo to keyboard users once the offer expires", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page;
+  await page.open();
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    elements.title.value = "周报";
+    elements.instructions.value = "列出上周工作。";
+  })()`);
+  await child.click(act("save"));
+  await browser.command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, browser.sessionId);
+  await browser.waitFor("document.querySelector('[data-toast].is-visible [data-toast-action]')");
+  const created = await page.list();
+  assert.equal(created.length, 1);
+  await browser.waitFor("!document.querySelector('[data-toast].is-visible')", 15_000);
+  assert.equal(await browser.evaluate(`(() => {
+    const offered = document.querySelector('[data-toast] [data-toast-action]');
+    if (!offered) return false;
+    offered.focus();
+    return document.activeElement === offered;
+  })()`), false, "an expired action must no longer accept focus");
+  assert.deepEqual(await page.list(), created);
+});
+
+test("Schedule keeps a task edited elsewhere when undoing its creation", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser, caller, client } = page;
+  await page.open();
+  await child.click(act("new"));
+  await child.waitFor("document.querySelector('[data-schedule-form]')");
+  await child.evaluate(`(() => {
+    const { elements } = document.querySelector('[data-schedule-form]');
+    elements.title.value = "周报";
+    elements.instructions.value = "列出上周工作。";
+  })()`);
+  await child.click(act("save"));
+  const undo = "[data-toast] [data-toast-action]";
+  await browser.waitFor(`document.querySelector('${undo}')?.checkVisibility()`);
+  const [task] = await page.list();
+  assert.ok(task);
+  const title = "按项目整理周报";
+  await client.invoke(caller, scheduleActions.update, { task_id: task.id, title });
+  await browser.click(undo);
+  await child.waitFor(`document.querySelector('[data-failure-toast]')?.textContent || !document.querySelector('${row(task.id)}')`);
+  assert.equal((await page.list())[0]?.title, title, "an old undo must not delete the updated task");
+  assert.ok((await page.text("[data-failure-toast]")).includes(pageText("zh", "schedule")("schedule.error.changed-since")));
+  await child.waitFor(`document.querySelector('${row(task.id)} .sch-title')?.textContent === ${JSON.stringify(title)}`);
+  assert.deepEqual((await page.list()).map(item => [item.id, item.title, item.next_at]), [[task.id, title, task.next_at]]);
+});
+
 test("117-5 what the Assistant looks over by itself is one row, and stopping it there leaves out this project", { timeout: 120_000 }, async t => {
   const page = await schedulePage(t); if (!page) return;
   const { child, browser } = page, store = browser.localHost!.assistantStore!(), row = "[data-schedule-row$=\":proactive\"]";
@@ -410,9 +689,13 @@ test("R-46 one sentence adds a task: what it was read as is shown first, nothing
   await child.click(act("new"));
   await shot(browser, "say");
   await child.waitFor(`document.activeElement === ${field}`);
+  const words = pageText("zh", "schedule");
+  assert.ok((await page.text(".sch-hint")).includes(words("schedule.sentence.hint")));
+  assert.equal(asked.length, 0);
   await say(said);
   await child.waitFor(`document.querySelector('${act("yes")}')`, 20_000);
   await shot(browser, "sentence");
+  assert.ok((await page.text(".sch-read")).includes(words("schedule.sentence.who")));
   assert.match(await page.text(".sch-read"), /周六天气.*看一眼周六的天气.*08:00/u);
   assert.ok(asked.some(text => text.includes(said)));
   assert.deepEqual(await page.list(), [], "nothing is kept before the yes");

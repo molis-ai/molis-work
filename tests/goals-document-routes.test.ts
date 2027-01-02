@@ -148,6 +148,18 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
     body: JSON.stringify({ archived: true, reason: "Verify existing direct URL after archive" }),
   });
   assert.equal(archive.status, 200, await archive.text());
+  for (const collection of ["archive", "trash"] as const) {
+    const existing = await read({ collection });
+    const refresh = await read({ route_kind: "refresh", view: collection });
+    for (const result of [existing, refresh]) {
+      assert.equal(result.data?.selection, collection);
+      const rows = collection === "archive" ? result.data.collection.archived_goals : result.data.collection.trashed_goals;
+      assert.ok(rows.length);
+      assert.equal(result.data.selected, null);
+      assert.equal(result.data.artifact_subject_id, null);
+      assert.equal(result.data.presentation?.address_item, undefined);
+    }
+  }
   // RAC-2680/RAC-2682: returning from the stage read draws just the requested content in the browser.
   async function checkRefresh(base: string, projectId: string, collection: "current" | "archive" | "trash", goalId?: string) {
     const page = await readGoalsStage(base, { route_kind: "refresh", view: collection, ...(goalId ? { goal_id: goalId } : {}) });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-authorizations.js";
@@ -45,19 +45,15 @@ test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-
 });
 
 test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes legacy Assistant overview_grants matrix", () => {
-  for (const [locale, expected] of [
-    ["zh", { title: "跨空间使用", toggle: "允许跨空间使用", safe: "发送、删除等不可撤销的操作仍会先经你确认。" }],
-    ["en", { title: "Cross-space use", toggle: "Allow cross-space use", safe: "Irreversible actions such as sending or deleting" }],
-    ["ja", { title: "スペース間の利用", toggle: "スペース間の利用を許可", safe: "送信や削除など取り消せない操作" }],
-  ] as const) {
+  for (const locale of ["zh", "en", "ja"] as const) {
     const html = runWithLocale(locale, () => renderPersonalCrossSpaceSection());
     assert.ok(html.includes("data-personal-cross-space"), locale);
     assert.ok(html.includes("data-cross-space-master"), locale);
     assert.ok(html.includes("data-cross-space-all-projects"), locale);
     assert.ok(html.includes("data-cross-space-empty"), locale);
-    assert.ok(html.includes(expected.title), locale);
-    assert.ok(html.includes(expected.toggle), locale);
-    assert.ok(html.includes(expected.safe), locale);
+    for (const key of ["workbench.cross-space.title", "workbench.cross-space.switch", "workbench.cross-space.way-safe"] as const) {
+      assert.ok(html.includes(readWorkbenchText(key, locale)), locale + " " + key);
+    }
 
     const assistantForms = runWithLocale(locale, () => renderAssistantPreferenceForms());
     assert.ok(!assistantForms.includes("data-assistant-overview"), locale + ": legacy 22-field overview_grants matrix removed from Assistant settings");
@@ -71,6 +67,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   class StubNode {
     hidden = false;
     disabled = false;
+    open = false;
     checked = false;
     value = "";
     textContent = "";
@@ -89,13 +86,15 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     add(opt: { value: string; textContent: string }) { this.options.push(opt); }
     append(...nodes: Array<StubNode | { textContent?: string }>) { for (const n of nodes) if (n instanceof StubNode) this.children.push(n); }
     addEventListener(type: string, fn: () => void) { const l = this.listeners.get(type) ?? []; l.push(fn); this.listeners.set(type, l); }
-    click() { for (const fn of this.listeners.get("click") ?? []) fn(); }
+    fire(name: string) { for (const fn of this.listeners.get(name) ?? []) fn(); }
+    click() { this.fire("click"); }
     querySelectorAll(selector: string) { return selector === "[data-authorization-scope]" ? this.children : []; }
   }
   const runScenario = async (responses: {
     auth: () => Promise<unknown>;
     dir: () => Promise<unknown>;
-    rules: () => Promise<unknown>;
+    rules: (project: string, save?: boolean) => Promise<unknown>;
+    reviews?: (project: string) => Promise<unknown>;
     tier?: () => Promise<unknown>;
     context?: () => Promise<unknown>;
   }) => {
@@ -165,9 +164,11 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
         return match ? parts[match[1]!] ?? null : null;
       },
     };
-    const molisWorkRequest = Object.assign(async (url: string) => {
+    const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string; body?: { requires_person: boolean } }) => {
       if (url === "/api/host/directory-grants") return responses.dir();
-      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules();
+      const project = new URL(url, "http://localhost").searchParams.get("project")!;
+      if (url.startsWith("/api/settings/authorizations/reviews")) return responses.reviews!(project);
+      if (url.startsWith("/api/settings/authorizations/project-rules")) return responses.rules(project, init?.method === "POST" ? init.body!.requires_person : undefined);
       if (url.startsWith("/api/settings/authorizations/command-tier")) {
         return responses.tier ? responses.tier() : { partition_id: "proj-alpha", exists: true, tier: "cautious", set_at: null, sandbox: true, unsandboxed: { allowed: false, set_at: null, offered: false } };
       }
@@ -184,7 +185,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
       },
       window: { addEventListener() {}, dispatchEvent() {} },
       Option: class { constructor(readonly textContent: string, readonly value: string) {} },
-      URLSearchParams,
+      URLSearchParams, AbortController,
       CustomEvent: class {},
       molisWorkRequest,
       t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
@@ -194,10 +195,11 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
     };
     ctx.globalThis = ctx;
     runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, ctx);
-    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+    await settle();
     return parts;
   };
 
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const calm = { auth: async () => ({ entries: [], defaults: [], clients: [] }), dir: async () => ({ grants: [] }), rules: async () => ({ project_default_requires_person: false, rules: [] }) };
   const selected = await runScenario(calm);
   const toggle = (scope: string) => selected["scope-bar"]!.children.find(btn => btn.dataset.authorizationScope === scope)!.click();
@@ -206,11 +208,72 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   toggle("space");
   assert.equal(selected.project!.value, "proj-alpha", "return to the active project, even when it is not first");
   selected.project!.value = "personal";
-  for (const change of selected.project!.listeners.get("change")!) change();
+  selected.project!.fire("change");
   toggle("home");
   assert.equal(selected.project!.value, "home");
   toggle("space");
   assert.equal(selected.project!.value, "personal", "return to the project selected from the dropdown");
+
+  const late = Promise.withResolvers<void>(), reading = Promise.withResolvers<void>(), saves: unknown[] = [];
+  let saved = false, fail = false, slow = false;
+  const history = Promise.withResolvers<void>(), reviewed: string[] = [];
+  const page = await runScenario({ ...calm, async reviews(project) {
+    reviewed.push(project);
+    if (project === "proj-alpha") await history.promise;
+    return { rows: [{ title: "Review " + project, phase: "approved", project_id: project }] };
+  }, async rules(project, next) {
+    const value = project === "proj-alpha" && saved;
+    if (fail) throw new Error("unavailable");
+    if (next !== undefined) {
+      saves.push([project, next]); await late.promise;
+      saved = next;
+    } else if (slow) { slow = false; await reading.promise; }
+    return { project_default_requires_person: next ?? value, rules: [] };
+  } });
+  const switchTo = (project: string) => {
+    page.project!.value = project;
+    page.project!.fire("change");
+  };
+  const toggleRule = page["default-switch"]!;
+  const choose = (value: boolean) => {
+    toggleRule.checked = value;
+    toggleRule.fire("change");
+  };
+  const disclosure = page["reviews-disclosure"]!;
+  const expand = (open: boolean) => { disclosure.open = open; disclosure.fire("toggle"); };
+  expand(true);
+  expand(false);
+  choose(true);
+  switchTo("personal");
+  assert.ok(page["rules-section"]!.hidden, "remove the previous project before displaying its replacement");
+  await settle();
+  late.resolve();
+  await settle();
+  assert.deepEqual(saves, [["proj-alpha", true]]);
+  assert.deepEqual([toggleRule.checked, toggleRule.disabled, page["rule-status"]!.hidden],
+    [false, false, true], "a late save in Alpha must not change the personal project's switch or status");
+  history.resolve(); await settle();
+  expand(true); await settle();
+  assert.deepEqual(reviewed, ["proj-alpha", "personal"]);
+  const titles = (node: StubNode): string[] => node.tag === "strong" ? [node.textContent] : node.children.flatMap(titles);
+  assert.deepEqual(titles(page["reviews-body"]!), ["Review personal"]);
+  expand(false);
+  switchTo("proj-alpha");
+  await settle();
+  assert.equal(toggleRule.checked, true, "the project opens on its saved rule");
+  fail = true; choose(false); await settle();
+  assert.deepEqual([toggleRule.checked, toggleRule.disabled, page["rule-error"]!.hidden], [true, false, false], "show a failed save and restore the last choice");
+  switchTo("personal"); await settle();
+  const oldRuleHidden = page["rule-form"]!.hidden;
+  assert.equal(page["rule-error"]!.hidden, false);
+  fail = false; switchTo("proj-alpha"); await settle();
+  assert.equal(page["rule-form"]!.hidden, false);
+  slow = true; page.reload!.click();
+  choose(false); await settle();
+  assert.deepEqual([toggleRule.checked, page["rule-error"]!.hidden], [false, true], "a saved change stays");
+  reading.resolve(); await settle();
+  assert.deepEqual([oldRuleHidden, toggleRule.checked], [true, false], "neither a failed switch nor an earlier read can show the old choice");
+  assert.deepEqual(saves, [["proj-alpha", true], ["proj-alpha", false]]);
 
   // 0. What plugins can see of the person's work: the switch as stored, and a failed read said in its own place, never as "on".
   const contextOff = await runScenario({ ...calm, context: async () => ({ enabled: false, plugins: [] }) });
@@ -226,42 +289,26 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   assert.doesNotMatch(sidePanel["side-panel-list"]!.innerHTML, /Pages| checked/, "only plugins that ask for it, as the person left them");
 
   // 1. Authorizations failure hides empty box and shows error banner.
-  const authFail = await runScenario({
-    auth: async () => { throw new Error("auth-load-failed"); },
-    dir: async () => ({ grants: [] }),
-    rules: async () => ({ project_default_requires_person: false, rules: [] }),
-  });
+  const authFail = await runScenario({ ...calm, auth: async () => { throw new Error("auth-load-failed"); } });
   assert.equal(authFail.error!.hidden, false, "banner visible when authorizations load fails");
   assert.equal(authFail.error!.textContent, "auth-load-failed");
   assert.equal(authFail.empty!.hidden, true, "empty box must stay hidden when authorizations load failed");
 
   // 2. Directory grants failure is NOT silently masked as empty state.
-  const dirFail = await runScenario({
-    auth: async () => ({ entries: [], defaults: [], clients: [] }),
-    dir: async () => { throw new Error("dir-grants-failed"); },
-    rules: async () => ({ project_default_requires_person: false, rules: [] }),
-  });
+  const dirFail = await runScenario({ ...calm, dir: async () => { throw new Error("dir-grants-failed"); } });
   assert.equal(dirFail.error!.hidden, false, "banner visible when directory-grants fails");
   assert.equal(dirFail.error!.textContent, "dir-grants-failed");
   assert.equal(dirFail.empty!.hidden, true, "empty box must stay hidden when directory-grants failed");
 
   // 3. Project rules failure shows rules section with explicit error and disables switch instead of hiding section.
-  const rulesFail = await runScenario({
-    auth: async () => ({ entries: [], defaults: [], clients: [] }),
-    dir: async () => ({ grants: [] }),
-    rules: async () => { throw new Error("rules-load-failed"); },
-  });
+  const rulesFail = await runScenario({ ...calm, rules: async () => { throw new Error("rules-load-failed"); } });
   assert.equal(rulesFail["rules-section"]!.hidden, false, "rules section remains visible to display load failure");
   assert.equal(rulesFail["rule-error"]!.hidden, false);
   assert.equal(rulesFail["rule-error"]!.textContent, "rules-load-failed");
   assert.equal(rulesFail["default-switch"]!.disabled, true);
 
   // 4. Genuine empty success still renders empty state with hidden banners.
-  const genuineEmpty = await runScenario({
-    auth: async () => ({ entries: [], defaults: [], clients: [] }),
-    dir: async () => ({ grants: [] }),
-    rules: async () => ({ project_default_requires_person: false, rules: [] }),
-  });
+  const genuineEmpty = await runScenario(calm);
   assert.equal(genuineEmpty.error!.hidden, true);
   assert.equal(genuineEmpty["rule-error"]!.hidden, true);
   assert.equal(genuineEmpty.empty!.hidden, false, "genuine empty state renders when all requests succeed");
@@ -269,12 +316,7 @@ test("P1-22 authorization settings client surfaces explicit failure states on Pr
   assert.equal(genuineEmpty["tier-error"]!.hidden, true);
 
   // 5. A command tier that cannot be read keeps its section and says so, instead of looking cautious.
-  const tierFail = await runScenario({
-    auth: async () => ({ entries: [], defaults: [], clients: [] }),
-    dir: async () => ({ grants: [] }),
-    rules: async () => ({ project_default_requires_person: false, rules: [] }),
-    tier: async () => { throw new Error("tier-load-failed"); },
-  });
+  const tierFail = await runScenario({ ...calm, tier: async () => { throw new Error("tier-load-failed"); } });
   assert.equal(tierFail.tier!.hidden, false);
   assert.equal(tierFail["tier-error"]!.hidden, false);
   assert.equal(tierFail["tier-error"]!.textContent, "tier-load-failed");

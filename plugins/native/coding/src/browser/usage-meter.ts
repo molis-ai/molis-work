@@ -1,6 +1,6 @@
 import type { AgentConversationCompactStatus } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, formatCostAmount, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createElement as el } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PagePorts } from "./dom.js";
 
@@ -111,7 +111,7 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
     row(uiText.text(labels[key]), amount);
   }
   if (total.compactions) row(uiText.text("coding.meter.compactions"), uiText.text("coding.meter.compactions-value", { calls: total.compactions.calls, tokens: n(total.compactions.tokens.input + total.compactions.tokens.output) }));
-  row(uiText.text("coding.usage-line.cost_usd"), total.cost_usd !== undefined ? "$" + total.cost_usd.toFixed(4) : uiText.text("coding.meter.cost-unknown"));
+  row(uiText.text("coding.usage-line.cost_usd"), total.cost_usd !== undefined ? "$" + formatCostAmount(total.cost_usd, "en-US", 4) : uiText.text("coding.meter.cost-unknown"));
   usage.append(list);
   if (total.uncertain_rounds) usage.append(el("p", "coding-meter-note", uiText.text("coding.meter.uncertain", { count: total.uncertain_rounds })));
   if (total.compactions && total.cost_usd !== undefined) usage.append(el("p", "coding-meter-note", uiText.text("coding.meter.compaction-cost")));

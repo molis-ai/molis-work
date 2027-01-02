@@ -3,7 +3,13 @@ import type { RetainedSettingsPage, ModelOptions } from "./elements.js";
 interface Binding extends ModelOptions {
   page?: RetainedSettingsPage;
 }
+/** A section with delegated controls can refresh in place without replacing the other forms. */
+export interface SettingsReread {
+  read?: Promise<void>;
+  replace?: (fresh: Element) => void;
+}
 declare global {
+  var molisWorkRereadSettings: ((node: HTMLElement, replace?: SettingsReread["replace"]) => Promise<void>) | undefined;
   var molisWorkBindSettingsPage: (root: HTMLElement, options?: Binding) => void;
   var molisWorkBindUpdateSettings: ((container: HTMLElement) => void) | undefined;
   var molisWorkBindLocalDirectorySettings: ((root: HTMLElement, context: { search: string }) => void) | undefined;
@@ -29,15 +35,15 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
     hash = root.dataset.settingsHash || "";
   globalThis.molisWorkBindPromptSettings?.(root, { search });
   globalThis.molisWorkBindAssistantSettings?.(root);
-  globalThis.molisWorkBindAuthorizationSettings?.(root);
+  globalThis.molisWorkBindAuthorizationSettings?.(root, page?.retain);
   globalThis.molisWorkBindLocalDirectorySettings?.(root, { search });
-  globalThis.molisWorkBindMemorySettings?.(root);
+  globalThis.molisWorkBindMemorySettings?.(root, page?.retain);
   globalThis.molisWorkBindAgentDiagnostics?.(root);
   globalThis.molisWorkBindStorageSettings?.(root);
   globalThis.molisWorkBindUpdateSettings?.(root);
   globalThis.molisWorkBindProjectIdentity?.(root);
   globalThis.molisWorkBindProjectManager?.(root, { hash });
-  globalThis.molisWorkBindProjectGuidance?.(root, { search });
+  globalThis.molisWorkBindProjectGuidance?.(root, { search, page });
   globalThis.molisWorkMountSettingsFrames?.(root, page);
   globalThis.molisWorkBindPluginEnableSettings?.(root);
   globalThis.molisWorkBindModelSettings?.(root, saved ? { saved } : undefined);
@@ -45,11 +51,11 @@ globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
   globalThis.molisWorkBindMcpAccess?.(root, page);
   globalThis.molisWorkBindFunctionsRules?.(root, page);
   globalThis.molisWorkBindKit?.(root, page);
-  document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
+  document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root, retain: page?.retain } }));
 };
-globalThis.molisWorkRereadSettings = async (node) => {
+globalThis.molisWorkRereadSettings = async (node, replace) => {
   if (!node?.isConnected) return;
-  const detail: { read?: Promise<void> } = {};
+  const detail: SettingsReread = { replace };
   if (!node.dispatchEvent(new CustomEvent("molis-work:settings-reread", { detail, bubbles: true, cancelable: true }))) {
     await detail.read;
     return;
@@ -62,6 +68,7 @@ globalThis.molisWorkRereadSettings = async (node) => {
   });
   const fresh = new DOMParser().parseFromString(html, "text/html").querySelector(".settings-content");
   if (!fresh || !live.isConnected) return;
+  if (replace) return replace(fresh);
   globalThis.molisWorkDisposeSettingsFrames?.(live);
   live.replaceChildren(...[...fresh.childNodes].map((child) => document.importNode(child, true)));
   live.dataset.settingsSearch = location.search;

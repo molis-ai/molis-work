@@ -123,7 +123,7 @@ export function createGoalDocumentIndex(
   return { inputBindingsByGoal, eventsByObject, workEventsByGoal, relationsByGoal, goalTreeProposalsByGoal };
 }
 
-function archiveOrTrashPresentation(goal: Pick<GoalRecord, "trashed_at" | "archived_at">): {
+function archiveOrTrashPresentation(goal: GoalRecord, display: GoalDisplayStatus | undefined): {
   status: GoalPresentationState;
   display_status: GoalDisplayStatus;
   status_label: string;
@@ -142,7 +142,7 @@ function archiveOrTrashPresentation(goal: Pick<GoalRecord, "trashed_at" | "archi
   if (goal.archived_at) {
     return {
       status: "archived",
-      display_status: "completed",
+      display_status: display ?? (goal.fulfillment_state === "satisfied" ? "completed" : "continue"),
       status_label: uiText.text("goals.document-projection.archived"),
       main_action_label: uiText.text("goals.document-projection.view-history"),
       action_summary: uiText.text("goals.document-projection.this-goal-is-archived-and-no-longer"),
@@ -181,7 +181,7 @@ export function projectGoalDocument(goal: GoalRecord, input: {
     createdBy = event.owner?.adopted_by ?? goal.accepted_by;
     directoryPresentation = eventDirectoryPresentation(event, goal);
   }
-  const current = archiveOrTrashPresentation(goal)
+  const current = archiveOrTrashPresentation(goal, directoryPresentation?.display_status)
     ?? directoryPresentation
     ?? {
       ...goalWithoutEvents,

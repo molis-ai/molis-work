@@ -71,6 +71,8 @@ export interface RiskPageState {
   recordEpoch: number;
   /** In-progress note text on the open record, kept across in-place re-renders (such as language switches). */
   noteDraft: string;
+  /** Follows the submitted note across navigation until the reply comes back. */
+  pendingNote?: { riskId: string; value: string };
 }
 
 /** The review picker's own date: the day picked (`YYYY-MM-DD`, empty until one is), the month it shows and the time of day typed. */
@@ -97,6 +99,8 @@ export interface RiskPage {
   /** Which form that is, and the impact and likelihood picked in one that was put away unsaved. */
   formKey: string;
   readonly levels: Map<string, Partial<Pick<RiskDraft, "impact" | "likelihood">>>;
+  /** Unconfirmed submissions, kept with the same draft across risk switches. */
+  readonly attempts: Map<string, Map<string, string>>;
   /** The draft being written in the new/edit form, owned by this mounted page instance. */
   draft: RiskDraft;
   /** Embedded surface slots currently mounted in this page's body. */
@@ -149,6 +153,7 @@ const REVIEW_WORD = { scheduled: "risk.review.scheduled", running: "risk.review.
 const PRESET_WORD = { 3: "risk.review.in-3", 7: "risk.review.in-7", 14: "risk.review.in-14" } as const;
 
 export const statusLabel = (status: RiskStatus) => globalThis.t.text(STATUS_WORD[status]);
+export const reviewLabel = (state: RiskReview["state"]) => globalThis.t.text(REVIEW_WORD[state]);
 const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[level]);
 const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
@@ -228,7 +233,14 @@ export const draftOf = (risk: RiskRecord): RiskDraft => ({ title: risk.title, st
 
 /** Reads the form's fields into this page's draft; the level choices are kept as they are pressed. */
 export function readDraft(page: RiskPage, form: HTMLFormElement): RiskDraft {
-  const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? "";
+  const value = (name: "title" | "statement" | "treatment" | "owner_name") => {
+    const before = page.draft[name];
+    const field = form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null;
+    // Single-line inputs strip newlines, textareas display them as LF. Opening the form is not an edit.
+    const shown = name === "title" || name === "owner_name" ? before.replaceAll("\r", "").replaceAll("\n", "")
+      : before.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+    return !field || field.value === shown ? before : field.value;
+  };
   page.draft = { ...page.draft, title: value("title"), statement: value("statement"), treatment: value("treatment"), owner_name: value("owner_name") };
   return page.draft;
 }
@@ -240,7 +252,7 @@ export function renderDraftForm(page: RiskPage, mode: "new" | "edit"): string {
     return `<div class="mw-field" data-slot="field"><span class="mw-field__label">${esc(label)}</span>
       <div class="mw-toggle-group" role="group" aria-label="${esc(label)}">${RISK_LEVELS.map(value =>
         renderToggle({ label: levelLabel(value), pressed: draft[axis] === value, attrs: {
-          "data-rk-act": `draft-${axis}`, "data-rk-value": value, "data-rk-focus": `${axis}:${value}`,
+          disabled: state.busy, "data-rk-act": `draft-${axis}`, "data-rk-value": value, "data-rk-focus": `${axis}:${value}`,
         } })).join("")}</div></div>`;
   };
   const optional = globalThis.t.text("risk.form.optional");
@@ -249,7 +261,7 @@ export function renderDraftForm(page: RiskPage, mode: "new" | "edit"): string {
       renderButton({ label: globalThis.t.text(mode === "new" ? "risk.action.record" : "risk.action.save"), variant: "primary", icon: "check", type: "submit", loading: state.busy })}</header>
     <h1>${globalThis.t(mode === "new" ? "risk.action.new" : "risk.form.edit")}</h1>
     ${page.form?.restoredAt ? `<p class="rk-muted" role="status">${esc(page.form.note)}</p>` : ""}
-    <fieldset class="rk-fields"${state.busy ? " disabled" : ""}>
+    <fieldset class="rk-fields">
     ${renderField({ label: globalThis.t.text("risk.field.title"), required: true, control: renderInput({ name: "title", value: draft.title, attrs: { autocomplete: "off" }, placeholder: globalThis.t.text("risk.form.title-hint") }) })}
     ${renderField({ label: globalThis.t.text("risk.field.statement"), required: true, control: renderTextarea({ name: "statement", value: draft.statement, rows: 3,
       attrs: { "data-fit": true }, placeholder: globalThis.t.text("risk.form.statement-hint") }) })}
@@ -345,8 +357,11 @@ function results(page: RiskPage): string {
   if (state.rows.length) return overviewGroups(page);
   if (state.anyClosed) return renderEmpty({ icon: "shield", title: globalThis.t.text("risk.overview.none-open"), body: globalThis.t.text("risk.overview.none-open-body"),
     action: act(globalThis.t.text("risk.overview.show-closed"), "filter-status", { value: "closed" }) });
-  if (barShown(page)) return renderEmpty({ icon: "filter", title: globalThis.t.text("risk.overview.no-match"), body: globalThis.t.text("risk.overview.no-match-body"),
-    action: act(globalThis.t.text("risk.overview.clear"), "clear-filter") });
+  if (filtered(page) || state.filter.status === "closed") {
+    const action = filtered(page) ? act(globalThis.t.text("risk.overview.clear"), "clear-filter")
+      : act(globalThis.t.text("risk.overview.show-all"), "filter-status", { value: "all" });
+    return renderEmpty({ icon: "filter", title: globalThis.t.text("risk.overview.no-match"), body: globalThis.t.text("risk.overview.no-match-body"), action });
+  }
   return renderEmpty({ icon: "shield", title: globalThis.t.text("risk.empty.title"), body: globalThis.t.text("risk.empty.body") });
 }
 
@@ -373,6 +388,7 @@ const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "do
 };
 /** The presets the schedule popover offers, in days from now; the round runs at nine in the morning, local time. */
 const REVIEW_PRESETS = [3, 7, 14] as const;
+const reviewUsage = () => `<p class="rk-muted" data-rk-review-usage>${globalThis.t("risk.review.usage")}</p>`;
 function reviewPicker(page: RiskPage, review: RiskReview | null): string {
   const pick = page.state.reviewPick ?? reviewPick(review);
   const moving = review && review.state !== "done";
@@ -382,13 +398,13 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
     { label: globalThis.t.text("risk.review.custom"), active: !pick.preset, attrs: { id: "rk-review-custom", "data-rk-act": "preset" } },
   ] });
   return dialog(globalThis.t.text(moving ? "risk.review.move" : "risk.review.add"), `<form class="rk-review-form" data-rk-form="review" novalidate>
-    <p class="rk-muted">${globalThis.t("risk.review.explain")}</p>
+    <div><p class="rk-muted">${globalThis.t("risk.review.explain")}</p>${reviewUsage()}</div>
     <fieldset class="rk-fields"${page.state.busy ? " disabled" : ""}>${presets}${reviewCalendar(pick)}
     <div class="rk-review-time"><label class="rk-label" for="rk-review-time">${globalThis.t("risk.review.when")}</label>
       <input class="mw-input" id="rk-review-time" name="time" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(pick.time)}" placeholder="09:00"></div>
     ${renderField({ label: globalThis.t.text("risk.review.focus"), hint: globalThis.t.text("risk.form.optional"), control:
       renderTextarea({ name: "focus", rows: 2, value: pick.focus, placeholder: globalThis.t.text("risk.review.focus-hint"), attrs: { id: "rk-review-focus", "data-fit": true } }) })}
-    </fieldset>${dialogActions(page, globalThis.t.text("risk.action.cancel"), globalThis.t.text(moving ? "risk.review.save" : "risk.review.add"))}
+    </fieldset>${dialogActions(page, globalThis.t.text("risk.action.cancel"), globalThis.t.text(review?.state === "paused" ? "risk.review.reschedule-paused" : moving ? "risk.review.save" : "risk.review.add"))}
   </form>`);
 }
 
@@ -418,7 +434,7 @@ function reviewControls(review: RiskReview | null, risk: RiskRecord): string {
   const future = review.at !== null && Date.parse(review.at) > Date.now();
   const toggle = review.state === "scheduled" ? item(globalThis.t.text("risk.review.pause"), "review-enabled", "false")
     : review.state === "paused" && future ? item(globalThis.t.text("risk.review.resume"), "review-enabled", "true") : "";
-  const change = closed ? "" : item(globalThis.t.text("risk.review.reschedule"), "pop", "review") + toggle;
+  const change = closed ? "" : item(globalThis.t.text(review.state === "paused" ? "risk.review.reschedule-paused" : "risk.review.reschedule"), "pop", "review") + toggle;
   return renderButton({ label: globalThis.t.text("risk.review.options"), variant: "ghost", icon: "more", iconOnly: true, attrs: menuAttrs("rk-review") })
     + menu("rk-review", change + item(globalThis.t.text("risk.review.cancel"), "review-cancel", "", undefined, true));
 }
@@ -435,11 +451,13 @@ export function renderReview(page: RiskPage, risk: RiskRecord): string {
     : answer.state === "unavailable" ? renderAlert({ tone: "info", title: globalThis.t.text("risk.review.unavailable"), body: globalThis.t.text("risk.review.unavailable-body") })
     : !review ? `<p class="rk-muted">${globalThis.t(risk.status === "closed" ? "risk.review.none-closed" : "risk.review.none")}</p>`
     : `<div class="rk-review"><div class="rk-review__line">${
-      renderStatusMark({ label: globalThis.t.text(REVIEW_WORD[review.state]), plain: true, ...REVIEW_MARK[review.state],
+      renderStatusMark({ label: reviewLabel(review.state), plain: true, ...REVIEW_MARK[review.state],
         ...(review.state === "scheduled" && review.at ? { className: "mw-sr-only" } : {}) })}${
       review.state === "scheduled" && review.at ? icon("calendar") : ""}${
       review.at ? `<span class="rk-review-at">${esc(stamp(review.at))}</span>` : ""}</div>${
-      review.focus.trim() ? `<p class="rk-muted">${esc(review.focus)}</p>` : ""}${reviewOutcome(review)}</div>`;
+      review.focus.trim() ? `<p class="rk-muted rk-review-focus">${esc(review.focus)}</p>` : ""}${
+      review.state === "paused" && review.at && Date.parse(review.at) > Date.now() && risk.status !== "closed" && page.state.pop !== "review" ? reviewUsage() : ""}${
+      reviewOutcome(review)}</div>`;
   return section("review", heading(globalThis.t.text("risk.review.title")), body, tools);
 }
 
@@ -480,7 +498,7 @@ function noteForm(page: RiskPage, risk: RiskRecord): string {
   if (risk.status === "closed") return "";
   const label = globalThis.t.text("risk.record.activity");
   const control = renderTextarea({ name: "note", value: page.state.noteDraft, rows: page.side ? 1 : 4, placeholder: globalThis.t.text("risk.record.note"),
-    attrs: { "data-fit": true, "aria-label": label, readonly: page.state.busy } });
+    attrs: { "data-fit": true, "aria-label": label } });
   const kept = page.note?.restoredAt ? `<p class="rk-muted" role="status">${esc(page.note.note)}</p>` : "";
   if (page.side) return `<form class="rk-note" data-rk-form="note">${control}${
     renderButton({ label: globalThis.t.text("risk.action.add"), type: "submit", variant: "secondary", icon: "send", iconOnly: true, loading: page.state.busy })}</form>${kept}`;
@@ -555,11 +573,12 @@ function compact(page: RiskPage, risk: RiskRecord, events: RiskEvent[]): string 
 
 export function renderRecord(page: RiskPage): string {
   const { state, side } = page;
-  if (state.recordError || !state.record) return (side ? "" : toolbar(state)) + (state.recordError ?
-    renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), attrs: { "data-rk-failure": "record" } }) : loading());
-  if (state.editing) return renderDraftForm(page, "edit");
+  const failure = state.recordError ? renderAlert({ tone: "danger", title: globalThis.t.text(state.record ? "risk.record.refresh-failed" : "risk.record.failed"),
+    attrs: { "data-rk-failure": "record" } }) : "";
+  if (!state.record) return (side ? "" : toolbar(state)) + (failure || loading());
+  if (state.editing) return failure + renderDraftForm(page, "edit");
   const { risk, events } = state.record;
   const modal = state.pop === "link" ? renderLinkPicker(page, false) :
     state.pop === "review" ? reviewPicker(page, state.review?.state === "ok" ? state.review.review : null) : "";
-  return (side ? compact : details)(page, risk, events) + modal;
+  return failure + (side ? compact : details)(page, risk, events) + modal;
 }

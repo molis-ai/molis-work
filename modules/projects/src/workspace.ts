@@ -36,7 +36,7 @@ type WorkspacePathPlace =
 const PERSON_BOUND_BY = LOCAL_PERSON_ACTOR_ID;
 const isPersonBoundBy = (boundBy: string) => boundBy === PERSON_BOUND_BY;
 const toolBoundBy = (actorId: string) => `binding:${actorId}`;
-const inside = (relative: string) => relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+const inside = (relative: string) => relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 const WORKSPACE_SELECT = "SELECT workspace_id, canonical_path, realpath_verified, display_name FROM workspaces";
 
 function resolveThroughExistingParent(absolute: string): string {
@@ -312,7 +312,12 @@ export class ProjectWorkspaceService {
     return this.repository.transaction(() => {
       const current = this.directories(projectId), change = input.change;
       switch (change.kind) {
-        case "add": this.link(projectId, actorId, change.workspace_path, "explicit"); break;
+        case "add": {
+          const linked = this.link(projectId, actorId, change.workspace_path, "explicit");
+          const after = this.directories(projectId);
+          if (linked?.created) after.added_workspace_id = linked.workspace_id;
+          return after;
+        }
         case "remove": this.remove(current, change.workspace_id, projectId, actorId); break;
         case "set_access": this.checkAccess(current, change.workspace_id, change.access, projectId, actorId); break;
         case "set_default": this.setDefault(current, change.target, projectId, actorId); break;

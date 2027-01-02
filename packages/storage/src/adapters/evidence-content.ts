@@ -124,11 +124,12 @@ export function createEvidenceContentStore(options: {
   };
 
   const read = (contentRef: string): string => {
-    const key = readKey();
-    if (!key) throw keyMissing();
+    // An absent body does not need an unlocked vault. Only ask for a key when there is something to open.
     const target = blobPath(root, contentRef);
     const bytes = readRegularFileNoFollow(target, root);
     if (bytes === null) throw errors.content_missing("feed evidence content unavailable", { key: "common.error.not-found" });
+    const key = readKey();
+    if (!key) throw keyMissing();
     const opened = openSealed(bytes, contentRef, key);
     if (opened == null) throw errors.content_damaged("feed evidence content failed integrity validation", { key: "common.error.internal" });
     return opened;

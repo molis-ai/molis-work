@@ -11,7 +11,7 @@ import { hostLog } from "@molis-ai/molis-work-host-base";
 import type { BrowserHost } from "./browser-host.js";
 import { CdpError, type CdpParams } from "./cdp.js";
 import { browserErrors } from "./errors.js";
-import { adoptPopup, applyViewport, callOffDrag, clampViewport, DEFAULT_VIEWPORT, dispatchPageInput, dragAcross, emitPageState, handleTargetGone, originOf, OUTSIDE, pageSnapshot, refreshScreencast, removeGivenFiles, startPage, topLayer, type BrowserListener, type Layer, type LoadProblem, type PageControl, type PageState,  } from "./page-cdp.js";
+import { adoptPopup, applyViewport, callOffDrag, clampViewport, currentFileChooser, DEFAULT_VIEWPORT, dispatchPageInput, dragAcross, emitPageState, handleTargetGone, originOf, OUTSIDE, pageSnapshot, refreshScreencast, removeGivenFiles, startPage, topLayer, type BrowserListener, type Layer, type LoadProblem, type PageControl, type PageState,  } from "./page-cdp.js";
 import { pictureOf, webAddress, WHAT_IS_IN_HAND, type Point } from "./page-drag.js";
 
 export { shortcutCommands, type BrowserListener } from "./page-cdp.js";
@@ -350,11 +350,11 @@ async function pagePicture(state: PageState, key: string): Promise<BrowserPictur
 }
 
 async function choosePageFiles(state: PageState, id: string, files: readonly string[], assertCurrent?: () => void, onDispatch?: () => void): Promise<void> {
-  const chooser = state.fileChooser, connection = state.connection;
+  const chooser = currentFileChooser(state), connection = state.connection;
   if (!chooser || chooser.id !== id || !connection) throw browserErrors.load_failed("File chooser unavailable", { key: "workbench.browser.error.file-chooser" });
   await connection.send("DOM.setFileInputFiles", { files: [...files], backendNodeId: chooser.backendNodeId }, chooser.sessionId, undefined, () => {
     requireSynchronous(assertCurrent?.());
-    if (state.fileChooser !== chooser || state.connection !== connection || (assertCurrent && topLayer(state)?.sessionId !== chooser.sessionId)) throw browserErrors.load_failed("File chooser changed before upload", { key: "workbench.browser.error.file-chooser" });
+    if (currentFileChooser(state) !== chooser || state.connection !== connection) throw browserErrors.load_failed("File chooser changed before upload", { key: "workbench.browser.error.file-chooser" });
     requireSynchronous(onDispatch?.());
     state.fileChooser = null; emitPageState(state);
   });

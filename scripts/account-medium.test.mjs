@@ -1,5 +1,5 @@
 // WUA-34 / V2U-04/06/07: actual installation Host + actual Auth/D1 + Chrome. Only delivery is an explicit mock.
-import {requestPhoneChallenge,submitPhoneNumber} from './account-test-phone-challenge.mjs';
+import {expectNoAccountCookie,requestPhoneChallenge,submitPhoneNumber} from './account-test-phone-challenge.mjs';
 import assert from 'node:assert/strict';
 import {channel} from 'node:diagnostics_channel';
 const pageEvents=[];channel('molis-work.account-pages').subscribe(event=>pageEvents.push({event:event.event,reason:event.reason}));
@@ -26,7 +26,7 @@ async function readControl(){const {current}=await json('/api/spaces',undefined,
 async function browserCookie(){const result=await page.command('Network.getCookies',{urls:[origin]});cookie=result.cookies.filter(c=>c.name==='molis-work-session').map(c=>c.name+'='+c.value).join('; ');assert.ok(cookie);}
 
 
-let stage='setup';const streams=new Set();
+let stage='setup',retiredLogin;const streams=new Set();
 const users=new Map(),projects=new Map(),retired=[];
 function navigation(target,matches){const pending=new Promise((resolve,reject)=>{const timer=setTimeout(()=>{off();reject(Error('Navigation timeout: '+stage));},15000);const off=browser.on('Page.frameNavigated',(params,session)=>{if(session===target.sessionId&&!params.frame.parentId&&matches(new URL(params.frame.url))){clearTimeout(timer);off();resolve();}});});void pending.catch(()=>{});return pending;}
 async function ready(){await page.command('Page.bringToFront');await page.wait("document.readyState==='complete' && !document.body.inert && !document.body.hasAttribute('data-account-registering') && Boolean(document.querySelector('[data-account-link]')) && document.querySelector('[data-personal-action=logout]')?.hidden===false");}
@@ -35,6 +35,12 @@ async function form(target,phone){
 
  await target.command('Page.bringToFront');await target.wait("document.visibilityState==='visible'");await target.wait("Boolean(document.querySelector('.account-dialog input[name=address]')) && !document.querySelector('.account-form').hasAttribute('aria-busy')");
  await requestPhoneChallenge(target,phone.slice(3));
+
+ // The address bar holds the anonymous entry. Capture the URL of the actual pending attempt instead.
+ await browserCookie();
+ const started=await json('/api/personal/login',{});
+ retiredLogin=started.loginUrl;
+ assert.ok(new URL(retiredLogin).searchParams.get('accountLogin'));
  const sent=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(phone).first();assert.ok(sent);await target.fill('input[name=code]',sent.credential);await target.click('.account-form button[type=submit]');
 }
 async function verified(phone){
@@ -49,8 +55,8 @@ async function verified(phone){
 }
 async function signIn(phone){stage='sign in';if(!await page.evaluate("Boolean(document.querySelector('.account-dialog input[name=address]'))")){const arrived=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.command('Page.navigate',{url:origin});await arrived;}
  const landed=navigation(page,url=>url.origin===origin&&!url.searchParams.has('accountLogin'));await form(page,phone);await landed;await page.wait("document.readyState==='complete' && !document.body.hasAttribute('data-account-entry')");await verified(phone);}
-async function menu(){await ready();if(await page.evaluate("document.querySelector('#mw-account-menu').hidden"))await page.click('.bar-account [data-account-link]');await page.wait("!document.querySelector('#mw-account-menu').hidden");}
-async function signOut(){stage='logout';retired.push({cookie,token:control});await menu();const arrived=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.click('[data-personal-action=logout]');await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]')) && !document.querySelector('.account-form').hasAttribute('aria-busy')");await browserCookie();control=rootToken;const state=await json('/api/personal/status');assert.equal(state.identity,null);assert.equal(state.preparation,null);assert.equal(streams.size,0,'logout must close all previous account event streams');const denied=await fetch(origin+'/api/settings/projects',{headers:{Cookie:cookie,'x-molis-work-control-token':rootToken}});assert.equal(denied.status,401);}
+async function menu(){await ready();if(await page.evaluate("document.querySelector('#mw-account-menu').hidden"))await page.click('[data-account-link]');await page.wait("!document.querySelector('#mw-account-menu').hidden");}
+async function signOut(){stage='logout';retired.push({cookie,token:control});await menu();const arrived=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.click('[data-personal-action=logout]');await arrived;await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]')) && !document.querySelector('.account-form').hasAttribute('aria-busy')");await expectNoAccountCookie(page,origin);cookie='';control=rootToken;const state=await json('/api/personal/status');assert.equal(state.identity,null);assert.equal(state.ready,false);assert.equal(state.switching,false);assert.equal(Object.hasOwn(state,'preparation'),false);assert.equal(streams.size,0,'logout must close all previous account event streams');const denied=await fetch(origin+'/api/settings/projects',{headers:{Cookie:cookie,'x-molis-work-control-token':rootToken}});assert.equal(denied.status,401);}
 try{
  authOrigin=await listen(authServer);const reserve=http.createServer();origin=await listen(reserve);await close(reserve);
  proxy=await getRustProxy({AUTH_ORIGIN:authOrigin,UNIFIED_ACCOUNT_CONFIG:JSON.stringify({environmentId:'unified-local',kind:'LOCAL',authOrigin,providerMode:'MOCK',deliveryMode:'MOCK'})});await initializeLocalRuntime(proxy,false);
@@ -63,7 +69,7 @@ try{
  const phone='+8613800000811';
  const initial=navigation(page,url=>url.searchParams.get('accountEntry')==='1');await page.command('Page.navigate',{url:origin});await initial;
  await page.wait("location.search.includes('accountEntry=1') && Boolean(document.querySelector('input[name=address]'))");
- const retiredLogin=await page.evaluate('location.href');
+ await expectNoAccountCookie(page,origin);
  await signIn(phone);
  // Current phone login returns the account in one step. The account-session suite owns duplicate adoption (WUA-08/09).
  assert.ok((await json('/api/personal/status')).identity);
@@ -98,6 +104,7 @@ try{
  // Exercise current phone login protocol from the rendered page.
  const otpPhone='+8613800000812';
  await requestPhoneChallenge(page,otpPhone.slice(3));
+ await browserCookie();assert.equal((await json('/api/personal/status')).loginPending,true);
  assert.equal(await page.evaluate("document.querySelector('.account-form [data-resend]').disabled"),true,'the rendered cooldown blocks an immediate second request');
  const delivered=await proxy.env.DB.prepare('SELECT credential FROM auth_mock_delivery WHERE destination=? ORDER BY created_at DESC LIMIT 1').bind(otpPhone).first();assert.ok(delivered);
  await page.fill('input[name=code]',delivered.credential==='000000'?'111111':'000000');await page.click('.account-form button[type=submit]');
@@ -121,10 +128,16 @@ try{
  browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.viewport(1440,900);
  stage='Chrome process restart';
  // The interrupted OTP form still owns a pending sign-in. A new browser opening the retired URL must stay anonymous.
- const entryRequest=browser.event('Network.responseReceived',params=>params.response.url===origin+'/api/personal/login');
- await page.command('Page.navigate',{url:retiredLogin});
+ const landing=navigation(page,url=>url.origin===origin&&url.searchParams.get('accountEntry')==='1'&&!url.searchParams.has('accountLogin'));
+ await page.command('Page.navigate',{url:retiredLogin});await landing;
+ await page.wait("document.querySelector('.account-form button[type=submit]')?.disabled===false");
+ await expectNoAccountCookie(page,origin);
+ const entryRequest=browser.event('Network.responseReceived',(params,session)=>session===page.sessionId&&params.response.url===origin+'/api/personal/login?entry=1');
+ await submitPhoneNumber(page,otpPhone.slice(3));
  const entry=await entryRequest;assert.equal(entry.response.status,409,'the retired page cannot take over the pending sign-in');
- await page.wait("document.querySelector('[data-account-entry-retry]')?.hidden===false && !document.querySelector('.account-dialog input[name=address]')");
+ await page.wait("document.querySelector('.account-message[data-error]')?.textContent===globalThis.t.text('common.error.account-busy')");
+ await expectNoAccountCookie(page,origin);
+ assert.equal(await page.evaluate("Boolean(document.querySelector('.account-form input[name=code]'))"),false);
  const afterRestart=await page.evaluate("fetch('/api/personal/status').then(response=>response.json())");
  assert.equal(afterRestart.identity,null,'restarted Chrome profile cannot restore logged-out identity');
  for(const stale of retired){const denied=await fetch(origin+'/api/settings/projects',{headers:{Cookie:stale.cookie,'x-molis-work-control-token':stale.token}});assert.ok([401,409].includes(denied.status),'old page token remains denied after Chrome restart');}

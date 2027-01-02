@@ -31,7 +31,7 @@ export function hrefFor(projectId: string, { open, item_id }: Place): string {
   if (!open) return item_id ? base + MATTER_HASH + encodeURIComponent(item_id) : base;
   if (open.surface === "assistant") return open.id ? base + workHash(open.id) : base;
   if (open.surface === "discussion") return base + placeHash(open.surface, open.id);
-  return objectLink(projectId, open.id ? open : { surface: open.surface });
+  return objectLink(projectId, { surface: open.surface, ...(open.id ? { id: open.id, title: open.title } : {}), ...(open.view ? { params: { openView: open.view } } : {}) });
 }
 
 /** How long ago, or the day once it is more than a week. The page's program keeps the same words true while it is open. */

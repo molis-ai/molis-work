@@ -6,6 +6,7 @@ import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isRecord, me
 import { storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, isTodoInstant, isTodoTime, linkKind, outcome, relation, repeat as repeatSchema, todoErrors, waiting as waitingSchema } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_STATUSES, TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoRepeat, type TodoWaiting } from "./contract.js";
+import { isMailAddress } from "./shared.js";
 import { noteFollowUp, type FollowUpChanges } from "./reminders.js";
 import { EDITABLE, changeFromRow, findTodo, fromRow, isTodoMarks, removeTodoOverview, text, toRow, writeTodoOverview, type ChangeRow, type ItemRow } from "./store-support.js";
 
@@ -43,6 +44,7 @@ function shaped<T>(schema: object, value: unknown): value is T {
   catch (error) { if (error instanceof Mismatch) return false; throw error; }
 }
 const validWaiting = (value: unknown) => value === null || (shaped<TodoWaiting>(waitingSchema, value) && isTodoDate(value.since)
+  && (value.contact === null || isMailAddress(value.contact.address))
   && (value.follow_up_on === null || isTodoDate(value.follow_up_on)) && (value.nudged_at === null || isTodoInstant(value.nudged_at)));
 export const validRepeat = (value: unknown): value is TodoRepeat | null => value === null || (shaped<TodoRepeat>(repeatSchema, value) && isTodoDate(value.start) && isTodoDate(value.on)
   && recurrenceProblem(value.rule, value.start) === null);
@@ -117,7 +119,7 @@ function incomingTodo(row: ItemRow, reject: () => never, strictTimestamps: boole
 
 function validChangeMeta(change: Record<string, unknown>, maxRevision: number): boolean {
   return typeof change.change_id === "string" && !!change.change_id && change.change_id.length <= 100
-    && CHANGE_KINDS.includes(String(change.kind)) && ["user", "assistant", "other"].includes(String(change.actor))
+    && typeof change.kind === "string" && CHANGE_KINDS.includes(change.kind) && typeof change.actor === "string" && ["user", "assistant", "other"].includes(change.actor)
     && Number.isSafeInteger(change.revision_after) && Number(change.revision_after) >= 1 && Number(change.revision_after) <= maxRevision
     && (change.batch_id === null || typeof change.batch_id === "string")
     && (change.reverted_by === null || typeof change.reverted_by === "string");
@@ -132,26 +134,25 @@ export function todoRecord(item: TodoItem, changes: readonly TodoChange[]): Plac
   return out;
 }
 
-/** The todo a carried record makes here. Links to another todo stay behind, along with the changes that added them. */
+/** The todo a carried record makes here. Links to other to-dos stay behind, including undo history for links already removed. */
 export function carriedTodo(recordValue: PlacementRecord, id: string | null): { item: TodoItem; changes: TodoChange[] } {
   function invalidCarry(): never { throw todoErrors.invalid("Invalid to-do placement record", { key: "common.error.invalid" }); }
   const keys = Object.keys(recordValue).sort(), expected = [...carryItemColumns, "changes_json"].sort();
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) return invalidCarry();
   const row = { id: id ?? "carried", ...Object.fromEntries(carryItemColumns.map(column => [column, recordValue[column]])) } as ItemRow;
   let item = incomingTodo(row, invalidCarry, true);
-  const droppedLinks = new Set(item.links.filter(link => link.kind === "todo").map(link => link.link_id));
-  item = { ...item, links: item.links.filter(link => !droppedLinks.has(link.link_id)) };
+  item = { ...item, links: item.links.filter(link => link.kind !== "todo") };
   let history: unknown;
   try { history = JSON.parse(String(recordValue.changes_json)); } catch { return invalidCarry(); }
   if (!Array.isArray(history) || history.length > 10_000) return invalidCarry();
   const changes = history.map(entry => {
     const change = entry as Record<string, unknown>;
-    if (!change || typeof change !== "object" || !validChangeMeta(change, item.revision) || typeof change.at !== "string"
+    if (!change || typeof change !== "object" || !validChangeMeta(change, item.revision) || !isTodoInstant(change.at)
       || (change.before !== null && !validTodoPatch(change.before)) || !validTodoPatch(change.after)) return invalidCarry();
     return changeFromRow({ change_id: change.change_id as string, item_id: item.id, batch_id: change.batch_id as string | null, kind: String(change.kind),
       actor: String(change.actor), at: change.at as string, before_json: change.before == null ? null : JSON.stringify(change.before),
       after_json: JSON.stringify(change.after), revision_after: Number(change.revision_after), reverted_by: change.reverted_by as string | null } satisfies ChangeRow);
-  }).filter(change => !(change.kind === "link" && droppedLinks.has(String((change.after as { link_added?: { link_id?: string } }).link_added?.link_id))));
+  }).filter(change => ![change.before, change.after].some(patch => record(patch?.link_added) && patch.link_added.kind === "todo"));
   return { item, changes };
 }
 

@@ -295,7 +295,7 @@ Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目�
 
 ## Jelly 私人工作区
 
-`plugins/native/jelly` 拥有每个分区的日历（单次与重复的日程、分类；重复规则用平台的 `RecurrenceRule`）；在个人空间或项目里启用就在那里一份库 `<分区>/libraries/<plugin_uuid>.db`（第 108 批），三张业务表 `jelly_categories`、`jelly_items`、`jelly_series`，每行带自己的 `revision`（第 112 批瘦身）。收想法、随手记、读文件与网页在灵光（[决定 146](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-146) ⑧、[合入后审查 PMR-22](../specs/archive/post-merge-review/spec.md)）。每个启用它的分区一个实例，注册 26 项分区动作（含日历、重复系列、分类、搜索、呈现与发布引用），只提供 database；还没完成的单次日程在同一事务里写进分区的总览表（`event`，没有提醒时间）；Jelly 不调用模型，也没有模型设置，AI 排期由个人助理调用公开日历动作完成。Workbench 只装配插件界面。原 Jelly App 的数据文件不参与写入。合同：`plugins/native/jelly/src/contract.ts`；完整复刻范围与未验收项：`specs/archive/jelly-plugin/`。
+`plugins/native/jelly` 拥有每个分区的日历（单次与重复的日程、分类；重复规则用平台的 `RecurrenceRule`）；在个人空间或项目里启用就在那里一份库 `<分区>/libraries/<plugin_uuid>.db`（第 108 批），三张业务表 `jelly_categories`、`jelly_items`、`jelly_series`，每行带自己的 `revision`（第 112 批瘦身）。收想法、随手记、读文件与网页在灵光（[决定 146](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-146) ⑧、[合入后审查 PMR-22](../specs/archive/post-merge-review/spec.md)）。每个启用它的分区一个实例，注册日历、重复系列、分类、搜索、呈现与发布引用等分区动作，只提供 database；还没完成的单次日程在同一事务里写进分区的总览表（`event`，没有提醒时间）；Jelly 不调用模型，也没有模型设置，AI 排期由个人助理调用公开日历动作完成。Workbench 只装配插件界面。原 Jelly App 的数据文件不参与写入。合同：`plugins/native/jelly/src/contract.ts`；完整复刻范围与未验收项：`specs/archive/jelly-plugin/`。
 
 ### 插件创作工作台
 

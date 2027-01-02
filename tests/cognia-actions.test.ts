@@ -82,6 +82,23 @@ test("D6 Cognia merges what was saved since the writer read it, and keeps both s
   assert.deepEqual((await f.bound.invoke(actions.read, { id })).material, latest.material);
 });
 
+test("D6 Cognia undo preserves the writer's later rename and does not create an empty revision", async t => {
+  const f = await fixture(t), body = "Same text";
+  const { material: { id } } = await f.bound.invoke(actions.createMaterial, { title: "Original", body });
+  const read = { title: "Original", body, domain_id: null };
+  await f.bound.invoke(actions.updateMaterial, { id, title: "Elsewhere", body });
+  const merged = await f.bound.invoke(actions.updateMaterial, { id, title: "Mine", body, read });
+  assert.equal(merged.previous.title, "Elsewhere");
+  assert.equal(merged.material.title, "Mine");
+  const latest = await f.bound.invoke(actions.updateMaterial, { id, title: "New title\n甲  乙", body });
+  const undo = await f.bound.invoke(actions.updateMaterial, { id, title: merged.previous.title, body,
+    read: { title: merged.material.title, body, domain_id: null, undo_merge: true } });
+  assert.deepEqual(undo.material, latest.material);
+  assert.deepEqual((await f.bound.invoke(actions.read, { id })).material, latest.material);
+  const renamed = await f.bound.invoke(actions.updateMaterial, { id, title: "Another title", body, read });
+  assert.equal(renamed.material.title, "Another title");
+});
+
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
   const f = await fixture(t);
   await f.read();
@@ -133,6 +150,11 @@ test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when
     assert.equal(page.context_complete, cursor === null);
   } while (cursor !== null);
   assert.deepEqual(domains, ["A", "B", "C"]);
+  const head = "例".repeat(599) + "🟢", body = head + "\r\n结尾";
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "摘录", body });
+  const page = await f.bound.invoke(actions.search, { query: "摘录" });
+  assert.equal(page.items[0]?.excerpt, head);
+  assert.equal((await f.bound.invoke(actions.read, { id: material.id })).material.body, body);
   await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid", text_key: "common.error.invalid" });
 });
 
@@ -165,6 +187,41 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   finally { await reopened.close(); }
 });
 
+test("Cognia import preview describes the actual source for the person and follows its domain through a rename", async t => {
+  const f = await fixture(t);
+  const { domain } = await f.bound.invoke(actions.createDomain, { name: "Original" });
+  const { domain: other } = await f.bound.invoke(actions.createDomain, { name: "Another" });
+  const input = { name: "Library", kind: "markdown" as const, domain_id: domain.id, files: [file("notes.md", "First")] };
+  const first = await f.bound.invoke(actions.preview, input);
+  assert.deepEqual(first.preview.destination, { existing_source: false, domain_name: domain.name });
+  const { receipt } = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
+  const body = "# 计划\nA  B\n";
+  const repeat = { ...input, source_id: receipt.source_id, kind: "llm-wiki" as const, domain_id: other.id, files: [file("index.md", body)] };
+  for (const audience of ["agent", "mcp", "workflow"] as const) {
+    const client = bindActionClient(f.service, () => ({ ...f.caller, audience }));
+    const result = await client.invoke(actions.preview, repeat);
+    assert.equal("destination" in result.preview, false);
+    assert.equal(JSON.stringify(result.preview).includes(domain.name), false);
+    await f.bound.invoke(actions.cancel, { preview_id: result.preview.id });
+  }
+  const { preview } = await f.bound.invoke(actions.preview, repeat);
+  assert.deepEqual(preview.destination, { existing_source: true, domain_name: domain.name });
+  assert.deepEqual([preview.source.kind, preview.entries[0]?.role], ["markdown", "material"]);
+  const renamed = "改名\nNew  name";
+  await f.bound.invoke(actions.updateDomain, { id: domain.id, name: renamed });
+  const saved = await f.bound.invoke(actions.commit, { preview_id: preview.id });
+  const { material } = await f.bound.invoke(actions.read, { id: saved.receipt.material_ids[0]! });
+  assert.deepEqual([material.domain_id, material.role, material.body], [domain.id, "material", body]);
+  const pending = await f.bound.invoke(actions.preview, { ...repeat, files: [file("new.md", "Uncommitted")] });
+  assert.deepEqual(pending.preview.destination, { existing_source: true, domain_name: renamed });
+  await f.bound.invoke(actions.deleteDomain, { id: domain.id });
+  await assert.rejects(f.bound.invoke(actions.commit, { preview_id: pending.preview.id }),
+    { code: "cognia.not_found", text_key: "cognia.error.preview-not-found" });
+  assert.deepEqual((await f.read()).items.map(item => item.domain_id), [null, null]);
+  const fresh = await f.bound.invoke(actions.preview, repeat);
+  assert.deepEqual(fresh.preview.destination, { existing_source: true, domain_name: null });
+});
+
 test("uploaded and directory imports use original preview receipts, bytes and fixed versions; filesystem authority is separate", async t => {
   const f = await fixture(t);
   const uploaded = bindActionClient(f.service, () => ({ ...f.caller, permissions: ["cognia:read", "cognia:write"] }));
@@ -195,12 +252,14 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const local = await f.bound.invoke(actions.previewDirectory, { grant_id: grant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(local.preview.source.name, "vault", "the folder name comes from the granted root, not the scan fallback");
   assert.equal(local.preview.source.locator, vaultLocator, "the source identity is the stable local locator, not this grant");
+  assert.deepEqual(local.preview.destination, { existing_source: false, domain_name: null });
   const committed = await f.bound.invoke(actions.commit, { preview_id: local.preview.id });
   assert.equal(committed.receipt.added, 1);
   const secondGrant = await directoryForHome(f.home).select({ plugin_id: COGNIA_PLUGIN_ID, project_id: f.reference.project_id, actor_id: f.caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(secondGrant);
   const again = await f.bound.invoke(actions.previewDirectory, { grant_id: secondGrant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(again.preview.source.id, committed.receipt.source_id, "a new grant for the same directory keeps the same source identity");
+  assert.deepEqual(again.preview.destination, { existing_source: true, domain_name: null });
   assert.equal(again.preview.entries.find(entry => entry.path === "local.md")!.status, "unchanged", "and the same file is unchanged, not imported again");
   await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }),
     { code: "cognia.directory_unavailable", text_key: "cognia.error.directory-unreadable" });
@@ -216,10 +275,18 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const importInput = { kind: "markdown" as const, name: "Local", locator: "local:/test", domain_id: domain.id, files: [file("a.md", "original")] };
   const first = await f.bound.invoke(actions.preview, importInput);
   const parallel = await f.bound.invoke(actions.preview, importInput);
+  const otherDomain = await f.bound.invoke(actions.preview, { ...importInput, domain_id: null });
+  const otherFormat = await f.bound.invoke(actions.preview, { ...importInput, kind: "llm-wiki", files: [file("index.md", "Not a Markdown material")] });
   const committed = await f.bound.invoke(actions.commit, { preview_id: first.preview.id });
   const repeated = await f.bound.invoke(actions.commit, { preview_id: parallel.preview.id });
   assert.equal(repeated.receipt.source_id, committed.receipt.source_id);
   assert.deepEqual(repeated.receipt.material_ids, committed.receipt.material_ids);
+  for (const { preview } of [otherDomain, otherFormat]) {
+    await assert.rejects(f.bound.invoke(actions.commit, { preview_id: preview.id }),
+      { code: "cognia.conflict", text_key: "cognia.error.preview-source-changed" });
+  }
+  assert.deepEqual(await f.bound.invoke(actions.commit, { preview_id: first.preview.id }), committed);
+  assert.deepEqual((await f.read()).items.map(item => [item.path, item.domain_id, item.revision]), [["a.md", domain.id, 1]]);
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
@@ -270,6 +337,11 @@ test("124-6 a conclusion is written again with its own question and the present 
   assert.deepEqual(items.map(item => [item.id, item.title, item.sources]), [[conclusion.id, "Seats 120", [{ material_id: material.id, title: "Venue", revision: 1, current_revision: 2 }]]]);
   const seen = [{ material_id: material.id, revision: 2 }];
   await assert.rejects(agent.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: true }), { code: "actions.forbidden" });
+  await f.bound.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: true });
+  assert.deepEqual((await f.bound.invoke(actions.rechecks, {})).items, []);
+  await f.bound.invoke(actions.settleRecheck, { id: conclusion.id, seen, settled: false });
+  assert.deepEqual((await f.bound.invoke(actions.rechecks, {})).items, items);
+  assert.equal(asked.length, 1, "marking and undoing do not ask the model");
   const { draft } = await f.bound.invoke(actions.synthesize, { replaces: conclusion.id });
   assert.match(asked[1]!, /How many seats\?/u);
   assert.match(asked[1]!, /seats 100/u);
@@ -615,6 +687,7 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   assert.notEqual(local.preview.source.id, other.preview.source.id, "a local path is not a source identifier");
   const imported = await personal.invoke(actions.commit, { preview_id: local.preview.id });
   const published = await publish("cognia_source", imported.receipt.source_id);
+  assert.equal(published.file.data, folder.name + "\nMarkdown");
   assert.ok(!published.file.data.includes(folder.locator));
   const { domain } = await personal.invoke(actions.createDomain, { name: "Team" });
   const publishedDomain = await publish("cognia_domain", domain.id);

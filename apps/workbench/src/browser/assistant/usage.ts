@@ -1,5 +1,6 @@
 import { AGENT_USAGE_COVERAGE_FIELDS, agentUsageFieldCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { formatCostAmount } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { el as element } from "./stage.js";
 import type { View } from "./types.js";
 import { marked, subtotal, tag } from "./usage-format.js";
@@ -56,7 +57,7 @@ export const createUsagePane = ({
       details.append(!hasTurnReport || !report || !coverage ? section(globalThis.t.text("workbench.assistant-side-context.turn"), row(globalThis.t.text("workbench.assistant-side-context.inputs"), wait, true), row(globalThis.t.text("workbench.assistant-side-context.output"), wait, true)) : section(globalThis.t.text("workbench.assistant-side-context.turn"), row(globalThis.t.text("workbench.assistant-side-context.inputs"), marked(tokens!.input, coverage.input)), row(globalThis.t.text("workbench.assistant-side-context.output"), marked(tokens!.output, coverage.output)),
         tokens!.cached_input !== undefined ? row(globalThis.t.text("workbench.assistant-side-context.cached-reads"), marked(tokens!.cached_input, coverage.cached_input)) : null, tokens!.cache_creation ? row(globalThis.t.text("workbench.assistant-side-context.cache-write"), marked(tokens!.cache_creation, coverage.cache_creation)) : null,
         tokens!.reasoning ? row(globalThis.t.text("workbench.assistant-side-context.reasoning"), number(tokens!.reasoning)) : null,
-        row(globalThis.t.text("workbench.assistant-side-context.cost"), coverage.cost_usd !== "unknown" ? "$" + report.cost_usd!.toFixed(4) + tag(coverage.cost_usd) : globalThis.t.text("workbench.assistant-side-context.unavailable"), coverage.cost_usd === "unknown"),
+        row(globalThis.t.text("workbench.assistant-side-context.cost"), coverage.cost_usd !== "unknown" ? "$" + formatCostAmount(report.cost_usd!, "en-US", 4) + tag(coverage.cost_usd) : globalThis.t.text("workbench.assistant-side-context.unavailable"), coverage.cost_usd === "unknown"),
         report.unavailable_reason ? el("p", "assistant-material-origin", globalThis.t.text(usageReason[report.unavailable_reason])) : null));
     }
     node.replaceChildren(details);

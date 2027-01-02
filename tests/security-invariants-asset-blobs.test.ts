@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -344,3 +344,89 @@ test("S-asset-bytes AST-13 deleting a project takes the 成果库's bodies and o
   assert.deepEqual(gone.map(uuid => [blobs.record(uuid), existsSync(fileOf(uuid))]), [[null, false], [null, false]]);
   assert.deepEqual(stays.map(uuid => blobs.record(uuid)?.local), [true, true]);
 });
+
+test("S-asset-bytes a write keeps the identity and ownership it started with when the caller reuses its input", async t => {
+  const { store, fileOf } = await rig(t);
+  const input = { asset_uuid: V1, owner: PAGES, object_id: "page-1", partition_id: "project-a", media_type: "text/plain", content: text("第一份") };
+  const first = store.put(input);
+  Object.assign(input, { asset_uuid: V2, owner: OTHER, object_id: "page-2", partition_id: "project-b", media_type: "application/json" });
+  const saved = await first;
+  assert.equal(saved.asset_uuid, V1);
+  assert.equal(saved.owner, PAGES);
+  assert.equal(saved.object_id, "page-1");
+  assert.equal(saved.partition_id, "project-a");
+  assert.equal(saved.media_type, "text/plain");
+  assert.equal(saved.local, true);
+  assert.deepEqual(store.record(V1), saved);
+  assert.equal(await readFile(fileOf(V1), "utf8"), "第一份");
+  assert.equal(store.record(V2), null);
+});
+
+test("S-asset-bytes a pending write keeps its original cancellation and final check", async t => {
+  const { store } = await rig(t);
+  const input = { asset_uuid: V1, owner: PAGES, object_id: "page-1", partition_id: "project-a", media_type: "text/plain", content: text("正文") };
+  const call = new AbortController();
+  let checked = false;
+  const options = { signal: call.signal, beforeEffect() { checked = true; call.abort(); } };
+  const pending = store.put(input, options);
+  options.signal = new AbortController().signal;
+  options.beforeEffect = () => {};
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(checked, true);
+  assert.equal(store.record(V1), null);
+});
+
+test("S-asset-bytes staging clears old write files only and leaves other entries alone", async t => {
+  const { home, keep } = await rig(t);
+  const staging = join(home, "blobs", ".staging");
+  await mkdir(staging, { recursive: true });
+  const old = randomUUID(), recent = randomUUID(), linked = randomUUID();
+  for (const name of [old, recent, "notes"]) await writeFile(join(staging, name), "content");
+  for (const name of [old, "notes"]) await utimes(join(staging, name), 1, 1);
+  await symlink(join(staging, "notes"), join(staging, linked));
+  await keep(V1, "第一份");
+  assert.deepEqual((await readdir(staging)).sort(), [recent, linked, "notes"].sort());
+});
+
+test("S-asset-bytes a replaced store directory is refused before making any subdirectory", async t => {
+  const { home, keep } = await rig(t);
+  const elsewhere = join(home, "elsewhere");
+  await mkdir(elsewhere);
+  await symlink(elsewhere, join(home, "blobs"));
+  await assert.rejects(keep(V1, "正文"), { code: "storage.asset.foreign" });
+  assert.deepEqual(await readdir(elsewhere), []);
+});
+
+test("S-asset-bytes moving an asset out of the readable partition stops delivery before the next chunk", async t => {
+  const { keep, open, store } = await rig(t);
+  const fixed = await keep(V1, "文".repeat(100_000));
+  const stream = open(inSpace(PERSONAL_SPACE_PROJECT_ID, plugin(PAGES)), V1).stream()[Symbol.asyncIterator]();
+  try {
+    const first = await stream.next();
+    assert.ok(!first.done && first.value.byteLength > 0 && first.value.byteLength < fixed.size);
+    assert.equal(store.relocate(PAGES, [V1], "project-b"), 1);
+    await assert.rejects(stream.next(), REFUSED);
+  } finally { await stream.return?.(); }
+});
+
+for (const change of ["move", "cancel"] as const) {
+  test(`S-asset-bytes a last-chunk ${change} prevents delivery of a buffered short body`, async t => {
+    const { home, permissions, store, keep } = await rig(t);
+    await keep(V1, "短正文");
+    const call = new AbortController();
+    let reading = false, changed = false;
+    const handle = openAssetBlob({ homeDirectory: home, permissions: () => ({ check(input) {
+      const decision = permissions.check(input);
+      // Leave the synchronous open and start alone. Lose access just after the chunk passed its check, before EOF.
+      if (reading && !changed) queueMicrotask(() => {
+        if (change === "move") changed = store.relocate(PAGES, [V1], "project-b") === 1;
+        else { call.abort(); changed = true; }
+      });
+      return decision;
+    } }) }, inSpace(PERSONAL_SPACE_PROJECT_ID, plugin(PAGES), { signal: call.signal }), V1);
+    const pending = handle.bytes();
+    reading = true;
+    await assert.rejects(pending, change === "move" ? REFUSED : { name: "AbortError" });
+    assert.equal(changed, true);
+  });
+}

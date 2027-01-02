@@ -1,6 +1,7 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import type { Node } from "prosemirror-model";
 import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pictureMediaType } from "./picture-refs.js";
 import { outwardDocument, webAddress } from "./outward.js";
 import { safePagesColumnShare, safePagesColumnWidth, safePagesHeadingLevel } from "./schema.js";
 import { bookmarkLabel, cardText, datedCards, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutTone,
@@ -123,7 +124,7 @@ class DocxWriter {
       + (look.bold ? "<w:b/><w:bCs/>" : "") + (look.italic ? "<w:i/><w:iCs/>" : "") + (look.strike ? "<w:strike/>" : "")
       + (look.color ? `<w:color w:val="${look.color}"/>` : "") + (look.underline ? '<w:u w:val="single"/>' : "")
       + (look.fill ? `<w:shd w:val="clear" w:color="auto" w:fill="${look.fill}"/>` : "");
-    const pieces = text.split("\n").map(line => line.split("\t").map(part => part ? `<w:t xml:space="preserve">${esc(part)}</w:t>` : "").join("<w:tab/>")).join("<w:br/>");
+    const pieces = text.split(/\r\n?|\n/u).map(line => line.split("\t").map(part => part ? `<w:t xml:space="preserve">${esc(part)}</w:t>` : "").join("<w:tab/>")).join("<w:br/>");
     return pieces ? `<w:r>${properties ? `<w:rPr>${properties}</w:rPr>` : ""}${pieces}</w:r>` : "";
   }
 
@@ -277,9 +278,12 @@ class DocxWriter {
   }
 
   private columns(node: Node, place: Place): string {
-    const widths = this.shares(place, node.children.map(column => safePagesColumnShare(column.attrs.width)));
-    const cells = node.children.map((column, index) => `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/></w:tcPr>${this.blocks(column, { indent: 0, width: insideCell(widths[index]!), level: 0, bullets: 0, numbers: 0 }) || "<w:p/>"}</w:tc>`);
-    return this.grid(place, widths, `<w:tr>${cells.join("")}</w:tr>`, false);
+    return Array.from({ length: Math.ceil(node.childCount / MAX_COLUMNS) }, (_, part) => {
+      const columns = node.children.slice(part * MAX_COLUMNS, (part + 1) * MAX_COLUMNS);
+      const widths = this.shares(place, columns.map(column => safePagesColumnShare(column.attrs.width)));
+      const cells = columns.map((column, index) => `<w:tc><w:tcPr><w:tcW w:w="${widths[index]}" w:type="dxa"/></w:tcPr>${this.blocks(column, { indent: 0, width: insideCell(widths[index]!), level: 0, bullets: 0, numbers: 0 }) || "<w:p/>"}</w:tc>`);
+      return this.grid(place, widths, `<w:tr>${cells.join("")}</w:tr>`, false);
+    }).join("");
   }
 
   /** A table wider than the format allows goes on in another one below it, so no column is lost. */
@@ -304,8 +308,7 @@ class DocxWriter {
 
   private image(node: Node, place: Place): string {
     const src = safePagesImageSrc(node.attrs.src), caption = safePagesImageCaption(node.attrs.caption);
-    // A pasted picture without a name was once given the tail of its own data as one.
-    const named = String(node.attrs.alt || ""), alt = named && !(src.startsWith("data:") && src.endsWith(named)) ? named : caption || localized("pages.media.image", "Image");
+    const alt = String(node.attrs.alt || "") || caption || localized("pages.media.image", "Image");
     const below = caption ? this.paragraph(place, this.run(caption), { style: "Caption" }) : "";
     const picture = decodePicture(src);
     if (!picture) {
@@ -341,14 +344,15 @@ function decodePicture(src: string): Picture | null {
   const found = /^data:image\/(png|jpeg|gif);base64,(.+)$/iu.exec(src);
   if (!found) return null;
   const extension = found[1]!.toLowerCase() as Picture["extension"], bytes = Buffer.from(found[2]!, "base64");
+  if (pictureMediaType(bytes.toString("latin1", 0, 12)) !== `image/${extension}`) return null;
   const size = extension === "png" ? pngSize(bytes) : extension === "gif" ? gifSize(bytes) : jpegSize(bytes);
   return size && size[0] > 0 && size[1] > 0 ? { extension, bytes: new Uint8Array(bytes), width: size[0], height: size[1] } : null;
 }
 
 const pngSize = (bytes: Buffer): [number, number] | null =>
-  bytes.length >= 24 && bytes.readUInt32BE(0) === 0x89504e47 ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : null;
+  bytes.length >= 24 && bytes.readUInt32BE(8) === 13 && bytes.toString("latin1", 12, 16) === "IHDR" ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : null;
 const gifSize = (bytes: Buffer): [number, number] | null =>
-  bytes.length >= 10 && bytes.toString("latin1", 0, 3) === "GIF" ? [bytes.readUInt16LE(6), bytes.readUInt16LE(8)] : null;
+  bytes.length >= 10 ? [bytes.readUInt16LE(6), bytes.readUInt16LE(8)] : null;
 
 function jpegSize(bytes: Buffer): [number, number] | null {
   if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8) return null;
@@ -428,5 +432,5 @@ export function buildDocx(version: { readonly title: string; readonly body: unkn
 /** 80 whole characters of the title, so a cut never leaves half an emoji, then which version it is. */
 export function docxFilename(title: string, ordinal: number): string {
   const name = [...clean(title).replace(/[\\/:*?"<>|\n\r\t]/gu, "_").trim()].slice(0, 80).join("").trim();
-  return `${name} · ${localized("pages.version.number", "Version {version}", { version: ordinal })}.docx`;
+  return `${name || localized("pages.doc.untitled", "Untitled")} · ${localized("pages.version.number", "Version {version}", { version: ordinal })}.docx`;
 }

@@ -2,7 +2,8 @@ import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { TAB_REORDER_MS, tabIdsAfterMove } from "../../tab-split-drop.js";
 import { focusedPaneBoxAfterDrop, splitDropEdge, TAB_SASH_INSET } from "../../tab-split-drop.js";
 import type { CarryDetail } from "../contextual/carry-source.js";
-import type { DirectoryDrop, DragTab, DropTarget, LayoutNode, Workspace } from "./ports.js";
+import type { DirectoryDrop, DragTab, DropTarget, LayoutNode, Workspace, WorkspaceState } from "./ports.js";
+import { beforeTabChange } from "./tab-draft-save.js";
 
 const MOVING_SELECTOR = ".tab-item, .tab-group, [data-tab-reorder-slot], .tab-add-button";
 const SLOT_ANIMATION_ID = "tab-slot";
@@ -370,6 +371,7 @@ type DragSource = { node: HTMLElement; title: string } & (
 );
 type DragWorkspace = Pick<
   Workspace,
+  | "showToast"
   | "titlebarStrip"
   | "panesEl"
   | "root"
@@ -656,7 +658,7 @@ export function createDrag(workspace: DragWorkspace) {
     const place = workspace.placeOf(plugin);
     return plugin === "home" || Boolean(place && !place.side && !workspace.removedPlugin(plugin));
   };
-  const commit = ({ tab, entry }: DragSource, target: DropTarget, copy: boolean) => {
+  const commit = async ({ tab, entry }: DragSource, target: DropTarget, copy: boolean) => {
     const { state } = workspace;
     const { paneId, edge, beforeId, groupId } = target;
     if (entry) {
@@ -668,7 +670,12 @@ export function createDrag(workspace: DragWorkspace) {
       else ops.openPlugin(state, plugin);
       if (view) ops.writeView(state, state.focusedPaneId, view);
     } else if (edge) ops.splitPane(state, paneId, edge, copy ? "copy" : "move", tab.paneId, tab.tabId);
-    else ops.moveTab(state, tab.paneId, tab.tabId, paneId, beforeId, copy, groupId);
+    else {
+      const move = (layout: WorkspaceState) => ops.moveTab(layout, tab.paneId, tab.tabId, paneId, beforeId, copy, groupId);
+      const ready = !copy && tab.paneId !== paneId && beforeTabChange(workspace, move);
+      if (ready && !(await ready)) return;
+      move(state);
+    }
     workspace.column = "main";
     if (entry) workspace.setMobileView("document");
     panes.apply(entry ? ops.focused(state) : undefined);

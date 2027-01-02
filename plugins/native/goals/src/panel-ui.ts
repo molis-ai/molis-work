@@ -1,7 +1,6 @@
 import { renderRequirementCount } from "./tree-ui.js";
 import type { GoalPolicy } from "./contract/goals.js";
 import { t as uiText, type StateRingState, renderStateRing, renderCollapsible } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { goalRequirementRows } from "./event-document-ui.js";
 import { type GoalDisplayStatus, type GoalPresentationState, sortGoalTreeItems } from "./tree-ui.js";
 import type { GoalsTreeItem } from "./tree-ui.js";
 import { visibleGoalStatus } from "./tree-ui.js";
@@ -28,10 +27,13 @@ function renderPolicyEditor(
   options: { editGoal?: boolean } = { editGoal: true },
 ): string {
   const policy = item.resolved_policy;
-  const requirements = goalRequirementRows(item.event_document);
+  const requirements = item.event_document?.acceptance?.requirements;
+  const summary = item.event_document && !requirements ? `<p>${uiText("goals.event-document-ui.requirements-not-read")}</p>`
+    : requirements?.length ? `<ul>${requirements.map(requirement => `<li>${escapeHtml(requirement.statement)}</li>`).join("")}</ul>`
+      : `<p>${uiText("goals.policy-ui.completion-requirements-have-not-been-defined-yet")}</p>`;
   return `<div class="policy-workbench">
     <section class="policy-effective"><header><span class="policy-effective-icon">${icon("shield")}</span><div><h3>${uiText("goals.policy-ui.effective-rules-now")}</h3><p>${uiText("goals.policy-ui.project-rules-checked-closure-goal-s-completion-requirements")}</p></div></header><dl><div><dt>${uiText("goals.policy-ui.confirmation")}</dt><dd><strong>${policy.human_approval ? uiText("goals.policy-ui.required") : uiText("goals.policy-ui.not-required")}</strong><small>${policy.human_approval ? uiText("goals.policy-ui.have-final-confirmation") : uiText("goals.policy-ui.no-final-user-approval-required")}</small></dd></div></dl></section>
-    <section class="rule-summary" data-goal-policy-requirements><h3>${uiText("goals.policy-ui.goal-s-completion-requirements")}</h3>${requirements.length ? `<ul>${requirements.map(requirement => `<li>${escapeHtml(requirement.statement)}</li>`).join("")}</ul>` : `<p>${uiText("goals.policy-ui.completion-requirements-have-not-been-defined-yet")}</p>`}${options.editGoal ? `<button type="button" class="mw-btn mw-btn--link" data-event-reader="requirements">${uiText("goals.policy-ui.view-completion-requirements")}</button>` : ""}</section>
+    <section class="rule-summary" data-goal-policy-requirements><h3>${uiText("goals.policy-ui.goal-s-completion-requirements")}</h3>${summary}${options.editGoal ? `<button type="button" class="mw-btn mw-btn--link" data-event-reader="requirements">${uiText("goals.policy-ui.view-completion-requirements")}</button>` : ""}</section>
     <p class="policy-scope-note">${icon("folder")}<a href="__PROJECT_RULES_SETTINGS__">${uiText("goals.policy-ui.open-project-settings")}</a></p>
   </div>`;
 }
@@ -156,14 +158,14 @@ export interface GoalsDialogItem {
 export interface GoalsDialogPrimitives {
     translate(text: string, values?: Record<string, string | number>): string;
     escapeHtml(value: string): string;
-    icon(name: "archive" | "x" | "plus" | "info"): string;
+    icon(name: "trash" | "x" | "plus" | "info"): string;
 }
 export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
     const { escapeHtml, icon } = primitives;
     function renderGoalTrashDialog(): string {
         return `<dialog class="create-dialog goal-trash-dialog mw-dialog mw-dialog--alert" data-goal-trash-dialog aria-labelledby="goal-trash-dialog-title">
     <form method="dialog" class="dialog-shell mw-form mw-dialog__shell" data-goal-trash-form data-live-form="goal-trash">
-      <header class="mw-form__header"><div><span class="dialog-icon dialog-icon--danger" data-goal-trash-icon>${icon("archive")}</span><div><h2 id="goal-trash-dialog-title" data-goal-trash-title>${uiText("goals.dialogs-ui.move-trash")}</h2><p data-goal-trash-description>${uiText("goals.dialogs-ui.confirm-goal-action")}</p></div></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-close-goal-trash aria-label="${uiText("goals.dialogs-ui.close")}">${icon("x")}</button></header>
+      <header class="mw-form__header"><div><span class="dialog-icon dialog-icon--danger" data-goal-trash-icon>${icon("trash")}</span><div><h2 id="goal-trash-dialog-title" data-goal-trash-title>${uiText("goals.dialogs-ui.move-trash")}</h2><p data-goal-trash-description>${uiText("goals.dialogs-ui.confirm-goal-action")}</p></div></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-close-goal-trash aria-label="${uiText("goals.dialogs-ui.close")}">${icon("x")}</button></header>
       <div class="dialog-body mw-form__body">
         <p class="goal-trash-target"><strong data-goal-trash-target-title>${uiText("goals.dialogs-ui.no-goal-selected")}</strong><small data-goal-trash-target-id></small></p>
         <p class="goal-trash-note" data-goal-trash-note>${uiText("goals.dialogs-ui.can-be-undone-goal-history-kept-currently-active")}</p>

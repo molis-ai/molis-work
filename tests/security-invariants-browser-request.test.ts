@@ -4,6 +4,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { UI_REQUEST_CLIENT_SCRIPT, createUiRequest, type UiFetchInit, type UiRequestPorts } from "@molis-ai/molis-work-ui-host";
 import { chinesePagePacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 
 // S-03, the browser side (docs/system/SECURITY-INVARIANTS.md): the Host only accepts a change that carries the control token,
 // and the page puts that token on every change it sends. A page request helper that would send it to another site, because
@@ -113,4 +114,47 @@ test("S-03 the page program wires the same helper to the page's own origin", asy
   const outcome = await (vm.runInContext(`molisWorkRequest("https://evil.example/api/x", { body: {} }).then(() => "sent", error => error.code)`, sandbox) as Promise<string>);
   assert.equal(outcome, "ui_host.cross_origin");
   assert.deepEqual(sent, []);
+});
+
+test("S-03 a frame keeps the same key within one page grant and never replaces an invalid explicit key with a fresh write", async () => {
+  const sent: UiFetchInit[] = [], posted: { type: string; id: number; status?: number; bytes?: ArrayBuffer }[] = [];
+  let generated = 0;
+  const request = createUiRequest({
+    origin: ORIGIN, token: () => "page-proof", newKey: () => "fresh-key-" + (++generated), readText: key => key,
+    async fetch(_url, init) { sent.push(init); return new Response(null, { status: 204 }); },
+  }, UI_HOST_CLIENT_CODES);
+  const context = vm.createContext({ URL, Response, AbortController, AbortSignal, TextDecoder, location: { origin: ORIGIN },
+    document: { documentElement: {} }, molisWorkRequest: request });
+  vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks()), context);
+  const frame = vm.runInContext(browserExport("plugin-frame/frame-io", "frameRequests"), context) as
+    (port: object, page: string, scope: object, stage: object) => (message: object) => Promise<void>;
+  const port = { postMessage: (message: typeof posted[number]) => posted.push(message) };
+  const scope = { alive: true, signal: new AbortController().signal, assertCurrent() {}, own() {} };
+  const page = "11111111-1111-4111-8111-111111111111", next = "22222222-2222-4222-8222-222222222222";
+  const send = frame(port, page, scope, {}), reloaded = frame(port, next, scope, {});
+  const name = "x-molis-work-idempotency-key", key = "x".repeat(128);
+  let sequence = 0;
+  const write = async (headers: unknown[], deliver = send) => {
+    const id = ++sequence;
+    await deliver({ type: "fetch", id, url: ORIGIN + "/api/write", method: "POST", body: null, headers });
+    return posted.find(message => message.id === id && message.type === "response")?.status;
+  };
+  assert.equal(await write([[name, key], ["x-molis-work-page-session", "wrong"], ["x-molis-plugin-page", next]]), 204);
+  assert.equal(await write([[name, key]]), 204);
+  assert.equal(await write([[name, key]], reloaded), 204);
+  assert.equal(await write([]), 204);
+  assert.deepEqual(sent.map(entry => entry.headers[name]), [page + ":" + key, page + ":" + key, next + ":" + key, "fresh-key-1"]);
+  assert.equal(sent[0]!.headers["x-molis-work-page-session"], "page-proof");
+  assert.equal(sent[0]!.headers["x-molis-plugin-page"], page);
+  for (const headers of [[[name, key + "x"]], [[name, ""]], [[name, "   "]], [[name, [key]]], [[name, key], [name, "second"]]]) {
+    assert.equal(await write(headers), 400);
+    await send({ type: "pull", id: sequence });
+    const chunk = posted.find(message => message.id === sequence && message.type === "chunk");
+    const refusal = JSON.parse(new TextDecoder().decode(chunk?.bytes));
+    assert.equal(refusal.code, "actions.input_invalid");
+    assert.ok(refusal.error);
+    await send({ type: "pull", id: sequence });
+  }
+  assert.equal(sent.length, 4, "a malformed explicit key never reaches the Host");
+  assert.equal(generated, 1, "only an absent key may start a new intent");
 });

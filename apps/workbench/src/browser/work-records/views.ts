@@ -10,7 +10,7 @@ import type {
   ObservationSpaceView,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { renderCategoryBar, renderKindMark, type MwKindMarkHue } from "@molis-ai/molis-work-design-system/work-records";
-import { addLocalDays, escapeHtml as esc, icon, localDate, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, escapeHtml as esc, formatDirectoryDate, icon, localDate, renderBadge, renderButton, renderSettingRow, renderSettingsSection, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface WorkRecordsProject {
   readonly project_id: string;
@@ -27,9 +27,9 @@ export interface WorkRecordsState {
   coverage: ObservationCoverageGetOutput | null;
   busy: boolean;
   periodDraft?: ObservationRetentionMode;
-  editingRem: boolean;
-  remDraftGb: number;
+  reminderDraft?: { gb: string };
   cleanupDone: ObservationCleanupResult | null;
+  filterRead?: "pending" | { error: unknown };
   scopeFilter: ObservationCoverageScopeFilter;
   versionFilter: string;
   dlgOpen: boolean;
@@ -42,7 +42,7 @@ export interface WorkRecordsState {
   preview: ObservationCleanupPreview | null;
   previewScope?: ObservationCleanupScopeInput;
   previewSeq: number;
-  previewError?: { error: unknown };
+  previewError?: { error: unknown; applying?: boolean };
 }
 
 interface KindMeta {
@@ -59,6 +59,7 @@ export const todayStr = (offsetDays = 0): string => addLocalDays(localDate(), -o
 
 const fmtDate = (iso: string | null | undefined, style: "month-day" | "datetime" = "month-day"): string => {
   if (!iso) return "";
+  if (style === "month-day") return formatDirectoryDate(iso, globalThis.t);
   const d = new Date(iso);
   return Number.isFinite(d.getTime()) ? globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: d.toISOString(), style } }) : String(iso);
 };
@@ -175,16 +176,21 @@ export function renderScopeTab(S: WorkRecordsState): string {
   return `${top}${settingsHtml(recRow)}<section><h2>${esc(readText("workbench.settings-work-records.tab-scope"))}</h2><ul class="mw-items">${kindsHtml}</ul></section><section><h2>${esc(readText("workbench.settings-work-records.uses-heading"))}</h2>${settingsHtml(useRows)}</section><p class="wr-lock">${icon("lock")}${esc(readText("workbench.settings-work-records.local-only"))}</p>`;
 }
 
-export function renderCleanTab(S: WorkRecordsState): string {
+function retentionNeeds(settings: ObservationSettingsView) {
   const readText = globalThis.t.text;
-  const settings = S.settings!, curMode = S.periodDraft ?? settings.retention.mode, days = periodDays(curMode);
   // The server owns the retention needs; never keep a second copy of the day counts here.
-  const reqs = settings.retention.requirements.map((requirement) => ({
+  return settings.retention.requirements.map((requirement) => ({
     days: requirement.need_days,
     name: requirement.consumer === "weekly_report" ? readText("workbench.settings-work-records.need-weekly")
       : requirement.consumer === "cross_period_compare" ? readText("workbench.settings-work-records.need-compare")
       : readText("workbench.settings-work-records.need-eval"),
   }));
+}
+
+export function renderCleanTab(S: WorkRecordsState): string {
+  const readText = globalThis.t.text;
+  const settings = S.settings!, curMode = S.periodDraft ?? settings.retention.mode, days = periodDays(curMode);
+  const reqs = retentionNeeds(settings);
   const top = S.cleanupDone
     ? alertHtml("success", esc(readText("workbench.settings-work-records.clean-done-title", { size: fmtBytes(S.cleanupDone.freed_bytes), count: fmtNum(S.cleanupDone.deleted_records) })),
         esc(readText("workbench.settings-work-records.clean-done-body")), btnHtml(readText("workbench.settings-work-records.see-gaps"), { attrs: { "data-wr-goto": "gaps" } }))
@@ -210,7 +216,7 @@ export function renderCleanTab(S: WorkRecordsState): string {
   return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), renderBadge({ label: readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }), tone: "neutral" })))}</section>`;
 }
 
-export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecordsProject[]): string {
+export function renderSpaceTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
   const sp = S.space!, settings = S.settings!;
   const remBytes = settings.space_reminder_bytes, remGb = remBytes != null ? remBytes / 1e9 : null;
@@ -237,19 +243,18 @@ export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecor
     ],
   });
   const earliest = settings.recording.earliest_record_at ? fmtDate(settings.recording.earliest_record_at, "month-day") : "";
-  const projCount = sp.by_project.filter((p) => p.project_id).length;
   const deltaWord = earliest
-    ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(Math.max(projCount, projects.length || 0)) })
+    ? readText("workbench.settings-work-records.space-delta", { since: earliest, count: fmtNum(sp.by_project.length) })
     : readText("workbench.settings-work-records.space-delta-empty");
   const statHtml = `<article class="mw-stat"><p>${esc(readText("workbench.settings-work-records.used-by-work-records"))}</p><strong>${esc(numWord)}<small>${esc(unitWord)}</small></strong><p class="mw-stat__delta">${esc(deltaWord)}</p>${barHtml}</article>`;
-  const on = remGb != null || S.editingRem;
-  const draftVal = S.editingRem ? S.remDraftGb : (remGb ?? 2);
+  const on = remGb != null || !!S.reminderDraft;
+  const draftVal = S.reminderDraft?.gb ?? remGb ?? 2;
   const numCtl = `<div class="mw-number" data-slot="number-field">${iconBtnHtml(readText("workbench.settings-work-records.decrease"), "minus", { "data-wr-step": "-0.5" })}<input class="mw-input" data-slot="input" type="number" data-wr-rem-input value="${esc(String(draftVal))}" min="0" step="any" required aria-labelledby="wr-rem wr-rem-unit">${iconBtnHtml(readText("workbench.settings-work-records.increase"), "plus", { "data-wr-step": "0.5" })}</div>`;
-  const remCtl = (on ? `${numCtl}<span class="wr-sub" id="wr-rem-unit">GB</span>${S.editingRem ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
+  const remCtl = (on ? `${numCtl}<span class="wr-sub" id="wr-rem-unit">GB</span>${S.reminderDraft ? btnHtml(readText("common.control.save"), { v: "primary", attrs: { "data-wr-act": "remSave" }, disabled: S.busy }) : ""}` : "")
     + switchHtml(on, 'data-wr-act="remToggle" aria-labelledby="wr-rem"', S.busy);
   const remRow = settingHtml("wr-rem", readText("workbench.settings-work-records.rem-row-title"), on ? readText("workbench.settings-work-records.rem-note-on") : readText("workbench.settings-work-records.rem-note-off"), remCtl);
   const pct = remBytes ? Math.round(((sp.total_bytes || 0) / remBytes) * 100) : 0;
-  const meterRow = remBytes != null && remBytes > 0 && !S.editingRem
+  const meterRow = remBytes != null && remBytes > 0 && !S.reminderDraft
     ? settingHtml("wr-meter", readText("workbench.settings-work-records.rem-pct", { pct: fmtNum(pct) }), "", `<meter class="mw-meter" data-slot="meter" min="0" max="${remBytes}" value="${Math.min(sp.total_bytes || 0, remBytes)}" aria-labelledby="wr-meter"></meter>`)
     : "";
   const expiryRow = settingHtml("wr-expiry", readText("workbench.settings-work-records.expiry-row-title"), readText("workbench.settings-work-records.expiry-row-note", { mode: periodLabel(settings.retention.mode) }),
@@ -280,6 +285,7 @@ function reasonCause(reason: string | null | undefined, count: number): string {
   if (reason === "recording_paused") return readText("workbench.settings-work-records.cause-paused");
   if (reason === "manual_cleanup") return readText("workbench.settings-work-records.cause-manual-cleanup");
   if (reason === "retention_expired") return readText("workbench.settings-work-records.cause-auto-cleanup");
+  if (reason === "disk_cap") return readText("workbench.settings-work-records.cause-disk-cap");
   if (reason === "write_failed" || reason === "store_unavailable") return readText("workbench.settings-work-records.cause-storage-failed", { count: fmtNum(count || 1) });
   if (reason === "queue_full") return readText("workbench.settings-work-records.cause-queue-full", { count: fmtNum(count || 1) });
   if (reason === "plugin_data_cleared") return readText("workbench.settings-work-records.cause-plugin-cleared");
@@ -349,6 +355,16 @@ interface GapRowItem {
 export function renderGapsTab(S: WorkRecordsState): string {
   const readText = globalThis.t.text;
   const cov = S.coverage!, entries = cov.entries, gaps = cov.gaps;
+  const filters: readonly [string, string][] = [
+    ["all", readText("workbench.settings-work-records.filter-all")], ["entry", readText("workbench.settings-work-records.filter-entry")],
+    ["plugin", readText("workbench.settings-work-records.filter-plugin")], ["flow", readText("workbench.settings-work-records.filter-flow")],
+  ];
+  const versions = S.versionFilter !== "all" && !cov.versions.includes(S.versionFilter) ? [S.versionFilter, ...cov.versions] : cov.versions;
+  const verOpts: readonly [string, string][] = [["all", readText("workbench.settings-work-records.ver-all")], ...versions.map((v): [string, string] => [v, v])];
+  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
+  if (S.filterRead === "pending") return filterBar + `<p role="status">${esc(readText("workbench.settings-work-records.loading"))}</p>`;
+  if (S.filterRead) return filterBar + alertHtml("danger", '<span data-wr-filter-error></span>', "",
+    btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "retryCoverage" } }));
   const attnRows: GapRowItem[] = [];
   gaps.forEach((g, idx) => {
     const k = g.fact === "*" ? undefined : kindById(g.kind);
@@ -385,12 +401,6 @@ export function renderGapsTab(S: WorkRecordsState): string {
   const head = hasExpiredOnly ? alertHtml("info", esc(readText("workbench.settings-work-records.cov-cleared-title")), esc(headSub))
     : attnRows.length > 0 ? alertHtml("warning", esc(readText("workbench.settings-work-records.cov-attn-title", { count: fmtNum(attnRows.length) })), esc(headSub))
     : settingsHtml(settingHtml("wr-cov", readText("workbench.settings-work-records.cov-ok-title"), headSub, statusHtml(readText("workbench.settings-work-records.st-complete"), "done")));
-  const filters: readonly [string, string][] = [
-    ["all", readText("workbench.settings-work-records.filter-all")], ["entry", readText("workbench.settings-work-records.filter-entry")],
-    ["plugin", readText("workbench.settings-work-records.filter-plugin")], ["flow", readText("workbench.settings-work-records.filter-flow")],
-  ];
-  const verOpts: readonly [string, string][] = [["all", readText("workbench.settings-work-records.ver-all")], ...cov.versions.map((v): [string, string] => [v, v])];
-  const filterBar = `<div class="wr-filter"><div class="mw-toggle-group" data-slot="toggle-group" data-view-switch role="group" aria-label="${esc(readText("workbench.settings-work-records.filter-label"))}">${filters.map(([id, n]) => `<button type="button" class="mw-toggle${S.scopeFilter === id ? " is-current" : ""}" aria-pressed="${S.scopeFilter === id}" data-wr-filter="${id}">${esc(n)}</button>`).join("")}</div>${selectHtml(`data-wr-ver aria-label="${esc(readText("workbench.settings-work-records.ver-label"))}"`, verOpts, S.versionFilter)}</div>`;
   const renderGapItem = (row: GapRowItem) => {
     const open = !!S.open[row.key];
     const mark = row.k ? renderKindMark({ icon: row.k.icon, hue: row.k.hue }) : renderKindMark({ icon: "database" });
@@ -459,7 +469,7 @@ export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecord
   const holdCount = prev?.preserved.evaluation_samples_count ?? S.settings?.evaluation_holds.count ?? 0;
   impacts.push(`<li class="ok">${icon("check")}<span>${esc(readText("workbench.settings-work-records.impact-samples", { count: fmtNum(holdCount) }))}</span></li>`);
   const size = S.previewError
-    ? `<div role="alert"><span data-wr-preview-failure></span> ${btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "retryPreview" } })}</div>`
+    ? `<div role="alert"><span data-wr-preview-failure></span> ${btnHtml(readText("workbench.settings-work-records.preview-again"), { attrs: { "data-wr-act": "retryPreview" } })}</div>`
     : `<div class="wr-size"><strong>${esc(sizeWord)}</strong><span>${esc(countWord)}</span></div>`;
   const wasOpen = dlg.open;
   const active = wasOpen && document.activeElement instanceof HTMLElement && dlg.contains(document.activeElement) ? document.activeElement : null;
@@ -472,7 +482,9 @@ export function renderCleanupDialog(dlg: HTMLDialogElement | null, S: WorkRecord
     : active.dataset.wrDk ? `[data-wr-dk="${CSS.escape(active.dataset.wrDk)}"]`
     : active.dataset.wrAct ? `[data-wr-act="${CSS.escape(active.dataset.wrAct)}"]` : null;
   dlg.innerHTML = `<form method="dialog" class="mw-form mw-dialog__shell"><header class="mw-form__header"><div><h2 id="wr-dlg-title">${esc(readText("workbench.settings-work-records.dlg-title"))}</h2><p>${esc(readText("workbench.settings-work-records.dlg-desc"))}</p></div>${iconBtnHtml(readText("common.control.close"), "x", { "data-wr-act": "closeDlg" }, "mw-dialog__close")}</header><div class="mw-form__body wr-dialog-body">${field(readText("workbench.settings-work-records.dlg-when"), whenCtl)}${field(readText("workbench.settings-work-records.dlg-project"), selectHtml(`data-wr-dlg-project aria-label="${esc(readText("workbench.settings-work-records.dlg-project"))}"`, projOpts, S.dlgProject))}${kindsField}${size}<ul class="wr-impact">${impacts.join("")}</ul></div><footer class="mw-form__footer">${btnHtml(readText("common.control.cancel"), { v: "ghost", attrs: { "data-wr-act": "closeDlg" }, disabled: S.busy })}${btnHtml(readText("workbench.settings-work-records.dlg-apply", { size: sizeWord }), { v: "danger", icon: "trash", attrs: { "data-wr-act": "applyDlg" }, disabled: S.busy || !prev })}</footer></form>`;
-  if (S.previewError) molisWorkRequest.show(dlg.querySelector("[data-wr-preview-failure]")!, S.previewError.error, readText("workbench.settings-work-records.load-failed"));
+  dlg.querySelector<HTMLElement>(".wr-dialog-body")!.inert = S.busy;
+  if (S.previewError) molisWorkRequest.show(dlg.querySelector("[data-wr-preview-failure]")!, S.previewError.error,
+    S.previewError.applying ? readText("workbench.settings-work-records.cleanup-unconfirmed") : readText("workbench.settings-work-records.load-failed"));
   if (focusSelector) dlg.querySelector<HTMLElement>(focusSelector)?.focus({ preventScroll: true });
   if (!wasOpen) {
     try { dlg.showModal(); } catch { dlg.setAttribute("open", ""); }

@@ -441,8 +441,83 @@ test("APR-07/12: malformed provenance is an explicit read failure, not an absent
   const record: ReviewDecisionRecord = { reference: r.reference, decision: "approve", actor_id: "p", decided_at: new Date().toISOString(), note: null, source: { kind: "person", actor_id: "p" } };
   await f.store.save(record, r, { beforeEffect() {}, assertCurrent() {} });
   const key = reviewDecisionKey(r.reference), original = f.values.get(key) as { record: ReviewDecisionRecord };
+  for (const decision of [["approve"], ["reject"]]) {
+    f.values.set(key, { ...original, record: { ...record, decision } });
+    await assert.rejects(f.store.read(r.reference), { code: "agent.review_unreadable" });
+  }
   f.values.set(key, { ...original, record: { ...record, source: { kind: "person", actor_id: "forged" } } });
   await assert.rejects(f.store.read(r.reference), { code: "agent.review_unreadable" }); f.queue.close();
+});
+
+test("APR-12: one unreadable Host decision leaves the others visible and can be read again", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-approval-history-"));
+  const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node")) as { createNodeHost(options: { storageRoot: string }): NodeHost };
+  const host = createNodeHost({ storageRoot: join(root, "sdk") }), effects = prologueEffects(host);
+  const store = createPrologueReviewDecisions(effects, "molis.approval.history");
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  t.after(async () => { queue.close(); effects.close(); await host.closeStorage(); await rm(root, { recursive: true, force: true }); });
+  const save = async (id: string) => {
+    const card: AgentReviewRequest = { ...request(id), run: null, operation: { kind: "hand-work", operation_id: id },
+      kind: "tool-operation", document: { kind: "tool-operation", tool: "delegate-work", summary_text: [id], fields: [] } };
+    const result = await store.save({ reference: card.reference, decision: "approve", decided_at: card.requested_at,
+      actor_id: "owner", note: null, source: { kind: "person", actor_id: "owner" } }, card, { beforeEffect() {}, assertCurrent() {} });
+    assert.equal(result.state, "committed");
+    return reviewDecisionKey(card.reference);
+  };
+  const first = await save("first"), second = await save("second");
+  const read = host.storage.readSecure.bind(host.storage), list = host.storage.list.bind(host.storage);
+  let reads = 0, blocked = true;
+  host.storage.readSecure = async query => {
+    if (query.id === first) { reads++; if (blocked) throw new Error("simulated unavailable row"); }
+    return read(query);
+  };
+  let incomplete = 0;
+  const refresh = () => queue.refresh(owner.project_id, () => { incomplete++; });
+  await Promise.all([refresh(), refresh()]);
+  assert.equal(queue.get("first"), null);
+  assert.equal(queue.receipt("second")?.status, "approved");
+  assert.equal(reads, 1, "concurrent refreshes share the same scan");
+  blocked = false;
+  await refresh();
+  assert.equal(queue.receipt("first")?.status, "approved");
+  assert.equal((await queue.decisions("first")).approve.available, false);
+  await refresh();
+  assert.equal(reads, 2, "a complete history stays cached");
+  assert.equal(incomplete, 2, "both concurrent callers see the incomplete history");
+
+  host.storage.readSecure = query => read({ ...query, id: second });
+  const swapped = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  try {
+    await swapped.refresh(owner.project_id, () => { incomplete++; });
+    assert.equal(incomplete, 3, "each decision must match the key in the index");
+    assert.equal(swapped.get("first"), null);
+    assert.equal(swapped.receipt("second")?.status, "approved");
+  } finally { swapped.close(); }
+
+  host.storage.readSecure = read;
+  host.storage.list = async query => {
+    const page = await list(query);
+    return { ...page, records: page.records.filter(record => record.id !== first), damaged: [first] };
+  };
+  const damaged = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
+  try {
+    await damaged.refresh(owner.project_id, () => { incomplete++; });
+    assert.equal(damaged.get("first"), null);
+    assert.equal(damaged.receipt("second")?.status, "approved");
+    assert.equal(incomplete, 4, "the SDK reports damaged keys separately from the records");
+    host.storage.list = list;
+    await damaged.refresh(owner.project_id);
+    assert.equal(damaged.receipt("first")?.status, "approved");
+  } finally { damaged.close(); }
+
+  let pages = 0;
+  host.storage.list = async () => {
+    assert.ok(++pages <= 2, "a repeated cursor must stop pagination");
+    return { records: [], cursor: "repeated" };
+  };
+  await assert.rejects(store.alone(), { code: "agent.review_unreadable" });
+  assert.equal(pages, 2);
 });
 
 test("APR-07: concurrent read-back coalesces and a late refresh cannot erase the next decision's claim", { timeout: 10_000 }, async t => {

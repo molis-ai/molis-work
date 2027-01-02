@@ -630,6 +630,10 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(bareBody.code, "shelf.invalid", "a value outside the setting's schema is refused by the setting's owner");
   assert.ok(!bareBody.error.includes("$.toggle"), "the schema path stays a diagnostic");
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 2);
+  const unknown = await remap({ key_code: 14, carbon_modifiers: 1 });
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json() as { code: string }).code, "shelf.invalid");
+  assert.deepEqual(openTestShelfStore(homeDirectory).settings().hotkeys, hotkeys.value);
   const remapped = await remap(remappedChord);
   assert.equal(remapped.status, 200);
   const remappedBody = await remapped.json() as {values: {value: ReturnType<typeof defaultShelfHotKeys>}[]};
@@ -936,6 +940,31 @@ test("embedded rereads preserve deep link, hash and project without leaking layo
   assert.deepEqual(shell.requests.slice(-2), [
     "/projects/p1/settings?embed=1", "/projects/p1/settings/guidance?embed=1&draft_ref=d",
   ]);
+});
+
+test("a diagnostic service reread preserves the open form, its query and its scope even on read failure", async () => {
+  const address = "/settings/diagnostics?project=p2&call=old";
+  let response = "stopped";
+  const shell = createSettingsAddressHarness([], {
+    read: async () => {
+      if (!response) throw new Error("offline");
+      return response;
+    },
+  });
+  assert.equal(shell.open(address), address);
+  await nextTurn();
+  const page = shell.bindings[0]!;
+
+  response = "running";
+  const results: string[] = [];
+  await shell.reread(page, fresh => results.push(fresh.html));
+  response = "";
+  await assert.rejects(shell.reread(page, fresh => results.push(fresh.html)), /offline/u);
+  assert.deepEqual(results, ["running"]);
+  assert.equal(page.isConnected, true);
+  assert.equal(shell.bindings[0], page);
+  assert.equal(shell.bindings.length, 1);
+  assert.deepEqual(shell.requests, Array(3).fill(address + "&embed=1"));
 });
 
 test("HTML-detected subscription waits for its code and a stale reread failure cannot reopen the previous page", async () => {

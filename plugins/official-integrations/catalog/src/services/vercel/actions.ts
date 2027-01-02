@@ -30,11 +30,12 @@ const read = serviceAction("vercel.deployment.read", {
   title_text: { key: "vercel.deployment.read" }, description_text: { key: "vercel.deployment.read.help" },
   account, effect: "read", input: objectSchema({ deploymentId: segment, teamId: str }, ["deploymentId"]),
   output: objectSchema({ ...detail.properties, logs: arraySchema(objectSchema({ created: { type: "number" }, type: str, text: cursor })) }),
-}, async ({ deploymentId, teamId }, { request }) => {
+}, async ({ deploymentId, teamId }, { request, refuse }) => {
   const path = "/deployments/" + encodeURIComponent(deploymentId);
   const params = new URLSearchParams();
   if (teamId) params.set("teamId", teamId);
   const { data: { id, name, url, readyState } } = await request("/v13" + path + "?" + params, { response: detail });
+  if (deploymentId !== id && deploymentId !== url) return refuse("upstream");
   params.set("follow", "0");
   params.set("limit", "-1"); // Vercel returns all available build events.
   const { data } = await request("/v3" + path + "/events?" + params, { response: arraySchema(event) });

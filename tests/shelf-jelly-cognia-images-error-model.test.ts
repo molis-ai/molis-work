@@ -64,7 +64,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   } },
   images: { holder: imagesPlugin, status: {
     busy: 429, cancelled: 409, closed: 503, connection_changed: 409, internal: 500, invalid: 400, invalid_image: 502,
-    model_unavailable: 409, no_image: 502, not_found: 404, request_conflict: 409,
+    model_unavailable: 409, no_image: 502, not_found: 404, request_conflict: 409, request_unavailable: 409,
     running: 409, sync_busy: 503,
   } },
 };

@@ -39,17 +39,20 @@ export function createPrologueReviewDecisions(effects: PrologueEffects, appId: s
   };
   return new ReviewDecisionStore({
     withControl: (control, work) => effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, work),
-    async alone() {
-      const ids: string[] = [];
-      let cursor: string | undefined;
+    async aloneKeys() {
+      const ids = new Set<string>(), seen = new Set<string>();
+      let cursor: string | undefined, incomplete = false;
       do {
         const page = await storage.list({ kind: aloneKind, limit: 100, ...(cursor ? { cursor } : {}) });
-        ids.push(...page.records.flatMap(record => record.tombstoned ? [] : [record.id]));
+        if (page.damaged?.length) incomplete = true;
+        for (const record of page.records) if (!record.tombstoned) ids.add(record.id);
         cursor = page.cursor;
+        if (cursor) {
+          if (seen.has(cursor)) throw agentErrors.review_unreadable("Repeated approval history cursor", { key: "workbench.agent-review.owner-unreadable" });
+          seen.add(cursor);
+        }
       } while (cursor);
-      const found: unknown[] = [];
-      for (const id of ids) found.push(await read(id).catch(() => undefined));
-      return found;
+      return { keys: [...ids], incomplete };
     },
     read,
     create: (id, value, control) => createMany([{ id, value }], control),

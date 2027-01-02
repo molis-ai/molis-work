@@ -10,7 +10,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { assertNotBusy, emptyShelfCatalog, noAi, readCurrentCatalog, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { SHELF_PREFERENCE_FIELDS, shelfPreferenceKey, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfItemRecord, type ShelfMaterialPorts, type ShelfPreferenceKey } from "./contract.js";
-import { assertShelfTextBuffer, now, removeShelfTree, safeInside, safeShelfChild, sha256, within } from "./copy-tree.js";
+import { assertShelfTextBuffer, now, removeShelfTree, safeShelfChild, sha256, within } from "./copy-tree.js";
 import { jobFailureText, openShelfCopy, readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { createLocalShelfCollector, type ShelfGarbageCollectionResult } from "./file-gc.js";
 import { diskName, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
@@ -282,11 +282,9 @@ export async function deleteShelfCopy(access: CatalogAccess, materials: ShelfMat
     const item = requireItem(catalog, itemId);
     check(item);
     const itemDir = safeShelfChild(item.item_id);
-    const copyDir = item.relative_path ? safeInside(path.posix.dirname(item.relative_path)) : null;
     catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);
     saveCatalog(writer, catalog);
     removeShelfTree(writer, itemDir);
-    if (copyDir && copyDir !== itemDir && !copyDir.startsWith(`${itemDir}/`)) removeShelfTree(writer, copyDir);
     access.collectLocal(writer);
   });
 }

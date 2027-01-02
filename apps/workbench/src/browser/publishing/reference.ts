@@ -155,14 +155,15 @@ function renderReferenceControls(
   marking: boolean,
   hasUsedContent: boolean,
   copyLost: boolean,
+  canSwitch: boolean,
 ): string {
   const t = globalThis.t;
-  if (copyLost) return refStrip(escapeHtml(t.text("workbench.publishing.copy-unknown")), refAct(t.text("workbench.publishing.try-again"), "copy"));
+  if (copyLost && !version.withdrawn_at) return refStrip(escapeHtml(t.text("workbench.publishing.copy-unknown")), refAct(t.text("workbench.publishing.try-again"), "copy"));
   if (looking) {
     return refStrip(
       escapeHtml(t.text("workbench.publishing.looking-at", { version: versionName(version), used: versionName({ version: reference.version }) })),
       `${version.withdrawn_at || !hasUsedContent ? "" : renderSwitch({ checked: marking, label: t.text("workbench.publishing.mark-changes"), attrs: { "data-reference-mark": "" } })}${refAct(t.text("workbench.publishing.not-now"), "look", { variant: "ghost" })}${
-        version.withdrawn_at ? "" : refAct(t.text("workbench.publishing.switch-to", { version: versionName(version) }), "switch", { variant: "primary" })
+        version.withdrawn_at ? "" : refAct(t.text("workbench.publishing.switch-to", { version: versionName(version) }), "switch", { variant: "primary", disabled: !canSwitch })
       }`,
     );
   }
@@ -203,11 +204,13 @@ function renderReferenceBody(
 function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesHost) {
   const t = globalThis.t, here = { project_id: host.projectId, reference_id: id }, opened = new Map<string, Opened>(), life = new AbortController();
   let reference: PushReference | null = null, versions: readonly PushReferenceVersion[] = [], looking = "", marking = true, problem: unknown = null, readSeq = 0;
+  let choosing = false;
   const parts = new Map<string, string>();
   const copies = new Map<string, { readonly request_id: string; lost?: boolean }>();
   const used = () => reference!.version.asset_uuid;
   const shown = () => versions.find(({ version }) => version.asset_uuid === (looking || used()));
   const newest = () => versions.find(({ withdrawn_at }) => !withdrawn_at);
+  const canSwitch = () => Boolean(looking && !choosing && !problem && opened.has(looking));
   const preview = (file: FileContent) => host.renderFilePreview({ ...file, truncated: false }, { escape: escapeHtml, text: t.text });
 
   const write = (part: "head" | "strip" | "text", html: string, more = "") => {
@@ -226,11 +229,12 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
     if (!version) write("text", problem ? refFailed() : renderSkeleton({ className: "publish-sk" }).repeat(4));
     else {
       const gone = Boolean(version.withdrawn_at), title = version.version.snapshot.title, before = looking && marking ? opened.get(used()) : undefined;
+      const copy = copies.get(version.version.asset_uuid);
       write("head", `<span>${escapeHtml(t.text(gone ? "workbench.publishing.from-personal" : "workbench.publishing.read-only-from-personal"))}</span><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-reference="versions" aria-haspopup="menu" aria-expanded="false">${escapeHtml(versionHeading(version))}${icon("chevron-down")}</button>${
-        gone || !opened.has(version.version.asset_uuid) ? "" : refAct(t.text("workbench.publishing.save-copy"), "copy", { variant: "ghost", icon: "edit", className: "publish-copy" })
+        gone || !opened.has(version.version.asset_uuid) ? "" : refAct(t.text("workbench.publishing.save-copy"), "copy", { variant: "ghost", icon: "edit", className: "publish-copy", disabled: Boolean(copy && !copy.lost) })
       }`);
       root.querySelector("h1")!.textContent = title;
-      write("strip", gone && !looking ? "" : renderReferenceControls(reference!, version, newest(), looking, marking, opened.has(used()), Boolean(copies.get(version.version.asset_uuid)?.lost)));
+      write("strip", gone && !looking ? "" : renderReferenceControls(reference!, version, newest(), looking, marking, opened.has(used()), Boolean(copy?.lost), canSwitch()));
       const text = write("text", renderReferenceBody(version, newest(), opened.get(version.version.asset_uuid), problem, preview), before ? used() : "");
       const now = text?.querySelector<HTMLElement>("[data-reference-text]");
       if (now && before) { const old = document.createElement("div"); old.innerHTML = preview(before.file); markChanges(old, now); }
@@ -281,23 +285,41 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
     draw();
   };
   const use = async (uuid: string, undo = "") => {
+    choosing = true; draw();
     try {
-      await host.ask("choose", { ...here, version_uuid: uuid });
-      looking = ""; await read(); host.changed();
-      const before = versions.find(({ version, withdrawn_at }) => version.asset_uuid === undo && !withdrawn_at);
-      host.showToast(t.text("workbench.publishing.switched", { version: versionName({ version: reference!.version }) }), before ? { undo: () => void use(undo) } : {});
-    } catch (error) { host.showToast(error, true); draw(); }
+      const { reference: chosen } = await host.ask<{ reference: PushReference }>("choose", { ...here, version_uuid: uuid });
+      // The write has its own receipt. A failed refresh cannot turn it into a different version.
+      reference = chosen;
+      if (looking === uuid) looking = "";
+      if (!life.signal.aborted) await read();
+      host.changed();
+      const before = used() === uuid && versions.some(({ version, withdrawn_at }) => version.asset_uuid === undo && !withdrawn_at);
+      host.showToast(t.text("workbench.publishing.switched", { version: versionName(chosen) }), before ? {
+        undo: () => choosing || used() !== uuid ? host.showToast(t.text("common.error.conflict"), true) : void use(undo),
+      } : {});
+    } catch (error) { host.showToast(error, true); }
+    finally { choosing = false; draw(); }
   };
   const save = async () => {
     const uuid = looking || used();
-    const asked: { readonly request_id: string; lost?: boolean } = copies.get(uuid) ?? { request_id: crypto.randomUUID() };
-    copies.set(uuid, asked);
+    const prior = copies.get(uuid);
+    if (!opened.has(uuid) || (prior && !prior.lost)) return;
+    const asked = { request_id: prior?.request_id ?? crypto.randomUUID(), lost: false };
+    copies.set(uuid, asked); draw();
     try {
       const { open, title } = await host.ask<{ open: PlacementOpen; title: string }>("save-copy", { ...here, version_uuid: uuid, request_id: asked.request_id });
-      copies.delete(uuid); host.showToast(t.text("workbench.publishing.copy-saved")); host.openCopy(open, title);
+      copies.delete(uuid);
+      const edit = () => host.openCopy(open, title);
+      const hereStill = !life.signal.aborted && root.checkVisibility() && (looking || used()) === uuid;
+      host.showToast(t.text("workbench.publishing.copy-saved"), hereStill ? {} : { action: { label: t.text("common.control.open"), onClick: edit } });
+      if (hereStill) edit();
     } catch (error) {
       if (stepOf(error) === "check_result") asked.lost = true;
-      else { copies.delete(uuid); host.showToast(error, true); }
+      else {
+        // A failed retry says nothing about the first attempt if its answer was lost.
+        if (prior?.lost) copies.set(uuid, prior); else copies.delete(uuid);
+        host.showToast(error, true);
+      }
     }
     draw();
   };
@@ -309,8 +331,8 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
       case "look": return void look(button.dataset.version ?? used());
       case "again": problem = null; draw(); return void read();
       case "related": return host.open(opened.get(looking || used())!.related![Number(button.dataset.at)]!);
-      case "switch": button.disabled = true; parts.delete("strip"); return void use(looking, used());
-      case "copy": button.disabled = true; parts.delete("strip"); parts.delete("head"); return void save();
+      case "switch": if (canSwitch()) void use(looking, used()); return;
+      case "copy": return void save();
     }
   }, { signal: life.signal });
   root.addEventListener("change", (event) => {

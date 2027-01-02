@@ -9,11 +9,33 @@ import type { InteractionValues, InteractionPicked, InteractionClientHost, Inter
  * them as strings (INTERACTION_CLIENT_SCRIPT) the way the other design-system clients are; each stays under the
  * function-size gate. `createInteractionClient` is the one a TypeScript consumer calls. */
 
+/** D31: use the same local minute as questionAnswer. An incomplete or skipped minute has no offset to promise. */
+export function interactionLocalZone(date: string, time: string, template: string, locale?: string): string {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim()), clock = /^(\d{1,2}):(\d{2})$/.exec(time.trim());
+  let at = date.trim() || time.trim() ? undefined : new Date();
+  if (day && clock) {
+    const year = +day[1]!, month = +day[2]! - 1, d = +day[3]!, h = +clock[1]!, m = +clock[2]!;
+    const local = new Date(year, month, d, h, m);
+    if (local.getFullYear() === year && local.getMonth() === month && local.getDate() === d && local.getHours() === h && local.getMinutes() === m) at = local;
+  }
+  const format = new Intl.DateTimeFormat(locale, { timeZoneName: at ? "long" : "longGeneric" });
+  const zone = format.formatToParts(at).find(part => part.type === "timeZoneName")?.value ?? format.resolvedOptions().timeZone;
+  if (!at) return zone;
+  const minutes = -at.getTimezoneOffset(), size = Math.abs(minutes);
+  const offset = `${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${String(size % 60).padStart(2, "0")}` : ""}`;
+  return template.replaceAll("{zone}", zone).replaceAll("{offset}", offset);
+}
+
 /**
  * Reading and writing the controls of every field by their `data-ix-*` hooks. Writes never take a field from the person typing
  * in it; a reference field's picks are drawn again from the chip template the card carries.
  */
-export function interactionFields(root: HTMLElement) {
+export function interactionFields(root: HTMLElement, localZone = interactionLocalZone) {
+  return fieldsWithZone(root, localZone);
+}
+
+// The embedded clients also pass the formatter explicitly. Their source must not reference a module binding.
+function fieldsWithZone(root: HTMLElement, localZone: typeof interactionLocalZone) {
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
   const fieldOf = (node: Element | null) => node?.closest<HTMLElement>("[data-ix-field]") ?? null;
@@ -33,6 +55,45 @@ export function interactionFields(root: HTMLElement) {
     if (!input || !label) return;
     const day = /^\d{4}-\d{2}-\d{2}$/.test(input.value) ? new Date(`${input.value}T12:00:00Z`) : null;
     label.textContent = day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === input.value ? new Intl.DateTimeFormat(root.ownerDocument.documentElement.lang || undefined, { weekday: "short", timeZone: "UTC" }).format(day) : "";
+  };
+  const refreshZone = (field: HTMLElement) => {
+    const time = q<HTMLInputElement>(field, '[data-ix-part="time"]'), template = time?.dataset.ixLocalZone;
+    if (!template) return;
+    const date = q<HTMLInputElement>(field, '[data-ix-part="date"]'), label = q(field, ".mw-ix-zone");
+    if (date && label) label.textContent = localZone(date.value, time.value, template, root.ownerDocument.documentElement.lang || undefined);
+  };
+  // The card submits ordinary decimal text. Only step when it can go there and back without changing the digits.
+  const stepNumber = (input: HTMLInputElement, by: string) => {
+    const text = input.value.trim();
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text)) return;
+    const exact = (raw: string) => {
+      const n = Number(raw);
+      if (!Number.isFinite(n) || (Number.isInteger(n) ? !Number.isSafeInteger(n) : input.inputMode === "numeric")) return false;
+      const [whole, tail = ""] = raw.replace(/^[+-]/, "").split("."), digits = whole + tail, first = digits.search(/[1-9]/);
+      if (first < 0) return true;
+      const [head, power] = Math.abs(n).toExponential().split("e"), significant = head!.replace(".", "");
+      return whole!.length - first - 1 === Number(power) && digits.startsWith(significant, first) && !/[1-9]/.test(digits.slice(first + significant.length));
+    };
+    if (!exact(text)) return;
+    // Like SDK decimalSum, align decimal places before adding. Only turn the short numeric spellings into bigints,
+    // even if the person pasted thousands of zeros. A renderer-supplied step or bound may use an exponent.
+    const parts = [text, by, input.dataset.ixMin, input.dataset.ixMax].map(raw => {
+      const n = Number(raw);
+      if (!Number.isFinite(n)) return;
+      const [head, power = "0"] = String(n).split("e");
+      return { digits: BigInt(head!.replace(".", "")), places: (head!.split(".")[1]?.length ?? 0) - Number(power) };
+    });
+    const scale = Math.max(0, ...parts.map(part => part?.places ?? 0));
+    const [current, step, min, max] = parts.map(part => part && part.digits * 10n ** BigInt(scale - part.places));
+    if (current === undefined || step === undefined) return;
+    let next = current + step;
+    if (min !== undefined && next < min) next = min;
+    if (max !== undefined && next > max) next = max;
+    if (next === current) return input.value;
+    const digits = String(next < 0n ? -next : next).padStart(scale + 1, "0"), point = digits.length - scale;
+    const fraction = digits.slice(point).replace(/0+$/, "");
+    const value = (next < 0n ? "-" : "") + digits.slice(0, point) + (fraction && "." + fraction);
+    return exact(value) ? value : undefined;
   };
   const referenceChips = (box: HTMLElement, refs: InteractionPicked[]) => q(box, "[data-ix-picked]")!.replaceChildren(...refs.map(ref => {
     const chip = q<HTMLTemplateElement>(box, "template[data-ix-chip]")!.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -75,6 +136,7 @@ export function interactionFields(root: HTMLElement) {
         put(q<HTMLInputElement>(field, '[data-ix-part="date"]'), value.date);
         put(q<HTMLInputElement>(field, '[data-ix-part="time"]'), value.time);
         refreshWeekday(q(field, "[data-ix-date]"));
+        refreshZone(field);
       }
     }
   };
@@ -94,7 +156,7 @@ export function interactionFields(root: HTMLElement) {
     const target = field && (q(field, "[data-ix-focus]") ?? q(field, "input, textarea, button"));
     if (target) reveal(target);
   };
-  return { read, write, showErrors, focusField, mark, checked, optionsOf, roving, refreshWeekday, fieldOf, fieldId, referenceChips };
+  return { read, write, showErrors, focusField, stepNumber, mark, checked, optionsOf, roving, refreshWeekday, refreshZone, fieldOf, fieldId, referenceChips };
 }
 
 /** The date fields' popover over the design system's calendar: open, step months, pick, arrow keys, Escape, focus back. */
@@ -356,6 +418,7 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     const field = fields.fieldOf(control);
     if (!field) return;
     const id = fields.fieldId(field);
+    if (control.dataset.ixPart) fields.refreshZone(field);
     answers.refresh();
     host.onChange?.({ field: id, ...(control.dataset.ixPart ? { part: control.dataset.ixPart } : {}), value: fields.read()[id]! });
   };
@@ -377,10 +440,10 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     if (by) {
       const input = q<HTMLInputElement>(button.closest<HTMLElement>(".mw-ix-number") ?? root, "input");
       if (!input) return;
-      const current = Number(input.value);
-      if (!input.value.trim() || !Number.isFinite(current)) { input.focus(); return; }
-      const min = Number(input.dataset.ixMin ?? -Infinity), max = Number(input.dataset.ixMax ?? Infinity);
-      input.value = String(Math.min(max, Math.max(min, current + Number(by))));
+      const value = fields.stepNumber(input, by);
+      if (value === undefined) { input.focus(); return; }
+      if (value === input.value) return;
+      input.value = value;
       emit(input);
       return;
     }
@@ -473,10 +536,11 @@ export const createInteractionClient = (root: HTMLElement, host: InteractionClie
 const typedDates = () => ({ click: () => false, key: () => false, focusOut() {}, close() {} });
 export const createTypedDateInteraction = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
   assembleInteractionClient(interactionFields, typedDates, interactionReferences, interactionAnswers, root, host, createImeGuard);
+const fieldScript = /* @__PURE__ */ (() => `root => (${fieldsWithZone.toString()})(root, ${interactionLocalZone.toString()})`)();
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
-export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
+export const INTERACTION_CLIENT_SCRIPT = /* @__PURE__ */ (() => `((fields, calendar, refs, answers, assemble, tail) => (root, host) => assemble(fields, calendar, refs, answers, root, host, tail))(${fieldScript}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
 /**
  * The same client without the calendar popover (about a third of the script), for a page whose cards draw no calendar:
  * a date is typed, its weekday still shows. A page takes the full script in the change that opens a calendar on it.
  */
-export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = /* @__PURE__ */ (() => `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, ${typedDates.toString()}, refs, answers, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();
+export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = /* @__PURE__ */ (() => `((fields, refs, answers, assemble, tail) => (root, host) => assemble(fields, ${typedDates.toString()}, refs, answers, root, host, tail))(${fieldScript}, ${interactionReferences.toString()}, ${interactionAnswers.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`)();

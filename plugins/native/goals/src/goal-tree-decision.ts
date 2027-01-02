@@ -19,7 +19,7 @@ import {
   type NormalizedGoalTreeProposalDecision,
 } from "./goal-tree-check.js";
 import { goalTreeConflict, type GoalTreeMaterializationApplication, type GoalTreeMaterializationConflicts } from "./goal-tree-materialization.js";
-import { goalTreeMaterializationGroups, treeErrors, type GoalTreeApplicationApi, type GoalTreeInputReader, type GoalTreeProposalDecisionResult, type GoalTreeQueryApplication } from "./goal-tree-submission.js";
+import { goalTreeMaterializationGroups, resolveRelationTarget, treeErrors, type GoalTreeApplicationApi, type GoalTreeInputReader, type GoalTreeProposalDecisionResult, type GoalTreeQueryApplication } from "./goal-tree-submission.js";
 import type { GoalDecisionAttentionSync } from "./goals-application.js";
 import { requestHash } from "./module/command-support.js";
 import { planningErrors } from "./module/errors.js";
@@ -74,8 +74,10 @@ export function createGoalTreeDecisionFollowup(ports: {
         }
       }
       const version = proposal.version + 1;
-      const summary = tryUiText("goals.proposal.revision-summary", { version: proposal.version, reasons: listArg(revisions.map((item) => item.reason)) })
-        ?? `User requested revision v${proposal.version}: ${revisions.map((item) => item.reason).join("; ")}`;
+      const reasons = revisions.map(item => item.reason).filter(Boolean);
+      const summary = (reasons.length
+        ? tryUiText("goals.proposal.revision-summary", { version: proposal.version, reasons: listArg(reasons) })
+        : tryUiText("goals.proposal.revision-title", { version: proposal.version })) ?? proposal.summary;
       ports.governance.records.insertGoalTreeProposal({
         proposal_id: proposalId,
         project_id: projectId,
@@ -93,6 +95,7 @@ export function createGoalTreeDecisionFollowup(ports: {
       });
       for (const [index, revision] of revisions.entries()) {
         const item = revision.revised_item;
+        resolveRelationTarget(projectId, item, ports.goals.query);
         const baselineVersions = item.affected_objects.map((object) => ports.query.baselines.objectVersion(projectId, object));
         ports.governance.records.insertGoalTreeProposalItem({
           item_id: item.item_id,
@@ -386,9 +389,9 @@ export function createGoalTreeDecisionApplication(ports: DecisionApplicationPort
       const result = ports.governance.records.executeGoalTreeDecision({
         project_id: input.project_id, actor_id: authority.actor_id, idempotency_key: input.idempotency_key, request_hash: hash,
       }, () => runProposalDecisionTransaction(ports, plan, input, proposalId, authority, runtimeActorId, wholeConfirmation));
-      ports.attention?.settleProposal(input.project_id, result.proposal);
+      ports.attention?.settleProposal(input.project_id, result.proposal, !result.replayed);
       for (const revision of result.revision_proposals) {
-        ports.attention?.settleProposal(input.project_id, revision);
+        ports.attention?.settleProposal(input.project_id, revision, !result.replayed);
       }
       return result;
     },

@@ -1,5 +1,8 @@
+import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantComposerLabels } from "../../assistant-composer-labels.js";
+import { isMacPlatform } from "../assistant/stage.js";
 import { barReceivers } from "../plugin-frame/bar-receivers.js";
 import { homeNamedWord, homeWord } from "../project-home-render.js";
 import type { Standing } from "./proposal.js";
@@ -15,16 +18,13 @@ export interface AskingTarget {
   name: string; icon: PluginIconName; label: string; placeholder: string;
   /** Said with one press, while nothing is written. */
   ideas: readonly string[];
-  running: boolean;
+  running: boolean; saving?: boolean; queued?: boolean;
 }
 export interface AskingBoxPort {
   root: HTMLElement;
   visible(): boolean;
   target(): AskingTarget | null;
-  /** The words not sent yet, kept by the page: they outlast a turn to another tab. */
-  words(key: string): string;
-  keep(key: string, words: string): void;
-  send(key: string, words: string): void;
+  send(key: string, words: string, mode: AgentSteerMode): void;
   stop(key: string): void;
 }
 
@@ -38,7 +38,9 @@ export function ideasFor(standing: readonly Standing[], suggested?: readonly str
 
 export function createAskingBox(port: AskingBoxPort) {
   // The page can be open in two panes, each with its own place in the input's list.
-  const mine = crypto.randomUUID();
+  const mine = crypto.randomUUID(), returned = new Map<string, string[]>();
+  // The layout and each block have their own draft for as long as this page is open.
+  const drafts = new Map<string, string>();
   let release: (() => void) | null = null, now: AskingTarget | null = null, drawn = "", wanted = false;
   let bound: { handle: ComposerHandle; field: HTMLTextAreaElement; retitle(): void } | null = null;
 
@@ -46,24 +48,45 @@ export function createAskingBox(port: AskingBoxPort) {
   const labels = {} as Extract<ComposerOptions, { kind: "ai" }>["labels"];
   function letGo(): void { bound = null; drawn = ""; }
   function optionsOf(key: string): ComposerOptions {
+    const { modes } = assistantComposerLabels(homeWord, isMacPlatform());
+    const description = homeWord("workbench.home.ask.queue-hint");
+    labels.modes = {
+      "after-run": { ...modes["after-run"], description },
+      "next-boundary": { ...modes["next-boundary"], description },
+      interrupt: { ...modes.interrupt, description: homeWord("workbench.home.ask.interrupt-hint") },
+    };
     return {
       kind: "ai", entry: "home", sources: false,
       labels,
+      notice: () => ({ tone: "info", text: homeWord("workbench.home.ask.cost") }),
       suggestions: () => now?.ideas ?? [],
-      draft: { adapter: { read: async () => port.words(key), write: async words => port.keep(key, words) } },
+      draft: { adapter: { read: async () => drafts.get(key) ?? "", write: async words => { if (words) drafts.set(key, words); else drafts.delete(key); } } },
       receiver: () => now && { label: now.name, icon: now.icon },
+      delivery: () => ({
+        "next-boundary": { available: true },
+        interrupt: now?.saving ? { available: false, reason: homeWord("workbench.home.draw.saving") } : { available: true },
+        "after-run": now?.running ? { available: true } : { available: false, reason: homeWord("common.conversation.input.unsupported") },
+      }),
       stop: async () => port.stop(key),
-      submit: async sent => { port.send(key, sent.text.trim()); return { state: "sent" }; },
+      submit: async sent => {
+        // A plugin refresh may have dropped the page before the composer unmounted.
+        const target = port.target();
+        if (!target || target.key !== key) return { state: "failed", message: homeWord("workbench.home.ask.unavailable") };
+        if (target.saving && sent.delivery === "interrupt") return { state: "failed", message: homeWord("workbench.home.draw.saving") };
+        drafts.delete(key);
+        port.send(key, sent.text.trim(), sent.delivery ?? "next-boundary");
+        return { state: "sent" };
+      },
     };
   }
   /** What is mounted follows the page: the words around the field, the ideas, and whether it can be stopped. */
   function dress(): void {
     if (!bound || !now) return;
     const { handle, field, retitle } = bound;
-    handle.setRunning(now.running);
+    handle.setRunning(now.running && (!now.saving || Boolean(now.queued)));
     if (field.placeholder !== now.placeholder) field.placeholder = now.placeholder;
     retitle();
-    const next = JSON.stringify([now.name, now.ideas]);
+    const next = JSON.stringify([now.name, now.ideas, now.saving, now.queued]);
     if (next !== drawn) { drawn = next; handle.refresh(); }
   }
   function focus(): void {
@@ -75,7 +98,12 @@ export function createAskingBox(port: AskingBoxPort) {
   function sync(): void {
     const next = port.target(), same = next?.key === now?.key;
     now = next;
-    if (next) labels.input = next.label;
+    if (next) {
+      labels.input = next.label;
+      const cancelling = next.saving && next.queued;
+      labels.stop = homeWord(cancelling ? "workbench.home.ask.cancel-queue" : "workbench.attention.stop");
+      labels.stopTitle = homeWord(cancelling ? "workbench.home.ask.cancel-queue" : "common.conversation.input.stop-title");
+    }
     if (next && same && release) return dress();
     release?.(); release = null; letGo();
     if (!next) { wanted = false; return; }
@@ -92,10 +120,21 @@ export function createAskingBox(port: AskingBoxPort) {
   }
   return {
     sync, focus,
+    returned: (key: string) => returned.get(key),
+    /** If the block is gone, its input can no longer show these words. Undo brings the input back. */
+    removed(blocks: readonly { id: string }[]): string[] {
+      const keys = new Set([...returned.keys(), ...drafts.keys()]);
+      keys.delete("arrange");
+      for (const block of blocks) keys.delete("draw:" + block.id);
+      return [...keys].flatMap(key => [...returned.get(key) ?? [], drafts.get(key) ?? ""]).filter(Boolean);
+    },
     /** Nothing came of the words: they are where they were written, unless the person wrote something since. */
     giveBack(key: string, words: string): void {
-      if (port.words(key)) return;
-      port.keep(key, words);
+      if (drafts.has(key) || now?.key === key && bound?.field.value) {
+        returned.set(key, [...returned.get(key) ?? [], words]);
+        return;
+      }
+      drafts.set(key, words);
       if (now?.key !== key || !bound || bound.field.value) return;
       bound.field.value = words; bound.field.dispatchEvent(new Event("input", { bubbles: true }));
     },

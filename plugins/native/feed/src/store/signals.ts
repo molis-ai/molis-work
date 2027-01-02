@@ -84,7 +84,7 @@ export const SIGNALS_SCHEMA_SQL = `
       at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS signal_events_project_source_idx
-      ON signal_events(source_id, at, event_id);
+      ON signal_events(source_id, at, revision, event_id);
 `;
 
 const signalPageParams = (page: SignalPage): [number, number] => [

@@ -95,7 +95,7 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
       assert.ok(is[name], `${name} is declared by Feed`);
       assert.equal(name in statementsOf(baseline), false, `${name} is not the platform baseline's`);
     }
-    const ownExtras = ["molis_attention_entries", "molis_attention_entries_status"];
+    const ownExtras = ["molis_attention_entries", "molis_attention_entries_status", "listener_deliveries_message_idx"];
     assert.deepEqual(Object.keys(is).sort(), [...MOVED_TABLES, ...MOVED_INDEXES, "feed_out_rules", "feed_out_rules_project_enabled_idx", "feed_judgments_waiting", "feed_new_mail", "feed_attachments", "feed_attachment_fetches", ...ownExtras].sort(),
       "and the declaration holds the out rules, what waits to be judged, what was told, the files messages came with, attention and nothing else");
     const shapeBefore = describeSqliteSchema(before as never), shapeDeclared = describeSqliteSchema(declared as never);
@@ -118,6 +118,14 @@ test("RAC-2360 RAC-2362 RAC-496 Feed's partition declaration owns the complete c
         assert.equal(current.checks.length, historical.checks.length + 4);
         assert.deepEqual({ ...current, columns: current.columns.filter(column => column !== provider && !ignored.includes(column) && !omitted.includes(column)),
           checks: current.checks.filter(check => historical.checks.includes(check)) }, expected);
+      } else if (table === "listener_deliveries") {
+        // The opaque check for an interrupted account pull stays in this local table only.
+        const columns = expected.columns.map(column => column.name === "operation_id" ? { ...column, pk: 3 } : column);
+        columns.splice(7, 0, ...["delivery_scope", "resolution"].map(name => ({ name, type: "TEXT", notnull: false, default: null, pk: 0 })));
+        const indexes = [...expected.indexes];
+        indexes[0] = { name: "auto:pk:source_id,raw_event_id,operation_id", unique: true, columns: ["source_id", "raw_event_id", "operation_id"], where: null };
+        indexes.splice(1, 0, { name: "listener_deliveries_message_idx", unique: false, columns: ["source_id", "provider_dedupe_id"], where: null });
+        assert.deepEqual(current, { ...expected, columns, indexes });
       } else assert.deepEqual(current, expected, `complete independent Feed schema for ${table}`);
     }
     assert.equal(FEED_DATABASE.version, 1);
@@ -170,7 +178,7 @@ test("RAC-2361 RAC-496 SLIM-05: a library with a higher user_version opens idemp
   try { assert.equal(opened.db.pragma("user_version", { simple: true }), tooNew, "user_version is preserved as it was"); } finally { opened.close(); }
 });
 
-test("RAC-497 SLIM-05: Feed's partition library opens idempotently across user_version while refusing foreign storage spaces (C-11)", t => {
+test("RAC-497 SLIM-05: Feed's partition library opens idempotently and preserves a higher user_version", t => {
   const home = scratchHome(t);
   const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
   mkdirSync(scope.root, { recursive: true });

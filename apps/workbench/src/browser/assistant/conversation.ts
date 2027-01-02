@@ -1,5 +1,6 @@
 import { assistantChildActivity, folderQuestion, type AssistantActivity, type AssistantMaterial, type AssistantSendResult, type AssistantWork, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { paintReading, setOriginalReply, takenPictures, type PictureData } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { escapeHtml, renderButton, renderNote, renderUnsettled } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -21,7 +22,7 @@ import { inTool, toolParts } from "./tool-parts.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
-import { createWorkCards } from "./work-cards.js";
+import { createWorkCards, openWorkSubject } from "./work-cards.js";
 import type { Api, Card, Host, Put, Question, ReadText, RecordElement, Review, Round, Session, StableReply, Subject, View } from "./types.js";
 
 // CUI-03 and D-41 measure the laid out message, independent of script or line count.
@@ -189,7 +190,7 @@ interface Options {
   reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
-  adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
+  adoptView: Parameters<typeof questionEditors>[0]["adoptView"];
   poll: () => void;
   render: () => void;
   reload: () => Promise<void>;
@@ -320,6 +321,7 @@ function createCardRenderer(
       const run = id === "run" || id === "confirm-adoption";
       if (id === "confirm-adoption" && approved) host.records?.cardChoice(work.work_id, card.card_id, card.revision, (approved.adopt as string[]) || []);
       const hadFocus = node.contains(document.activeElement), neighbour = node.nextElementSibling || node.previousElementSibling;
+      const restoreFocus = () => hadFocus && session.curId === work.work_id && !session.signal.aborted && document.activeElement === document.body;
       const lock = (on: boolean) => node.querySelectorAll<HTMLButtonElement>("[data-ix-action]").forEach((one) => { one.disabled = on; });
       lock(true);
       try {
@@ -330,11 +332,11 @@ function createCardRenderer(
         if (run && next.status === "done" && next.effect === "read" && next.presentation?.link) { location.assign(next.presentation.link.href); return; }
         if (next.status === "done") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: next.capability_id } }));
         if (session.curId === work.work_id) { render(); void reload(); }
-        const to = hadFocus && session.curId === work.work_id ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;
+        const to = restoreFocus() ? (node.isConnected ? node.querySelector<HTMLElement>("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;
         if (to && thread.contains(to)) { releaseScroll(); to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
         else to?.focus();
-      } catch (error) { showWorkError(work.work_id, error); lock(false); if (hadFocus && button.isConnected) button.focus(); }
-    } });
+      } catch (error) { showWorkError(work.work_id, error); lock(false); if (button.isConnected && restoreFocus()) button.focus({ preventScroll: true }); }
+    } }, JSON.stringify([work.work_id, card.card_id, card.revision, card.html]));
     if (node.querySelector<HTMLElement>("[data-assistant-adoption-confirm]")) host.records?.watchCard(node, work.work_id, card.card_id, card.revision);
     const pending = node.querySelector<HTMLElement>("[data-assistant-connection]");
     if (pending) connection.connectionCard(pending, work, card);
@@ -521,21 +523,26 @@ export function createConversation(options: Options) {
   const sidePanelHere = () => document.body.hasAttribute("data-side-open");
   const sidePreview = (target: object) => !document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "files", target, focus: false }, cancelable: true }));
   const openOnItsPage = (open: NonNullable<AssistantWorkObject["open"]>, title: string, where: string) => {
-    const url = new URL("/projects/" + encodeURIComponent(where) + "/", location.origin);
-    url.searchParams.set("openPlugin", open.surface); url.searchParams.set("openItem", open.id);
-    // A server refuses an address that is too long, and then nothing opens: the name is what can be left out.
-    if (encodeURIComponent(title).length <= ADDRESS_NAME_LIMIT) url.searchParams.set("openTitle", title);
-    location.assign(url.pathname + url.search);
+    // Only a local fallback needs a display name. The destination reads its own title when changing projects.
+    const named = session.project?.id === where && encodeURIComponent(title).length <= ADDRESS_NAME_LIMIT;
+    location.assign(objectLink(where, { surface: open.surface, id: open.id, ...(named ? { title } : {}) }));
   };
   let follow: ReturnType<NonNullable<typeof window.molisFollow>> | undefined;
   const scrollOwner = () => follow ??= window.molisFollow?.(thread, { onChange: paintJump });
   const nearBottom = () => scrollOwner()?.state !== "detached";
   const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
   const showObject = (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => {
+    const work = session.view?.work;
+    if (!work || work.work_id !== session.curId) return;
+    const project = work.scope.project_id;
+    if (session.project?.id !== project) {
+      if (!object.open) { host.showToast?.(readText("workbench.assistant-reading.no-look"), true); return; }
+      return openWorkSubject(project, object.subject, host, readText);
+    }
     const origin = thread.closest("[data-max], [data-pair-requested]") && sidePanelHere() ? sources.objectOrigin() : undefined;
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open, origin })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title);
-    else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");
+    else if (object.open) openOnItsPage(object.open, object.title, project);
   };
   const { copyFrom, bindReviewCode, bindText, drawReply, appendReply, clearBubble } = createReplyBindings(options, sources, showObject);
   const { materialTitle, materialGlyph, attachmentChip, sayUse } = createAttachmentChips(kit, readText, sources, ({ object }, trigger) => { if (object) void options.openGiven({ kind: object.kind, id: object.id }, trigger); }, options.readAgain, () => !options.getWork()?.archived);

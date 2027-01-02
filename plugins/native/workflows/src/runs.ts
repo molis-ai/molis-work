@@ -68,11 +68,12 @@ export function createRuns(ports: RunPorts, commands: OwnCommands) {
     return one.state === "queued" || active.has(stored.run_id) || moving.has(stored.run_id) || active.has(keyOf(stored.run_id, step.step_id, one.id)) || store.isImported(stored.run_id) ? small : interruptedRun(small);
   };
   /** The run a step stands in: the whole, or the small one of the thing that is named. */
-  const placeOf = (store: WorkflowsStore, input: { readonly id: string; readonly step: string; readonly item?: string }): WorkflowRun => {
+  const placeOf = (store: WorkflowsStore, input: { readonly id: string; readonly step: string; readonly item?: string }, position?: number): WorkflowRun => {
     const stored = standing(store, input.id);
-    if (input.item === undefined) return stored;
+    if (input.item === undefined && position === undefined) return stored;
     const step = eachOf(stored, input.step);
-    return standingItem(store, stored, step, store.item(input.id, step.step_id, input.item));
+    const item = position === undefined ? input.item : store.standings(input.id, step.step_id)[position]?.id;
+    return standingItem(store, stored, step, store.item(input.id, step.step_id, item ?? movedOn()));
   };
   /** Goes on in the background with this call's own authority. A run is carried on once at a time. */
   const carryOn = async (stored: WorkflowRun, rested?: () => Promise<void>): Promise<void> => {

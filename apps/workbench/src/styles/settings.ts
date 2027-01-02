@@ -257,9 +257,7 @@ export const SETTINGS_STYLES = `
     cursor: pointer;
   }
   .project-manager-row input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-  .project-manager-row > span { min-width: 0; display: grid; gap: 4px; }
   .project-manager-row strong { overflow: hidden; color: inherit; font-size: 13px; font-weight: var(--weight-control, 500); text-overflow: ellipsis; white-space: nowrap; }
-  .project-manager-row small { overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
   .project-manager-row:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 4%, var(--rail)); }
   .project-manager-row:has(input:checked) { color: var(--ink); background: var(--nav-active); }
   .project-manager-row:has(input:focus-visible) { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
@@ -300,7 +298,6 @@ export const SETTINGS_STYLES = `
   @media (max-width: 760px) {
     .settings-stage .project-manager-index-chrome h1 { font-size: 20px; }
   }
-  .project-settings-document { width: 100%; max-width: 760px; min-width: 0; }
   .project-manager-hero { margin: 0 0 32px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
   .project-manager-hero h1, .project-manager-hero h2 { margin: 0; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.2; overflow-wrap: anywhere; }
   .project-manager-hero p { max-width: 52ch; margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }

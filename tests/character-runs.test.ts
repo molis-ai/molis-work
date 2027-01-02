@@ -13,7 +13,7 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
 import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { characterRuns, characterToolArgs, type CharacterTerminal } from "../apps/local-host/dist/character-runs.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
@@ -25,7 +25,7 @@ const storedRuns = (home: string, actorId: string, projectId: string) => {
   return { list: (characterId: string) => handle.runs.list(characterId), byPanel: (panelId: string) => handle.runs.byPanel(panelId), close: () => handle.close() };
 };
 
-// Sessions cleanup SC-2 (D3): Characters records its runs in characters.sqlite; nothing goes to the Sessions registry and no output is kept.
+// Sessions cleanup SC-2 (D3): Characters records its runs in home/home.db; nothing goes to the Sessions registry and no output is kept.
 test("native preparation saves exact files and provenance in Characters' own runs, validates directories and never relaunches a repeated request", async t => {
   const home = mkdtempSync(join(tmpdir(), "character-native-")); t.after(() => rmSync(home, { recursive: true, force: true }));
   const content: CharacterContent = { character_id: "c", title: "Verifier", instructions: "Keep my edits", host_tools: null,
@@ -43,10 +43,12 @@ test("native preparation saves exact files and provenance in Characters' own run
   assert.equal(spawned[0].executable, "/known/codex"); assert.equal(spawned[0].tool, "codex"); assert.equal(spawned[0].request_id, input.request_id);
   assert.deepEqual(first.spawn, { panelId: `character-${input.request_id}`, attachOnly: true });
   assert.equal(spawned[0].args?.length, 1); assert.match(spawned[0].args![0]!, /CHARACTER.md/); assert.match(spawned[0].args![0]!, /Use my verifier/);
-  assert.equal(first.run.status, "dispatched"); assert.match(first.run.status_message!, /已请求启动外部工具并读取指定的角色包。请在终端核对实际加载和执行结果/); assert.equal(first.run.character_id, content.character_id);
+  assert.equal(first.run.status, "dispatched");
+  assert.equal(first.run.status_message, readWorkbenchText("workbench.characters.native-dispatched"));
+  assert.equal(first.run.character_id, content.character_id);
   assert.equal(existsSync(join(home, "sessions")), false, "nothing creates the retired sessions store");
   const stored = storedRuns(home, "user", "board"), record = stored.byPanel(first.run.panel_id)!; stored.close();
-  assert.deepEqual({ ...record, bundle_path: undefined }, { run: first.run, owner_actor_id: "user", project_id: "board", character_id: "c", task: "Use my verifier",
+  assert.deepEqual({ ...record, bundle_path: undefined }, { run: { ...first.run, status_message: null }, owner_actor_id: "user", project_id: "board", character_id: "c", task: "Use my verifier",
     workspace_id: "ws", runtime_id: "codex", bundle_path: undefined });
   const path = record.bundle_path;
   assert.equal(readFileSync(join(path, "rules/1.md"), "utf8"), "exact rule");
@@ -56,6 +58,13 @@ test("native preparation saves exact files and provenance in Characters' own run
   const reopened = characterRuns(options), replay = await reopened.launch(content, input);
   assert.equal(spawned.length, 1); assert.deepEqual(replay, first, "a lost response only reattaches the same run");
   assert.deepEqual(await reopened.runs("c"), [first.run]);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const expected = runWithLocale(locale, () => readWorkbenchText("workbench.characters.native-dispatched"));
+    const run = { ...first.run, status_message: expected };
+    assert.deepEqual(await runWithLocale(locale, () => reopened.runs("c")), [run]);
+    assert.deepEqual(await runWithLocale(locale, () => reopened.launch(content, input)), { ...first, run });
+  }
+  assert.equal(spawned.length, 1, "reading in another language only attaches to the same terminal");
   await assert.rejects(reopened.launch(content, { ...input, task: "different task" }), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" });
   await assert.rejects(characterRuns({ ...options, actorId: "other" }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" }, "another person cannot take over a panel");
   assert.deepEqual(await characterRuns({ ...options, actorId: "other" }).runs("c"), []);

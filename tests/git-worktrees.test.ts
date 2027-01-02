@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 // Git's writer worktrees over a stand-in executor (batch 109-2); the port moved from the Host into the Git plugin.
 import { testWorktreePort as portOf } from "./fixtures/test-vcs.js";
+import { createGitWorktreePort } from "@molis-ai/molis-work-plugin-git";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 
@@ -219,6 +220,18 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
     await assert.rejects(port.changes(worktree), { code: "git.worktree.not_owned", text_key: "git.error.worktree-origin-missing" });
     assert.equal((await repo.git(["worktree", "list", "--porcelain"])).stdout.includes(foreignDirectory), true);
   } finally { await rm(repo.home, { recursive: true, force: true }); }
+});
+
+test("the final discard check refuses a new path even after a dirty removal was approved", async t => {
+  const repo = await repository(), { vcs } = portOf(repo.directory);
+  t.after(() => { vcs.close(); return rm(repo.home, { recursive: true, force: true }); });
+  const port = createGitWorktreePort(vcs, "out"), tree = await port.create(vcs.writer({ workspace_id: "out" }), "w1");
+  await writeFile(join(tree.directory, "planned.txt"), "shown\n");
+  const status = await port.removalStatus(tree);
+  const writer = vcs.writer({ workspace_id: "out", remove_derived: { name: tree.worktree_id, discard_changes: true } });
+  await writeFile(join(tree.directory, "later.txt"), "new work\n");
+  await assert.rejects(port.remove(writer, tree, true, status), { code: "git.writer.changed", text_key: "git.error.worktree-remove-changed" });
+  assert.equal(await readFile(join(tree.directory, "later.txt"), "utf8"), "new work\n");
 });
 
 test("清理拒绝忽略文件和未提交修改，干净移除仍保留未整合提交", async () => {

@@ -35,8 +35,9 @@ const read = serviceAction("x.post.read", {
   title: "Read a post", description: "Read the full text of an X post by ID.",
   title_text: { key: "x.post.read" }, description_text: { key: "x.post.read.description" },
   account, effect: "read", input: objectSchema({ id }), output: post,
-}, async ({ id }, { request }) => {
+}, async ({ id }, { request, refuse }) => {
   const { data } = await request(`/2/tweets/${id}?tweet.fields=note_tweet`, { response: objectSchema({ data: wire }) });
+  if (data.data.id !== id && !data.data.edit_history_tweet_ids?.includes(id)) return refuse("upstream");
   return whole(data.data);
 });
 

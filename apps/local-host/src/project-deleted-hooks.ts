@@ -2,7 +2,7 @@ import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modul
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { pluginNameWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { pluginManifestRevision } from "./partition-plugin-scope.js";
 import type { HostProjects } from "./project-host-ports.js";
@@ -270,13 +270,11 @@ export function projectDataLabel(label: DeletionLabel, manifest: PluginManifest,
   return { label, readLabel: () => pluginLabel(label, manifest, reader) };
 }
 
-/** The wrapping sentence is the platform's; the name and detail each come from this exact declaration. */
-export function namedProjectDataLabel(key: string, manifest: PluginManifest, reader: PluginTextReader | null, detail?: DeletionLabel) {
+/** A plugin without a specific deletion label supplies only its name to the platform sentence. */
+export function namedProjectDataLabel(manifest: PluginManifest, reader: PluginTextReader | null) {
+  const key = "workbench.project-deletion.partition";
   return {
     label: { key },
-    readLabel: () => t.text(key, {
-      name: projectDirectoryWords(manifest, directoryWordResolver(reader)).name,
-      ...(detail === undefined ? {} : { detail: pluginLabel(detail, manifest, reader) }),
-    }),
+    readLabel: () => t.text(key, { plugin: pluginNameWords(manifest, directoryWordResolver(reader)).name }),
   };
 }

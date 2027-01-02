@@ -48,7 +48,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { createMolisWorkLocalHost, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./catalog-lookup.js";
-import { cliAccountUncertain, connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
+import { connectResidentAccount, type ResidentAccountConnection } from "./management-action-client.js";
 import { DEFAULT_WEB_LOCALE, WEB_LOCALES, isWebLocale, type WebLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { createLocalUninstallService } from "./web-runtime-settings.js";
@@ -190,13 +190,12 @@ function printInstallResult(result: MolisWorkHomeInstallResult): void {
   }
 }
 
-function printServicePlan(plan: MolisWorkWebServicePlan): void {
+export function printServicePlan(plan: MolisWorkWebServicePlan): void {
   printCliLine(plan.message);
   printCliLine(cliText("workbench.cli.field-status", { status: plan.status }));
   printCliLine(`LaunchAgent: ${plan.detection.plist_path}`);
   printCliLine(cliText("workbench.cli.field-command", { command: displayCommand(plan.detection.command) }));
   printCliLine(cliText("workbench.cli.field-logs", { stdout: plan.detection.stdout_log, stderr: plan.detection.stderr_log }));
-  if (plan.next_action === "service_install") printCliLine(cliText("workbench.cli.service-next"));
   for (const change of plan.changes) printCliLine(`- ${change.operation}: ${change.target}`);
   if (plan.status === "ready") printCliLine(cliText("workbench.cli.confirm-with-cmd", { command: plan.confirmation }));
 }
@@ -259,12 +258,17 @@ molis-work uninstall --purge-user-data --confirm --confirm-home PATH --confirm-p
 ${cliText("workbench.cli.uninstall-help")}`);
 }
 
-function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
+export function printUninstallPlan(plan: MolisWorkUninstallPlan): void {
   printCliLine(plan.message);
   printCliLine(cliText("workbench.cli.field-status", { status: plan.status }));
+  if (plan.status !== "ready") {
+    // A blocked preview can have an unreadable catalog. Its empty list says nothing about the actual project count.
+    printCliLine(cliText("workbench.cli.install-dir", { path: plan.home_directory }));
+    for (const conflict of plan.conflicts) printCliLine(cliText("workbench.cli.uninst-conflict", { reason: conflict }));
+    return;
+  }
   printCliLine(cliText(plan.purge_user_data ? "workbench.cli.uninst-proj-purge" : "workbench.cli.uninst-proj-keep", { count: plan.user_project_count }));
   for (const change of plan.changes) printCliLine(`- ${change.description}: ${change.target}`);
-  for (const conflict of plan.conflicts) printCliLine(cliText("workbench.cli.uninst-conflict", { reason: conflict }));
   printCliLine(plan.confirmation);
 }
 
@@ -328,7 +332,7 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   if (!options.localHost && databaseInHome(home, databasePath)) {
     const required = options.homeDirectory === undefined && readStorageSpace(home)?.kind !== "personal";
     if (required || existsSync(path.join(home, NATIVE_SESSION_FILE)) || existsSync(path.join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH))) {
-      connected = await connectResidentAccount(home, origin, cliAccountUncertain, options.signal, required);
+      connected = await connectResidentAccount(home, origin, options.signal, required);
       home = connected.homeDirectory;
       if (connected.installation) allowLocalFallback = false;
       if (!databaseInHome(home, databasePath)) throw new ActionError("actions.scope_mismatch", "Project database belongs to another account", { text_key: "workbench.cli.protocol-account-mismatch" });
@@ -359,8 +363,7 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
       if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", "Project database mismatch", { text_key: "workbench.cli.protocol-project-mismatch" });
       if (project) reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const actions = project ? residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
-        origin, controlToken: connected?.controlToken, signal: options.signal, fallback,
-        uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.management-interrupted" : "workbench.cli.management-incomplete") }) : fallback();
+        origin, controlToken: connected?.controlToken, signal: options.signal, fallback }) : fallback();
       return dispatchCliProjectCommand(actions, args, input);
     });
   } finally { if (ownsLocalHost) await localHost?.close(); }

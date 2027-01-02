@@ -60,6 +60,9 @@ async function talk(t: TestContext, { width = 1440, height = 900, lang = "zh" as
   for (const task of [FIRST, SECOND + "短信用这个 key 试：" + KEY]) assert.equal((await home.ended(await start(task))).phase, "completed");
   if (file) {
     await mkdir(join(home.directory, "src"), { recursive: true });
+    const commands = join(home.directory, ".molis", "commands");
+    await mkdir(commands, { recursive: true });
+    await writeFile(join(commands, "dropdown.md"), `把 $ARGUMENTS ${DROPDOWN}`);
     await writeFile(join(home.directory, file), "export const sessions = [];\n");
     for (const args of [["init", "-b", "main"], ["config", "user.name", "Fixture"], ["config", "user.email", "fixture@example.invalid"], ["add", "."], ["commit", "-m", "base"]]) await exec("git", args, { cwd: home.directory });
   }
@@ -267,7 +270,13 @@ test("115-5: where both would change one file the person says which way, over th
   await c.receiver(words("coding.session.new-fork"));
   const ownButton = 'document.querySelector("[data-coding-fork-folder=own]")';
   await right.waitFor(`${ownButton}?.checkVisibility()`, 20_000);
-  await c.say(`把 ${file} ${DROPDOWN}`);
+  const command = CODING_COMPOSER + " .mw-compose__menu:not([hidden]) [data-composer-command]";
+  await c.page.evaluate(codingType("/"));
+  await c.page.evaluate(codingType("/dropdown"));
+  await c.page.wait(`document.querySelector(${JSON.stringify(command)})?.querySelector(".mw-menu__shortcut")?.textContent.trim() === "/dropdown"`, { timeoutMs: 10_000 });
+  await c.page.click(command);
+  await c.page.wait(`document.querySelector(${JSON.stringify(CODING_COMPOSER + " [data-composer-chip]")})?.textContent.includes("/dropdown")`, { timeoutMs: 10_000 });
+  await c.say(file);
   await right.waitFor(`${asked}.checkVisibility()`, 30_000);
   assert.deepEqual(await right.evaluate(choices), ["folder", "wait", "parallel", "cancel"]);
   assert.equal(await right.evaluate(`${asked}.querySelector("h3").textContent`), words("coding.overlap.title", { title: "报名页场次选择", paths: "signup.tsx" }));

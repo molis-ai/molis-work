@@ -1,4 +1,5 @@
 import { CHECK_PAGE_SKILL, CODING_PLUGIN_ID } from "../../contract.js";
+import { spokenSince } from "../../shown-round.js";
 import { waitsForCommit } from "../../round-checks.js";
 import { setAside } from "../../round-reminded.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -7,7 +8,8 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent, renderPriority } from "./read.js";
+import { drawGoal } from "./goals.js";
+import { stopLive, readCurrent, renderPriority, renderQueued, tellAssistant } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -57,6 +59,7 @@ export function leaveSession(page: Page, flush = true) {
   s.recoveryKey = "";
   q("[data-coding-recovery-list]").replaceChildren();
   q("[data-coding-recovery]").hidden = true;
+  keptPlace(page);
   // Tear down the outgoing session's interactive question cards immediately so switching sessions never leaves the previous
   // session's card visible or clickable while the next session's first read is still in flight (AC-05).
   for (const form of turns.querySelectorAll<HTMLElement & { ix?: { destroy(): void } }>("[data-coding-question]")) {
@@ -67,6 +70,22 @@ export function leaveSession(page: Page, flush = true) {
   stopBoard(page);
   forgetRecords(page);
   resetWindow(page);
+  // The conversation can stay in sight until the next read lands. Its results and commands cannot.
+  s.lastData = null;
+  s.lastRun = null;
+  s.read = null;
+  tellAssistant(page);
+  s.queuedInputs = undefined;
+  renderQueued(page, "", null);
+  renderPriority(page, "", false);
+  page.refs.subagents.update("", []);
+  s.planEntries = [];
+  page.refs.plans.update("", null, [], 0);
+  const label = uiText.text("coding.results.title");
+  q("[data-coding-results-label]").textContent = label;
+  q("[data-coding-results-open]").title = label;
+  renderChanged(page);
+  renderFacts(page, []);
   mail.reset();
 }
 
@@ -78,7 +97,7 @@ export async function select(page: Page, id: string) {
   await load(page, id);
 }
 
-/** Puts the page on a session, on show or behind the front page: everything shown belongs to the one before until the first read of this one draws. */
+/** Puts the page on a session, on show or behind the front page, until the first read draws its conversation. */
 export async function load(page: Page, id: string) {
   const { q, s } = page, { changeReview, draft } = page.refs;
   if (id === s.current) return s.selectionTask;
@@ -87,11 +106,13 @@ export async function load(page: Page, id: string) {
   q("[data-coding-outcomes]").hidden = true;
   leaveSession(page);
   s.current = id;
-  renderPriority(page, "", false);
+  const listed = s.state.sessions.find(session => session.session_id === id);
+  q("[data-coding-title]").textContent = sessionTitle(listed) || uiText.text("coding.session.untitled");
+  drawGoal(page, listed?.goal_id, listed?.goal_title);
+  page.host.showNetwork(q("[data-coding-network]"), null);
   draft.release();
   s.generation++;
   s.loading = false;
-  s.lastRun = null;
   s.recovery = false;
   s.checkpointBusy = false;
   s.unsettledWrite = false;
@@ -431,7 +452,7 @@ export function drawRun(page: Page, block: HTMLElement, run: RunView, all: reado
   const branch = forkLine(page, block, run), cards = renderCards(block, run), proposal = planProposalCard(run, block.querySelector(":scope > .coding-plan-proposal"));
   ordered.push(...[cards, proposal].filter(node => node instanceof HTMLElement), after);
   if (branch) ordered.push(branch);
-  if (last) ordered.push(...keptPlace(page, block, over, all));
+  if (last) ordered.push(...keptPlace(page, block, over && s.current ? spokenSince(all) : undefined));
   const unread = s.subagentGroups.find(found => found.run_id === run.ref.run_id)?.error || "";
   placeLine(block, ordered, "data-coding-subtasks-unread", ordered.length, unread ? [unread] : [], unread);
   placeTray(page, block, run, all, ordered);

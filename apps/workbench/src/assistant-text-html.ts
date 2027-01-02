@@ -76,6 +76,25 @@ function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
   return citationHtml(assistantInlineHtml(label, ports), cited, ports.say("workbench.assistant-source.preview", { name }));
 }
 
+function quotedWords(token: string, ports: AssistantTextPorts): string {
+  const name = token.slice(1, -1);
+  const named = ports.objects.flatMap((item, index) => item.title === name ? [index] : []);
+  if (!named.length) return escapeHtml(token[0]!) + assistantInlineHtml(name, ports, true) + escapeHtml(token.at(-1)!);
+  const index = named.find(at => ports.objects[at]!.open);
+  const item = index === undefined ? undefined : ports.objects[index];
+  if (!item?.open) return escapeHtml(token);
+  const { subject, open } = item;
+  // The same subject may be both input and result. An unavailable namesake still makes the title ambiguous.
+  for (const at of named) {
+    const other = ports.objects[at]!;
+    if (other.subject.kind !== subject.kind || other.subject.id !== subject.id ||
+      other.open && (other.open.surface !== open.surface || other.open.id !== open.id)) return escapeHtml(token);
+  }
+  // Streamed replies reuse unchanged buttons and their click listeners. A list index can outlive its destination.
+  const target = JSON.stringify([subject.kind, subject.id, open.surface, open.id]);
+  return `<button class="assistant-inline-object" type="button" data-assistant-object="${index}" data-assistant-target="${escapeHtml(target)}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
+}
+
 export function assistantInlineHtml(text: string, ports: AssistantTextPorts, formattingOnly = false): string {
   let html = "", last = 0;
   for (const match of text.matchAll(new RegExp(formattingOnly ? FORMATTING : INLINE, "g"))) {
@@ -87,13 +106,7 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts, for
     else if (token.startsWith("[")) { const at = token.indexOf("]("); html += inlineLink(token.slice(1, at), token.slice(at + 2, -1), ports); }
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「") || token.startsWith("“") || token.startsWith("\"")) {
-      const name = token.slice(1, -1);
-      const named = ports.objects.flatMap((one, i) => one.title === name ? [i] : []);
-      const available = named.filter(i => ports.objects[i]!.open);
-      // A title is literal even when unavailable or ambiguous. Ordinary quotes can style words, but cannot introduce actions.
-      if (!named.length) html += escapeHtml(token[0]!) + assistantInlineHtml(name, ports, true) + escapeHtml(token.at(-1)!);
-      else if (available.length !== 1) html += escapeHtml(token);
-      else html += `<button class="assistant-inline-object" type="button" data-assistant-object="${available[0]}" aria-label="${escapeHtml(ports.say("workbench.assistant-notice.open-named", { title: name }))}">${escapeHtml(name)}</button>`;
+      html += quotedWords(token, ports);
     } else html += inside("em", 1);
     last = match.index + token.length;
   }

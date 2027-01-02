@@ -66,9 +66,11 @@ function validateSchedule(schedule: JellySchedule): void {
 }
 /** The category ids an entry may name; sync, where a category may arrive after its entries, passes one that has every id. */
 export type JellyCategoryIds = Pick<ReadonlySet<string>, "has">;
+/** As in the action schema, calendar IDs count Unicode code points, including when used as sync keys. */
+export const jellyEntryIdFits = (id: string): boolean => [...id].length <= 200;
 /** What every entry and every occurrence must be. `categories` are the ids that exist. */
 export function validateJellyEntry(entry: Omit<JellyItem, "completed_at"> & { completed_at?: string | null }, categories: JellyCategoryIds): void {
-  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && [...entry.id].length <= 200 && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
+  jellyAssert(typeof entry.id === "string" && entry.id.length > 0 && jellyEntryIdFits(entry.id) && !entry.id.includes("@"), "jelly.error.entry-id-invalid");
   jellyAssert(typeof entry.title === "string" && entry.title.trim().length > 0, "jelly.error.entry-title-empty");
   jellyAssert(entry.kind === "task" || entry.kind === "event", "jelly.error.entry-kind-invalid");
   jellyAssert(categories.has(entry.category_id), "jelly.error.category-missing");
@@ -116,9 +118,10 @@ export function compareOccurrenceOrder(a: OccurrenceOrder, b: OccurrenceOrder): 
 export function compareJellyOccurrences(a: JellyOccurrence, b: JellyOccurrence): number {
   return compareOccurrenceOrder(occurrenceOrder(a), occurrenceOrder(b));
 }
+export const JELLY_MAX_RANGE_DAYS = 400;
 export function assertJellyDateRange(start: string, end: string): void {
   const span = jellyDaysBetween(start, end);
-  jellyAssert(span >= 0 && span <= 400, "jelly.error.calendar-range");
+  jellyAssert(span >= 0 && span <= JELLY_MAX_RANGE_DAYS, "jelly.error.calendar-range");
 }
 
 /** Every entry and occurrence that touches `start`..`end` (both included). */

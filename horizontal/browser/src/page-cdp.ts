@@ -64,7 +64,7 @@ export interface PageState {
   status: BrowserPageState["status"];
   problem: BrowserPageProblem | null;
   dialog: BrowserPageState["dialog"];
-  fileChooser: (BrowserPageState["file_chooser"] & { backendNodeId: number; sessionId: string }) | null;
+  fileChooser: (BrowserPageState["file_chooser"] & { backendNodeId: number; sessionId: string; navigation: number }) | null;
   readonly downloads: Map<string, BrowserDownload>;
   control: PageControl;
   takeovers: number;
@@ -132,8 +132,14 @@ export function shortcutCommands(code: string, modifiers: number, commandMask: n
   }
 }
 
+/** The prompt and the eventual file handoff belong to the same foreground document. */
+export function currentFileChooser(page: PageState) {
+  const choice = page.fileChooser;
+  return choice && choice.sessionId === topLayer(page)?.sessionId && choice.navigation === page.navigation ? choice : null;
+}
+
 export function pageSnapshot(page: PageState): BrowserPageState {
-  const hostProblem = page.host.hostProblem;
+  const hostProblem = page.host.hostProblem, chooser = currentFileChooser(page);
   return {
     project_id: page.projectId, conversation_id: page.conversation,
     status: hostProblem && !page.stack.length ? (hostProblem.code === "browser.not_found" ? "unavailable" : "stopped") : page.status,
@@ -149,7 +155,7 @@ export function pageSnapshot(page: PageState): BrowserPageState {
     awaited_by: (([waits]) => waits ? { ...waits } : null)([...page.waiting]),
     popup_depth: Math.max(0, page.stack.length - 1),
     dialog: page.dialog,
-    file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
+    file_chooser: chooser ? { id: chooser.id, multiple: chooser.multiple } : null,
     downloads: [...page.downloads.values()].slice(-5),
     control: { ...page.control },
     problem: (page.stack.length ? null : hostProblem) ?? page.problem,
@@ -322,8 +328,9 @@ function listenToCdp(page: PageState, cdp: CdpConnection): void {
     }),
     cdp.on("Page.javascriptDialogClosed", (_params, sessionId) => { if (isTop(sessionId)) { page.dialog = null; emitPageState(page); } }),
     cdp.on("Page.fileChooserOpened", (params, sessionId) => {
-      if (!mine(sessionId) || typeof params.backendNodeId !== "number") return;
-      page.fileChooser = { id: randomUUID(), multiple: params.mode === "selectMultiple", backendNodeId: params.backendNodeId, sessionId: sessionId! };
+      // The file prompt names the visible page. A covered page cannot ask for its files.
+      if (!isTop(sessionId) || typeof params.backendNodeId !== "number") return;
+      page.fileChooser = { id: randomUUID(), multiple: params.mode === "selectMultiple", backendNodeId: params.backendNodeId, sessionId: sessionId!, navigation: page.navigation };
       emitPageState(page);
     }),
     cdp.on("Fetch.requestPaused", (params, sessionId) => {

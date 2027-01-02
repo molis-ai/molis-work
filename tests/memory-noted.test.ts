@@ -96,20 +96,98 @@ test("the Assistant's page asks for the night's once for each latest answer, and
 
 test("taken back, the same line brings it back until its minute is over; an answer that fails loses neither", async () => {
   const sent: string[] = [], timers: (() => void)[] = [], told: string[] = []; let fail = false, over = false, reloads = 0;
-  const { notedLine: draw, notedAnswers } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
+  const { keptSince: visible, notedLine: draw, notedAnswers } = browserModule("memory/noted", { t: { text: pageText("zh") }, Intl, URL, crypto, encodeURIComponent, document: { dispatchEvent: (event: { type: string }) => { told.push(event.type); } }, CustomEvent,
     window: { setTimeout: (run: () => void) => { timers.push(run); } } }) as Noted;
   // Forgotten, the service gives none of its words any more.
-  const one = change("a", ["river"]), gone = change("a", null, { text: "" }), shown = (now: MemoryKept) => acts(draw([now], place));
-  const { takeBack, keepAfterAll } = notedAnswers({ find: () => one, reload: async () => { reloads++; },
+  const one = change("a", ["river"]), gone = change("a", null, { text: "" }), shown = (now: MemoryKept) => acts(draw(visible([now], ""), place));
+  const lastRead = [one], overnight = [change("a", ["river"], { night: true }), change("b", ["river"], { night: true })];
+  let painted = "";
+  const { takeBack, keepAfterAll } = notedAnswers({ conversation: () => "river", kept: () => lastRead, nightly: () => overnight, reload: async () => {
+    reloads++;
+    painted = draw(visible(lastRead, ""), place);
+    if (over) throw new Error("read offline");
+  },
     post: async path => { sent.push(path); if (fail) throw new Error("offline"); return { forget_id: "gone-1", until: new Date(Date.now() + (over ? -1 : 60_000)).toISOString() }; } });
   await takeBack(one);
   assert.deepEqual([shown(gone), reloads, told, sent], [["again"], 1, ["molis-work:memory-changed"], ["/forget"]]);
   assert.equal(line(draw([gone], place)), "已撤销，没有记录"); assert.match(words(draw([gone], place)), /通知里别用感叹号/u, "which one can come back is still said");
   fail = true; await assert.rejects(keepAfterAll(one), /offline/); assert.deepEqual(shown(gone), ["again"]);
   fail = false; await keepAfterAll(one); assert.equal(sent.at(-1), "/forget/gone-1/undo"); assert.deepEqual(shown(one), ["everywhere", "undo"]);
-  over = true; await takeBack(one); timers.at(-1)!(); assert.deepEqual(shown(gone), [], "its minute is over");
+  over = true;
+  await assert.rejects(takeBack(one), /read offline/);
+  timers.at(-1)!();
+  assert.equal(painted, "", "neither the words nor the old actions reappear if both reads failed");
+  assert.deepEqual(shown(gone), [], "its minute is over");
+  assert.deepEqual(overnight.map(one => one.memory_id), ["b"], "the night must also drop those words, without losing its other memories");
+  over = false;
+  assert.equal(draw(visible([gone], ""), place), "", "the forgotten words are no longer shown either");
   await takeBack(change("b", ["river"], { kind: "auto_replaced" })); assert.equal(sent.at(-1), "/changes/change-b/undo", "what replaced an older one goes back to it");
 });
+
+for (const late of ["first timer", "restore receipt", "another conversation"]) {
+  test("the minute to keep a memory belongs to each request: " + late, async () => {
+    let now = Date.parse("2026-12-01T12:00:00.000Z"), count = 0;
+    const timers: { run(): void; at: number }[] = [], requests: string[] = [], reads: string[] = [];
+    const wait = Promise.withResolvers<void>();
+    const { keptSince: visible, notedLine: draw, notedAnswers } = browserModule("memory/noted", {
+      t: { text: pageText("zh") }, Intl, URL, crypto, CustomEvent, document: new EventTarget(),
+      Date: class extends Date { static override now() { return now; } },
+      window: { setTimeout(run: () => void, delay: number) { timers.push({ run, at: now + delay }); } },
+    }) as Noted;
+    const one = change("a", ["river"]);
+    let work = "river";
+    const line = (id: string) => acts(draw(visible([change(id, null)], ""), place));
+    const { takeBack, keepAfterAll } = notedAnswers({
+      conversation: () => work, kept: () => [one], reload: async () => { reads.push(work); },
+      post: async path => {
+        requests.push(path);
+        if (path.endsWith("/undo")) {
+          if (late === "restore receipt" && count === 1) await wait.promise;
+          return {};
+        }
+        const result = { forget_id: "gone-" + ++count, until: new Date(now + 60_000).toISOString() };
+        if (late === "another conversation" && count === 2) await wait.promise;
+        return result;
+      },
+    });
+    await takeBack(one);
+    now += 10_000;
+    const restored = keepAfterAll(one);
+    if (late === "restore receipt") {
+      const duplicate = keepAfterAll(one);
+      assert.equal(requests.length, 2, "the other button does not submit the same request again");
+      await duplicate;
+      now = timers[0]!.at;
+      timers[0]!.run();
+    }
+    else await restored;
+    now += 20_000;
+    const second = takeBack(one);
+    if (late === "another conversation") {
+      const duplicate = takeBack(one);
+      assert.equal(requests.length, 3);
+      await duplicate;
+      work = "boat";
+      wait.resolve();
+      await second;
+      assert.deepEqual(line("b"), []);
+      assert.ok(!reads.includes("boat"));
+      work = "river";
+    } else await second;
+    assert.deepEqual(line("a"), ["again"]);
+    if (late === "restore receipt") { wait.resolve(); await restored; }
+    else {
+      const countBefore = reads.length;
+      now = timers[0]!.at; timers[0]!.run();
+      assert.equal(reads.length, countBefore, "the old timer must not refresh the newer receipt");
+    }
+    assert.ok(now < timers[1]!.at);
+    assert.deepEqual(line("a"), ["again"]);
+    await keepAfterAll(one);
+    assert.deepEqual(requests, ["/forget", "/forget/gone-1/undo", "/forget", "/forget/gone-2/undo"]);
+    assert.deepEqual(line("a"), []);
+  });
+}
 
 test("a work a plugin carries is told what was kept in the plugin's conversation too, once each, the latest first", async () => {
   const asked: object[] = [], own = change("a", undefined, { at: "2026-12-29T08:00:01.000Z" }), there = change("b", undefined, { at: "2026-12-29T08:00:03.000Z" });
@@ -138,7 +216,7 @@ test("P2-3(4) aborting signal clears the 60s undo timeout and prevents detached 
   const one = change("a", ["river"]);
   const { takeBack } = notedAnswers({
     signal: ac.signal,
-    find: () => one,
+    conversation: () => "river", kept: () => [one],
     reload: async () => { reloads++; },
     post: async () => ({ forget_id: "gone-abort", until: new Date(Date.now() + 60_000).toISOString() }),
   });

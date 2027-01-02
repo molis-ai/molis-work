@@ -10,7 +10,7 @@
     "monday.task.comment": "monday.com · 评论任务",
     "monday.task.comment.help": "在指定的 monday.com 任务下发表评论。",
     "monday.connection.auth-help": "粘贴 monday.com 个人 API 令牌，无需加 Bearer 前缀。",
-    "monday.connection.inbound": "订阅读取看板列表",
+    "monday.connection.inbound": "同步当前账号可见的看板列表",
     "monday.connection.summary": "看板、任务和评论。",
     "monday.connection.token-label": "monday.com API 令牌",
     "monday.guide.mcp-link": "查看 monday.com 官方 MCP",
@@ -26,7 +26,7 @@
     "monday.task.read": "monday.com · 读取任务",
     "monday.task.read.help": "按 ID 读取 monday.com 任务和评论。",
     "monday.does.things": "任务",
-    "monday.does.writes": "新建、修改任务和发表评论",
+    "monday.does.writes": "创建或修改任务、发表评论",
     "monday.does.watches": "看板列表",
     "monday.board.columns": "monday.com · 查看列名和列 ID",
     "monday.board.columns.help": "查看 monday.com 看板的列名和编辑时使用的列 ID。"

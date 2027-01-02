@@ -167,12 +167,17 @@ test("AC-26, QA-002: an answer sent back field by field takes back the reason an
 test("AC-26, QA-002: a card that stands takes back only what the draft said, not what a save, a publication or another button left on the note line", async () => {
   for (const scope of ["save", "publication", "required", ""]) {
     const text = `别处留下的话（${scope || "没有范围"}）`;
-    const p = page([NEEDS_INPUT]);
+    const p = page([NEEDS_INPUT, async () => ({ status: "done", form: FORM })]);
     p.say(text, true, scope);
     await p.draft.start();
     for (const run of p.frames.splice(0)) run();
     assert.equal(p.ask.hidden, false, "the card stands");
     assert.deepEqual(p.line, { text, error: true }, `a note in scope "${scope}" stays`);
+    assert.equal(p.editor.noteScope, scope);
+    p.cards[0]!.submit();
+    await settle();
+    assert.deepEqual(p.done, [FORM]);
+    assert.deepEqual(p.line, { text, error: true }, "successful generation leaves other failures visible");
     assert.equal(p.editor.noteScope, scope);
   }
 });
@@ -195,6 +200,9 @@ test("a refused binding leaves the answers visible and waits for an explicit new
     assert.deepEqual(JSON.parse(JSON.stringify(p.sent.at(-1))), { prompt: PROMPT });
     assert.equal(original.destroyed, true);
     assert.deepEqual(p.done, [FORM]);
+    assert.equal(p.sent.length, 3);
+    assert.deepEqual(p.line, { text: "", error: false }, "the previous refusal must not tell the person to generate again");
+    assert.equal(p.editor.noteScope, "");
   }
 });
 
@@ -204,6 +212,12 @@ test("P1-91 a truncated needs_input reply shows the truncation note without hidi
   await p.draft.start();
   assert.equal(p.ask.hidden, false);
   assert.deepEqual(p.line, { text: truncatedNote, error: false });
+
+  const partial = page([async () => ({ status: "done", form: FORM, truncated: true })], "en");
+  partial.say(REFUSED, true, "draft");
+  await partial.draft.start();
+  assert.deepEqual(partial.done, [FORM]);
+  assert.deepEqual(partial.line, { text: truncatedNote, error: false });
 
   const broken = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2" } })], "en");
   await broken.draft.start();

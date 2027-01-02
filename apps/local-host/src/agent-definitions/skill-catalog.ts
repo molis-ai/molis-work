@@ -52,7 +52,16 @@ const workConnections = new AsyncLocalStorage<WorkConnections>();
 export const withWorkSkillConnections = <T>(work: WorkConnections, read: () => T): T => workConnections.run(work, read);
 
 export async function homeCategoryAccounts(home: string): Promise<CategoryAccounts> {
+  return (await categoryAccountReader(home))();
+}
+
+/** Recheck the live accounts of these declared services synchronously when committing the person's answer. */
+async function categoryAccountReader(home: string): Promise<() => CategoryAccounts> {
   const directory = (await runWithLocale("en", () => homeConnectorDirectory(home))).filter(item => item.categories?.length);
+  return () => currentAccounts(home, directory);
+}
+
+function currentAccounts(home: string, directory: Awaited<ReturnType<typeof homeConnectorDirectory>>): CategoryAccounts {
   if (!directory.length) return new Map();
   const connections = listConnectorConnectionViews(home).filter(row => row.enabled && row.state === "connected");
   const accounts = new Map<string, CategoryAccount[]>();
@@ -69,7 +78,7 @@ export async function homeCategoryAccounts(home: string): Promise<CategoryAccoun
 }
 
 /** This Home's accounts, for the work that uses them (`WorkAccounts`). */
-export const workAccounts = (home: string): WorkAccounts => ({ byCategory: () => homeCategoryAccounts(home), reading: withWorkSkillConnections });
+export const workAccounts = (home: string): WorkAccounts => ({ categoryReader: () => categoryAccountReader(home), reading: withWorkSkillConnections });
 
 /** Unavailable with the categories that have no account (ASC-38), or null when every declared category has one. */
 export function categoryAvailability(declared: readonly string[], accounts: CategoryAccounts): Extract<SkillAvailability, { available: false }> | null {

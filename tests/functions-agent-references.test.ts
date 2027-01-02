@@ -5,9 +5,23 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
+import { mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
 
 const reference = { capability_id: "unknown.notes.save", provider_id: "original-provider" };
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
+
+test("unmapped criterion keys cannot inherit a recommendation, and no verdict does not mean false", async t => {
+  const home = await mkdtemp(join(tmpdir(), "agent-reference-keys-"));
+  const service = createFunctionsService({ home, provider: judgeWith(() => ({ choice: "constructor" })) });
+  t.after(async () => { service.close(); await rm(home, { recursive: true, force: true }); });
+  const draft = service.create({ primitive: "choice" });
+  const current = service.update(draft.id, { instructions: "Pick", use_id: "agent.mcp",
+    criteria: [{ key: "constructor", description: "Build" }, criteria[1]!], action_map: { skip: reference } });
+  assert.deepEqual((await service.invoke(current.function_key, "Choose")).recommended_actions, []);
+  assert.equal(mapJudgmentChoice(current, { choice: "constructor" }), "constructor");
+  const { primitive, criteria: answers } = service.create({ primitive: "noul" });
+  assert.equal(mapJudgmentChoice({ primitive, criteria: answers, option_map: { false: "reject" } }, { holds: null }), null);
+});
 
 test("Choice returns only the selected precise recommendation and original history survives store reopening", async () => {
   const home = await mkdtemp(join(tmpdir(), "agent-references-"));

@@ -1,8 +1,8 @@
 ---
 name: write-observation
-description: "Write an industry brief around the person's questions. Cite the sources, distinguish facts from differing accounts, and give an opinion or ranking only on request."
-when_to_use: "Material from several sources is ready and is to become a weekly piece, an observation or a short comment on a field."
-when_not_to_use: "There is no material yet (use compare-sources first); rewriting or translating a passage; meeting notes; a report on one's own work."
+description: "Draft an industry brief around the person's questions, citing the sources and distinguishing facts, different accounts and open questions. Include opinions or rankings only on explicit request."
+when_to_use: "Sourced material is ready and the person asks for a weekly brief, an observation or a comment on a field."
+when_not_to_use: "The person only wants a comparison, material is still needed (use compare-sources), or the request is for a translation, a rewrite, meeting notes or a personal work summary."
 argument_hint: "The subject, the period, and who it is for"
 applies_to: assistant
 ---

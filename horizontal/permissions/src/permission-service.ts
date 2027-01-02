@@ -279,8 +279,9 @@ function removeRow(state: GrantState, db: DatabaseSync, row: Row): void {
   if (row.effect === "allow") state.revoking.push(row);
 }
 
-function stageConversationRevocations(state: GrantState, scopeKey: string, subjectKey: string, capability: string): void {
-  for (const grant of state.conversationGrants.values()) {
+function stageTransientRevocations(state: GrantState, scopeKey: string, subjectKey: string, capability: string): void {
+  // Invalidate the matching temporary authorizations on commit, even if the person later removes this refusal.
+  for (const grant of [...state.onceGrants.values(), ...state.conversationGrants.values()]) {
     if (grant.scopeKey === scopeKey && grant.subjectKey === subjectKey && grant.capability === capability
       && !state.revoking!.some(row => row.grant_id === grant.grantId)) {
       state.revoking!.push({ scope_key: scopeKey, subject_key: subjectKey, capability, grant_id: grant.grantId });
@@ -304,7 +305,7 @@ function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInp
     throw new ActionError("actions.input_invalid", `Capability ${input.capability} cannot be allowed by default`, { text_key: "common.error.invalid" });
   }
   const scopeKey = permissionScopeKey(input.scope), slot = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-  if (effect !== "allow") stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
+  if (effect !== "allow") stageTransientRevocations(state, scopeKey, input.subjectKey, input.capability);
   const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
   // Remove what it replaces before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision; `onRevoked` fires after COMMIT.
   for (const other of ["allow", "ask", "deny"] as const) if (other !== effect && slot?.[other] && (effect === "deny" || liftsDeny)) removeRow(state, db, slot[other]);
@@ -371,7 +372,7 @@ function applyToggleInTx(state: GrantState, db: DatabaseSync, input: Parameters<
     return;
   }
   const scopeKey = permissionScopeKey(input.scope), slot = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-  stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
+  stageTransientRevocations(state, scopeKey, input.subjectKey, input.capability);
   if (ruleOf(input.capability).staysOff) {
     storeRow(state, db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
   } else if (slot?.allow) removeRow(state, db, slot.allow);
@@ -465,6 +466,7 @@ async function recordGrantImpl(state: GrantState, caller: PermissionCaller, inpu
     }
     if (typeof input.conversation_id !== "string" || input.conversation_id === "") throw new ActionError("actions.input_invalid", "Conversation grant requires a conversation ID", { text_key: "common.error.invalid" });
     const scopeKey = permissionScopeKey(input.scope), key = conversationKey(keyOf(scopeKey, input.subjectKey, input.capability), input.conversation_id);
+    if (assertBeforeStore) withGrantDb(state, check);
     const existing = state.conversationIndex.get(key);
     if (existing) return { grantId: existing, lifespan };
     const grantId = randomUUID();
@@ -740,10 +742,12 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     revocationSignal: (filter, done) => {
       const controller = new AbortController();
+      if (done?.aborted) return controller.signal;
       const stop = service.onRevoked(event => {
         if ((filter.scopeKey === undefined || filter.scopeKey === event.scopeKey) && (filter.subjectKey === undefined || filter.subjectKey === event.subjectKey)
           && (filter.capability === undefined || filter.capability === event.capability) && (filter.grantId === undefined || filter.grantId === event.grantId)) {
           stop();
+          done?.removeEventListener("abort", stop);
           controller.abort(event);
         }
       });

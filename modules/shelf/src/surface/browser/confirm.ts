@@ -16,8 +16,12 @@ function facts(recipe: ConfirmRecipe, count: number) {
 }
 
 function actorLine(page: ShelfPage, recipe: ConfirmRecipe): string {
-  if (isLocalRecipe(recipe)) return page.selected?.kind === "image" ? uiText.text("shelf.confirm.on-device-recognition-not-sent") : uiText.text("shelf.confirm.on-device-extraction-not-sent-2");
-  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) }) + (wordsFor(page, recipe.recipe) ? " " + uiText.text("shelf.confirm.your-words") : "");
+  if (isLocalRecipe(recipe)) return batch(page).length === 1 && page.selected?.kind === "image" ? uiText.text("shelf.confirm.on-device-recognition-not-sent") : uiText.text("shelf.confirm.on-device-extraction-not-sent-2");
+  if (ai(page).available) {
+    const model = aiLabel(page);
+    const line = recipe.recipe === "redact" ? uiText.text("shelf.confirm.redact-first", { model }) : uiText.text("shelf.confirm.model-processes-the-selected-materials", { model });
+    return line + (wordsFor(page, recipe.recipe) ? " " + uiText.text("shelf.confirm.your-words") : "");
+  }
   const reason = ai(page).reason;
   return reason || uiText.text("shelf.bar.configure-an-ai-model-first");
 }
@@ -44,8 +48,9 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
   const imageText = recipe.recipe === "extract_text" && batch(page).some(item => item.kind === "image");
   const list = recipe.recipe === "extract_text" && !imageText ? [] : (recipe.choices || []);
   wrap.hidden = list.length === 0;
-  if (!list.length) { seg.innerHTML = ""; return; }
+  if (!list.length) { seg.innerHTML = ""; delete seg.dataset.shelfRecipe; return; }
   setText(bench, "[data-shelf-choice-label]", recipe.choice_label ?? "");
+  seg.setAttribute("aria-label", recipe.choice_label || recipe.label);
   const current = pending ? pending.option : recipe.default_choice;
   const selected = list.find(choice => choice.id === current);
   setText(bench, "[data-shelf-choice-hint]", selected?.hint ?? recipe.choice_hint ?? "");
@@ -71,7 +76,7 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
     seg.dataset.shelfSegKeys = "1";
     page.lifetime.listen(seg, "keydown", (event) => {
       const key = event as KeyboardEvent;
-      if (key.isComposing || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || !page.pending) return;
+      if (page.stage.classList.contains("is-run") || key.isComposing || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || !page.pending) return;
       const radios = [...seg.querySelectorAll<HTMLButtonElement>('button[role="radio"][data-shelf-choice-id]')];
       if (!radios.length) return;
       const currentIdx = Math.max(0, radios.indexOf(key.target as HTMLButtonElement));
@@ -108,7 +113,7 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
 
 /** The result's file name the drawer promises. */
 function outputName(page: ShelfPage, recipe: ConfirmRecipe): string {
-  const { selected, pending } = page;
+  const { pending } = page, selected = batch(page)[0] ?? page.selected;
   if (!selected) return "";
   if (recipe.recipe === "shortcut") return shortcutOutputName(selected.name, recipe.label, uiText.text("shelf.settings.default-action-name"));
   if (recipe.recipe === "extract_text") return selected.kind === "pdf" ? "pdf.md" : selected.kind === "image" ? "ocr.md" : "extract.md";
@@ -118,6 +123,7 @@ function outputName(page: ShelfPage, recipe: ConfirmRecipe): string {
 function confirmTitle(page: ShelfPage, recipe: ConfirmRecipe): string {
   const { selected } = page;
   if (recipe.recipe !== "extract_text") return recipe.label;
+  if (batch(page).length > 1) return uiText.text("shelf.confirm.extract-text");
   return selected?.kind === "pdf" ? uiText.text("shelf.confirm.extract-pdf-text") : selected?.kind === "image" ? uiText.text("shelf.confirm.extract-image-text") : uiText.text("shelf.confirm.extract-text");
 }
 

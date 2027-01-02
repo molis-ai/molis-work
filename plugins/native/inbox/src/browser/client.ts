@@ -2,10 +2,10 @@ import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { InboxPagesResult, InboxStageData } from "../actions.js";
+import type { InboxActionEntry, InboxPagesResult, InboxStageData, InboxStageSubject } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
-import { INBOX_VIEWS, inboxStageBody, type InboxView } from "./workbench.js";
+import { INBOX_VIEWS, inboxStageBody, inboxStageData, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
 import { fitInboxToolbar, focusedMenuChoice } from "./toolbar.js";
@@ -13,10 +13,8 @@ import { fitInboxToolbar, focusedMenuChoice } from "./toolbar.js";
 export type { InboxHost } from "./page.js";
 
 const uiText = globalThis.t;
-const tabTitle = (row: HTMLElement | null) => {
-  const title = titleOf(row);
-  return title && title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
-};
+const tabTitle = (title: string | undefined) => title && title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
+const entryTabTitle = (row: HTMLElement | null) => tabTitle(titleOf(row)) ?? uiText.text("inbox.directory.name");
 const COMPOSE_CONTROLS = "input,textarea,button[type=submit],[data-inbox-drafts] button";
 
 interface ComposeDraft {
@@ -96,13 +94,16 @@ function createComposeController(ctx: ClientContext) {
   const labelSubmit = (form: HTMLFormElement) => {
     q("[data-inbox-compose-submit]", form)!.textContent = uiText.text(draft.mode === "verify" ? "inbox.ui.verify-first" : "inbox.ui.generate-document");
   };
+  // Textareas expose LF even for a request saved with CRLF. Only an edit should replace the saved words and start a new request.
+  const fieldValue = (field: HTMLTextAreaElement, original: string) =>
+    field.value === original.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? original : field.value;
   const remember = (editedRequirements = false) => {
     const form = q<HTMLFormElement>("[data-inbox-compose] form");
     if (!form) return;
     // Once the person has typed, even an exact copy of the displayed suggestion is theirs.
     const mode = editedRequirements ? undefined : draft.mode;
-    const instructions = mode ? "" : q<HTMLTextAreaElement>('[name="instructions"]', form)?.value ?? "";
-    const title = q<HTMLInputElement>('[name="title"]', form)?.value ?? "";
+    const instructions = mode ? "" : fieldValue(q<HTMLTextAreaElement>('[name="instructions"]', form)!, draft.instructions);
+    const title = fieldValue(q<HTMLTextAreaElement>('[name="title"]', form)!, draft.title);
     const entry_keys = all<HTMLInputElement>('input[name="entry_key"]:checked', form).map(input => input.value).sort();
     if (draft.mode !== mode || draft.instructions !== instructions || draft.title !== title ||
         draft.entry_keys.length !== entry_keys.length || entry_keys.some((key, index) => draft.entry_keys[index] !== key)) {
@@ -111,7 +112,20 @@ function createComposeController(ctx: ClientContext) {
     }
     saveDraft();
   };
-  const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
+  const openPage = (id: string, title: string) => {
+    const surface = host.surfaceFor("pages_document");
+    if (!surface) {
+      const status = q<HTMLDialogElement>("[data-inbox-compose]")?.open && q("[data-inbox-compose-status]");
+      const message = uiText.text("inbox.client.document-unavailable");
+      if (status) status.textContent = message;
+      else host.showToast(message, { tone: "error" });
+      return;
+    }
+    q<HTMLDialogElement>("[data-inbox-compose]")?.close();
+    // The frame rejects the whole opening if the optional label is too long. Only the tab needs a shorter name.
+    const label = title ? tabTitle(title) ?? tabTitle(host.pluginTitle?.(surface)) : undefined;
+    host.openItem(surface, id, label ?? uiText.text("inbox.client.research-draft"));
+  };
   const updateMaterials = () => {
     const materials = q("[data-inbox-compose-materials]");
     if (!materials) return;
@@ -158,7 +172,7 @@ function createComposeController(ctx: ClientContext) {
   const rowActions = {
     openPage,
     resume: (result: InboxPagesResult) => showComposer({ entry_keys: result.entry_keys.slice().sort(), title: result.title, mode: result.mode, instructions: result.instructions, request_id: result.request_id }),
-    openMaterial: (id: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem(INBOX_PLUGIN_ID, id); },
+    openMaterial: (id: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); host.openItem(INBOX_PLUGIN_ID, id, entryTabTitle(ctx.rowOf(id))); },
   };
   let resultReads = Promise.resolve();
   const results = (affected?: readonly string[], signal?: AbortSignal) => {
@@ -228,7 +242,7 @@ function createComposeController(ctx: ClientContext) {
       if (busy) { busy = false; setDisabled(false, form); }
     }
     updateMaterials(); renderDrafts(); labelSubmit(form);
-    const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form);
+    const title = q<HTMLTextAreaElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form);
     if (title) title.value = draft.title;
     if (instructions) instructions.value = draftRequirements(draft);
     saveDraft();
@@ -336,7 +350,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     }
     if (focus) {
       q("h1", detailOf(id)!)?.focus({ preventScroll: true });
-      host.recordSelected?.(id, tabTitle(rowOf(id)) ?? uiText.text("inbox.directory.name"));
+      host.recordSelected?.(id, entryTabTitle(rowOf(id)));
     }
     compose.loadResults(() => q('[data-inbox-entry-results="' + CSS.escape(id) + '"]'));
     return true;
@@ -347,27 +361,44 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     const next = at < 0 ? undefined : shown[at + by];
     if (next) open(keyOf(next), true);
   };
+  // Keep the names already on this page. A status receipt can redraw the same version if reading the list fails.
+  const subjects = new Map<string, InboxStageSubject>();
+  const remember = (data: InboxStageData, keys?: readonly string[]) => {
+    if (keys) for (const key of keys) subjects.delete(key);
+    else subjects.clear();
+    for (const subject of data.subjects) subjects.set(subject.entry_key, subject);
+  };
+  remember(inboxStageData(host.view.initial));
   let stageReads = Promise.resolve();
-  const refresh = (event?: Pick<RefreshEvent, "signal" | "target">) => {
+  const refresh = (event?: Pick<RefreshEvent, "signal" | "target">, saved?: readonly InboxActionEntry[]) => {
     const signal = event ? AbortSignal.any([event.signal, visibleSignal()]) : visibleSignal();
     const load = async () => {
       signal.throwIfAborted();
-      const keys = event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
+      let keys = event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
       if (keys && !keys.length) return;
-      let apply: () => void;
+      let data: InboxStageData, html: string | undefined, failed: unknown;
       try {
-        if (keys) {
-          const data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
-          apply = () => patchInboxEntries(root, routePrefix, keys, data);
-        } else {
-          const html = draw(await host.view.readData({ signal }));
-          apply = () => replaceInboxStage(root, html);
+        if (keys) data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
+        else {
+          const result = await host.view.readData({ signal });
+          html = draw(result);
+          data = inboxStageData(result);
         }
       } catch (failure) {
         signal.throwIfAborted();
-        const reason = molisWorkRequest.text(failure);
-        if (reason && failure instanceof Error) failure.message = uiText.text("inbox.client.list-refresh-failed-input-kept") + " " + reason;
-        throw failure;
+        if (isAbortError(failure) || codeOf(failure) === "actions.cancelled") throw failure;
+        const entries = saved?.filter(entry => {
+          const row = rowOf(entry.entry_key);
+          return row && Number(row.dataset.inboxRevision) === entry.revision && row.dataset.inboxStatus === entry.status && subjects.has(entry.entry_key);
+        });
+        if (!entries?.length) {
+          const reason = molisWorkRequest.text(failure);
+          if (reason && failure instanceof Error) failure.message = uiText.text("inbox.client.list-refresh-failed-input-kept") + " " + reason;
+          throw failure;
+        }
+        failed = failure;
+        keys = entries.map(entry => entry.entry_key);
+        data = { entries, subjects: keys.map(key => subjects.get(key)!), judgments: [] };
       }
       signal.throwIfAborted(); host.scope.assertCurrent(signal);
       const list = q("[data-inbox-list]"), scroll = list?.scrollTop ?? 0;
@@ -381,7 +412,11 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
       const focusAt = focusRow ? page.shownRows().indexOf(focusRow) : -1;
       const focusDetail = Boolean(active?.closest("[data-inbox-detail]"));
       const menuChoice = focusedMenuChoice(active);
-      apply();
+      if (keys) patchInboxEntries(root, routePrefix, keys, data);
+      else replaceInboxStage(root, html!);
+      remember(data, keys);
+      const notice = q("[data-inbox-refresh-error]");
+      if (!failed && notice) notice.hidden = true;
       // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
       if (selected && (!keys || keys.includes(selected))) {
         const reading = detailOf(selected);
@@ -420,6 +455,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
         } else if (focusRow || focusDetail) focusFallback(page, focusAt);
       }
       if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) compose.updateMaterials();
+      if (failed) throw failed;
       try { await compose.results(keys, signal); }
       catch (failure) {
         signal.throwIfAborted();
@@ -469,7 +505,7 @@ export function inboxClient(host: InboxHost): void {
   let itemTab = false;
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),
-    refreshEntries: keys => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }),
+    refreshEntries: (keys, saved) => stage.refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }, saved),
     get selection() { return reads.signal; },
     open: (key, focus) => stage.open(key, focus),
     collapse: focusRow => {
@@ -483,7 +519,10 @@ export function inboxClient(host: InboxHost): void {
   const compose = createComposeController(ctx);
   const stage = createStageController(ctx, compose);
   installViews(page); installSelect(page); installHandle(page); page.applyView(); page.paintPicks();
-  const off = host.onRefresh?.(({ signal, target }) => stage.refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
+  // A background read can fail after the write's own refresh. Keep the workbench toast available for undo.
+  const off = host.onRefresh?.(({ signal, target }) => stage.refresh({ signal, target }).catch(failure => {
+    if (!signal.aborted) error(failure, q("[data-inbox-detail]:not([hidden]) [data-inbox-action-status]") ?? q("[data-inbox-refresh-error]"));
+  }));
   if (off) scope.own(off);
   listen("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; directory?: DirectoryPageQuery }>).detail;
@@ -531,7 +570,10 @@ export function inboxClient(host: InboxHost): void {
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
       const feed = target.closest<HTMLElement>("[data-inbox-open-feed], [data-inbox-original-choice]")?.dataset;
       const item = feed?.inboxOpenFeed ?? feed?.inboxOriginalChoice;
-      if (item) { host.openItem(FEED_PLUGIN_ID, item, tabTitle(rowOf(state.selected))); return; }
+      if (item) {
+        const title = tabTitle(titleOf(rowOf(state.selected))) ?? tabTitle(host.pluginTitle?.(FEED_PLUGIN_ID)) ?? uiText.text("inbox.ui.view-original-message");
+        host.openItem(FEED_PLUGIN_ID, item, title); return;
+      }
       const trigger = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (trigger) { compose.openPreset(trigger.dataset.inboxComposeOpen, trigger.dataset.inboxComposeMode); return; }
       if (target.closest("[data-inbox-compose-close]")) { compose.remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const evaluator = target.closest<HTMLButtonElement>("[data-inbox-evaluate]"); if (evaluator) { if (!evaluator.disabled) await stage.evaluate(evaluator); return; }

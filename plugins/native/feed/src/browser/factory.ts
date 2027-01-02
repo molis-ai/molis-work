@@ -1,7 +1,7 @@
 import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PLUGIN_ID } from "../constants.js";
 import { feedStage, feedSurface } from "./stage.js";
@@ -110,10 +110,15 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
       if (!scope.alive || !scope.visible || isAbortError(error)) return;
       if (element?.isConnected) molisWorkRequest.show(element, error);
       else {
-        const message = error && typeof error === "object" && refreshErrors.has(error)
-          ? uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + molisWorkRequest.text(error)
-          : molisWorkRequest.text(error);
-        host.showToast(message, true);
+        const reason = molisWorkRequest.text(error);
+        if (!error || typeof error !== "object" || !refreshErrors.has(error)) return host.showToast(reason, true);
+        const kept = uiText.text("feed.factory.list-refresh-failed-input-kept");
+        const notice = page.q("[data-feed-refresh-error]");
+        if (!notice || page.panel !== "messages" || root.dataset.expanded === "true") return host.showToast(kept + " " + reason, true);
+        const note = page.q("[data-feed-entry-id]") ? uiText.text("feed.factory.previous-list") : kept;
+        page.q("[data-feed-read-reason]", notice)!.textContent = note + " " + reason;
+        notice.hidden = false;
+        for (const node of page.all("[data-feed-empty],[data-feed-result-count]")) node.hidden = true;
       }
     },
   };
@@ -159,8 +164,10 @@ function bindFeedEvents(
       return;
     }
     page.select(source ? detail.itemId! : detail.view ?? "all", detail.intent, detail.panel);
-    if (source) host.recordSelected?.(detail.itemId!, source.querySelector("strong")?.textContent || "Feed");
-    else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
+    if (source) {
+      const title = source.querySelector("strong")?.textContent;
+      host.recordSelected?.(detail.itemId!, title && title.length <= UI_ITEM_TITLE_LIMIT ? title : uiText.text("feed.ui.source"));
+    } else if (typeof detail.itemId === "string") void stage.open(detail.itemId).catch(error => page.error(error));
     else if (detail.itemId === null) { if (stage.collapse() && scope.visible) void page.refresh().catch(error => page.error(error)); }
   });
   page.listen("click", event => {
@@ -189,7 +196,7 @@ export default function feedClient(host: FeedHost): void {
   root.replaceChildren(...first.childNodes);
   const refreshErrors = new WeakSet<object>();
   const { page, setDrawingSignal } = createFeedPage(host, refreshErrors);
-  const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
+  const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page, sources.reread);
   const viewport = root.ownerDocument.defaultView;
   viewport?.addEventListener("resize", stage.fitFilter);
   scope.own(() => viewport?.removeEventListener("resize", stage.fitFilter));

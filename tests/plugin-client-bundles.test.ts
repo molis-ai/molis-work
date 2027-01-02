@@ -473,12 +473,13 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
       await late;
       return { view: { phase: "ready", group: "change-set", files: [], rows: [], message: "stale" } };
     }
-    const unavailable = singleFile && url.endsWith("change_index=1");
+    const params = new URL(url, "https://work.test").searchParams;
+    const unavailable = singleFile && params.get("change_index") === "1";
     const files = (singleFile ? ["only.ts"] : ["a.ts", "b.ts"]).map(path => ({ path, kind: "modified", added_lines: 1, removed_lines: 0 }));
-    return { view: {
+    return { sources: [{ group: "change-set", ready: true, pinned: ["changeset"] }], view: {
       phase: unavailable ? "unavailable" : "ready", group: "change-set", files,
       message: unavailable ? "unavailable" : "", mode: "unified",
-      rows: unavailable ? [] : [{ kind: "insert", after_number: 1, text: singleFile ? "only.ts diff" : url }],
+      rows: unavailable ? [] : [{ kind: "insert", after_number: 1, text: files[Number(params.get("change_index"))]!.path + " diff" }],
     } };
   };
   const factory = runInNewContext(pageTextScript("zh", "diff") + "\n" + pageClientScript("diff"), {
@@ -502,10 +503,12 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   const reload = root.querySelector("[data-companion-refresh]")!, body = root.querySelector("[data-companion-content]")!;
   body.querySelector('[data-action="code.show-file"][data-change-index="1"]')!.click();
   await settled();
+  assert.ok(body.textContent.includes("b.ts diff"));
   singleFile = true;
   reload.click();
   await settled();
-  assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
+  const second = "/state?change_index=1&group=change-set", first = "/state?change_index=0&group=change-set";
+  assert.deepEqual(requested, ["/state?change_index=0", second, second, first]);
   assert.ok(body.textContent.includes("only.ts diff"));
   const current = body.textContent;
   const signal = new AbortController().signal;
@@ -517,6 +520,6 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   assert.equal(body.textContent, current, "a late comparison cannot repaint after revocation");
   late = undefined;
   await deliver({ trigger: "manual", signal });
-  assert.deepEqual(requested.slice(4), Array(3).fill("/state?change_index=0"), "refresh, cancelled refresh and manual reload all use the remaining file");
+  assert.deepEqual(requested.slice(4), Array(3).fill(first), "refresh, cancelled refresh and manual reload all use the remaining file");
   assert.equal(reload.disabled, false);
 });

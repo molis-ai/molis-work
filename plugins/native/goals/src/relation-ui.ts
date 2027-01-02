@@ -40,7 +40,7 @@ function relationRow(
   const stateLabel = relation.state === "active" ? uiText.text("goals.relation-ui.active") : relation.state === "proposed" ? uiText.text("goals.relation-ui.pending-confirmation") : uiText.text("goals.relation-ui.removed");
   const deactivateId = `relation-deactivate-${relation.relation_id}`;
   return `<div class="relation-record relation-record--${escapeHtml(relation.state)}" id="relation-${escapeHtml(relation.relation_id)}" data-relation-id="${escapeHtml(relation.relation_id)}">
-    <button class="relation-row" type="button" data-select-goal="${escapeHtml(relatedId)}" aria-label="${uiText("goals.relation-ui.open")} ${escapeHtml(relatedName)}">
+    <button class="relation-row" type="button" data-select-goal="${escapeHtml(relatedId)}" aria-label="${uiText("goals.relation-ui.open", { name: relatedName })}">
       <span class="relation-kind">${escapeHtml(label)}</span>
       <span class="relation-copy"><span class="relation-heading"><strong>${escapeHtml(relatedName)}</strong><small class="relation-goal-id">${escapeHtml(relatedId)}</small></span><small class="relation-path">${escapeHtml(path)}</small>${relationReasons(relation.reason, deactivated?.reason)}</span>
       <span class="relation-state relation-state--${escapeHtml(relation.state)}">${escapeHtml(stateLabel)}</span>
@@ -89,7 +89,7 @@ function renderRelations(item: GoalsRelationItem, view: GoalsRelationView, edita
     ${relationGroup("goals.relation-ui.other-links", "goals.relation-ui.extension-replacement-correction-risk-links", other, item, view, editable)}
   </div>
   ${editable ? renderRelationEditor(item, view) : ""}
-  ${inactive.length ? `<details class="relation-inactive-history" data-persist-open="inactive-relations-${escapeHtml(item.goal.goal_id)}"><summary><span>${icon("history")}<strong>${uiText("goals.relation-ui.removed-relations")}</strong><small>${inactive.length} ${uiText("goals.relation-ui.kept-direction-reason")}</small></span>${icon("chevron-down")}</summary><div>${inactive.map((relation) => relationRow(relation, item, view, false)).join("")}</div></details>` : ""}
+  ${inactive.length ? `<details class="relation-inactive-history" data-persist-open="inactive-relations-${escapeHtml(item.goal.goal_id)}"><summary><span>${icon("history")}<strong>${uiText("goals.relation-ui.removed-relations")}</strong><small>${uiText("goals.relation-ui.kept-direction-reason", { count: inactive.length })}</small></span>${icon("chevron-down")}</summary><div>${inactive.map((relation) => relationRow(relation, item, view, false)).join("")}</div></details>` : ""}
   ${dependencyHistoryHtml}`;
 }
 

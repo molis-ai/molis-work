@@ -270,7 +270,7 @@ test("moving a view and changing accounts cannot reuse or replace an exit save",
     document, window: {}, CustomEvent, MutationObserver: class { takeRecords() { return []; } disconnect() {} },
   }) as typeof import("../apps/workbench/src/browser/account-transition.js");
   const transition = accountTransition({ scope: null });
-  const root = { contains: () => true, parentElement: document } as unknown as HTMLElement;
+  const root = { contains: () => true, parentElement: document, querySelectorAll: () => [] } as unknown as HTMLElement;
   const purposes: string[] = [], move = Promise.withResolvers<void>(), save = Promise.withResolvers<void>();
   let resumed = 0;
   transition.page(root, purpose => {

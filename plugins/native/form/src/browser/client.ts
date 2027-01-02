@@ -8,8 +8,8 @@ import { usesOptions } from "../pagination.js";
 import type { FormQuestionType, FormRecord } from "../contract.js";
 import { formDraft } from "./draft.js";
 import {
-  addOptionRow, assist, bringIn, clearCopyMark, closeEditor, editQuestion, fillEditor, fillOptions, formList, listFailed,
-  loadList, paintModel, questionsFromDom, queueSave, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
+  addOptionRow, assist, bringIn, clearCopyMark, closeEditor, editQuestion, fillEditor, fillOptions, formList,
+  loadList, paintModel, questionsFromDom, queueSave, readDirectory, refreshForm, renderQuestion, rereadForm, save, showSaveFailure,
 } from "./editor.js";
 import { openFillPage } from "./fill-page.js";
 import { createTableLink } from "./table.js";
@@ -57,7 +57,9 @@ const leaveEditing = async (page: FormPage) => {
     }
   }
   if (saveFailed) return ask(page, uiText.text("form.dialog.discard-confirm"), uiText.text("form.dialog.discard"));
-  return !page.answerRev || await ask(page, uiText.text("form.dialog.leave-confirm"), uiText.text("form.dialog.discard"));
+  if (!page.answerRev) return true;
+  const warning = page.trial?.pending ? uiText.text("form.fill.leave-pending") : uiText.text("form.dialog.leave-confirm");
+  return ask(page, warning, uiText.text("form.dialog.discard"));
 };
 
 const selectForm = async (page: FormPage, id: string, panel = "editor", signal = page.host.scope.signal) => {
@@ -101,8 +103,8 @@ const changeCollection = async (page: FormPage, tail: "/publish" | "/close", not
   if (page.sel?.id !== sel.id) return loadList(page);
   bringIn(page, sel, payload.form);
   after?.(sel);
-  await loadList(page);
   showNote(page, note, false);
+  await loadList(page);
 };
 
 const exportFile = async (page: FormPage, tail: string, type: string, format: (file: FormFile) => string) => {
@@ -156,16 +158,16 @@ const COMMANDS: readonly Command[] = [
     async run(page) {
       page.work.unchoose();
       if (!await leaveEditing(page)) return;
-      const left = page.editRev;
+      const { editRev, answerRev } = page;
       await createAndOpen(() => page.request<FormAnswer>("POST", "", {}), async payload => {
-        if (page.editRev !== left && !await leaveEditing(page)) return;
+        if ((page.editRev !== editRev || page.answerRev !== answerRev) && !await leaveEditing(page)) return;
         if (page.host.scope.signal.aborted) return;
         const fresh = page.directory.records.find(row => row.id === payload.form.id);
         const opened = fresh && fresh.version >= payload.form.version ? fresh : payload.form;
         setTab(page, "editor");
         fillEditor(page, opened, payload.form.version);
         placed({ verb: "created", title: formTitle(opened), object: { kind: "form", id: opened.id } });
-      }, () => loadList(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
+      }, () => readDirectory(page), page.note, result => page.host.scope.alive && page.sel?.id === result.form.id);
     },
   },
   {
@@ -179,7 +181,7 @@ const COMMANDS: readonly Command[] = [
         pinned = await page.request<ArtifactPinResult>("POST", formPath(id, "/pin"), {});
       } catch (error) {
         // A lost reply can follow a successful commit. Refresh the directory without replacing any editor input.
-        await loadList(page).catch(() => {});
+        await loadList(page);
         throw error;
       }
       if (page.host.scope.signal.aborted) return;
@@ -193,7 +195,7 @@ const COMMANDS: readonly Command[] = [
     anywhere: true, unchoose: true, find: on("[data-form-back]", false),
     run: backToList,
   },
-  { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
+  { anywhere: true, find: on("[data-form-more]", false), run: page => readDirectory(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
   { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
   { when: "here", find: on("[data-form-report]"), run(page, found) { showReport(page, found.dataset.formReport === "each"); } },
@@ -210,7 +212,7 @@ const COMMANDS: readonly Command[] = [
     when: "here", find: on("[data-form-add-question]"),
     run(page, found) {
       const type = found.dataset.formAddQuestion as FormQuestionType;
-      const row = renderQuestion(page, { id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
+      const row = renderQuestion({ id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
       page.questionsEl.append(row);
       editQuestion(page, row, true);
       land(row);
@@ -221,7 +223,7 @@ const COMMANDS: readonly Command[] = [
     when: "here", find: on("[data-option-add]", false),
     run(page, _found, target) {
       const listEl = target.closest("[data-form-question]")!.querySelector<HTMLElement>("[data-question-options] > div")!;
-      addOptionRow(page, listEl, { label: "" });
+      addOptionRow(listEl, { label: "" });
       land(listEl.lastElementChild);
       listEl.lastElementChild?.querySelector<HTMLElement>("[data-option-label]")?.focus();
       queueSave(page);
@@ -265,7 +267,7 @@ const COMMANDS: readonly Command[] = [
   { find: on("[data-form-fill]"), async run(page) { await save(page); openFillPage(page, open(page)); } },
   { find: on("[data-form-export-fill]"), run: page => exportFile(page, "/fill-page", "text/html;charset=utf-8", () => uiText.text("form.export.fill-file-format")) },
   { find: on("[data-form-export-csv]"), run: page => exportFile(page, "/results.csv", "text/csv;charset=utf-8", table => uiText.text("form.export.csv-format", { count: table.count })) },
-  { when: "here", find: (page, target) => page.sel && page.importInput ? target.closest<HTMLElement>("[data-form-import]") : null, run(page) { page.importInput!.value = ""; page.importInput!.click(); } },
+  { when: "here", find: on("[data-form-import]"), run: importAnswers },
   { find: on("[data-form-table-new]"), async run(page) { await save(page); await page.tables!.make(); } },
   { find: on("[data-form-table-fill]"), run: page => page.tables!.fill() },
   {
@@ -310,10 +312,10 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
   const row = target.closest<HTMLElement>("[data-form-id]");
   const command = row ? null : COMMANDS.find(one => one.find(page, target, button));
   if (!row && !command) return;
-  const directoryError = page.bench.querySelector<HTMLElement>("[data-form-open-error]")!;
-  directoryError.hidden = true;
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
+  const directoryError = page.one("[data-form-directory-error]");
+  if (!page.sel && directoryError) directoryError.hidden = true;
   try {
     if (row) {
       await page.work.choose(current => selectForm(page, row.dataset.formId!, "editor", AbortSignal.any([page.host.scope.signal, current])));
@@ -328,10 +330,10 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
     await (command!.when === "here" ? run() : page.work.press(button, () => command!.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
     if (isAbort(error) || !page.host.scope.alive) return;
-    if (page.workspace.hidden) {
-      directoryError.hidden = false;
-      molisWorkRequest.show(directoryError, error, uiText.text("form.error.request"));
-      directoryError.scrollIntoView({ block: "nearest" });
+    if (page.workspace.hidden && directoryError) {
+      showFailure({ host: page.host, note: directoryError, noteScope: "" }, error, {
+        steps: { check_result: () => { directoryError.hidden = true; void loadList(page); } },
+      });
       return;
     }
     const failure = error as FormFailure;
@@ -352,7 +354,6 @@ function mountFormWorkbench(root: HTMLElement): void {
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
       ${renderPageHead({ directory: true, title: uiText.text("form.directory.name"), countAttrs: { "data-form-list-count": true },
         actions: renderButton({ label: uiText.text("form.action.new"), icon: "plus", variant: "primary", attrs: { "data-form-new": "" } }), more: { id: "form-page-more", help: true } })}
-      <p class="mw-alert mw-alert--danger" role="alert" data-form-open-error hidden></p>
       <div class="mw-empty" data-form-empty hidden>
         <span class="mw-empty__mark">${stageIcon("clipboard")}</span>
         <strong>${uiText("form.empty.title")}</strong>
@@ -360,6 +361,7 @@ function mountFormWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
       </div>
       <p class="mw-placement-line" data-placement-target></p>
+      <p class="mw-alert mw-alert--danger" role="alert" data-form-directory-error hidden></p>
       <div data-form-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-form-more hidden>${uiText("form.list.more")}</button>
     </div>
@@ -523,11 +525,10 @@ const listen = (page: FormPage) => {
       const existing = [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input) => ({
         id: input.dataset.optionId || "", label: input.value,
       }));
-      fillOptions(page, row, target.value, existing.length ? existing : undefined);
+      fillOptions(row, target.value, existing.length ? existing : undefined);
     }
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });
-  page.importInput?.addEventListener("change", () => void importAnswers(page, page.importInput!));
   host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); page.draft?.dispose(); });
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   bench.addEventListener("molis-work:select-item", event => {
@@ -580,5 +581,5 @@ export function formClient(host: FormClientHost): void {
     reread: () => rereadForm(page) });
   page.tables = createTableLink(page);
   listen(page);
-  void loadList(page).catch((error: unknown) => { if (host.scope.alive && !isAbort(error)) listFailed(page, error); });
+  void loadList(page);
 }

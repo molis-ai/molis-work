@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openProject } from "./fixtures/project-browser.js";
@@ -33,8 +33,9 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   const page = await pluginFrameBrowser(t, browser, TODO);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
   await page.waitFor("document.querySelectorAll('.todo-person').length === 2", 30_000);
+  const zh = pageText("zh", "todo");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.todo-person')].map(head => head.innerText.replace(/\\s+/gu, ' ').trim())"),
-    ["场 等待 场地方 邮件 2 项 最长等待 3 天 合并跟进", "陈 等待 陈默 1 项 最长等待 1 天 发送跟进"]);
+    [`场 等待 场地方 邮件 2 项 最长等待 3 天 ${zh("todo.person.nudge-all")}`, `陈 等待 陈默 1 项 最长等待 1 天 ${zh("todo.person.nudge")}`]);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-todo-row]')].map(row => row.querySelector('.todo-title').textContent + ' ' + row.querySelector('.todo-days').textContent)"),
     ["露台借用时间 3 天", "电源在哪一侧 2 天", "片尾名单 1 天"]);
 
@@ -65,7 +66,12 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   // The person writes in the card: from then on the page's own words change nothing.
   await browser.evaluate(`(() => { const text = document.querySelector('${CARD} [data-letter="text"]'); text.focus(); text.value = '您好，露台周六几点能进？电源在哪一侧？'; text.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await page.click(`[data-nudge-item="${power}"]`);
+  await page.click(`[data-nudge-item="${hours}"]`);
+  await browser.waitFor(`!document.querySelector('${SEND}')?.getClientRects().length`);
+  assert.equal(await page.evaluate("document.querySelector('[data-nudge-sent]').disabled"), true);
+  await page.click(`[data-nudge-item="${hours}"]`);
   await page.click(`[data-nudge-item="${power}"]`);
+  await browser.waitFor(`document.querySelector('${SEND}')?.getClientRects().length > 0`);
   assert.equal(drafts.length, 3, "a letter the person wrote in is not drafted over");
   assert.equal(await words("text"), "您好，露台周六几点能进？电源在哪一侧？");
   assert.equal(sent.length, 0, "nothing has gone out before the person pressed Send");
@@ -77,7 +83,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await until(() => sent.length, count => count === 1, "one letter goes out");
   assert.match(sent[0]!, /To: terrace@venue\.example/u);
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), "您好，露台周六几点能进？电源在哪一侧？");
-  await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '已记录对 场地方 的跟进'");
+  await page.waitFor(`document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.nudged", { who: "场地方" }))}`);
   for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
   const nudged = await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent");
@@ -102,6 +108,27 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   release();
   await until(() => item(credits).waiting!.contact?.address, address => address === "chen@riverside.example", "the nudge is written down");
   assert.equal(sent.length, 2);
+
+  // TDF-01. While the mock mailbox holds the receipt, another window assigns one item to a different person.
+  const finish = hold();
+  await page.waitFor(`document.querySelector('[data-todo-nudge="mail:${contact.address}"]')`);
+  await page.click(`[data-todo-nudge="mail:${contact.address}"]`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.value && !document.querySelector('${SEND}')?.disabled`);
+  await steady();
+  await browser.click(SEND);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]')?.readOnly`);
+  const changed = store(value => value.update(power, { waiting: {
+    who: "陈默", contact: { channel: "email", address: "chen@riverside.example" }, what: "电源位置", follow_up_on: day(4),
+  } }, access).item);
+  finish();
+  const partial = zh("todo.note.nudged-some", { count: 1, skipped: listArg([changed.title]) });
+  await page.waitFor(`document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(partial)}`);
+  assert.equal(item(hours).waiting!.follow_up_on, day(2));
+  assert.deepEqual(item(power), changed);
+  await page.click(".todo-dock [data-todo-undo]");
+  await until(() => item(hours).waiting!.nudged_at, time => time === null, "the remaining follow-up was undone");
+  assert.deepEqual(item(power), changed);
+  assert.equal(sent.length, 3);
 });
 
 test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {

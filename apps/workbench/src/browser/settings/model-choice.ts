@@ -1,11 +1,24 @@
-import type { DEFAULT_MODEL_SETTING, IMAGE_MODEL_SETTING, JUDGMENT_MODEL_SETTING, ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
+import type { SettingLayerChange } from "@molis-ai/molis-work-contracts/platform/settings";
+import { JUDGMENT_MODEL_SETTING as key, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
+import type { Choice } from "./models/form-view.js";
 
 const PREFERENCES = "/api/settings/model-preferences";
+type Change = SettingLayerChange<ModelChoiceSetting>;
+type Choices = { values: Choice[]; previous?: Change };
 
-/** Writes which model a use goes to, and gives the choice it replaced, for the undo. `{}` follows what the use follows by itself. */
-export async function chooseModel(key: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING | typeof JUDGMENT_MODEL_SETTING, value: ModelChoiceSetting): Promise<ModelChoiceSetting> {
-  const { values } = await molisWorkRequest<{ values: { key: string; revision: string; value: ModelChoiceSetting }[] }>(PREFERENCES, { method: "GET" });
-  const saved = values.find((item) => item.key === key)!;
-  await molisWorkRequest(PREFERENCES, { body: { key, layer: "personal", expected_revision: saved.revision, change: { set: value }, request_id: crypto.randomUUID() } });
-  return saved.value ?? {};
+/** The write receipt knows which layer value an ordinary choice replaced. */
+export async function chooseModel(change: Change, undo?: { receipt: Choice; signal: AbortSignal; current(): boolean }) {
+  const { values } = await molisWorkRequest<Choices>(PREFERENCES, { method: "GET" });
+  const saved = values.find(item => item.key === key)!;
+  if (undo) {
+    const { receipt, signal, current } = undo;
+    if (!current() || signal.aborted || saved.revision !== receipt.revision || !saved.value ||
+        saved.value.provider_id !== receipt.value.provider_id || saved.value.model_id !== receipt.value.model_id) return;
+  }
+  const written = await molisWorkRequest<Choices>(PREFERENCES, {
+    ...(undo ? { signal: undo.signal } : {}),
+    body: { key, layer: "personal", expected_revision: saved.revision, change, request_id: crypto.randomUUID(),
+      ...(undo ? { recovery: { previous: { set: undo.receipt.value } } } : {}) },
+  });
+  return { receipt: written.values.find(item => item.key === key)!, previous: written.previous };
 }

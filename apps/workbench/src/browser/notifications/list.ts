@@ -182,7 +182,8 @@ export function createNoticeList(page: NotificationsPage) {
   document.addEventListener("keydown", event => { if (event.key === "Escape" && !root.hidden && !event.defaultPrevented) { event.preventDefault(); close(true); } }, { signal });
   for (const [on, name] of [[document, "molis-work:place-changed"], [window, "molis:surface-interaction"]] as const) on.addEventListener(name, () => close(), { signal });
   window.addEventListener("resize", place, { signal });
-  new IntersectionObserver(entries => { if (entries.at(-1)?.isIntersecting) readOlder(); }, { root: body }).observe(older);
+  const moreRows = new IntersectionObserver(entries => { if (entries.at(-1)?.isIntersecting) readOlder(); }, { root: body });
+  moreRows.observe(older);
 
   return {
     open(trigger: HTMLElement) {
@@ -196,6 +197,6 @@ export function createNoticeList(page: NotificationsPage) {
       // One that is no longer among the new ones was seen or is over: the earlier ones say which.
       if (left && !reading) void readEarlier();
     },
-    destroy() { close(); root.remove(); },
+    destroy() { moreRows.disconnect(); close(); root.remove(); },
   };
 }

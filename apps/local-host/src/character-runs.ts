@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, type CharacterContent, type CharacterImportRuntimeId } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -111,7 +111,7 @@ export function characterRuns(options: { home: string; actorId: string; projectI
       const source = snapshot.project_root;
       if (source) {
         const path = relative(realpathSync(source), cwd);
-        if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
+        if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
       }
       control?.assert_current();
       const panelId = options.terminal.panelId(input.request_id), spawn = { panelId, attachOnly: true } as const;
@@ -138,7 +138,7 @@ export function characterRuns(options: { home: string; actorId: string; projectI
         throw failure;
       }
       const busy = folderBusyNotice(options.home, cwd);
-      return { run: runs(store => store.settle(run, "dispatched", readWorkbenchText("workbench.characters.native-dispatched"))), spawn, ...(busy ? { folder_busy: busy } : {}) };
+      return { run: present(runs(store => store.settle(run, "dispatched", null))), spawn, ...(busy ? { folder_busy: busy } : {}) };
     },
   };
 }

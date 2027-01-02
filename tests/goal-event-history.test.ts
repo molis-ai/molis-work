@@ -70,7 +70,8 @@ test("history merges event work with the journal's records, keeps original IDs a
     .replaceAll('"', "&quot;");
   const body = withPageText("zh", ["goals"], () => renderHistoryItemBody(merged.find((item) => item.original_id === "j-1")!, { journal: created }, { translate: (value: string) => value, escapeHtml }));
   assert.match(body, /<h2>建立目标<\/h2>/);
-  assert.match(body, /<code>g<\/code>/);
+  assert.ok(body.includes(`<code>${created.event_id}</code>`), "the original record ID names the journal entry");
+  assert.ok(!body.includes(`<code>${created.object_id}</code>`), "the Goal ID is not the original record ID");
 });
 
 test("mixed document history keeps next_cursor when a work fetch window is full", () => {
@@ -123,6 +124,10 @@ test("mixed document history keeps next_cursor when a work fetch window is full"
   };
   const snapshot = { relations: [] };
   const input = { projectId: "b", goalId: "g", ports, snapshot, events: [] };
+  const fault = new Error("storage offline");
+  assert.throws(() => listGoalDocumentHistory({
+    ...input, ports: { ...ports, readEvent: () => { throw fault; } }, query: { before_cursor: "gevt-51" },
+  } as never), (error: unknown) => error === fault);
   const first = listGoalDocumentHistory({ ...input, query: { limit: 100 } } as never);
   assert.equal(first.items.length, 100);
   assert.equal(first.next_cursor, "gevt-51");

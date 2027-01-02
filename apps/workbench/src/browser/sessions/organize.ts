@@ -3,7 +3,7 @@ import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runBusy } from "../browser-utils.js";
 import { api, contextPath } from "../onboarding/state.js";
-import { currentProjectId, sessionSelection, sessionsApi } from "./detail-view.js";
+import { currentProjectId, sessionSelection, sessionsApi, supportsHistory } from "./detail-view.js";
 import { editNote, noteInput, roundPath } from "./organize-draft.js";
 import { button, eligible, pickChoices, pickLabel, pickRows, showNote, transcript, type SessionConfig, type SessionJourney } from "./organize-view.js";
 
@@ -184,12 +184,13 @@ async function pickSessions(ctx: DialogCtx, previous?: SessionJourney, warning =
     }
     ctx.retry = previous;
     const chosen = ctx.selection;
-    const ready = () => !!chosen.size && permit.allowed && ctx.settings.ai_available;
+    // Keep a failed selection intact until the person unchecks the session that has no transcript.
+    const ready = () => !!chosen.size && permit.allowed && ctx.settings.ai_available && [...chosen].every(key => supportsHistory(rows.get(key)!));
     const form = renderScreen(ctx, heading(), pickRows([...rows.values()], chosen, ctx.project, permit.allowed, ctx.settings.ai_available)
       + (ctx.more ? button("more", t.text("workbench.sessions.load-more")) : ""),
     cancelButton() + button("run", pickLabel(chosen.size), true, !ready()), {
       grant: (btn) => showGrantScreen(ctx, btn),
-      run: () => startOrganize(ctx, permit.revision, scope.scope_revision, rows),
+      run: () => { if (ready()) return startOrganize(ctx, permit.revision, scope.scope_revision, rows); },
       refresh: () => pickSessions(ctx, previous),
       more: (btn) => runBusy(btn, async () => {
         if (!ctx.more) return;
@@ -205,7 +206,7 @@ async function pickSessions(ctx: DialogCtx, previous?: SessionJourney, warning =
         const list = form.shell.querySelector<HTMLElement>("[data-org-list]")!;
         const first = list.children.length;
         list.insertAdjacentHTML("beforeend", pickChoices(extra, chosen));
-        list.children[first]?.querySelector("input")?.focus();
+        list.querySelector<HTMLInputElement>(`label:nth-child(n+${first + 1}) input:enabled`)?.focus();
         if (!page.more) { ctx.more = undefined; btn.remove(); }
       }),
     });
@@ -213,7 +214,10 @@ async function pickSessions(ctx: DialogCtx, previous?: SessionJourney, warning =
     form.shell.onchange = (event) => {
       const box = event.target;
       if (!(box instanceof HTMLInputElement) || !box.dataset.org) return;
+      const row = rows.get(box.dataset.org);
+      if (!row || box.disabled) return;
       if (box.checked) chosen.add(box.dataset.org); else chosen.delete(box.dataset.org);
+      if (!box.checked && !supportsHistory(row)) box.disabled = true;
       const run = form.shell.querySelector<HTMLButtonElement>('[data-organize="run"]')!;
       run.disabled = !ready();
       run.querySelector('[data-slot="button-label"]')!.textContent = pickLabel(chosen.size);

@@ -66,6 +66,23 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await(await fetch(url+'?q=Original')).json()).items.length,1);
 });
 
+test("Cognia import preview uses the chosen project's domain and source through the page route", async t => {
+  const f = await serveHomeRuntime(t);
+  for (const name of ["Project A", "Project B"]) {
+    const { project_id } = await f.project(name, [COGNIA_PLUGIN_ID]);
+    const path = "/projects/" + project_id + "/api/plugins/" + COGNIA_PLUGIN_ID + "/library";
+    const { domain } = await f.web.post<{ domain: { id: string } }>(path + "/domains", { name });
+    const input = { name: "Same folder", kind: "llm-wiki", domain_id: domain.id,
+      files: [{ path: "index.md", data: Buffer.from(name).toString("base64") }] };
+    const { preview } = await f.web.post<{ preview: { id: string; destination: object; entries: { role: string }[] } }>(path + "/import/preview", input);
+    assert.deepEqual(preview.destination, { existing_source: false, domain_name: name });
+    assert.equal(preview.entries[0]?.role, "index");
+    await f.web.post(path + "/import/commit", { preview_id: preview.id });
+    const { items } = await f.web.get<{ items: { domain_id: string }[] }>(path);
+    assert.deepEqual(items.map(item => item.domain_id), [domain.id]);
+  }
+});
+
 test("Cognia refuses an invalid source selection in every locale without starting an answer or logging the reply", async t => {
   const logs: HostLogEntry[] = [], calls: string[] = [];
   t.after(captureHostLog(logs));

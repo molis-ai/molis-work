@@ -31,15 +31,17 @@ const read = serviceAction("clickup.task.read", {
   title_text: { key: "clickup.task.read" }, description_text: { key: "clickup.task.read.help" },
   account, effect: "read", input: objectSchema({ id: segment, cursor }, ["id"]),
   output: objectSchema({ ...summary.properties, description: { type: "string" }, comments: arraySchema(comment), next_cursor: cursor }),
-}, async ({ id }, { request, cursor }) => {
+}, async ({ id }, { request, cursor, refuse }) => {
   const path = "/api/v2/task/" + encodeURIComponent(id);
   const start = cursor.read();
   const { data } = await request(path, { response: objectSchema({ ...task.properties, description: { type: "string" } }) });
+  if (data.id !== id) return refuse("upstream");
   const { data: { comments } } = await request(path + "/comment" + (start ? "?" + start : ""),
     { response: objectSchema({ comments: arraySchema(comment) }) });
   // ClickUp returns 25 comments per page and requires both the time and ID of the last one.
   const last = comments.at(-1);
   const next = last && comments.length === 25 ? new URLSearchParams({ start: last.date, start_id: last.id }) : null;
+  if (next && String(next) === start) return refuse("upstream");
   return { id: data.id, name: data.name, status: data.status.status, url: data.url, description: data.description,
     comments: comments.map(({ id, date, comment_text }) => ({ id, date, comment_text })), next_cursor: next ? cursor.next(String(next)) : null };
 });

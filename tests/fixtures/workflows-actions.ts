@@ -63,6 +63,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
         try { return await service.invoke(acting, command, input) as never; } finally { acting = undefined; }
       } },
     due: { register: entry => { auto.times.set(entry.entry_key, entry.due_at); return { ...entry, ...(auto.held && entry.work ? { held_until: auto.held } : {}) }; }, repeat: (entry_key, timing) => { auto.times.set(entry_key, timing); return { entry_key, due_at: "" }; }, watch: (entry_key, watch) => { auto.times.set(entry_key, watch); }, cancel: key => auto.times.delete(key),
+      trackUntilMissed() { throw new Error("Unexpected missed-time tracking"); }, confirmUnmissed() { throw new Error("Unexpected missed-time check"); },
       list: () => ({ items: [], next_cursor: null }), missed: page => ({ items: auto.missed.filter(one => one.entry_key === page?.entry_key), next_cursor: null }) },
     notifications: auto.notifications ?? { send: async input => { auto.notices.push(input); return { notification_id: input.key, outcome: "new" }; }, settle: async ({ id, key_prefix }) => { if (key_prefix === undefined) auto.settled.push(id); } },
   };
@@ -81,8 +82,8 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
       find: async reference => (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id)),
       invoke: (reference, input) => service.invoke(nested(control), reference, input),
       check: async (reference: ActionReference, input: unknown) => {
-        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id);
-        if (!view) throw new ActionError("actions.dependency_missing", "这项动作不可用", { text_key: "" });
+        const view = (await service.discover(nested(control))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id));
+        if (!view) throw new ActionError("actions.dependency_missing", "Action unavailable", { text_key: "common.error.unavailable" });
         assertActionInput(view.action.input_schema, input);
       },
       hand: async work => {

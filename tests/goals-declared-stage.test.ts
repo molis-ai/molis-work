@@ -119,7 +119,11 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
       goalReads = 0;
       const named = namesHandler.handle(execution, { ids: [goal.goal_id] }) as { objects: Array<{ id: string }> };
       assert.deepEqual(named.objects.map(item => item.id), [goal.goal_id]);
+      assert.equal(stateReads, collectionReads, "Naming reads the title and collection membership without reloading event history");
       assert.equal(goalReads, 1, "BL-986: naming a current Goal reads it once, not once to check it and again for its title");
+      assert.deepEqual(namesHandler.handle(execution, { ids: ["missing-stage-goal", goal.goal_id] }), {
+        objects: [{ id: goal.goal_id, title: "Declared stage selection", open: { surface: GOALS_PLUGIN_ID, id: goal.goal_id } }],
+      });
     } finally {
       mock.mock.restore();
     }
@@ -173,5 +177,16 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
     assert.equal(selected?.goal_id, goal_id);
     assert.deepEqual([collection.goals, collection.archived_goals, collection.trashed_goals].map(list => list.some(item => item.goal.goal_id === goal_id)),
       [false, !trashed, trashed], "restoring a trashed archive returns it to the archive only");
+    const collectionName = trashed ? "trash" : "archive";
+    for (const refresh of [false, true]) {
+      const page = await readGoalsStage(base, refresh ? { route_kind: "refresh", collection: collectionName } : { collection: collectionName });
+      const list = page.data;
+      assert.ok(list);
+      const rows = collectionName === "archive" ? list.collection.archived_goals : list.collection.trashed_goals;
+      assert.ok(rows.some(row => row.goal.goal_id === goal_id));
+      assert.equal(list.selected, null);
+      assert.equal(list.artifact_subject_id, null);
+      assert.doesNotMatch(goalParts(page, project.project_id, "Goals stage").refresh(), /class="archive-empty"|data-goal-view=/u);
+    }
   }
 });

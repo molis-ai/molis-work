@@ -229,30 +229,59 @@ interface MemorySummary {
 }
 
 export function readMemorySummary(root: HTMLElement, project: string) {
-  const memorySummary = root.querySelector<HTMLElement>("[data-assistant-memory-summary]")!;
-  void (async () => {
-    try {
-      const personal = await molisWorkRequest<MemorySummary>("/api/memory/overview?scope=personal&counts=1");
-      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts.total })];
-      if (project) {
-        const own = await molisWorkRequest<MemorySummary>("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
-        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts.total }));
+  const summary = root.querySelector<HTMLElement>("[data-assistant-memory-summary]")!;
+  const say = globalThis.t.text, line = el("span", "", say("workbench.settings-assistant.loading"));
+  const retry = actionButton(say("workbench.memory-page.read-again"));
+  summary.removeAttribute("role");
+  summary.replaceChildren(line);
+  // Keep the counts already read. Only the personal overview supplies the review count and access notice here.
+  let personal = "", projectCount = "", waiting = "", off = "";
+  let needPersonal = true, needProject = !!project;
+  async function load() {
+    if (retry.disabled || !summary.contains(line)) return;
+    retry.disabled = true;
+    const issues: HTMLElement[] = [];
+    const overview = async (scope: string, url: string) => {
+      try { return await molisWorkRequest<MemorySummary>(url); }
+      catch (failure) {
+        const issue = el("span", "", scope + " · "), why = el("span");
+        molisWorkRequest.show(why, failure, say("workbench.settings-assistant.memory-not-ready-yet-look-again-shortly"));
+        issue.append(why);
+        issues.push(issue);
       }
-      if (!personal.candidates) parts.push(globalThis.t.text("workbench.assistant-island.memory-candidates-unavailable"));
-      else if (personal.candidates.length) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: personal.candidates.length }));
-      if (!personal.readers.assistant)
-        parts.push(globalThis.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"));
-      memorySummary.removeAttribute("role");
-      memorySummary.textContent = parts.join(" · ");
-    } catch (failure) {
-      memorySummary.setAttribute("role", "alert");
-      molisWorkRequest.show(
-        memorySummary,
-        failure,
-        globalThis.t.text("workbench.settings-assistant.memory-not-ready-yet-look-again-shortly"),
-      );
+    };
+    if (needPersonal) {
+      const data = await overview(say("workbench.settings-assistant.personal"), "/api/memory/overview?scope=personal&counts=1");
+      if (data) {
+        personal = say("workbench.settings-memory.personal-count", { count: data.counts.total });
+        waiting = data.candidates?.length ? say("workbench.settings-assistant.waiting-count", { count: data.candidates.length }) : "";
+        off = data.readers.assistant ? "" : say("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories");
+        needPersonal = !data.candidates;
+        if (needPersonal) issues.push(el("span", "", say("workbench.settings-assistant.personal-candidates-unavailable")));
+      }
     }
-  })();
+    if (needProject && summary.contains(line)) {
+      const data = await overview(say("workbench.settings-memory.project-memory"), "/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project&counts=1");
+      if (data) {
+        projectCount = say("workbench.settings-memory.project-count", { count: data.counts.total });
+        needProject = false;
+      }
+    }
+    if (!summary.contains(line)) return;
+    const facts = [personal, projectCount, waiting, off].filter(Boolean).join(" · ");
+    line.textContent = facts;
+    for (const [index, issue] of issues.entries()) {
+      if (facts || index) line.append(el("br"));
+      line.append(issue);
+    }
+    retry.disabled = false;
+    if (issues.length) {
+      summary.setAttribute("role", "alert");
+      line.append(" ", retry);
+    } else summary.removeAttribute("role");
+  }
+  retry.addEventListener("click", () => void load());
+  void load();
 }
 
 export async function refreshUsage(root: HTMLElement) {

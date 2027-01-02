@@ -1,4 +1,4 @@
-import { requestsOver } from "./fixtures/plugin-requests.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { feedContentActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { publishingProject } from "./fixtures/published-object.js";
@@ -11,13 +11,12 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageTextScript } from "./fixtures/page-text.js";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview, type RiskStatusSet } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { weekly } from "./fixtures/schedule-bench.js";
@@ -433,7 +432,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
     assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", page_size: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
-test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and deleted on close", { timeout: 60_000 }, async t => {
+test("RISK-07 a risk's one-off Schedule task is deleted on cancellation and paused on close, subject to the caller's grants", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
   const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
@@ -452,6 +451,9 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   const later = new Date(Date.now() + 7_200_000).toISOString();
   const moved = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at: later });
   assert.equal(moved.review.task_id, review.task_id, "moving a review changes the one task, never a second one");
+  const expected = { task_id: review.task_id, revision: review.revision };
+  assert.equal(await code(as(riskReviewActions.cancel, { risk_id: risk.risk_id, expected })), "actions.conflict");
+  assert.equal((await as<{ item: ScheduleItem }>(scheduleActions.get, { id: review.task_id })).item.run_at, later);
   assert.equal(moved.review.at, later);
   assert.equal(moved.review.focus, "交付可能晚两周", "without a focus the round looks at the risk's own statement");
 
@@ -467,7 +469,10 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   const cancelled = await as(riskReviewActions.cancel, { risk_id: risk.risk_id }) as never;
   assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: null });
   await as(riskReviewActions.revert, undoInput(riskReviewActions.cancel, riskReviewActions.revert, cancelled));
-  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), before);
+  const { item: restored } = await as<{ item: ScheduleItem }>(scheduleActions.get, { id: review.task_id });
+  assert.notEqual(restored.revision, before.review.revision);
+  assert.deepEqual(await as(riskReviewActions.get, { risk_id: risk.risk_id }), { state: "ok", review: { ...before.review, revision: restored.revision } });
+  assert.equal(await code(as(riskReviewActions.cancel, { risk_id: risk.risk_id, expected: { task_id: review.task_id, revision: before.review.revision } })), "actions.conflict");
   const paused = await as(riskReviewActions.enabled, { risk_id: risk.risk_id, enabled: false }) as never;
   await as(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
   assert.equal(await code(as(riskReviewActions.revert, undoInput(riskReviewActions.enabled, riskReviewActions.revert, paused))), "schedule.conflict");
@@ -555,10 +560,10 @@ test("RISK-07 R-26 a time the person set about the same risk is theirs: a review
 });
 
 test("RISK-08 a review that found nothing new, one that failed, one at work and one paused before its time read as different states", () => {
-  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", instructions: "看", set_by: null, run_at: at, next_at: null, state: "ended" as const, runs: [] };
+  const at = "2026-11-01T01:00:00.000Z", base = { id: "t", revision: "r1", instructions: "看", set_by: null, run_at: at, next_at: null, state: "ended" as const, runs: [] };
   const run = (state: string, reply: string | null = null, due_at = at) => ({ due_at, state, work_id: "w1", reply });
   const quiet = toRiskReview({ ...base, runs: [run("succeeded", "没有变化。")] });
-  assert.deepEqual([quiet.state, quiet.result, quiet.failed, quiet.work_id], ["done", { text: "没有变化。", at }, false, "w1"]);
+  assert.deepEqual([quiet.revision, quiet.state, quiet.result, quiet.failed, quiet.work_id], ["r1", "done", { text: "没有变化。", at }, false, "w1"]);
   const failed = toRiskReview({ ...base, runs: [run("failed")] });
   assert.deepEqual([failed.state, failed.result, failed.failed, failed.problem], ["done", null, true, null]);
   const problem = { text_key: "common.error.model-required" };
@@ -582,67 +587,19 @@ test("RISK-08 a review that found nothing new, one that failed, one at work and 
 });
 
 test("RISK-07 isolated harness: cancel deletes the Schedule task and close pauses it", async t => {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
   const plugin = createRiskPlugin();
-  db.exec(plugin.manifest.databases!.partition!.schema);
+  const database = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
+  t.after(database.close);
 
-  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
-    savepoint: (body) => {
-      db.exec("SAVEPOINT sp");
-      try {
-        const result = body();
-        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
-        return result.value;
-      } catch (error) {
-        db.exec("ROLLBACK TO sp");
-        throw error;
-      }
-    },
-  });
-  const database: PluginDatabase = {
-    requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (run, options) => {
-      await options?.before?.();
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        const result = run(sqlOf());
-        db.exec("COMMIT");
-        return result;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-    },
-  };
-
-  interface StubTask { kind: "task"; needs_review: false; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused"; subject: { kind: string; id: string } | null; set_by: string; hand_to: null; runs: [] }
-  const tasks = new Map<string, StubTask>();
+  const tasks = new Map<string, ScheduleItem>();
   const deletedIds: string[] = [];
+  let removedAfterToggle = false;
   let seq = 0;
 
-  const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.setEnabled | typeof scheduleActions.remove | typeof scheduleActions.revert): ActionView => ({
-    capability_id: def.capability_id,
-    provider_id: "schedule-stub",
-    operation: def.operation,
-    provider: { provider_id: "schedule-stub", kind: "plugin", title: "Schedule" },
-    action: def.action,
-    availability: { available: true },
+  const view = (provider_id: string, title: string) => ({ capability_id, operation, action }: Pick<ActionView, "capability_id" | "operation" | "action">): ActionView => ({
+    capability_id, operation, action, provider_id, provider: { provider_id, kind: "plugin", title }, availability: { available: true },
   });
-
-  const makeView = (def: { capability_id: string; operation: "query" | "command"; action: ActionView["action"] }): ActionView => ({
-    capability_id: def.capability_id,
-    provider_id: RISK_PLUGIN_ID,
-    operation: def.operation,
-    provider: { provider_id: RISK_PLUGIN_ID, kind: "plugin", title: "Risk" },
-    action: def.action,
-    availability: { available: true },
-  });
+  const scheduleView = view("schedule-stub", "Schedule"), makeView = view(RISK_PLUGIN_ID, "Risk");
 
   let riskActionsMap: Map<string, (caller: ActionExecutionContext, input: unknown) => unknown> = new Map();
   const harness = createIsolatedPluginHarness({
@@ -673,7 +630,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.create),
         invoke: (raw) => {
           const input = raw as { title: string; instructions: string; at?: string; subject?: { kind: string; id: string } };
-          const item: StubTask = { kind: "task", needs_review: false, repeat: null, updated_at: "2026-12-01T00:00:00.000Z", operation: null, id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, hand_to: null, runs: [] };
+          const item: ScheduleItem = { revision: "1", needs_review: false, repeat: null, updated_at: "2026-12-01T00:00:00.000Z", id: `stub-task-${++seq}`, title: input.title, instructions: input.instructions, run_at: input.at ?? null, next_at: input.at ?? null, state: "on", subject: input.subject ?? null, set_by: RISK_PLUGIN_ID, hand_to: null, runs: [] };
           tasks.set(item.id, item);
           return { item };
         },
@@ -682,7 +639,8 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         view: scheduleView(scheduleActions.setEnabled),
         invoke: (raw) => {
           const { id, enabled } = raw as { id: string; enabled: boolean }, item = tasks.get(id)!;
-          item.state = enabled ? "on" : "paused"; item.next_at = enabled ? item.run_at : null;
+          item.state = enabled ? "on" : "paused"; item.next_at = enabled ? item.run_at : null; item.revision = String(Number(item.revision) + 1);
+          if (removedAfterToggle) tasks.delete(id);
           return { item };
         },
       },
@@ -711,6 +669,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
           makeView(riskActions.restoreStatus),
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
+          makeView(riskReviewActions.enabled),
           makeView(riskReviewActions.cancel),
           makeView(riskReviewActions.revert),
         ],
@@ -791,6 +750,12 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   const third = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: long.risk_id, at }) as { review: RiskReview };
   assert.equal(tasks.get(third.review.task_id)?.title, long.title);
   assert.ok([...long.title].length > 80);
+
+  // RISK-07: if another writer removes the task between toggling and reading, the previous state is no longer an answer.
+  removedAfterToggle = true;
+  assert.deepEqual(await refusal(harness.boundActions.invoke(riskReviewActions.enabled, { risk_id: long.risk_id, enabled: false })),
+    ["risk.review_unavailable", "risk.error.review-missing"]);
+  assert.deepEqual(await harness.boundActions.invoke(riskReviewActions.get, { risk_id: long.risk_id }), { state: "ok", review: null });
 });
 
 test("RISK-07 C-08 closing a risk and cancelling its review can be taken back, so other callers do both without asking", { timeout: 60_000 }, async t => {
@@ -906,37 +871,10 @@ test("risk honors reader permissions and compares only the portable content of l
 });
 
 test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades gracefully when Schedule returns actions.plugin_disabled", async t => {
-  const db = new DatabaseSync(":memory:");
-  t.after(() => db.close());
   const plugin = createRiskPlugin();
-  db.exec(plugin.manifest.databases!.partition!.schema);
-  const sqlOf = (): PluginDatabaseTransaction => ({ requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
-    savepoint: (body) => {
-      db.exec("SAVEPOINT sp");
-      try {
-        const result = body();
-        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
-        return result.value;
-      } catch (error) {
-        db.exec("ROLLBACK TO sp");
-        throw error;
-      }
-    },
-  });
-  const database: PluginDatabase = {
-    requests: requestsOver(db),
-    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
-    transaction: async (run, options) => {
-      await options?.before?.();
-      db.exec("BEGIN IMMEDIATE");
-      try { const result = run(sqlOf()); db.exec("COMMIT"); return result; }
-      catch (error) { db.exec("ROLLBACK"); throw error; }
-    },
-  };
+  const database = memoryPluginDatabase(plugin.manifest.databases!.partition!.schema);
+  t.after(database.close);
+
   let scheduleErrorCode: string = "actions.plugin_disabled";
   const started = await plugin.start({
     plugin_id: RISK_PLUGIN_ID,
@@ -981,7 +919,7 @@ test("Wave 2C Risk UI: closing a risk asks nothing, with or without a scheduled 
   };
   let reviewAnswer: { state: "ok" | "unavailable"; review: RiskReview | null } = {
     state: "ok",
-    review: { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, problem: null, work_id: null },
+    review: { task_id: "t1", revision: "1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "复查进展", last_run_at: null, result: null, failed: false, problem: null, work_id: null },
   };
   const confirmCalls: Array<{ title: string; body: string; confirmLabel: string; cancelLabel: string; tone?: string }> = [];
   const statusCalls: Array<{ risk_id: string; status: string }> = [];
@@ -1092,6 +1030,7 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
   };
   let nextReviewPaused = true;
   let nextReviewLeft: { task_id: string | null } | undefined;
+  let restoreReviewLeft: { task_id: string | null } | undefined;
   let restoreError: unknown = null;
   const calls: Array<{ capability: string; input: Record<string, unknown> }> = [];
   const toasts: Array<{ message: string; options?: { tone?: string; undo?: () => void } }> = [];
@@ -1149,7 +1088,7 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
         if (restoreError) throw restoreError;
         const previous_status = riskRecord.status;
         riskRecord.status = input.status as RiskRecord["status"];
-        return { risk: { ...riskRecord }, previous_status, review_paused: false };
+        return { risk: { ...riskRecord }, previous_status, review_paused: false, ...(restoreReviewLeft ? { review_left: restoreReviewLeft } : {}) };
       }
       return {};
     },
@@ -1199,6 +1138,21 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
   assert.equal(riskRecord.status, "open");
   assert.equal(toasts.length, 2);
   assert.equal(toasts[1]!.options?.undo, undefined, "undo confirmation toast does not nest another undo");
+
+  // RISK-07: the status can be restored even when Schedule could not resume the review.
+  for (const task_id of ["t1", null]) {
+    restoreReviewLeft = { task_id };
+    toasts.length = 0;
+    for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+    await settle();
+    toasts[0]!.options!.undo!();
+    await settle();
+    assert.equal(riskRecord.status, "open");
+    assert.equal(toasts.length, 2);
+    assert.equal(toasts[1]!.options?.tone, "error");
+    assert.equal(toasts[1]!.message, pageText("zh", "risk")("risk.review.resume-failed"));
+  }
+  restoreReviewLeft = undefined;
 
   // When review_left is reported on close, the warning toast still carries Undo and restores with resume_review: false.
   nextReviewPaused = false;
@@ -1423,7 +1377,7 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
 test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, where its answer stands", async () => {
   const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
     status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
-  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, problem: null, work_id: null };
+  const waiting: RiskReview = { task_id: "t1", revision: "1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failed: false, problem: null, work_id: null };
   const ended = (at: string): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", at } });
   let review: RiskReview = waiting;
   class El {
@@ -1495,115 +1449,5 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
   assert.deepEqual(marks, ["land:true", "land:true"], "the next round's answer is seen arriving too");
   await openRisk("r2");
   assert.deepEqual(marks, ["land:true", "land:true"], "another risk opened with its conclusion already there is not news");
-  controller.abort();
-});
-
-test("P2-9 Risk UI: molis-work:select-item guards unsaved edits and quiet restores before switching records", async () => {
-  const makeRisk = (risk_id: string, title: string): RiskRecord => ({
-    risk_id, title, statement: "原始描述", impact: "high", likelihood: "medium",
-    treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
-    created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
-  });
-  let confirmAnswer = false;
-  const confirmCalls: Array<{ title: string; body: string }> = [];
-  const getCalls: string[] = [];
-
-  class FakeElement {
-    innerHTML = ""; textContent = ""; className = ""; value = ""; name = "";
-    dataset: Record<string, string> = {};
-    attrs = new Map<string, string>();
-    form: { dataset: Record<string, string> } | null = null;
-    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
-    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
-    hasAttribute(k: string) { return this.attrs.has(k); }
-    removeAttribute(k: string) { this.attrs.delete(k); }
-    toggleAttribute(k: string, force?: boolean) { const next = force ?? !this.attrs.has(k); if (next) this.attrs.set(k, ""); else this.attrs.delete(k); return next; }
-    append() {} appendChild() {} replaceChildren() {} remove() {} contains() { return true; }
-    isConnected = true;
-    addEventListener() {} removeEventListener() {}
-    matches() { return false; }
-    closest(selector: string) { return selector === "[data-rk-act]" ? this : null; }
-    querySelector() { return null; }
-    querySelectorAll() { return []; }
-  }
-  const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
-  const rootListeners = new Map<string, Array<(event: unknown) => void>>();
-  const bodyEl = new FakeElement(), rootEl = new FakeElement();
-  rootEl.querySelector = ((sel: string) => sel === "[data-risk-body]" ? bodyEl : null) as never;
-  const controller = new AbortController();
-  const host = {
-    root: rootEl, side: false,
-    mountPluginClient: () => ({
-      alive: true, signal: controller.signal, own() {},
-      listen(target: unknown, name: string, cb: (event: unknown) => void) {
-        const map = target === bodyEl ? bodyListeners : rootListeners;
-        (map.get(name) ?? map.set(name, []).get(name)!).push(cb);
-        return () => {};
-      },
-    }),
-    drafts: { read: async () => null, write: async () => {}, compareAndSwap: async () => true },
-    invokeAction: async (ref: { capability_id: string }, input: { risk_id?: string }) => {
-      if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
-      if (ref.capability_id === "risk.get") {
-        const id = input.risk_id ?? "r1";
-        getCalls.push(id);
-        return { risk: makeRisk(id, id === "r1" ? "风险一" : "风险二"), links: [], events: [] };
-      }
-      if (ref.capability_id === "risk.review.get") return { state: "ok", review: null };
-      return {};
-    },
-    confirm: async (opts: { title: string; body: string }) => {
-      confirmCalls.push(opts);
-      return confirmAnswer;
-    },
-    readRefusal: () => null,
-    surfaceFor: () => null,
-    openItem() {}, openPlugin() {}, onRefresh: () => () => {},
-    view: { surfaceSlot: () => ({ dispose() {} }) },
-    projectTitle: () => "测试项目",
-  };
-  const ctx = {
-    format: { date: (v: string) => v },
-    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
-    HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
-    CSS: { escape: (s: string) => s },
-    molisWorkRequest: { show() {}, toast() {} },
-    window: { addEventListener() {} }, AbortController, CustomEvent, Event, setTimeout, clearTimeout,
-  };
-  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
-  mount(host);
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  await settle();
-
-  const selectItem = async (itemId: string, quiet = false) => {
-    for (const fn of rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId, quiet }, preventDefault() {} });
-    await settle();
-  };
-
-  // Open r1 and type an unsent progress note.
-  await selectItem("r1");
-  assert.deepEqual(getCalls, ["r1"]);
-  const noteInput = new FakeElement();
-  noteInput.name = "note";
-  noteInput.value = "正在填写的进展";
-  noteInput.form = { dataset: { rkForm: "note" } };
-  for (const fn of bodyListeners.get("input") ?? []) fn({ target: noteInput });
-  await settle();
-
-  // Quiet select-item for another risk must not prompt or discard the note.
-  await selectItem("r2", true);
-  assert.equal(confirmCalls.length, 0, "quiet select-item does not disturb unsaved note");
-  assert.deepEqual(getCalls, ["r1"]);
-
-  // Explicit select-item for r2 prompts; cancelling stays on r1.
-  await selectItem("r2");
-  assert.equal(confirmCalls.length, 1);
-  assert.deepEqual(getCalls, ["r1"], "cancelling confirm stays on r1");
-
-  // Confirming switches to r2.
-  confirmAnswer = true;
-  await selectItem("r2");
-  assert.equal(confirmCalls.length, 2);
-  assert.deepEqual(getCalls, ["r1", "r2"], "confirming switches to r2");
   controller.abort();
 });

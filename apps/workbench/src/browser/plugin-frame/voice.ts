@@ -1,4 +1,4 @@
-import { voiceField, type VoiceField } from "@molis-ai/molis-work-design-system/browser";
+import { canDictateInto, voiceField, type VoiceField } from "@molis-ai/molis-work-design-system/browser";
 import type { VoiceStrip } from "@molis-ai/molis-work-design-system/voice-port";
 import type { FrameGestureCheck, TakeInteractionCredential } from "./interaction-credential.js";
 import { isSafePositiveId, validBox } from "./port-rpc.js";
@@ -38,7 +38,7 @@ export function childVoice(port: MessagePort, scope: FrameScope, takeCredential?
   });
   window.molisDictate = (field, { signal: ended } = {}) => {
     const box = boxOf(field);
-    if (!box || field.disabled || field.readOnly || ended?.aborted) return;
+    if (!box || !canDictateInto(field) || ended?.aborted) return;
     letGo();
     const life = new AbortController(), { signal } = life, call = ++sequence, credential = takeCredential?.();
     open = { call, life, field: voiceField(field, signal, letGo) };

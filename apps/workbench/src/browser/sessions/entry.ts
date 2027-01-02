@@ -25,6 +25,7 @@ import {
   renderUnfiledList,
   SESSIONS_SURFACE,
   sessionsApi,
+  supportsHistory,
   type DiscoveryPoller,
   type SessionScopeWithMeta,
   type SessionToolMeta,
@@ -40,6 +41,7 @@ import {
   stepHit,
   type SessionsSurfaceMutable,
   showEntry,
+  visibleSessions,
 } from "./reader.js";
 import { createSessionsScopeSheet, type ScopeSheetController, type ScopeTabId } from "./scope-sheet.js";
 
@@ -51,6 +53,7 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   readonly bodyEl: HTMLElement;
   scope: SessionScopeWithMeta | null;
   scopeSeq: number;
+  filings: { started: number; latestSaved: number };
   invalidate: () => void;
   setStale?: (error: unknown) => void;
   saved: (next: SessionScopeWithMeta) => void;
@@ -59,12 +62,16 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   poller: DiscoveryPoller;
   toolMeta: readonly SessionToolMeta[];
   selectedKey: string | null;
-  listRead: { controller: AbortController; state: "loading" | "ready" | "failed"; error?: unknown; retry?: () => void } | null;
+  listRead: {
+    controller: AbortController; state: "loading" | "ready" | "failed"; error?: unknown; retry?: () => void;
+    tool?: { assigned: Map<string, ExternalSessionRow>; refresh: boolean };
+  } | null;
   pageCursors: Array<string | null>;
   total: number;
   listed?: { view: SessionsSurfaceMutable["view"]; tool: string; query: string };
   nextCursor: string | null;
   detailSeq: number;
+  newestSeq: number;
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
   follow?: ReturnType<typeof createSessionFollow>;
 }
@@ -76,14 +83,20 @@ const showError = (error: unknown) => toastFailure(error, uiText.text("workbench
 
 function paintSurfaceList(ctx: SurfaceCtx): void {
   ctx.root.dataset.sessionsActive = ctx.view;
+  const shown = visibleSessions(ctx);
+  const skipped = ctx.droid?.skipped_count;
+  ctx.droidHint.textContent = !ctx.droid ? uiText.text("workbench.sessions.droid-search-hint")
+    : uiText.text("workbench.sessions.droid-matched", { count: shown.length })
+      + (skipped ? " · " + uiText.text("workbench.sessions.droid-skipped", { count: skipped }) : "");
   const allowed = ctx.sources.some((s) => s.state !== "not_allowed" && s.state !== "unsupported");
   for (const el of ctx.root.querySelectorAll<HTMLElement>("[data-sessions-index]")) el.hidden = !allowed;
   ctx.root.querySelector<HTMLElement>("[data-sessions-intro-help]")!.hidden = allowed;
   ctx.follow?.paint();
   const organize = ctx.root.querySelector<HTMLButtonElement>(".sessions-head [data-session-organize]");
   if (organize) {
-    organize.hidden = ctx.view !== "project";
-    organize.disabled = ctx.listRead?.state !== "ready" || !(ctx.droidRows ?? ctx.rows).length;
+    const more = !ctx.droid && ctx.total > ctx.rows.length;
+    organize.hidden = ctx.view !== "project" || (!more && shown.length > 0 && !shown.some(supportsHistory));
+    organize.disabled = ctx.listRead?.state !== "ready" || !shown.length;
   }
   ctx.root.querySelectorAll<HTMLButtonElement>("[data-sessions-view]").forEach((btn) => {
     const on = btn.dataset.sessionsView === ctx.view;
@@ -94,14 +107,14 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
   if (allowed) ctx.bodyEl.setAttribute("aria-labelledby", `sessions-tab-${ctx.view}`);
   else ctx.bodyEl.removeAttribute("aria-labelledby");
   ctx.droidBar.hidden = !ctx.toolMeta.find((m) => m.id === ctx.toolFilter)?.can_tool_search;
-  if (ctx.listRead?.state === "failed" && ctx.rows.length === 0) {
+  if (ctx.listRead?.state === "failed" && shown.length === 0) {
     ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p></p><div><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-retry>${uiText("common.control.retry")}</button></div></div>`;
     const { error, retry } = ctx.listRead;
     ctx.bodyEl.querySelector<HTMLButtonElement>("[data-sessions-retry]")!.hidden = Boolean(stepOf(error));
     molisWorkRequest.show(ctx.bodyEl.querySelector("p")!, error, uiText.text("workbench.sessions.read-failed"), { retry });
     return;
   }
-  if (!ctx.listRead || (ctx.listRead.state === "loading" && !ctx.rows.length)) {
+  if (!ctx.listRead || (ctx.listRead.state === "loading" && !shown.length)) {
     ctx.bodyEl.innerHTML = `<p role="status" class="mw-loading">${uiText("workbench.sessions.source-reading")}</p>`;
     return;
   }
@@ -109,7 +122,6 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
     if (ctx.scope && !ctx.bodyEl.querySelector(".sessions-first")) firstRead(ctx.bodyEl, ctx.scope, ctx.saved);
     return;
   }
-  const shown = ctx.droidRows ?? ctx.rows;
   const filtered = Boolean(ctx.searchQuery.trim() || ctx.toolFilter);
   if (filtered && !shown.length) {
     ctx.bodyEl.innerHTML = emptyResults(true, false);
@@ -126,7 +138,7 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
           ? emptyResults(false, ctx.view === "project")
           : "";
   }
-  if (!ctx.droidRows && (ctx.pageCursors.length > 1 || ctx.nextCursor)) {
+  if (!ctx.droid && (ctx.pageCursors.length > 1 || ctx.nextCursor)) {
     const busy = ctx.listRead?.state === "loading";
     ctx.bodyEl.innerHTML += `<div class="sessions-head-actions"><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-page="previous"${busy || ctx.pageCursors.length === 1 ? " disabled" : ""}>${uiText("workbench.sessions.previous-page")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-page="next"${busy || !ctx.nextCursor ? " disabled" : ""}>${uiText("workbench.sessions.next-page")}</button></div>`;
   }
@@ -182,7 +194,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
     // A pending or failed request must never expose the previous view's rows as the new selection.
     if (ctx.listed?.view !== ctx.view || ctx.listed.tool !== ctx.toolFilter || ctx.listed.query !== query) {
       ctx.rows = [];
-      ctx.droidRows = null;
+      ctx.droid = null;
       ctx.total = 0;
     }
   }
@@ -244,7 +256,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
       const { status = 0 } = error as { status?: number };
       if (status >= 400 && status < 500) { ctx.invalidate(); return; }
       ctx.setStale?.(error);
-    } else if (ctx.rows.length) {
+    } else if (visibleSessions(ctx).length) {
       // With nothing listed yet, the list says it in place with its own retry; a toast would say it twice.
       showError(error);
     }
@@ -255,8 +267,7 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
 
 async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "", revalidate = false): Promise<void> {
   const seq = ++ctx.detailSeq;
-  const knownRow = ctx.rows.find((r) => r.session_key === sessionKey)
-    ?? ctx.droidRows?.find((r) => r.session_key === sessionKey)
+  const knownRow = visibleSessions(ctx).find((r) => r.session_key === sessionKey)
     ?? (ctx.detail?.row.session_key === sessionKey ? ctx.detail.row : null);
   ctx.selectedKey = sessionKey;
   ctx.root.dataset.expanded = "true";
@@ -329,9 +340,12 @@ async function markSeen(ctx: SurfaceCtx, hist: { session: ExternalSessionRow; en
 async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string, background = false): Promise<void> {
   const seq = ctx.detailSeq;
   if (ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+  // Delivery and completion both request the newest page, sometimes before the other read returns.
+  const request = ++ctx.newestSeq;
+  const current = () => seq === ctx.detailSeq && request === ctx.newestSeq;
   try {
     const hist = await sessionsApi.history({ session_key: sessionKey });
-    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
+    if (!current() || ctx.detail?.row.session_key !== sessionKey || ctx.detail.query) return;
     void markSeen(ctx, hist, "");
     const first = hist.entries[0]?.position, joined = ctx.detail.entries.findIndex(entry => entry.position === first);
     const el = ctx.detailEl, top = el.scrollTop, low = el.scrollHeight - top - el.clientHeight < 80;
@@ -341,7 +355,10 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string, background
     const asksBox = asksBefore?.querySelector("[data-agent-review-item]") ? asksBefore.getBoundingClientRect() : null;
     const keepAsks = asksBox && asksBox.bottom > pane.top && asksBox.top < pane.bottom ? asksBox.top : null;
     ctx.detail = { ...ctx.detail, row: hist.session, history: hist, error: null, leftOff: ctx.detail.leftOff ?? hist.session.news?.new_from ?? null,
-      ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : { entries: hist.entries, olderCursor: hist.older_cursor }) };
+      ...(joined > 0 ? { entries: [...ctx.detail.entries.slice(0, joined), ...hist.entries] } : {
+        entries: hist.entries, olderCursor: hist.older_cursor,
+        loadingEarlier: ctx.detail.loadingEarlier && ctx.detail.olderCursor === hist.older_cursor,
+      }) };
     paintReader(ctx);
     const asksAfter = keepAsks === null ? null : el.querySelector<HTMLElement>("[data-session-asks]");
     if (keepAsks !== null && asksAfter?.querySelector("[data-agent-review-item]")) {
@@ -350,7 +367,7 @@ async function loadNewestEntries(ctx: SurfaceCtx, sessionKey: string, background
       el.scrollTop = low ? el.scrollHeight : top;
     }
   } catch (error) {
-    if (seq === ctx.detailSeq && !background) showError(error);
+    if (current() && !background) showError(error);
   }
 }
 
@@ -359,27 +376,27 @@ async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
   const query = ctx.searchQuery.trim();
   if (!source?.location_key || !query) return;
   ctx.listRead?.controller.abort();
-  const read: NonNullable<SurfaceCtx["listRead"]> = { controller: new AbortController(), state: "loading" };
+  const tool = { assigned: new Map<string, ExternalSessionRow>(), refresh: false };
+  const read: NonNullable<SurfaceCtx["listRead"]> = { controller: new AbortController(), state: "loading", tool };
   ctx.listRead = read;
   paintSurfaceList(ctx);
   try {
     const result = await sessionsApi.toolSearch({ entry_id: source.entry_id, location_key: source.location_key, query }, read.controller.signal);
     if (ctx.listRead !== read) return;
-    ctx.droidRows = result.sessions;
-    ctx.droidHint.textContent = result.skipped_count > 0
-      ? uiText.text("workbench.sessions.droid-skipped", { count: result.skipped_count })
-      : uiText.text("workbench.sessions.droid-matched", { count: result.sessions.length });
+    ctx.droid = { ...result, sessions: result.sessions.map(row => tool.assigned.get(row.session_key) ?? row) };
+    ctx.listed = { view: ctx.view, tool: ctx.toolFilter, query };
     read.state = "ready";
   } catch (error) {
     if (ctx.listRead !== read || read.controller.signal.aborted) return;
     read.state = "failed";
     read.error = error;
     read.retry = () => { if (ctx.listRead === read) void searchSurfaceTool(ctx); };
-    if (ctx.rows.length) showError(error);
+    if (visibleSessions(ctx).length) showError(error);
   } finally {
     if (ctx.listRead === read) {
       paintSurfaceList(ctx);
       ctx.poller.kick(false);
+      if (tool.refresh && read.state === "ready") await loadSurfaceList(ctx, false);
     }
   }
 }
@@ -393,10 +410,10 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   paintReader(ctx);
   try {
     const hist = await sessionsApi.history({ session_key: key, from: { before: olderCursor } });
-    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== key) return;
+    if (seq !== ctx.detailSeq || ctx.detail?.row.session_key !== key || ctx.detail.olderCursor !== olderCursor) return;
     ctx.detail = { ...ctx.detail, entries: [...hist.entries, ...ctx.detail.entries], olderCursor: hist.older_cursor, loadingEarlier: false };
   } catch (err) {
-    if (seq !== ctx.detailSeq || !ctx.detail) return;
+    if (seq !== ctx.detailSeq || ctx.detail?.olderCursor !== olderCursor) return;
     ctx.detail = { ...ctx.detail, loadingEarlier: false };
     showError(err);
   }
@@ -411,16 +428,28 @@ async function applySurfaceAttribution(
   decision: ExternalSessionAttributionInput["decision"],
   signal?: AbortSignal,
 ): Promise<void> {
-  const revision = ctx.scopeSeq;
+  // A scope reset retires pending assignments. A metadata read for another row does not.
+  const { filings } = ctx, order = ++filings.started, chosen = ctx.dirtyChoices.get(row.session_key);
+  const current = () => filings === ctx.filings && !signal?.aborted;
+  // Keep the tool's matching order even when the person has already started another search.
+  const refresh = async (changed: ExternalSessionRow) => {
+    if (ctx.listRead?.state === "loading") ctx.listRead.tool?.assigned.set(changed.session_key, changed);
+    if (ctx.droid) ctx.droid.sessions = ctx.droid.sessions.map(match => match.session_key === changed.session_key ? changed : match);
+    if (ctx.detail?.row.session_key === changed.session_key) { ctx.detail = { ...ctx.detail, row: changed }; paintReader(ctx); }
+    organizer.invalidate();
+    if (!await loadSurfaceScopeMeta(ctx)) return;
+    void organizer.refresh();
+    const pending = ctx.listRead;
+    if (pending?.state === "loading" && pending.tool) pending.tool.refresh = true;
+    else await loadSurfaceList(ctx, !ctx.droid);
+  };
   const updated = await sessionsApi.attributionSet({ session_key: row.session_key, decision });
   invalidateDirectory();
-  if (revision !== ctx.scopeSeq || signal?.aborted) return;
-  if (!await loadSurfaceScopeMeta(ctx)) return;
-  const assigned = ctx.scopeSeq;
-  ctx.dirtyChoices.delete(row.session_key);
+  if (!current()) return;
+  if (ctx.dirtyChoices.get(row.session_key) === chosen) ctx.dirtyChoices.delete(row.session_key);
   ctx.liveSuggestions.delete(row.session_key);
-  organizer.invalidate();
-  void organizer.refresh();
+  if (order < filings.latestSaved) return refresh(updated);
+  filings.latestSaved = order;
   undo.replaceChildren();
   if (decision.kind === "project" && updated.attribution.state === "manual") {
     const button = document.createElement("button");
@@ -428,21 +457,16 @@ async function applySurfaceAttribution(
     button.textContent = uiText.text("workbench.sessions.undo-attribution");
     button.onclick = () => {
       button.disabled = true;
-      void sessionsApi.attributionSet({ session_key: row.session_key, decision: { kind: "undo" } }).then(async (result) => {
+      void sessionsApi.attributionSet({ session_key: row.session_key, decision: { kind: "undo" } }).then((result) => {
         invalidateDirectory();
-        if (assigned !== ctx.scopeSeq || signal?.aborted) return;
-        if (!await loadSurfaceScopeMeta(ctx)) return;
-        undo.replaceChildren();
-        organizer.invalidate();
-        void organizer.refresh();
-        if (ctx.detail?.row.session_key === result.session_key) { ctx.detail = { ...ctx.detail, row: result }; paintReader(ctx); }
-        return loadSurfaceList(ctx);
+        if (!current()) return;
+        if (undo.firstElementChild === button) undo.replaceChildren();
+        return refresh(result);
       }).catch((error) => { button.disabled = false; showError(error); });
     };
     undo.append(uiText.text("workbench.sessions.filed", { project: updated.attribution.project.display_name }), button);
   }
-  if (ctx.detail?.row.session_key === row.session_key) { ctx.detail = { ...ctx.detail, row: updated }; paintReader(ctx); }
-  await loadSurfaceList(ctx);
+  await refresh(updated);
 }
 
 function createScopeLifecycle(
@@ -505,6 +529,7 @@ function createScopeLifecycle(
   function scopeSaved(scope?: SessionScopeWithMeta) {
     invalidateDirectory();
     ++ctx.scopeSeq;
+    ctx.filings = { started: 0, latestSaved: 0 };
     sayStale(null);
     resetOrganizer();
     document.dispatchEvent(new Event("molis-work:sessions-scope-changed"));
@@ -515,12 +540,11 @@ function createScopeLifecycle(
     if (ctx.attrDialog.open && ctx.attrDialog.dataset.owner === (ctx.root.dataset.paneTab ?? "")) ctx.attrDialog.close();
     ctx.sourcesEl.querySelector("[data-sources-list]")!.replaceChildren();
     ctx.toolFilter = ctx.searchQuery = ctx.searchInput.value = "";
-    ctx.droidHint.textContent = uiText.text("workbench.sessions.droid-search-hint");
     ctx.root.dataset.expanded = "false";
     const selected = ctx.selectedKey, query = ctx.detail?.query ?? "", seq = ++ctx.detailSeq;
     ctx.listRead?.controller.abort();
     ctx.listRead = null;
-    ctx.rows = []; ctx.droidRows = null; ctx.selectedKey = null; ctx.detail = null;
+    ctx.rows = []; ctx.droid = null; ctx.selectedKey = null; ctx.detail = null;
     ctx.pageCursors = [null]; ctx.nextCursor = null;
     ctx.liveSuggestions.clear(); ctx.dirtyChoices.clear();
     paintReader(ctx);
@@ -564,13 +588,13 @@ function mountSessionsSurface(
   });
   ctx = {
     root, sourcesEl: q("[data-sessions-sources]"), sourceButton: q("[data-sources-toggle]"), bodyEl: q("[data-sessions-body]"),
-    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
+    detailEl: q("[data-sessions-detail]"), scope: null, scopeSeq: 0, filings: { started: 0, latestSaved: 0 }, invalidate: () => lifecycle.scopeSaved(), saved: (next) => scopeSheet.notify(next),
     toolSelect: q("[data-sessions-tool-filter]"), searchInput: q("[data-sessions-search]"),
     droidBar: q("[data-sessions-droid-bar]"), droidHint: q("[data-sessions-droid-hint]"),
     unfiledBadge: q("[data-sessions-unfiled-count]"), attrDialog: ensureAttributionDialog(), poller,
     view: projectId && projectId !== PERSONAL_SPACE_PROJECT_ID ? "project" : "all", toolFilter: "", searchQuery: "",
-    rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
-    selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
+    rows: [], droid: null, sources: [], toolMeta: [], projects: [],
+    selectedKey: null, detail: null, listRead: null, total: 0, pageCursors: [null], nextCursor: null, detailSeq: 0, newestSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
   };
   ctx.handoff = createSessionHandoff({
     paneEl: q("[data-sessions-handoff]"), detailEl: ctx.detailEl, control: () => ctx.control?.view() ?? null, refresh: async () => { await ctx.control?.refresh(); }, signal,
@@ -620,9 +644,9 @@ function mountSessionsSurface(
   });
   const organizer = createSessionOrganizer(root, {
     projectId,
-    rows: () => (ctx.view === "project" ? ctx.droidRows ?? ctx.rows : []),
+    rows: () => (ctx.view === "project" ? visibleSessions(ctx) : []),
     more: () => {
-      if (ctx.view !== "project" || ctx.droidRows || ctx.total <= ctx.rows.length) return undefined;
+      if (ctx.view !== "project" || ctx.droid || ctx.total <= ctx.rows.length) return undefined;
       const query = ctx.searchQuery.trim(), id = ctx.toolFilter;
       let cursor: string | null = ctx.pageCursors.length === 1 ? ctx.nextCursor : null;
       return async () => {

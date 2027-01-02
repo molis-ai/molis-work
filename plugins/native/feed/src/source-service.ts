@@ -248,8 +248,7 @@ export class FeedSourceService {
     }
     const updated = this.feed.sources.upsert({
       ...source, name, description, config: { ...config, ...(scope == null ? {} : { scope }) }, cursor,
-      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
-      ...(moved ? { last_sync_at: null, last_outcome: null } : {}), updated_at: now,
+      ...(moved ? { status: source.enabled ? "active" : "paused", last_error_code: null, last_sync_at: null, last_outcome: null } : {}), updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
     replaced?.(sourceBefore(source));

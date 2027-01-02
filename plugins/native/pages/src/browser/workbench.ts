@@ -132,10 +132,13 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             <label class="pages-more-field" data-pages-team-control hidden>${uiText("pages.realtime.id")}
               <input class="mw-input" data-pages-share-id readonly>
             </label>
-            <label class="pages-more-field">${uiText("pages.goal.attach")}
-              <select class="mw-select pages-folder-select" data-pages-goal aria-label="${uiText("pages.goal.attach")}"></select>
-            </label>
-            <hr>
+            <div data-pages-goal-field hidden>
+              <label class="pages-more-field">${uiText("pages.goal.attach")}
+                <select class="mw-select pages-folder-select" data-pages-goal aria-label="${uiText("pages.goal.attach")}"></select>
+              </label>
+              <button class="mw-menu__item" type="button" data-pages-goals-retry hidden>${uiText("pages.goal.retry")}</button>
+              <hr>
+            </div>
             <button class="mw-menu__item" type="button" data-pages-extract>${icon("sparkles")}${uiText("pages.action.extract")}</button>
             <button class="mw-menu__item" type="button" data-pages-promote>${icon("upload")}${uiText("pages.version.save")}</button>
             <button class="mw-menu__item" type="button" data-pages-save-template>${icon("library")}${uiText("pages.template.save")}</button>
@@ -151,7 +154,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
         <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-stage-discard-new>${uiText("pages.action.discard-new")}</button>
       </div>
       <div class="pages-workspace" data-pages-pane="editor" data-draft-kept>
-        <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">
+        <textarea class="pages-title" rows="1" data-fit data-pages-title data-plain-field data-draft-kept autocomplete="off" aria-label="${uiText("pages.editor.title")}" placeholder="${uiText("pages.doc.untitled")}"></textarea>
         <div class="pages-editor-host" data-pages-editor data-draft-kept></div>
       </div>
       <p class="pages-note" data-pages-note role="status" hidden></p>
@@ -172,7 +175,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
       <form class="mw-form" method="dialog">
         <div class="mw-form__body">
           <p id="pages-name-label" data-name-label></p>
-          <input class="mw-input" data-name-input autocomplete="off" aria-labelledby="pages-name-label">
+          <textarea class="mw-input" rows="1" data-fit data-name-input autocomplete="off" aria-labelledby="pages-name-label"></textarea>
           <div class="mw-field__error" data-name-error role="alert" hidden></div>
         </div>
         <div class="mw-form__footer">
@@ -202,6 +205,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
           </label>
           <p class="pages-import-limit">${uiText("pages.import.not-imported")}</p>
           <p class="pages-import-status" data-pages-import-status role="status" aria-live="polite"></p>
+          <p class="pages-import-status is-error" data-pages-import-latest role="status"></p>
           <div data-pages-import-preview hidden>
             <div class="pages-import-options">
               <label class="mw-check-row"><input type="checkbox" data-pages-import-all checked> ${uiText("pages.import.all")}</label>
@@ -229,7 +233,9 @@ interface ImportPreview { readonly warnings?: readonly string[]; readonly docume
 function importText(node: unknown): string {
   const { type, text, content } = (node ?? {}) as { type?: string; text?: string; content?: unknown[] };
   if (type === "text") return text || "";
-  return (content || []).map(importText).join(type === "doc" ? "\n" : " ");
+  if (type === "hard_break") return "\n";
+  const inline = type === "paragraph" || type === "heading" || type === "code_block";
+  return (content || []).map(importText).join(inline ? "" : type === "table_row" ? "\t" : "\n");
 }
 
 function appendImportWarnings(container: HTMLElement, warnings: readonly string[] | undefined) {
@@ -259,6 +265,9 @@ export function bindImport(page: PagesPage) {
   const all = part<HTMLInputElement>("all"), drop = part("drop");
   const base = () => host.pluginRoute("/pages/import");
   const sameProject = () => host.projectId() === state.project && base() === state.base;
+  const current = () => sameProject() && !page.lifetime?.signal?.aborted;
+  const latest = part("latest"), previews: Array<() => void> = [];
+  let retry = false, offline = false;
   const message = (text: string, error = false) => {
     status.textContent = text;
     status.classList.toggle("is-error", error);
@@ -282,6 +291,8 @@ export function bindImport(page: PagesPage) {
     submit.hidden = state.finished.length > 0;
     submit.textContent = state.busy ? uiText.text("pages.import.processing") : count ? uiText.text("pages.import.submit-count", { count }) : uiText.text("pages.import.submit");
     open.hidden = state.finished.length === 0;
+    open.disabled = state.busy;
+    open.textContent = retry ? uiText.text("pages.import.retry-open") : uiText.text("pages.import.open-doc");
     close.disabled = state.busy;
     close.textContent = state.finished.length || state.blocked ? uiText.text("pages.import.close") : uiText.text("pages.action.cancel");
     dialog.setAttribute("aria-busy", String(state.busy));
@@ -303,10 +314,16 @@ export function bindImport(page: PagesPage) {
       const warnings = document.createElement("ul"); warnings.className = "pages-import-warnings";
       appendImportWarnings(warnings, doc.warnings); card.append(warnings);
       const details = document.createElement("details");
-      const summary = document.createElement("summary"); summary.textContent = uiText.text("pages.import.preview-body");
+      const summary = document.createElement("summary");
       const content = document.createElement("div"); content.className = "pages-import-body";
       // Plain text preview never inserts source HTML or follows imported links.
-      const text = importText(doc.body), preview = firstCharacters(text, 4000); content.textContent = preview + (preview.length < text.length ? "…" : "");
+      const text = importText(doc.body), excerpt = firstCharacters(text, 4000);
+      const update = () => {
+        const full = offline && check.checked && current();
+        summary.textContent = full ? uiText.text("pages.import.preview-imported") : uiText.text("pages.import.preview-body");
+        content.textContent = full && details.open ? text : excerpt + (excerpt.length < text.length ? "…" : "");
+      };
+      previews.push(update); details.addEventListener("toggle", update); update();
       details.append(summary, content); card.append(details); documents.append(card);
     }
     preview.hidden = false;
@@ -314,7 +331,7 @@ export function bindImport(page: PagesPage) {
   };
   const prepare = async (files: File[]) => {
     if (state.busy || state.submission || state.finished.length || !files.length) return;
-    state.busy = true; state.files = []; documents.replaceChildren(); preview.hidden = true;
+    state.busy = true; state.files = []; previews.length = 0; documents.replaceChildren(); preview.hidden = true;
     message(uiText.text("pages.import.reading")); sync();
     try {
       if (files.reduce((size, file) => size + file.size, 0) > 10 * 1024 * 1024) {
@@ -334,6 +351,7 @@ export function bindImport(page: PagesPage) {
     if (page.sel) { clearTimeout(page.saveTimer); await save(page); page.saveTimer = 0; }
     if (!state.submission || state.blocked || state.finished.length || !sameProject()) {
       state.project = host.projectId(); state.base = base(); state.files = []; state.submission = null; state.finished = []; state.blocked = false;
+      retry = offline = false; latest.textContent = ""; previews.length = 0;
       filesInput.value = ""; documents.replaceChildren(); preview.hidden = true; message("");
       folder.replaceChildren();
       for (const entry of [{ id: "", title: uiText.text("pages.folder.unfiled") }, ...page.folders]) {
@@ -357,6 +375,27 @@ export function bindImport(page: PagesPage) {
   });
   dialog.addEventListener("cancel", (event) => { if (state.busy) event.preventDefault(); });
   close.addEventListener("click", () => { if (!state.busy) dialog.close(); });
+  // The receipt names the first document. Its body may already have changed or disappeared.
+  const imported = () => page.records.find(record => record.id === state.finished[0]?.id);
+  const refreshImported = async (ids: readonly string[]) => {
+    let failure: unknown;
+    try { await readDocuments(page, ids); }
+    catch (error) { failure = error; }
+    if (page.lifetime?.signal?.aborted) return;
+    const code = statusOf(failure);
+    offline = sameProject() && (code === 0 || (code !== undefined && code >= 500));
+    for (const update of previews) update();
+    if (!sameProject()) { latest.textContent = uiText.text("pages.import.project-changed"); return; }
+    retry = Boolean(failure) || !imported();
+    if (!failure) {
+      latest.textContent = retry ? uiText.text("pages.error.not-found") : "";
+    } else {
+      latest.textContent = uiText.text("pages.import.read-current-failed");
+      const cause = document.createElement("span");
+      molisWorkRequest.show(cause, failure, uiText.text("pages.error.request"));
+      latest.append(" ", cause);
+    }
+  };
   submit.addEventListener("click", async () => {
     if (state.busy || state.blocked || state.finished.length) return;
     const keys = checks().filter((input) => input.checked).map((input) => input.value);
@@ -367,15 +406,16 @@ export function bindImport(page: PagesPage) {
     try {
       const payload = await request<{ documents?: PagesPage["importing"]["finished"] }>("", state.submission);
       state.finished = payload.documents || [];
-      message(uiText.text("pages.import.imported-count", { count: state.finished.length }));
+      if (page.lifetime?.signal?.aborted) return;
+      if (!sameProject()) { message(uiText.text("pages.import.project-changed"), true); return; }
+      const receipt = uiText.text("pages.import.imported-count", { count: state.finished.length });
+      message(receipt);
       const only = state.finished.length === 1 ? state.finished[0] : undefined;
-      window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "imported", title: "", note: uiText.text("pages.import.receipt-note", { count: state.finished.length }),
+      window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "imported", title: "", note: receipt,
         ...(only && only.id ? { object: { kind: "pages_document", id: only.id } } : {}) } }));
-      if (sameProject()) {
-        page.query = ""; if (page.searchInput) page.searchInput.value = "";
-        // Keep the successful receipt visible even if refreshing the library fails.
-        await readDocuments(page, state.finished.map(document => document.id)).catch(() => {});
-      }
+      page.query = ""; if (page.searchInput) page.searchInput.value = "";
+      // Keep the successful receipt visible even if refreshing the library fails.
+      await refreshImported(state.finished.map(document => document.id));
     } catch (error) {
       const code = statusOf(error);
       if (code !== undefined && [400, 404, 413].includes(code)) state.submission = null;
@@ -385,10 +425,18 @@ export function bindImport(page: PagesPage) {
     } finally { state.busy = false; sync(); }
   });
   open.addEventListener("click", async () => {
-    if (!sameProject()) {
-      message(uiText.text("pages.import.project-changed"), true); return;
-    }
-    const imported = state.finished[0];
-    if (imported) { try { await openDocument(page, imported); dialog.close(); } catch (error) { showFailure(error, uiText.text("pages.error.save")); } }
+    const target = state.finished[0];
+    if (state.busy || !target || page.lifetime?.signal?.aborted) return;
+    if (!sameProject()) { latest.textContent = uiText.text("pages.import.project-changed"); return; }
+    const selection = page.selectionSeq;
+    state.busy = true; sync();
+    try {
+      if (retry || !imported()) await refreshImported([target.id]);
+      if (retry || !current() || selection !== page.selectionSeq) return;
+      const record = imported();
+      if (await openDocument(page, record, () => current() && imported() === record)) dialog.close();
+    } catch (error) {
+      if (current()) molisWorkRequest.show(latest, error, uiText.text("pages.error.open"));
+    } finally { state.busy = false; sync(); }
   });
 }

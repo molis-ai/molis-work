@@ -8,6 +8,7 @@ import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { MiniElement as CardElement } from "./fixtures/mini-element.js";
 import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
@@ -258,6 +259,63 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     assert.deepEqual(opened, LOGIN_URLS_OPENED);
     assert.deepEqual(denied, LOGIN_URLS_REFUSED.map(() => t.text("workbench.assistant-connection.service-returned-invalid-authorization-address-please-retry")));
   }
+});
+
+test("the Assistant keeps a one-time key read-only until the save and the following card read finish", async () => {
+  const setup = { service_id: "example-files", display_name: "Work files", generation: "original", setup_id: "prepared" };
+  const prepared = { state: "prepared", html: "key", setup };
+  let click!: (event: unknown) => Promise<void>, writes = 0, reads = 0;
+  const first = Promise.withResolvers<void>(), next = Promise.withResolvers<void>();
+  const request = () => (++writes === 1 ? first.promise : next.promise);
+  const globals = { t, clearTimeout, document: listener, window: listener, molisWorkRequest: Object.assign(request, { show: showFailureWords }) };
+  const refreshed = Promise.withResolvers<{ state: string; html: string }>();
+  const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener,
+    api: async () => ++reads === 1 ? prepared : refreshed.promise });
+  const key = { value: "", readOnly: false };
+  const root = { dataset: {} as Record<string, string>, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+    querySelector: (selector: string) => selector === "[data-connection-need-key]" ? key : null,
+    addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+  card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  key.value = "fixture-connection-key";
+  const save = () => click({ isTrusted: true, target: { closest: () => ({ dataset: { framedControl: "save" } }) } });
+  const refused = save();
+  assert.equal(key.readOnly, true);
+  await save();
+  assert.equal(writes, 1);
+  first.reject(new Error("refused"));
+  await refused;
+  assert.deepEqual(key, { value: "fixture-connection-key", readOnly: false });
+  key.value = "fixture-edited-key";
+  const saved = save();
+  next.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual([reads, writes, key.readOnly], [2, 2, true]);
+  refreshed.resolve({ state: "connected", html: "done" });
+  await saved;
+  assert.equal(root.dataset.stage, "line");
+});
+
+test("S-104 the Assistant returns the prepared service version when saving a pasted key", async () => {
+  const setup = { service_id: "example-files", display_name: "Work files", generation: "original", setup_id: "prepared" };
+  const calls: unknown[] = [];
+  let click!: (event: unknown) => Promise<void>;
+  const request = async (path: string, init: { method: string; body: object }) => { calls.push([path, init.method, structuredClone(init.body)]); };
+  const globals = { t, clearTimeout, document: listener, window: listener, molisWorkRequest: Object.assign(request, { show: showFailureWords }) };
+  const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener,
+    api: async () => ({ state: "prepared", html: "key", setup }) });
+  const key = { value: "" };
+  const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+    querySelector: (selector: string) => selector === "[data-connection-need-key]" ? key : null,
+    addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+  card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  key.value = "fixture-connection-key";
+  const target = { closest: () => ({ dataset: { framedControl: "save" } }) };
+  await click({ isTrusted: false, target });
+  assert.deepEqual(calls, []);
+  await click({ isTrusted: true, target });
+  assert.deepEqual(calls, [["/api/settings/connectors/connections", "POST", { ...setup, token: key.value }]]);
 });
 
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
@@ -890,6 +948,172 @@ test("CUI-27 the same step ID on another board cannot inherit files or commands 
   assert.match(done.innerHTML, /updated\.txt/);
   session.board.view.session_id = "another-board"; records.render();
   assert.doesNotMatch(done.innerHTML, /updated\.txt|build-updated/);
+});
+
+test("CUI-27 leaving a pending peek never opens the original or a different conversation’s same-ID item", async () => {
+  const document = { location: { pathname: "/", search: "" }, createElement: (tag: string) => Object.assign(new MiniElement(tag), { matches: () => false }) };
+  const globals = { t, document, AbortController, window: listener };
+  const panel = new MiniElement(), thread = Object.assign(new MiniElement(), { ownerDocument: document });
+  const trigger = new MiniElement("button");
+  panel.append(thread); thread.append(trigger);
+  const subject = { kind: "todo_item", id: "same" };
+  const at = (id: string) => ({ curId: id, view: { work: { work_id: id, scope: { project_id: "p" } },
+    objects: [{ subject, title: id, open: { surface: "todo", id: "same" } }] } });
+  const session = { ...at("first"), project: { id: "p" }, signal: new AbortController().signal };
+  const opened: string[] = [], notices: unknown[] = [], reads: AbortSignal[] = [];
+  const positions = browserModule("project-position", globals).createPositionViews({ shown: () => true });
+  const host = { positions, showToast: (value: unknown) => notices.push(value),
+    positionRead: (_path: string, _body: object, signal: AbortSignal) => {
+      reads.push(signal);
+      if (reads.length >= 3) return Promise.resolve({ groups: [] });
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    } };
+  const acts = assistantModule("turn-acts", globals).createTurnActs({ session, host, panel, thread, readText: t.text, release: noop,
+    showObject: ({ title }: { title: string }) => opened.push(title) });
+  acts.sync();
+  const first = acts.peek(subject, trigger);
+  acts.clear();
+  await first;
+  assert.equal(reads[0]?.aborted, true);
+  assert.deepEqual(opened, []);
+  const second = acts.peek(subject, trigger);
+  Object.assign(session, at("second")); acts.sync();
+  await second;
+  assert.equal(reads[1]?.aborted, true);
+  assert.deepEqual(opened, []);
+  assert.deepEqual(notices, []);
+  await acts.peek(subject, trigger);
+  assert.deepEqual(opened, ["second"], "an active conversation can still open an object without a preview");
+});
+
+for (const phase of ["no preview", "listing", "loading preview"]) test(`CUI-27 opening a result replaces a pending material choice (${phase})`, async () => {
+  const document = { documentElement: { lang: "en" }, location: { pathname: "/", search: "" }, createElement: (tag: string) => Object.assign(new MiniElement(tag), { matches: () => false }) };
+  const globals = { t, document, AbortController, window: listener };
+  const panel = new MiniElement(), thread = Object.assign(new MiniElement(), { ownerDocument: document });
+  const trigger = new MiniElement("button");
+  panel.append(thread); thread.append(trigger);
+  const source = { kind: "doc", id: "source" }, result = { kind: "doc", id: "result" };
+  const session = { curId: "one", project: { id: "p" }, signal: new AbortController().signal,
+    view: { work: { work_id: "one", scope: { project_id: "p" } },
+      objects: [source, result].map(subject => ({ subject, title: subject.id, open: { surface: "pages", id: subject.id } })) } };
+  const list = Promise.withResolvers<void>(), opened: string[] = [], notices: unknown[] = [], previews: AbortSignal[] = [];
+  runInNewContext(pageTextScript("en"), globals);
+  const positions = browserModule("project-position", globals).createPositionViews({ shown: () => true });
+  const host = { positions, showToast: (value: unknown) => notices.push(value),
+    positionRead: async (_path: string, body: { click?: unknown }, signal: AbortSignal) => {
+      if (body.click) {
+        previews.push(signal);
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      await list.promise;
+      if (phase === "no preview") return { groups: [] };
+      return { groups: [{ kind: "plugin", owner_plugin_id: "pages", items: [
+        { owner_plugin_id: "pages", subject: source, form: "row", actions: [{ ref: "peek" }] },
+      ] }], display: { owners: [{ plugin_id: "pages", name: "Pages" }], rows: [{ owner: "pages", subject: source,
+        declaration: { version: 1, fields: [{ key: "title", role: "title", label: "Title" }], forms: { row: { fields: ["title"] } } },
+        read: { state: "ok", values: { title: "Original" } } }] } };
+    } };
+  const acts = assistantModule("turn-acts", globals).createTurnActs({ session, host, panel, thread, readText: t.text, release: noop,
+    showObject: ({ title }: { title: string }) => opened.push(title) });
+  acts.sync();
+  const waiting = acts.open(source, trigger, "given");
+  if (phase === "loading preview") {
+    list.resolve(); await waiting;
+    assert.equal(previews.length, 1);
+  }
+  await acts.open(result, trigger, "made");
+  list.resolve(); await waiting;
+  assert.deepEqual(notices, []);
+  assert.deepEqual(opened, ["result"]);
+  assert.deepEqual(previews.map(signal => signal.aborted), phase === "loading preview" ? [true] : []);
+});
+
+test("an ordinary conversation result opens in its own space before a same-ID local preview can take it", () => {
+  const thread = Object.assign(new MiniElement("div"), { closest: () => null });
+  const work = { ...assistantWorkFixture, scope: { kind: "project", project_id: "personal" } };
+  const subject = { kind: "todo_item", id: "same/id & number" };
+  const item = { subject, open: { surface: "todo", id: subject.id }, title: "Personal note" };
+  const session = { signal: new AbortController().signal, project: { id: "project-b" }, works: [work], curId: work.work_id,
+    view: { work, rounds: [], objects: [item], cards: [], reviews: [] } };
+  const doc = Object.assign(new EventTarget(), { activeElement: null, body: new MiniElement("body"), createElement: (tag: string) => new MiniElement(tag) });
+  const visited: string[] = [], local: string[] = [], notices: string[] = [];
+  const preview = (event: Event) => { local.push("preview"); event.preventDefault(); };
+  doc.addEventListener("molis:side-open", preview);
+  const conv = assistantModule("conversation", {
+    t, document: doc, window: listener, location: { assign: (url: string) => visited.push(url) },
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} }, HTMLElement: MiniElement, Element: MiniElement, AbortController, CustomEvent, crypto,
+  }).createConversation({
+    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: noop, reload: noop,
+    input: new MiniElement("textarea"), showWorkError: noop, connection: { connectionCard: noop }, api: noop, readText: t.text,
+    redoWithSkills: noop, when: noop, getWork: () => work, receipts: {}, thread, kit: {}, session, reading: noop,
+    host: { route: String, openItem: (_surface: string, id: string) => local.push(id), showToast: (text: string) => notices.push(text) },
+  });
+  conv.showObject(item);
+  assert.deepEqual(local, []);
+  assert.equal(visited.length, 1);
+  const url = new URL(visited[0]!, "https://work.invalid");
+  assert.equal(url.pathname, "/projects/personal/");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { openObject: subject.kind, openItem: subject.id });
+  conv.showObject({ ...item, open: undefined });
+  conv.showObject({ ...item, subject: { kind: "web_page", id: "https://example.invalid/" } });
+  assert.equal(notices.length, 2);
+  assert.equal(visited.length, 1);
+  session.project.id = work.scope.project_id;
+  conv.showObject(item);
+  doc.removeEventListener("molis:side-open", preview);
+  conv.showObject(item);
+  session.curId = "new-work";
+  conv.showObject(item);
+  assert.deepEqual(local, ["preview", subject.id]);
+  assert.equal(visited.length, 1);
+});
+
+for (const failed of [false, true]) test("a card with the same words uses the new revision on the next click without stealing focus on " + (failed ? "failure" : "success"), async () => {
+  const thread = new CardElement("div"), input = new CardElement("textarea");
+  const work = { ...assistantWorkFixture, work_id: "card-owner" };
+  const card = (revision: number) => ({ card_id: "one", revision, html: '<button data-ix-action="run">Retry</button>', status: "failed" });
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [], objects: [], cards: [card(2)], reviews: [] } };
+  const doc = Object.assign(new EventTarget(), { activeElement: null as CardElement | null, body: new CardElement("body"), createElement: (tag: string) => new CardElement(tag) });
+  doc.body.append(thread, input);
+  const attempts: number[] = [], errors: unknown[] = [], offline = new Error("offline");
+  let run!: (id: string, button: CardElement) => Promise<void>;
+  const conv = assistantModule("conversation", {
+    document: doc, window: new EventTarget(), HTMLElement: CardElement, Element: CardElement, AbortController, CustomEvent, crypto, t,
+    ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  }).createConversation({
+    paintJump: noop, reaskQuestion: noop, showError: noop, reviews: {}, adoptView: () => true, poll: noop, render: () => draw(session.view.cards[0]!), reload: noop, input,
+    showWorkError: (_work: string, error: unknown) => errors.push(error), connection: { connectionCard: noop },
+    api: async (_url: string, _method: string, body: { revision: number }) => {
+      attempts.push(body.revision);
+      if (failed) throw offline;
+      return { card_id: "one", status: "done", revision: body.revision + 1, html: '<article data-ix-operation tabindex="-1">Saved</article>' };
+    },
+    readText: t.text, redoWithSkills: noop, when: noop, getWork: () => work, receipts: {}, thread,
+    host: { route: String, interaction: (_node: CardElement, options: { onAction: typeof run }) => {
+      run = options.onAction;
+      return { read: () => ({}), destroy: noop };
+    } },
+    kit: {}, session, reading: noop,
+  });
+  function draw(one: ReturnType<typeof card>) {
+    conv.placeCard(thread, work, one, (node: CardElement) => thread.append(node));
+    const control = thread.querySelector("[data-ix-action], [data-ix-operation]")!;
+    control.focus = () => { doc.activeElement = control; };
+    return control;
+  }
+  for (const revision of [2, 4]) {
+    const button = draw(card(revision));
+    button.focus();
+    const pending = run("run", button);
+    assert.ok(button.disabled);
+    doc.activeElement = revision === 2 ? input : doc.body;
+    await pending;
+    if (failed) assert.ok(!button.disabled);
+    if (revision === 2) assert.ok(doc.activeElement === input, "the person continued typing");
+    else assert.ok(doc.activeElement === thread.querySelector(failed ? "button" : "article"), "restore keyboard focus if the card lost it");
+  }
+  assert.deepEqual(attempts, [2, 4]);
+  assert.deepEqual(errors, failed ? [offline, offline] : []);
 });
 
 test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {
@@ -1935,12 +2159,14 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     }
     querySelector(selector: string): StubNode | null {
       if (selector === ".connection-need-area__note") return noteNode;
+      if (selector === "[data-connection-need-key]") return keyNode;
       return null;
     }
     focus() {}
   }
 
   const noteNode = new StubNode("p");
+  const keyNode = new StubNode("input");
   const readers = new Set<{ frame(frame: { kind: string; topic?: string; seq: number }): void }>();
   const streams = new Map<string, unknown>();
   streams.set(JSON.stringify(["molis-work-events", undefined, "/api/events"]), {
@@ -2151,6 +2377,36 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     await flush();
     assert.equal(card.surface.dataset.stage, "line");
     assert.equal(card.unread(), beforeEnable, "settled line stage does not re-arm area.unread()");
+  }
+
+  // S-104: only the outer document submits the version prepared for the card.
+  {
+    const account = { service_id: "files", service_title: "Files", connection: null };
+    const sent: unknown[] = [];
+    hostHandler = async body => {
+      if (body.operation === "read") return account;
+      if (body.operation === "prepare") return { ...account, authorization: { authorization_id: "a-key", method: "token", generation: "original" } };
+      if (body.operation === "bind") return { ...account, connection: { connection_id: "c3", label: "Work", auth_method: "token", state: "connected" } };
+      throw new Error("unexpected host operation");
+    };
+    settingsHandler = async (path, init) => {
+      if (path.startsWith("connections?service_id=")) return { connections: [] };
+      sent.push([path, init?.method ?? (init?.body ? "POST" : "GET"), structuredClone(init?.body)]);
+      return { connection: { connection_id: "c3" } };
+    };
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 5, target: { kind: "slot", slot_id: "files" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 5, box: { x: 0, y: 0, width: 400, height: 200 } });
+    card.press("connect");
+    await flush();
+    assert.equal(card.surface.dataset.stage, "key");
+    const token = "fixture-connection-key";
+    keyNode.value = token;
+    card.press("save");
+    await flush();
+    assert.deepEqual(sent, [["connections", "POST", { token, setup_id: "a-key", service_id: "files", generation: "original", display_name: "Files" }]]);
+    assert.equal(card.surface.dataset.stage, "line");
   }
 });
 

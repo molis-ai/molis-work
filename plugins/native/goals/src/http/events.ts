@@ -37,9 +37,11 @@ export function goalsRoute(
 ): PluginRouteBinding {
   return { route_id, handle: async (request: PluginRouteRequest) => {
     try {
+      const body = request.method === "GET" ? {} : request.body;
+      if (!body || typeof body !== "object" || Array.isArray(body)) throw invalidField("Expected a JSON object");
       return await handle({
         params: request.params, query: request.query,
-        body: request.body as Record<string, unknown>,
+        body: body as Record<string, unknown>,
         actions: ports.actions(request),
       });
     } catch (error) { return goalsFailure(error); }
@@ -70,7 +72,7 @@ type EventWriter = (actions: BoundActionClient, common: EventWriteCommon, body: 
 
 async function writeEvent(action: EventWriteAction, context: GoalsRouteContext): Promise<PluginRouteResponse> {
   const body = context.body;
-  const idempotencyKey = String(body.idempotency_key ?? `${action}-${randomUUID()}`);
+  const idempotencyKey = goalRetryKey(body, action);
   const result = await EVENT_WRITERS[action](context.actions, { goal_id: context.params.goalId!, idempotency_key: idempotencyKey }, body);
   return { status: 200, body: result };
 }
@@ -89,8 +91,8 @@ const EVENT_WRITERS = {
   }),
   "event-progress": (actions, common, body) => actions.invoke(goalsActions.progress, {
     ...common,
-    based_on_cursor: Number(body.based_on_cursor),
-    summary: String(body.summary ?? ""),
+    based_on_cursor: requiredInt(body.based_on_cursor, "based_on_cursor"),
+    summary: optionalText(body.summary) ?? "",
     next_step: optionalText(body.next_step),
     next_actor: optionalText(body.next_actor),
   }),
@@ -103,13 +105,13 @@ const EVENT_WRITERS = {
     scope: body.scope && typeof body.scope === "object" ? body.scope as never : undefined,
     blocks_closure: body.blocks_closure === true ? true : body.blocks_closure === false ? false : undefined,
     reason: optionalText(body.reason),
-    supporting_event_ids: Array.isArray(body.supporting_event_ids) ? body.supporting_event_ids.map((value) => String(value)) : undefined,
+    supporting_event_ids: textArray(body.supporting_event_ids),
     cited_decision_id: optionalText(body.cited_decision_id),
     cited_subjects: Array.isArray(body.cited_subjects) ? body.cited_subjects as never : undefined,
   }),
   "event-decision-request": (actions, common, body) => actions.invoke(goalsActions.requestDecision, {
     ...common,
-    question: String(body.question ?? ""),
+    question: optionalText(body.question) ?? "",
     options: Array.isArray(body.options) ? body.options as never : [],
     purpose: body.purpose as never,
     proposed_change: body.proposed_change && typeof body.proposed_change === "object" ? body.proposed_change as never : undefined,
@@ -139,7 +141,7 @@ const EVENT_WRITERS = {
   }),
   "event-note": (actions, common, body) => actions.invoke(goalsActions.note, {
     ...common,
-    body: String(body.body ?? body.note ?? ""),
+    body: optionalText(body.body ?? body.note) ?? "",
   }),
 } satisfies Record<string, EventWriter>;
 type EventWriteAction = keyof typeof EVENT_WRITERS;
@@ -154,8 +156,26 @@ function readTimelineQuery(context: GoalsRouteContext): GoalDocumentHistoryQuery
   };
 }
 
-function optionalText(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+function invalidField(message: string) {
+  return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+}
+
+export function goalRetryKey(body: Record<string, unknown>, prefix: string): string {
+  const key = body.idempotency_key;
+  if (key == null) return `${prefix}-${randomUUID()}`;
+  if (typeof key !== "string" || !key.trim()) throw invalidField("Expected a nonempty idempotency_key");
+  return key;
+}
+
+export function textArray(value: unknown): string[] | undefined {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || value.some(item => typeof item !== "string")) throw invalidField("Expected a list of strings");
+  return value;
+}
+
+export function optionalText(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "string") throw invalidField("Expected text");
   const text = value.trim();
   return text || undefined;
 }
@@ -165,7 +185,7 @@ function optionalInt(value: unknown, name: string): number | undefined {
 }
 
 function requiredInt(value: unknown, name: string): number {
-  const number = Number(value);
-  if (!Number.isInteger(number)) throw new ActionError("goals.event_http.invalid_version", `${name} must be an integer`, { text_key: "common.error.invalid" });
+  const number = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
+  if (!Number.isSafeInteger(number)) throw new ActionError("goals.event_http.invalid_version", `${name} must be an integer`, { text_key: "common.error.invalid" });
   return number;
 }

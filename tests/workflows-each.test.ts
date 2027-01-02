@@ -145,6 +145,25 @@ test("S-irreversible-callers one thing's send goes out only on the person's own 
   assert.deepEqual([(await s.sendTo(shown, "1"), await s.sendTo(shown, "2")).run.state, s.sent], ["done", ["人1", "人2"]]);
 });
 
+test("An old confirmation cannot send a redone item, even if the earlier delivery was confirmed by hand", async () => {
+  for (const manual of [false, true]) {
+    let uncertain = manual;
+    const s = world({ send: () => { if (uncertain) throw new Error("no receipt"); } });
+    s.people(who("1", true));
+    const { run, id } = await begin(s, flow({ all: true }));
+    const first = await s.sendTo(run, "1");
+    assert.equal(states(first)[1], manual ? "checking" : "done");
+    if (manual) await s.answer(id, { step: LETTER, item: "1", answer: "done" });
+    uncertain = false;
+    const redone = await s.answer(id, { step: EACH, item: "1", answer: "redo" });
+    assert.equal(states(redone)[1], "waiting");
+    await assert.rejects(s.sendTo(run, "1"), { code: "workflows.conflict" });
+    assert.deepEqual(s.sent, manual ? [] : ["人1"]);
+    assert.equal((await s.sendTo(redone, "1")).run.state, "done");
+    assert.deepEqual(s.sent, manual ? ["人1"] : ["人1", "人1"]);
+  }
+});
+
 test("stopped, what changed something says where it stood and goes on from there when picked; what changed nothing is done from the start by the next run", async () => {
   let hold: (() => void) | undefined;
   const s = world({ add: name => name === "人2" ? new Promise<void>(done => { hold = done; }) : undefined });

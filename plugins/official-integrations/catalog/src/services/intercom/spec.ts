@@ -1,6 +1,6 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, spec, unixTime, post, closed, readPost } from "../../catalog-entry.js";
+import { item, mapList, pageToken, get, spec, unixTime, post, closed, readPost } from "../../catalog-entry.js";
 
 const SEARCH = "https://api.intercom.io/conversations/search";
 
@@ -29,9 +29,11 @@ export default spec("intercom", "Intercom", "crm", { key: "intercom.connection.s
       query: { field: "updated_at", operator: ">", value: Math.floor(Date.parse(since ?? "") / 1000) - 1 },
       pagination: { per_page: PAGE, ...(page ? { starting_after: page } : {}) },
     }),
-    next: json => nestedText(asRecord(json), ["pages", "next", "starting_after"]),
-    read: (json, ctx) => mapList(asRecord(json)?.conversations, "intercom", (row) => item({
-      externalId: `intercom-${text(row.id)}`,
+    next: json => {
+      const next = asRecord(asRecord(json)?.pages)?.next;
+      return pageToken(next != null, text(asRecord(next)?.starting_after));
+    },
+    read: (json, ctx) => mapList(asRecord(json)?.conversations, "intercom", (row) => item("intercom", text(row.id), {
       title: text(nestedText(asRecord(row.source), ["subject"]), nestedText(asRecord(row.source), ["body"])) || catalogFallback("catalog.fallback.intercom-conversation", undefined, ctx.locale),
       occurredAt: unixTime(row.updated_at, 1000),
       kind: "message",

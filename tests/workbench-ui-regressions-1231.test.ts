@@ -1192,7 +1192,7 @@ test("P1-20 & P2-10① work-acceptance.ts and plugin-frame/pickers.ts mark read-
   const pickerCalls: Array<{ url: string; init: { readOnly?: boolean } }> = [];
   const pickerDoc = Object.assign(new EventTarget(), { documentElement: { dataset: { knowledgePicker: "1" } } });
   const pickersMod = browserModule("plugin-frame/pickers", {
-    document: pickerDoc,
+    document: pickerDoc, structuredClone,
     CustomEvent,
     Event,
     AbortController,

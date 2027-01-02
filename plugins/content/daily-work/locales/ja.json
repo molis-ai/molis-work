@@ -6,7 +6,7 @@
     "daily-work.directory.name": "日報と仕事の続き",
     "daily-work.directory.summary": "日報や週報、節目の振り返りを作成し、残っている作業の進捗や期限、返事待ちの項目を確認できます。",
     "daily-work.skill.work-report.name": "日報と週報",
-    "daily-work.skill.work-report.description": "一定期間における実際の変化を簡潔な報告にまとめます。成果、決定事項、未完了や待機中の項目、次のアクションを整理でき、プロジェクト単位でも個人スペースでも日報・週報・月報・節目の振り返りに対応します。",
+    "daily-work.skill.work-report.description": "関心のあるテーマに沿って、確認できた変化や決定事項、残っている作業をまとめます。根拠と未確認の点を示し、優先順位は付けずに振り返りや改善案を添えます。",
     "daily-work.skill.work-report.when-to-use": "日報・週報・簡易報告を作成するとき、直近の数時間や数日を振り返るとき、節目の振り返りや前の期間との比較を行うとき。",
     "daily-work.skill.work-report.when-not-to-use": "1 つの項目の状態だけを知りたいとき、議事録を作るとき、新しい作業計画を立てるとき、今すぐ取り組む作業を選びたいとき。",
     "daily-work.skill.work-report.argument-hint": "期間、対象範囲、想定読者（すべて省略可）",

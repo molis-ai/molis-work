@@ -13,6 +13,7 @@ import { renderOwnerUnavailableCard, type OwnerUnavailableReason } from "@molis-
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sqliteVersionRefusal } from "@molis-ai/molis-work-storage";
 import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageText } from "./fixtures/page-text.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 /** The workbench's own words, for the tests that draw or name a part outside a page. */
@@ -99,14 +100,15 @@ test("UPG3-03 UPG3-02 a catalog from a newer version stops the project list in p
   const db = new DatabaseSync(file);
   try { db.exec("UPDATE catalog_meta SET value = '99' WHERE key = 'schema_version'"); } finally { db.close(); }
   const bytes = readFileSync(file);
+  const words = pageText("zh");
   for (const path of ["/", `/projects/${project.project_id}/`]) {
     const page = await f.request(path, { headers: { accept: "text/html" } });
     assert.equal(page.status, 200, path);
     const html = await page.text();
     assert.match(html, /data-owner-unavailable-page/u, path);
     assert.match(html, /data-owner-unavailable="store_too_new"/u, path);
-    assert.match(html, /项目列表暂不可用/u, path);
-    assert.match(html, /更新版本/u, `${path}: it says the data is from a newer version`);
+    assert.ok(html.includes(words("workbench.owner-unavailable.title", { part: words("workbench.owner-unavailable.block.projects") })), path);
+    assert.ok(html.includes(words("workbench.owner-unavailable.store-too-new")), path);
     const actions = /data-owner-unavailable="store_too_new"[\s\S]*?<div class="mw-empty__actions">([\s\S]*?)<\/div>/u.exec(html)?.[1];
     assert.ok(actions !== undefined && !actions.includes("<a "), `${path}: no reload, which could not help`);
     assert.match(html, /data-copy-value="D-[0-9A-F]{8}"/u, path);

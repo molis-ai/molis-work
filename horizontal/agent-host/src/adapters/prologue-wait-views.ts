@@ -112,6 +112,15 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
   };
 }
 
+/** Only the selected wait and generation may end a delegated step, including after a board conflict. */
+export interface WaitCancellation {
+  readonly board: string;
+  readonly node: string;
+  readonly generation: number;
+  readonly wait_id: string;
+  check(cancelledHere?: boolean): void;
+}
+
 /** What the waits need to know about a session: its project, and how the person knows it. */
 export interface WaitSessions {
   project(sessionId: string): Promise<string | undefined>;
@@ -124,9 +133,9 @@ export interface WaitSessions {
   /** The round that handed out the part a step of this session's board stands for, or last called it back. */
   handedBy(sessionId: string, node: string): Promise<string | undefined>;
   /** Something the session waits for is being given up, now; `let_go`: by the round that was to take it up, which is stopped. What it answers takes that back, where it could not be. */
-  givenUp(sessionId: string, at: string, let_go?: SessionIndex["attempts"][number]["let_go"]): Promise<() => Promise<void>>;
+  givenUp(sessionId: string, at: string, check: () => void, let_go?: SessionIndex["attempts"][number]["let_go"]): Promise<() => Promise<void>>;
   /** The part whose step this wait stands on, if it is one that was handed to its session, ends with it. `before`: told right before it does. Answers whether it was. */
-  endParts(sessionId: string, actor_id: string | undefined, note: string, on: { readonly board: string; readonly node: string }, before: () => Promise<void>): Promise<boolean>;
+  endParts(sessionId: string, actor_id: string | undefined, note: string, on: WaitCancellation, before: () => Promise<void>): Promise<boolean>;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -405,19 +414,32 @@ const takenBy = (runtime: Runtime, wait: StepWait): string | undefined => {
  */
 async function giveUp(ctx: WaitsViewContext, wait: StepWait, at: number, actorId: string | undefined, note: string | undefined, stopping: Stopping | undefined, by_round?: true): Promise<void> {
   const { runtime, sessions, starts, together } = ctx, session = wait.session.id, said = note ?? tryUiText("workbench.agent-host.wait.cancelled") ?? "User cancelled the wait";
-  const next = () => {
+  // The wait can still be readable after another round took it up. Check inside the write queue and on board retries.
+  const original = boardNode(runtime, wait.scope.board, wait.scope.node), holder = original?.assignee, running = original?.state === "running";
+  const next = (cancelledHere = false) => {
     const now = continuationViewOf(runtime, starts, wait);
-    if (now?.starting) throw agentErrors.collaboration_conflict("The next round is being started", { key: "workbench.prologue.error.wait-starting" });
+    const taken = stopping && takenBy(runtime, wait) === stopping.run_id;
+    if (now?.starting || !by_round && !taken && (now?.state === "claimed" || starts.underWay(session) === wait.ref.id))
+      throw agentErrors.collaboration_conflict("The next round is being started", { key: "workbench.prologue.error.wait-starting" });
+    if (by_round) return now;
+    const step = boardNode(runtime, wait.scope.board, wait.scope.node);
+    if (!step || step.generation !== wait.scope.generation || !now || now.session_id !== session
+      || step.assignee?.kind !== holder?.kind || step.assignee?.id !== holder?.id || (holder?.kind === "session" && holder.id !== session)
+      || !(taken || now.state === "armed" && wait.state === "waiting" || now.state === "eligible" || stillHeld(runtime, wait, now)
+        || cancelledHere && now.state === "cancelled" && (step.state === "ready" || running && step.state === "running"))) throw alreadyEnded();
     return now;
   };
   // Written before anything ends: whoever hears that the wait is gone finds why. One that cannot be given up leaves nothing said of it.
   let takeBack: (() => Promise<void>) | undefined;
-  const write = async (let_go?: Parameters<WaitSessions["givenUp"]>[2]) => { if (!by_round) takeBack = await sessions.givenUp(session, iso(at), let_go); };
+  const write = async (let_go?: Parameters<WaitSessions["givenUp"]>[3]) => {
+    if (by_round) return;
+    takeBack = await sessions.givenUp(session, iso(at), next, let_go);
+  };
   next();
   try {
     // A part that waited there has nothing left to go on from: its step ends, and the wait with it, so whoever handed it out hears of it.
-    if (!by_round && await sessions.endParts(session, actorId, said, wait.scope, () => write())) return;
-    if (wait.state === "waiting") { await write(); await runtime.waits.cancel(wait.ref.id, said); return; }
+    if (!by_round && await sessions.endParts(session, actorId, said, { ...wait.scope, wait_id: wait.ref.id, check: next }, write)) return;
+    if (wait.state === "waiting") { await write(); next(); await runtime.waits.cancel(wait.ref.id, said); return; }
     const continuation = next();
     if (continuation?.state === "eligible") {
       await write(); next();

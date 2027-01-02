@@ -15,7 +15,7 @@ export function installEvents(page: DatasetPage): void {
       if (s.read?.version !== dataset.version) { page.bringIn(dataset); void page.loadTotals(); }
       await page.loadVersions(selected.id, signal);
     } catch (error) {
-      if (clean() && (error as Failure).code === "dataset.not_found") page.closeEditor();
+      if (clean() && (error as Failure).code === "dataset.not_found") page.closeEditor(true);
       else throw error;
     }
   }));

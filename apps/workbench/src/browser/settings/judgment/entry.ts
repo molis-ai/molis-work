@@ -12,11 +12,11 @@ const functionMeta = (rec: Rule) => {
   const line = String(rec.instructions || "").trim().split("\n")[0].trim();
   if (line) bits.push(line);
   if (rec.primitive === "choice" && Array.isArray(rec.criteria) && rec.criteria.length)
-    bits.push(rec.criteria.length + " " + globalThis.t.text("workbench.judgment-rules-client.options"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.options", { count: rec.criteria.length }));
   if (rec.primitive === "score" && Array.isArray(rec.criteria) && rec.criteria.length)
-    bits.push(rec.criteria.length + " " + globalThis.t.text("workbench.judgment-rules-client.levels"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.levels", { count: rec.criteria.length }));
   if ((rec.samples || []).length)
-    bits.push((rec.samples || []).length + " " + globalThis.t.text("workbench.judgment-rules-client.samples"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.samples", { count: rec.samples.length }));
   if (rec.last_preview) bits.push(globalThis.t.text("workbench.judgment-rules-client.tried"));
   return bits.join(" · ") || globalThis.t.text("workbench.judgment-rules-client.no-description-yet");
 };
@@ -103,8 +103,9 @@ function offerRecordUndo(
     undo.disabled = true;
     try {
       await revert();
-      context.undoEl.replaceChildren();
+      alert.remove();
     } catch (error) {
+      if (!context.undoEl.contains(alert)) return;
       undo.disabled = false;
       showNote(error, true);
     }
@@ -125,6 +126,7 @@ function fillRecordEditor(
   const switching = editor.sel?.id !== rec.id;
   editor.sel = rec;
   if (switching) {
+    context.form.inert = false;
     editor.dirty = false;
     // A kind the settings no longer list is shown only on the rule that has it.
     bench.querySelectorAll("[data-functions-unlisted-kind]").forEach((label) => label.remove());
@@ -196,8 +198,8 @@ interface DraftHooks {
   offerUndoAction(title: string | null, message: string, revert: () => Promise<void>): void;
   rememberRecord(rec: Rule): void;
   usageShape(rec: Rule): string;
-  loadList(opts?: { remount?: boolean; preserveForm?: boolean }): Promise<void>;
-  remember(rec: Rule, origin?: { id: string; revision: number }): void;
+  writeAndOpen(path: string, body: unknown): Promise<void>;
+  remember(rec: Rule): void;
 }
 
 function applySavedRule(
@@ -210,13 +212,14 @@ function applySavedRule(
   previous: Record<string, unknown> | null,
   saved: Rule,
 ): Rule {
-  const { editor, titleEl, write } = context;
+  const { editor, titleEl } = context;
   const usesChanged = hooks.savedUses !== hooks.usageShape(saved);
   hooks.savedUses = hooks.usageShape(saved);
-  editor.sel = saved;
   hooks.savedBody = { ...hooks.savedBody, ...body };
-  if (revision === editor.editRevision) editor.dirty = false;
-  hooks.sayStatus(editor.dirty ? "workbench.client-records.changes-waiting-save" : "workbench.client-records.saved");
+  if (revision !== editor.editRevision) return saved;
+  editor.sel = saved;
+  editor.dirty = false;
+  hooks.sayStatus("workbench.client-records.saved");
   hooks.clearUnfilled();
   titleEl.textContent = ruleTitle(editor.sel);
   view.renderPreview(editor.sel);
@@ -225,17 +228,16 @@ function applySavedRule(
   hooks.showNote("", false);
   if (previous && Object.keys(body).length > 0) {
     const revert = Object.fromEntries(Object.keys(body).map((key) => [key, previous[key]]));
-    hooks.offerUndoAction(globalThis.t.text("workbench.client-records.saved"), editor.sel.name || "", async () => {
-      const undone = await write("POST", "/api/functions/" + encodeURIComponent(savingId), revert);
-      await hooks.loadList();
-      hooks.remember(undone.function);
-    });
+    hooks.offerUndoAction(globalThis.t.text("workbench.client-records.saved"), editor.sel.name || "",
+      () => hooks.writeAndOpen("/api/functions/" + encodeURIComponent(savingId), revert));
   }
   return editor.sel;
 }
 
 function closeRecordEditor(context: Context) {
   const { editor, bench, page, list } = context;
+  editor.selectSeq++;
+  editor.openingId = null;
   editor.sel = null;
   const next = page.address();
   next.searchParams.delete("rule");
@@ -271,32 +273,38 @@ function createRecords(context: Context, fields: Fields, view: View) {
   const showNote = (text: unknown, isError: boolean) => showRecordNote(context, unfilledNote, text, isError);
   const offerUndoAction = (title: string | null, message: string, revert: () => Promise<void>) =>
     offerRecordUndo(context, showNote, title, message, revert);
-  const keepListScroll = (fn: () => void) => {
-    const top = list?.scrollTop || 0;
-    fn();
-    if (list) list.scrollTop = top;
+  const renderList = () => {
+    const top = list.scrollTop;
+    paintRuleList(context);
+    list.scrollTop = top;
   };
-  const renderList = () => keepListScroll(() => paintRuleList(context));
   const closeEditor = () => closeRecordEditor(context);
-  const loadList = async (opts: { remount?: boolean; preserveForm?: boolean } = {}) => {
-    const seq = ++editor.listSeq;
-    const payload = await req<{ functions: Rule[] }>("GET", "/api/functions");
-    if (seq !== editor.listSeq) return;
-    editor.records = payload.functions || [];
+  const listNote = bench.querySelector<HTMLElement>("[data-functions-list-note]")!;
+  const loadList = async () => {
+    const seq = ++editor.listSeq, opened = editor.sel;
+    const payload = await req<{ functions: Rule[] }>("GET", "/api/functions").catch(error => {
+      if (seq === editor.listSeq) throw error;
+    });
+    if (!payload || seq !== editor.listSeq) return;
+    editor.records = payload.functions;
     renderList();
-    if (!editor.sel) return;
-    const next = editor.records.find((item) => item.id === editor.sel!.id);
+    if (!opened || opened !== editor.sel || editor.dirty) return;
+    const next = editor.records.find(item => item.id === opened.id);
     if (next) {
-      if (opts.remount) fillEditor(next);
-      else if (!opts.preserveForm) {
-        editor.sel = next;
-        titleEl.textContent = ruleTitle(next);
-      }
-      return;
+      editor.sel = next;
+      titleEl.textContent = ruleTitle(next);
+    } else {
+      closeEditor();
+      showNote(globalThis.t.text("workbench.client-records.rule-was-deleted"), false);
     }
-    if (opts.preserveForm) return;
-    closeEditor();
-    showNote(globalThis.t.text("workbench.client-records.rule-was-deleted"), false);
+  };
+  // A confirmed write is complete. Only the directory can fail here, and retry only reads it.
+  const refreshList = () => {
+    listNote.hidden = true;
+    void loadList().catch(error => {
+      listNote.hidden = false;
+      molisWorkRequest.show(listNote, error, undefined, { retry: refreshList });
+    });
   };
   const draftBody = () => ({
     name: nameInput.value, function_key: keyInput.value, instructions: promptInput.value,
@@ -327,21 +335,20 @@ function createRecords(context: Context, fields: Fields, view: View) {
           rec.primitive === "choice" ? rec.criteria.map(({ description: _said, ...option }) => option) : rec.criteria,
         ],
       ),
-    loadList,
-    remember(rec, origin) {
+    async writeAndOpen(path, body) {
+      const seq = editor.selectSeq;
+      const { function: saved } = await write("POST", path, body);
+      if (seq === editor.selectSeq && !editor.dirty) hooks.remember(saved);
+      else hooks.rememberRecord(saved);
+      refreshList();
+    },
+    remember(rec) {
       hooks.rememberRecord(rec);
-      if (origin && editor.sel?.id !== origin.id) return;
-      if (origin && editor.editRevision !== origin.revision) {
-        editor.sel = { ...editor.sel!, samples: rec.samples };
-        renderSamples(editor.sel);
-        return;
-      }
       const next = page.address();
       next.searchParams.set("rule", rec.id);
       next.searchParams.delete("key");
       page.replace(next);
-      const listNote = bench.querySelector<HTMLElement>("[data-functions-list-note]");
-      if (listNote) listNote.hidden = true;
+      listNote.hidden = true;
       fillEditor(rec);
     },
   };
@@ -351,12 +358,11 @@ function createRecords(context: Context, fields: Fields, view: View) {
     hooks.savedUses = hooks.usageShape(rec);
   };
   const savingById = new Map<string, Promise<Rule>>();
-  let saving: Promise<Rule> | null = null;
   const saveDraft = async () => {
     clearTimeout(editor.saveTick);
     editor.saveTick = undefined;
     const rec = editor.sel, revision = editor.editRevision;
-    if (!rec) return rec;
+    if (!rec || rec.declared_by || (!editor.dirty && !savingById.has(rec.id))) return rec;
     const savingId = rec.id;
     const form = draftBody(), base = hooks.savedBody, prev = savingById.get(savingId) || null;
     const operation = (async () => {
@@ -365,6 +371,13 @@ function createRecords(context: Context, fields: Fields, view: View) {
       const changed = (field: string) => JSON.stringify(form[field as keyof typeof form]) !== JSON.stringify(baseline?.[field as keyof typeof form]);
       const useChanged = USE_FIELDS.some(changed);
       const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (useChanged && USE_FIELDS.includes(field))));
+      if (!Object.keys(body).length) {
+        if (editor.sel?.id === savingId && revision === editor.editRevision) {
+          editor.dirty = false;
+          hooks.sayStatus("workbench.client-records.saved");
+        }
+        return prior || rec;
+      }
       if (editor.sel?.id === savingId) hooks.sayStatus("workbench.client-records.saving");
       const previous = hooks.savedBody ? { ...hooks.savedBody } : null;
       try {
@@ -380,21 +393,26 @@ function createRecords(context: Context, fields: Fields, view: View) {
               : "workbench.client-records.not-saved-fix-issue-retry",
             true,
           );
-          await loadList({ preserveForm: true }).catch(() => {});
+          void loadList().catch(() => {});
         }
         throw error;
       }
     })();
     savingById.set(savingId, operation);
-    saving = operation;
     try { return await operation; }
     finally {
       if (savingById.get(savingId) === operation) savingById.delete(savingId);
-      if (saving === operation) saving = savingById.values().next().value || null;
     }
   };
+  const saveBeforeLeaving = async () => {
+    const seq = editor.selectSeq;
+    await saveDraft();
+    return seq === editor.selectSeq;
+  };
   const queueSave = () => {
-    if (!editor.sel) return;
+    if (!editor.sel || editor.sel.declared_by) return;
+    editor.selectSeq++;
+    editor.openingId = null;
     const savingId = editor.sel.id;
     editor.dirty = true;
     editor.editRevision++;
@@ -404,7 +422,20 @@ function createRecords(context: Context, fields: Fields, view: View) {
   };
   return {
     showNote, offerUndoAction, closeEditor, loadCatalog: () => loadRuleCatalog(context, readKinds),
-    loadList: hooks.loadList, isSaving: () => saving !== null, saveDraft, queueSave, remember: hooks.remember,
+    loadList, refreshList, saveBeforeLeaving, saveDraft, queueSave, remember: hooks.remember, writeAndOpen: hooks.writeAndOpen,
+    rememberSamples({ id, samples }: Rule) {
+      // Sample writes do not change the rule definition. Its name may already have been saved since the reply was sent.
+      const listed = editor.records.find(row => row.id === id);
+      if (listed) hooks.rememberRecord({ ...listed, samples });
+      if (editor.sel?.id !== id) return;
+      editor.sel = { ...editor.sel, samples };
+      renderSamples(editor.sel);
+    },
+    forget(id: string) {
+      if (editor.sel?.id === id) closeEditor();
+      editor.records = editor.records.filter(row => row.id !== id);
+      renderList();
+    },
   };
 }
 
@@ -422,6 +453,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
     queueSave();
   });
   form.addEventListener("change", (event) => {
+    if ((event.target as Element).matches("[data-functions-palette-search], [data-functions-preview-input]")) return;
     if ((event.target as Element).matches("[data-functions-source]")) {
       if (editor.sel) {
         editor.sel = { ...editor.sel, subject_kinds: readKinds(), option_map: optionMap(), action_map: actionMap() };
@@ -482,7 +514,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
 function bindSamplesAndPreview(context: Context, view: View, records: Records) {
   const { editor, bench, promptInput, samplesEl, sampleText, note, write } = context;
   const { setStep } = view;
-  const { showNote, offerUndoAction, saveDraft, remember } = records;
+  const { showNote, offerUndoAction, saveDraft, remember, rememberSamples } = records;
   samplesEl.addEventListener("click", async (event) => {
     const target = event.target as Element;
     const row = target.closest<HTMLElement>("[data-sample-id]");
@@ -490,38 +522,41 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
     const sample = (editor.sel.samples || []).find((item) => item.id === row.dataset.sampleId);
     if (target.closest("[data-sample-load]") && sample) sampleText.value = sample.input || "";
     if (!target.closest("[data-sample-remove]")) return;
-    const origin = { id: editor.sel.id, revision: editor.editRevision };
+    const id = editor.sel.id;
     const removedSample = sample ? { input: sample.input || "", ...(sample.label ? { label: sample.label } : {}) } : null;
     try {
       await saveDraft();
-      if (editor.sel?.id !== origin.id) return;
-      const payload = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples/delete", { sample_id: row.dataset.sampleId });
-      remember(payload.function, origin);
+      if (editor.sel?.id !== id) return;
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples/delete", { sample_id: row.dataset.sampleId });
+      rememberSamples(payload.function);
       if (removedSample) {
         offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input, async () => {
-          const restored = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", removedSample);
-          remember(restored.function, { id: origin.id, revision: editor.editRevision });
+          const restored = await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples", removedSample);
+          rememberSamples(restored.function);
         });
       }
     } catch (error) {
-      if (editor.sel?.id === origin.id) showNote(error, true);
+      if (editor.sel?.id === id) showNote(error, true);
     }
   });
-  bench.querySelector<HTMLButtonElement>("[data-functions-save-sample]")!.addEventListener("click", async () => {
-    if (!editor.sel) return;
-    const origin = { id: editor.sel.id, revision: editor.editRevision };
+  const saveSample = bench.querySelector<HTMLButtonElement>("[data-functions-save-sample]")!;
+  saveSample.addEventListener("click", async () => {
+    if (!editor.sel || saveSample.disabled) return;
+    const id = editor.sel.id, input = sampleText.value;
+    saveSample.disabled = true;
     try {
       await saveDraft();
-      remember((await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input: sampleText.value })).function, origin);
+      if (editor.sel?.id !== id) return;
+      rememberSamples((await write("POST", "/api/functions/" + encodeURIComponent(id) + "/samples", { input })).function);
     } catch (error) {
-      if (editor.sel?.id === origin.id) showNote(error, true);
-    }
+      if (editor.sel?.id === id) showNote(error, true);
+    } finally { saveSample.disabled = false; }
   });
   let previewing = false;
   const previewBtn = bench.querySelector<HTMLButtonElement>("[data-functions-preview]")!;
   previewBtn.addEventListener("click", async () => {
     if (!editor.sel || previewing) return;
-    const previewId = editor.sel.id;
+    const previewId = editor.sel.id, revision = editor.editRevision, input = sampleText.value;
     previewing = true;
     bench.querySelectorAll<HTMLElement>("[data-functions-col=look], [data-functions-col=fn]").forEach((node) => { node.inert = true; });
     previewBtn.disabled = true;
@@ -530,8 +565,8 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
     try {
       await saveDraft();
       if (editor.sel?.id !== previewId) return;
-      const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input: sampleText.value });
-      if (editor.sel?.id === previewId) remember(payload.function);
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input });
+      if (editor.sel?.id === previewId && editor.editRevision === revision) remember(payload.function);
     } catch (error) {
       if (editor.sel?.id === previewId) {
         const { code } = error as { code?: string };
@@ -554,16 +589,16 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
   const { editor, bench, rowsEl, workspace, usagesEl, paletteFind, req, destOf, optionOf } = context;
   const { prim, destRef } = fields;
   const { paintPalette, renderRoute, renderReleaseFacts, ruleRequest, paintUses, syncPanel } = view;
-  const { showNote, loadCatalog, isSaving, saveDraft, queueSave, remember } = records;
+  const { showNote, loadCatalog, saveBeforeLeaving, queueSave, remember } = records;
   bench.addEventListener("molis-work:select-item", (event) => {
     const id = (event as CustomEvent<{ itemId: string }>).detail?.itemId;
     if (!id) { editor.selectSeq++; editor.openingId = null; return; }
-    if (editor.sel?.id === id) { bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return; }
+    if (editor.sel?.id === id) { editor.selectSeq++; editor.openingId = null; bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return; }
     if (editor.openingId === id) return;
     editor.openingId = id;
     const seq = ++editor.selectSeq;
     void (async () => {
-      if (editor.sel && (editor.saveTick || isSaving() || editor.dirty)) await saveDraft();
+      if (!await saveBeforeLeaving()) return;
       await loadCatalog();
       const rec = (await req("GET", "/api/functions/" + encodeURIComponent(id))).function;
       if (seq === editor.selectSeq) remember(rec);
@@ -575,13 +610,13 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
     const btnEl = (event.target as Element).closest<HTMLButtonElement>("[data-functions-place]")!;
     const args = btnEl && editor.configReads.get(btnEl);
     const twin = (event.target as Element).closest<HTMLButtonElement>("[data-functions-namesake]");
-    if (twin && editor.sel) {
+    if (twin && !twin.disabled && editor.sel && (twin.dataset.functionsNamesake === editor.sel.function_key || twin.dataset.own === editor.sel.id)) {
       const rec = editor.sel;
       twin.disabled = true;
       try {
         await req("POST", "/api/functions/namesakes", { function_key: twin.dataset.functionsNamesake, own_id: twin.dataset.own, use_own: twin.dataset.useOwn === "true" });
         if (editor.sel?.id === rec.id) await paintUses(editor.sel);
-      } catch (error) { twin.disabled = false; showNote(error, true); }
+      } catch (error) { if (editor.sel?.id === rec.id) { await paintUses(rec); if (editor.sel?.id === rec.id) showNote(error, true); } }
       return;
     }
     if (!args || btnEl.disabled || editor.sel?.id !== args.id) return;
@@ -614,7 +649,7 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
     const nextDest = destOf(dst, { ...editor.sel, ...ref });
     let nextOptionMap = dst && dst !== "agent.mcp" ? editor.sel.option_map || {} : {};
     if (prim(editor.sel) === "noul" && nextDest?.kind === "event" && (nextDest.option_ids || []).length >= 2 && !nextOptionMap.true && !nextOptionMap.false) {
-      const availableOpts = (nextDest.option_ids || []).filter((id) => optionOf(id, dst).availability?.available !== false);
+      const availableOpts = (nextDest.option_ids || []).filter((id) => optionOf(id, dst, ref).availability?.available !== false);
       if (availableOpts.length >= 2) nextOptionMap = { true: availableOpts[0], false: availableOpts[1] };
     }
     editor.sel = { ...editor.sel, ...ref, option_map: nextOptionMap, action_map: dst === "agent.mcp" ? editor.sel.action_map || {} : {} };
@@ -631,7 +666,7 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
   const { editor, bench, page, empty, deleteBtn, copyBtn, addCrit, createBox, createForm, write } = context;
   const { prim, addScoreRow, nextOptionKey, addChoice } = fields;
   const { paintPalette, renderMap } = view;
-  const { showNote, offerUndoAction, closeEditor, loadCatalog, loadList, isSaving, saveDraft, queueSave, remember } = records;
+  const { showNote, offerUndoAction, closeEditor, loadCatalog, loadList, refreshList, saveBeforeLeaving, queueSave, writeAndOpen } = records;
   const openCreate = () => (typeof createBox.showModal === "function" ? createBox.showModal() : createBox.setAttribute("open", ""));
   const closeCreate = () => (typeof createBox.close === "function" ? createBox.close() : createBox.removeAttribute("open"));
   bindFormActions(context, fields, view, records);
@@ -649,9 +684,9 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
     const primitive = (event.submitter as HTMLButtonElement | null)?.value || "choice";
     createForm.querySelectorAll("button").forEach((node) => { node.disabled = true; });
     try {
-      if (editor.dirty || editor.saveTick || isSaving()) await saveDraft();
-      const payload = await write("POST", "/api/functions", { primitive });
-      closeCreate(); await loadList(); remember(payload.function);
+      if (!await saveBeforeLeaving()) return;
+      await writeAndOpen("/api/functions", { primitive });
+      closeCreate();
     } catch (error) {
       molisWorkRequest.show(createNote, error, globalThis.t.text("workbench.client-events.could-not-save"));
     } finally {
@@ -661,8 +696,9 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
   });
   bench.querySelector<HTMLElement>("[data-functions-back]")!.addEventListener("click", async () => {
     try {
-      if (editor.dirty || editor.saveTick || isSaving()) await saveDraft();
-      closeEditor(); await loadList();
+      if (!await saveBeforeLeaving()) return;
+      closeEditor();
+      refreshList();
     } catch (error) { showNote(error, true); }
   });
   deleteBtn.addEventListener("click", async () => {
@@ -670,17 +706,16 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
     const rec = editor.sel;
     deleteBtn.disabled = true;
     try {
-      if (editor.saveTick || editor.dirty || isSaving()) await saveDraft();
+      if (!await saveBeforeLeaving()) return;
+      context.form.inert = true;
       const deleted = (await write("POST", "/api/functions/" + encodeURIComponent(rec.id) + "/delete", {})).function;
-      if (editor.sel?.id === rec.id) closeEditor();
-      await loadList();
-      offerUndoAction(null, globalThis.t.text("workbench.client-events.rule-deleted-name", { name: deleted.name }), async () => {
-        const payload = await write("POST", "/api/functions", recreateBody(deleted));
-        await loadList(); remember(payload.function);
-      });
+      records.forget(deleted.id);
+      offerUndoAction(null, globalThis.t.text("workbench.client-events.rule-deleted-name", { name: deleted.name }),
+        () => writeAndOpen("/api/functions", recreateBody(deleted)));
+      refreshList();
     } catch (error) {
       if (editor.sel?.id === rec.id) showNote(error, true);
-    } finally { deleteBtn.disabled = false; }
+    } finally { context.form.inert = false; deleteBtn.disabled = false; }
   });
   copyBtn.addEventListener("click", async () => {
     if (!editor.sel) return;
@@ -693,8 +728,7 @@ function bindEvents(context: Context, fields: Fields, view: View, records: Recor
     body.definition.name = ruleTitle(rec);
     copyBtn.disabled = true;
     try {
-      const payload = await write("POST", "/api/functions", body);
-      await loadList(); remember(payload.function);
+      await writeAndOpen("/api/functions", body);
     } catch (error) {
       if (editor.sel?.id === rec.id) showNote(error, true);
     } finally { copyBtn.disabled = false; }

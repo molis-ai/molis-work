@@ -3,7 +3,7 @@ import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectio
 import type { JsonSchema, JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttp, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
+import { asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttp, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
 
 /**
  * Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). It lives here, not with the request profiles, so the
@@ -33,10 +33,13 @@ export function atlassianBase(ctx: CatalogAuthContext, service: "jira" | "conflu
  * bundles only its own (plugin.ts); catalog.ts lists them all for the Manifests.
  */
 
-type CatalogFeedItemInput = Omit<IntegrationProviderItem, "summary"> & { summary?: string };
+type CatalogFeedItemInput = Omit<IntegrationProviderItem, "summary" | "externalId"> & { summary?: string };
 
-export function item(input: CatalogFeedItemInput): IntegrationProviderItem {
+export function item(prefix: string, id: string, input: CatalogFeedItemInput): IntegrationProviderItem {
+  // Without the provider's id, unrelated entries collapse into one and the next pull skips them.
+  if (!id) throw new CatalogLiveError("provider", undefined, "Catalog item has no id");
   return {
+    externalId: `${prefix}-${id}`,
     kind: "update",
     priority: "medium",
     tags: [],
@@ -50,11 +53,14 @@ export function mapList(
   connectorId: string,
   pick: (row: Record<string, unknown>) => IntegrationProviderItem | null,
 ): IntegrationProviderItem[] {
-  return asList(json).flatMap((entry) => {
+  // A genuinely empty page can advance the position. A response without the requested collection cannot.
+  if (!Array.isArray(json)) throw new CatalogLiveError("provider", undefined, "Catalog answer has no list");
+  return json.flatMap((entry) => {
     const row = asRecord(entry);
-    if (!row) return [];
+    if (!row) throw new CatalogLiveError("provider", undefined, "Invalid catalog list entry");
     const mapped = pick(row);
-    if (!mapped?.externalId || !mapped.title) return [];
+    if (!mapped) return [];
+    if (!mapped.externalId || !mapped.title) throw new CatalogLiveError("provider", undefined, "Incomplete catalog list entry");
     return [{ ...mapped, tags: [...new Set(["catalog", connectorId, ...(mapped.tags ?? [])])] }];
   });
 }
@@ -91,6 +97,12 @@ export function linkedPage(headers: Headers, parameter: string): string {
   return "";
 }
 
+/** When the service reports another page, a missing token must not commit an incomplete pull. */
+export function pageToken(more: boolean, token: string): string {
+  if (more && !token) throw new CatalogLiveError("provider", undefined, "Missing next page token");
+  return token;
+}
+
 /** An address with one more parameter, unless its value is empty. */
 export const withParam = (url: string, name: string, value: string | undefined): string =>
   value ? `${url}${url.includes("?") ? "&" : "?"}${encodeURIComponent(name)}=${encodeURIComponent(value)}` : url;
@@ -98,7 +110,8 @@ export const withParam = (url: string, name: string, value: string | undefined):
 /** A service's time in seconds or milliseconds since 1970, as ours. */
 export function unixTime(value: unknown, unit: 1 | 1000): string | undefined {
   const at = typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) * unit : Number.NaN;
-  return Number.isFinite(at) ? new Date(at).toISOString() : undefined;
+  const date = new Date(at);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
 }
 
 /** The usual account id: no prefix, then the first of these places in the identity answer that holds something. */

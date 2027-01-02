@@ -5,6 +5,7 @@ import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
 import { TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
+import { waitingPeople } from "./waiting.js";
 import type { TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
 
@@ -14,7 +15,10 @@ const NUDGE_DATA_MAX_CHARS = 60_000;
 const LETTER_SCHEMA = object({ subject: text, letter: text });
 const draftInput = object({ ids: idsInput });
 const draftOutput = object({ subject: text, letter: text, raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["subject", "letter"]);
-const recordInput = object({ ids: idsInput, follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", title_text: { key: "todo.field.follow-up" }, description: "The day to remind the person again if there is no reply, or null for no reminder." },
+const recordInput = object({ ids: idsInput,
+  read_revisions: { ...array(object({ id, wait_change_id: id })), title: "To-dos as seen before sending", title_text: { key: "todo.field.nudge-revisions" },
+    description: "Use each selected id and wait_change_id from todo.items.list filtered by person before sending. A missing or changed wait is skipped. An empty list records nothing. Omit this field only when manually recording a follow-up for the current waits." },
+  follow_up_on: { ...nullable({ ...date, format: "date" }), title: "Follow up on (YYYY-MM-DD)", title_text: { key: "todo.field.follow-up" }, description: "The day to remind the person again if there is no reply, or null for no reminder." },
   address: { ...text, title: "Email address it was sent to", title_text: { key: "todo.field.address" }, description: "Kept as the contact of these to-dos. Omit it when it was not an email." } }, ["ids", "follow_up_on"]);
 
 export type TodoNudgeDraft = InferActionInput<typeof draftOutput>;
@@ -27,7 +31,7 @@ export const todoNudgeActions = {
     input_schema: draftInput, output_schema: draftOutput,
   }),
   record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
-    title: "记录跟进", description: "Record that someone was just followed up with about these waiting to-dos and when to follow up next. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
+    title: "记录跟进", description: "Record that someone was just followed up with about these waiting to-dos and when to follow up next. Use only after the message was really sent. It sends nothing itself. Include read_revisions from before sending. Returns only the to-dos still on the same wait. If none qualify, batch_id is null.",
     scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [TODO_SUBJECT_KIND], result_subject: false,
     input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
   }),
@@ -37,12 +41,24 @@ const days = (from: string, to: string) => Math.max(0, Math.round((Date.parse(`$
 
 const stillWaits = (item: TodoItem | null): boolean => item?.status === "waiting" && !item.archived_at && item.waiting !== null;
 
+/** Use all current waits to disambiguate names, even when only one of two addresses was selected. */
+function checkRecipient(store: TodoStore, items: readonly TodoItem[]): void {
+  if (items.length < 2) return;
+  const { personOf } = waitingPeople(store.active().filter(item => item.status === "waiting"));
+  const key = personOf(items[0]!).key;
+  if (!key || items.some(item => personOf(item).key !== key)) {
+    throw todoErrors.invalid("These to-dos are waiting on different people", { key: "todo.error.same-recipient" });
+  }
+}
+
 function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): TodoItem[] {
-  return ids.map(itemId => {
+  const items = ids.map(itemId => {
     const item = store.get(itemId, access);
     if (!stillWaits(item)) throw todoErrors.invalid("This to-do is not waiting on anyone", { key: "todo.error.not-waiting", args: { title: item.title } });
     return item;
   });
+  checkRecipient(store, items);
+  return items;
 }
 
 /**
@@ -50,7 +66,10 @@ function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): T
  * what the person keeps from AI (`kept`).
  */
 export function nudgePrompt(items: readonly TodoItem[], today: string, keptOf?: ActionExecutionContext["kept_from_ai"]) {
-  const kept = keptOf?.(items.flatMap(item => item.sources.flatMap(({ subject }) => subject ? [subject] : []))) ?? [];
+  const kept = keptOf?.(items.flatMap(item => [{ kind: TODO_SUBJECT_KIND, id: item.id }, ...item.sources.flatMap(({ subject }) => subject ? [subject] : [])])) ?? [];
+  if (kept.some(entry => entry.kind === TODO_SUBJECT_KIND && items.some(item => item.id === entry.id))) {
+    throw todoErrors.forbidden("This to-do excludes AI access", { key: "todo.error.nudge-private" });
+  }
   const given = ({ excerpt, subject }: TodoItem["sources"][number]) => excerpt && !(subject && kept.some(({ kind, id }) => kind === subject.kind && id === subject.id));
   const evidence = planPromptMaterials({
     source: "todo.nudge", today, app_language: activeUiLocale() ?? "en",
@@ -79,8 +98,14 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(store => {
       // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
-      const ids = input.ids.filter(itemId => stillWaits(store.find(itemId)));
-      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, ports.access(caller));
+      const read = input.read_revisions && new Map(input.read_revisions.map(item => [item.id, item.wait_change_id]));
+      const ids = input.ids.filter(itemId => {
+        const item = store.find(itemId);
+        return item && stillWaits(item) && (!read || store.sameWaitSince(itemId, read.get(itemId)));
+      });
+      const access = ports.access(caller);
+      if (ids.length > 1) waited(store, ids, access);
+      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, access);
     })),
   ];
 }

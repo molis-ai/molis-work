@@ -6,6 +6,8 @@ import { eventFormKey, keepUnsent } from "../plugins/native/goals/src/browser/do
 import { eventDeliverables } from "../plugins/native/goals/src/browser/event-forms.js";
 import { formDrafts, type FormDraftsHost } from "../plugins/native/goals/src/browser/form-drafts.js";
 
+import { MiniElement } from "./fixtures/mini-element.js";
+
 function goalForms(t: TestContext) {
   for (const key of ["t", "CSS", "document", "HTMLElement", "HTMLFormElement", "HTMLSelectElement", "HTMLTextAreaElement", "molisWorkRequest"]) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -15,102 +17,20 @@ function goalForms(t: TestContext) {
     });
   }
 
-  class StubElement {
-    readonly tagName: string;
-    readonly dataset: Record<string, string> = {};
-    readonly attributes = new Set<string>();
-    readonly children: StubElement[] = [];
-    readonly listeners = new Map<string, Set<(event: Event) => void>>();
-    parent: StubElement | null = null;
-    className = "";
-    hidden = false;
-    inert = false;
-    textContent = "";
-    type = "";
-    name = "";
-    value = "";
+  class StubElement extends MiniElement {
     defaultValue = "";
-    checked = false;
     defaultChecked = false;
-    disabled = false;
-    isConnected = true;
-    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
-    append(...nodes: Array<StubElement | string>): void {
-      for (const node of nodes) {
-        if (node instanceof StubElement) { node.parent = this; this.children.push(node); }
-      }
+    get name() { return this.getAttribute("name") ?? ""; }
+    set name(value: string) { this.setAttribute("name", value); }
+    override dispatchEvent(event: Parameters<MiniElement["dispatchEvent"]>[0]) {
+      const path: MiniElement[] = [];
+      for (let node: MiniElement | null = this; node; node = node.parentElement) path.push(node);
+      const changed = { ...event, type: event.type, composedPath: () => path };
+      return super.dispatchEvent(changed);
     }
-    replaceChildren(...nodes: Array<StubElement | string>): void {
-      for (const child of this.children) { child.parent = null; child.isConnected = false; }
-      this.children.length = 0;
-      this.append(...nodes);
-    }
-    toggleAttribute(name: string, force?: boolean): boolean {
-      const next = force ?? !this.attributes.has(name);
-      if (next) this.attributes.add(name); else this.attributes.delete(name);
-      return next;
-    }
-    addEventListener(type: string, listener: (event: Event) => void, options?: { signal?: AbortSignal }): void {
-      const set = this.listeners.get(type) ?? new Set();
-      set.add(listener);
-      this.listeners.set(type, set);
-      options?.signal?.addEventListener("abort", () => set.delete(listener));
-    }
-    dispatchEvent(event: Event): boolean {
-      const path: StubElement[] = [];
-      for (let node: StubElement | null = this; node; node = node.parent) path.push(node);
-      Object.defineProperty(event, "composedPath", { value: () => path, configurable: true });
-      for (const node of path) {
-        for (const listener of node.listeners.get(event.type) ?? []) listener(event);
-        if (!event.bubbles) break;
-      }
-      return true;
-    }
-    matches(selector: string): boolean {
-      return selector.split(",").some(part => {
-        const s = part.trim();
-        if (s === '[data-live-form="' + this.dataset.liveForm + '"]') return true;
-        if (s === "[data-goal-view]") return "goalView" in this.dataset;
-        if (s === "[data-event-form]") return "eventForm" in this.dataset;
-        if (s === "[data-goal-tree-decision-form]") return "goalTreeDecisionForm" in this.dataset;
-        if (s === "[data-create-form]") return "createForm" in this.dataset;
-        if (s === "[data-closure-deliverables]") return "closureDeliverables" in this.dataset;
-        if (s === "[data-closure-deliverable-list]") return "closureDeliverableList" in this.dataset;
-        if (s === "[data-deliverable-read-status]") return "deliverableReadStatus" in this.dataset;
-        if (s === "[data-form-status]") return "formStatus" in this.dataset;
-        if (s === "[data-form-draft-clear]") return "formDraftClear" in this.dataset;
-        if (s === '[name="request_id"]') return this.name === "request_id";
-        if (s === '[name="version"]') return this.name === "version";
-        if (s === 'input[name="deliverable"][data-proposed]') return this.tagName === "INPUT" && this.name === "deliverable" && "proposed" in this.dataset;
-        if (s === 'input[name="deliverable"]') return this.tagName === "INPUT" && this.name === "deliverable";
-        if (s === 'input[name="deliverable-pin"]') return this.tagName === "INPUT" && this.name === "deliverable-pin";
-        if (s === "input[name]") return this.tagName === "INPUT" && Boolean(this.name);
-        if (s === "textarea[name]") return this.tagName === "TEXTAREA" && Boolean(this.name);
-        if (s === "select[name]") return this.tagName === "SELECT" && Boolean(this.name);
-        return false;
-      });
-    }
-    closest(selector: string): StubElement | null {
-      for (let node: StubElement | null = this; node; node = node.parent) if (node.matches(selector)) return node;
-      return null;
-    }
-    querySelectorAll(selector: string): StubElement[] {
-      const found: StubElement[] = [];
-      const walk = (node: StubElement) => {
-        for (const child of node.children) {
-          if (child.matches(selector)) found.push(child);
-          walk(child);
-        }
-      };
-      walk(this);
-      return found;
-    }
-    querySelector(selector: string): StubElement | null { return this.querySelectorAll(selector)[0] ?? null; }
   }
   class StubFormElement extends StubElement {
-    readonly elements = {
-      namedItem: (name: string) => this.querySelectorAll("input[name], textarea[name], select[name]").find(el => el.name === name) ?? null,
-    };
+    readonly elements = { namedItem: (name: string) => this.querySelector('[name="' + name + '"]') };
     constructor() { super("form"); }
   }
   class StubSelectElement extends StubElement {
@@ -154,7 +74,7 @@ function goalForms(t: TestContext) {
     return { form, reason };
   };
   const openPage = async (failed?: FormDraftsHost["failed"]) => {
-    const root = new StubElement("div");
+    const root = new StubElement("body");
     root.dataset.goalView = "goal-1";
     const { form: plan, reason: planReason } = makePlan();
     const form = new StubFormElement(), create = new StubFormElement();
@@ -179,13 +99,13 @@ function goalForms(t: TestContext) {
   };
   const type = (field: StubElement, value: string) => {
     field.value = value;
-    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent({ type: "input" });
   };
   return { StubElement, StubFormElement, savedDrafts, draftStorage, settled, mount, openPage, type, makePlan };
 }
 
 test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore and dataset.ticks while preserving other edited controls", async t => {
-  const { StubElement, StubFormElement, savedDrafts, settled, mount } = goalForms(t);
+  const { StubElement, StubFormElement, savedDrafts, draftStorage, settled, mount } = goalForms(t);
   const versionA = { version_uuid: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" };
   const versionValue = JSON.stringify(versionA);
 
@@ -196,8 +116,8 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     return { items: serverRecorded, next_cursor: null };
   });
 
-  const makeClosureForm = () => {
-    const root = new StubElement("div");
+  const makeClosureForm = (failed?: FormDraftsHost["failed"]) => {
+    const root = new StubElement("body");
     root.dataset.goalView = "goal-1";
     const form = new StubFormElement();
     form.dataset.eventForm = "closure";
@@ -217,9 +137,9 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     form.append(status, reason, box);
     root.append(form);
     const draftKey = "form:" + eventFormKey(form as never);
-    const drafts = mount(root);
+    const drafts = mount(root, failed);
     const deliverables = eventDeliverables({ route: p => p, goalId: () => "goal-1" });
-    return { form, status, box, list, draftKey, drafts, deliverables };
+    return { form, status, box, list, draftKey, drafts, deliverables, reason };
   };
 
   // Case 1: proposalsAnswered clears both loaded checkbox and DraftStore entry.
@@ -231,7 +151,7 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     const checkbox = list.querySelector('input[name="deliverable"][data-proposed]')!;
     assert.ok(checkbox, "proposed deliverable rendered");
     checkbox.checked = true;
-    checkbox.dispatchEvent(new Event("change", { bubbles: true }));
+    checkbox.dispatchEvent({ type: "change" });
     await settled();
     assert.equal(savedDrafts.size, 1, "ticked proposal saved to DraftStore");
 
@@ -244,13 +164,33 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
   }
 
   const restoredClosure = async (reason = "") => {
-    const view = makeClosureForm();
+    const read = draftStorage.read;
+    let retry!: () => void;
+    const view = makeClosureForm((_, again) => { retry = again; });
+    const { list, form, deliverables } = view;
     savedDrafts.set(view.draftKey, JSON.stringify({
       at: "2026-12-25T00:00:00.000Z", rows: 0, cited: [], controls: { "reason\n\n0": reason },
       ticks: [{ name: "deliverable", value: versionValue, checked: true, proposed: true }],
     }));
-    await view.drafts.restore(view.form as never);
-    assert.ok(view.box.dataset.ticks, "restored draft populates dataset.ticks");
+    let readingSelection = false;
+    const reload = () => {
+      const loading = deliverables.loadDeliverables(form as never);
+      readingSelection = list.inert && !form.inert;
+      return loading;
+    };
+    if (reason) draftStorage.read = async () => { throw new Error("offline"); };
+    await view.drafts.restore(form as never, undefined, reload);
+    if (reason) {
+      serverRecorded = [{ version: 1, reference: versionA, title: "Draft spec", proposed: true }];
+      await reload();
+      const checked = () => list.querySelector('input[name="deliverable"][data-proposed]')!.checked;
+      assert.equal(checked(), false);
+      draftStorage.read = read;
+      retry();
+      await settled();
+      assert.equal(checked(), true, "the previously checked version is visibly selected after retry");
+      assert.ok(readingSelection && !list.inert, "only the old list is unavailable until the selection is restored");
+    } else assert.ok(view.box.dataset.ticks, "restored draft populates dataset.ticks");
     assert.equal(view.status.hidden, false, "restored draft banner shown");
     return view;
   };
@@ -271,7 +211,7 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
     savedDrafts.clear();
     const { form, status, box, draftKey, deliverables } = await restoredClosure(withReason ? "保留原因" : "");
     serverRecorded = [];
-    await deliverables.loadDeliverables(form as never);
+    await deliverables.loadDeliverables(form as never, true);
     await settled();
     assert.equal(box.dataset.ticks, undefined);
     if (withReason) {
@@ -283,6 +223,25 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
       assert.equal(savedDrafts.has(draftKey), false, "DraftStore cleared when stale proposal tick was the only edit");
       assert.equal(status.hidden, true, "restored banner dismissed when no edits remain");
     }
+  }
+
+  // Only a real conflict can offer to replace another window's draft. The wording alone cannot identify one.
+  for (const conflict of [true, false]) {
+    const failures: unknown[] = [];
+    const { drafts, form, reason } = makeClosureForm(error => failures.push(error));
+    draftStorage.compareAndSwap = async () => {
+      if (conflict) return false;
+      throw new Error(globalThis.t.text("common.form-draft.changed-elsewhere"));
+    };
+    reason.value = "Keep my edits";
+    drafts.save(form as never);
+    await settled();
+    assert.equal(failures.length, 1);
+    const error = failures[0];
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, conflict ? globalThis.t.text("common.form-draft.changed-elsewhere") : globalThis.t.text("goals.form-drafts.not-kept"));
+    assert.equal(Reflect.get(error, "recovery"), "retry_save");
+    assert.equal(form.hasAttribute("data-draft-kept"), false);
   }
 });
 
@@ -428,7 +387,7 @@ test("a redrawn plan can clear its submitted reason without clearing a newer edi
 
 test("P1-15: a conflict is recognized even when the language changes between the error and its display", async t => {
   const { StubElement, StubFormElement, savedDrafts, settled, mount } = goalForms(t);
-  const root = new StubElement("div");
+  const root = new StubElement("body");
   let localeVariant = "v1";
   Reflect.set(globalThis, "t", { text: (key: string) => {
     const text = key + ":" + localeVariant;

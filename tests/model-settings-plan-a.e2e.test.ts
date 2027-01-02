@@ -238,7 +238,7 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
   await web.post("/api/settings/models/stand-in", {
     display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
-    models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
+    models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }, { model_id: "other", enabled: true }], api_key: good, check_connection: true,
   });
   const studio = (enabled: boolean) => web.post("/api/settings/models/studio", {
     display_name: "Studio", base_url: service.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled,
@@ -284,6 +284,14 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await waitFor(select + ".selectedIndex === 0");
   assert.deepEqual(await saved(), {});
   assert.equal(await evaluate("fallbackWrites"), 0);
+  await choose(1);
+  await waitFor("document.querySelector('[data-model-fallback-confirm]').open");
+  await evaluate(select + ".selectedIndex = 2");
+  assert.equal(await evaluate(select + ".selectedIndex"), 2);
+  await click('[data-model-fallback-confirm] [value="confirm"]');
+  await waitFor(select + ".selectedIndex === 0");
+  assert.equal(await evaluate("fallbackWrites"), 0, "a different backup was never confirmed");
+  assert.deepEqual(await saved(), {});
   await choose(1);
   await click('[data-model-fallback-confirm] [value="confirm"]');
   await waitFor("!document.querySelector('[data-model-fallback-confirm]').open && " + enabled);
@@ -373,6 +381,64 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
       assert.equal(await stored(), null);
     }
   }
+});
+
+test("听写设置只保存确认时显示的服务，原服务不可用时明确标示", { timeout: 90_000 }, async t => {
+  const browser = await openModels(t);
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
+  const studio = await startModelStandIn(good, "MOLIS_OK");
+  t.after(() => studio.close());
+  const provide = (enabled: boolean) => web.post("/api/settings/models/studio", {
+    display_name: "Studio", base_url: studio.baseUrl, api_format: "openai-transcriptions", auth_mode: "none", enabled,
+    models: [{ model_id: "one", enabled: true }, { model_id: "two", enabled: true }],
+  });
+  const settings = () => web.get<{ chosen: { model_id: string; origin: string } | null; service_unavailable: boolean }>("/api/voice/settings");
+  await provide(true);
+  const select = "document.querySelector('[data-model-voice-choice]')";
+  const dialog = "document.querySelector('[data-model-voice-confirm]')";
+  const open = async () => {
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
+    await waitFor(select + "?.disabled === false");
+  };
+  const ask = async () => {
+    await evaluate(`(() => {
+      const pick = ${select};
+      pick.value = "0";
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await waitFor(dialog + ".open");
+  };
+  await open();
+  assert.equal(await evaluate(select + ".options.length"), 3);
+  await ask();
+  await click('[data-model-voice-confirm] [value="cancel"]');
+  await waitFor(select + ".value === ''");
+  assert.equal((await settings()).chosen, null);
+  await ask();
+  await evaluate(select + ".value = '1'");
+  await click('[data-model-voice-confirm] [value="confirm"]');
+  await waitFor(select + ".value === ''");
+  assert.equal((await settings()).chosen, null, "the second model was never confirmed");
+  await ask();
+  const receiver = new URL(studio.baseUrl).origin;
+  const summary = await evaluate<string>("document.querySelector('[data-model-voice-what]').textContent");
+  assert.ok(summary.includes(receiver) && summary.includes("Studio · one"));
+  await click('[data-model-voice-confirm] [value="confirm"]');
+  await waitFor(`(async () => (await (await fetch('/api/voice/settings')).json()).chosen?.model_id === 'one')()`);
+  assert.equal((await settings()).chosen?.origin, receiver);
+  await provide(false);
+  await open();
+  const gone = await settings();
+  assert.equal(gone.chosen, null);
+  assert.equal(gone.service_unavailable, true);
+  assert.equal(await evaluate(select + ".value"), "lost");
+  assert.equal(await evaluate("document.querySelector('[data-model-voice-note]').checkVisibility()"), true);
+  assert.equal(await evaluate(select + ".selectedOptions[0].disabled"), true);
+  assert.equal(await evaluate(select + ".options[0].text === " + select + ".options[1].text"), false, "unavailable is distinct from never selected");
+  await evaluate(`(() => { const pick = ${select}; pick.value = ""; pick.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await waitFor("document.querySelector('[data-model-voice]').hidden");
+  assert.equal((await settings()).service_unavailable, false);
 });
 
 test("Home 插件页打开模型设置，经过账号连接和关闭再打开都保留输入", { timeout: 90_000 }, async t => {
@@ -479,6 +545,43 @@ test("3C #3 UI submits expected_connection_updated_at on save, refuses key rotat
   assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), false);
 });
 
+test("a released model key selected again in the unsaved provider form stays available", { timeout: 90_000 }, async t => {
+  const browser = await openModels(t);
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, homeDirectory, evaluate, waitFor, click } = browser;
+  const saved = withConnectorConnections(homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Original", token: "fixture-old-provider-key",
+  }));
+  const other = withConnectorConnections(homeDirectory, store => store.createToken({
+    serviceId: "model-api", displayName: "Second", token: "fixture-other-provider-key",
+  }));
+  await web.post("/api/settings/models/key-choice", {
+    display_name: "Key choice", base_url: "http://127.0.0.1:9/v1", api_format: "openai-chat-completions",
+    enabled: true, models: [{ model_id: "local-a", enabled: true }], connection_id: saved.connection_id, check_connection: false,
+  });
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/models?provider=key-choice" }, sessionId));
+  const field = "document.querySelector('[data-model-connection]')";
+  const choose = (id: string) => evaluate(`(() => { const select = ${field}; select.value = ${JSON.stringify(id)};
+    for (const type of ['input', 'change']) select.dispatchEvent(new Event(type, { bubbles: true })); })()`);
+  const ready = "!document.querySelector('[data-model-settings]').hasAttribute('aria-busy')";
+  await waitFor(`${field}?.value === ${JSON.stringify(saved.connection_id)}`);
+  await choose(other.connection_id);
+  await click("[data-model-save]");
+  await waitFor(`document.querySelector('[data-model-released]')?.dataset.connection === ${JSON.stringify(saved.connection_id)} && ${ready}`);
+  await choose(saved.connection_id);
+  await click("[data-model-released-remove]");
+  await waitFor(ready);
+  assert.equal(await evaluate(field + ".value"), saved.connection_id);
+  assert.equal(await evaluate("document.querySelector('[data-model-status]').hasAttribute('data-failed')"), true);
+  assert.ok(withConnectorConnections(homeDirectory, store => store.get(saved.connection_id)));
+  // Only the draft selection blocks removal. Choosing the other key again lets the person finish.
+  await choose(other.connection_id);
+  await click("[data-model-released-remove]");
+  await waitFor(`document.querySelector('[data-model-released]').hidden && ${ready}`);
+  assert.equal(withConnectorConnections(homeDirectory, store => store.get(saved.connection_id)), null);
+  assert.equal(await evaluate(field + ".value"), other.connection_id);
+});
+
 test("P2-5 renaming a model ID drops its stale display_name while keeping display_name when unchanged", { timeout: 90_000 }, async t => {
   const browser = await openModels(t);
   if (!browser) return;
@@ -570,6 +673,20 @@ async function pendingList(browser: ModelBrowser) {
   })()`);
   assert.deepEqual(await evaluate("mc.reads.map(read => read.query)"), [""]);
 }
+
+test("the live monthly credit hint keeps the request count when the hit rate disappears", async t => {
+  const browser = await openModels(t);
+  if (!browser) return;
+  const { evaluate } = browser;
+  await pendingList(browser);
+  await evaluate("mc.reply(0, { cache_hit_ratio: 0 })");
+  const hint = "mc.find('[data-managed-usage]').textContent";
+  assert.equal(await evaluate(hint), await evaluate("t.text('workbench.settings-models.managed-monthly-usage', { count: 12, ratio: 0 })"));
+  await evaluate("mc.card().dataset.managedPending = '1'; mc.bind(); mc.reply(1, { cache_hit_ratio: null })");
+  const refreshed = await evaluate<string>(hint);
+  assert.match(refreshed, /12/);
+  assert.doesNotMatch(refreshed, /%/);
+});
 
 test("managed credits resume once after detachment, expire at 15s and keep the active picker", async t => {
   const browser = await openModels(t);
@@ -684,13 +801,14 @@ test("manual model refresh reloads providers and supersedes a pending read witho
   await click("[data-model-back]");
   await waitFor("mc.reads.length === 4 && !mc.root.hasAttribute('aria-busy')");
   await evaluate("mc.reply(3); mc.hold = Promise.withResolvers(); void 0");
-  await click("[data-model-refresh]");
-  await waitFor("mc.pages.length === 6");
-  await evaluate(`const pick = mc.find('[data-judgment-pick]');
+  assert.deepEqual(await evaluate(`const pick = mc.find('[data-judgment-pick]');
     pick.value = 'typesafe';
     pick.dispatchEvent(new Event('change', { bubbles: true }));
     mc.key = mc.find('[data-judgment-key] input');
-    mc.key.value = 'later edit';
+    [document.activeElement === mc.key, mc.key.value]`), [true, ""]);
+  await click("[data-model-refresh]");
+  await waitFor("mc.pages.length === 6");
+  await evaluate(`mc.key.value = 'later edit';
     mc.key.dispatchEvent(new Event('input', { bubbles: true }));
     mc.hold.resolve(); delete mc.hold`);
   await waitFor("!mc.root.hasAttribute('aria-busy')");

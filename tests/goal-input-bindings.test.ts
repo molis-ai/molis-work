@@ -47,6 +47,8 @@ test("Goal input receipts retain opaque locators and snapshots, refuse a Goal of
     assert.deepEqual(inputs.list(), [record]);
     assert.throws(() => inputs.register({ ...record, binding_id: "wrong-project", project_id: "project-b", goal_id: "goal-of-project-b" }),
       { code: "goals.not_found", text_key: "goals.error.not-found" });
+    assert.throws(() => inputs.register({ ...record, binding_id: "same-goal-id", project_id: "project-b" }),
+      { code: "goals.not_found", text_key: "goals.error.not-found" });
     assert.deepEqual(inputs.list(), [record]);
     assert.throws(() => db.transaction(() => {
       insertGoal(db, "goal-new");

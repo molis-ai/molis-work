@@ -22,12 +22,13 @@ function judged(page: Page, task: AgentBoardTask, work: ReadStep): boolean {
 }
 
 /** The person's own line at the end of a step's record: what they said of it, and what they can say. Empty while there is nothing to judge. */
-export function verdictHtml(page: Page, task: AgentBoardTask, work: ReadStep): string {
+export function verdictHtml(page: Page, task: AgentBoardTask, work: ReadStep, unknownOutcome = false): string {
   const { verdict } = work, open = judged(page, task, work), press = (key: string, act: string, variant: "secondary" | "ghost" = "ghost") => renderButton({ label: uiText.text(key), variant, size: "sm", attrs: { "data-step-verdict": act } });
   const line = (html: string) => html ? `<div class="coding-step-verdict">${html}</div>` : "", words = (key: string) => `<span>${escapeHtml(uiText.text(key))}</span>`;
   if (verdict?.status === "accepted") return line(renderStateRing({ state: "done", size: 14 }) + words("coding.verdict.accepted") + (open ? press("coding.verdict.take-back", "none") : ""));
   const notes = verdict?.notes ? `<p class="coding-step-verdict__notes">${escapeHtml(verdict.notes)}</p>` : "";
   if (open && page.s.stepSaying === task.id) return notes + line(renderLineField({ value: "", label: uiText.text("coding.verdict.say"), ok: uiText.text("coding.verdict.send"), attrs: { "data-step-say": "" } }) + press("common.control.cancel", "back"));
+  if (unknownOutcome) return notes + line(words("coding.board.state.unknown-outcome") + (open ? press("coding.verdict.needs-work", "say") : ""));
   const done = work.ended === "succeeded", left = !done || work.commands.some(one => one.unpassed);
   // Once it is with the AI, what came of it is theirs to see: neither way on is pressed on them again.
   if (verdict) return notes + line(words("coding.verdict.handed") + (open ? (done ? press("coding.verdict.accept", "accepted") : "") + press("coding.verdict.needs-work", "say") : ""));

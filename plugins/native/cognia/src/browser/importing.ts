@@ -1,8 +1,8 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderButton, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { COGNIA_LIMITS, SKIP_REASON } from "../types.js";
+import { COGNIA_LIMITS, SKIP_REASON, SOURCE_FORMAT } from "../types.js";
 import { clearFilters, reload } from "./list.js";
-import { SKIP_REASON_KEY, STATUS_KEY, cancelButton, dialogFailure, domainOptions, draw, filterValue, grantDirectory, localPath, noticeFailure, part, q, type CogniaPage, type ImportEntry, type Preview, type Receipt, type Source } from "./page.js";
+import { ROLE, SKIP_REASON_KEY, STATUS_KEY, cancelButton, dialogFailure, domainOptions, draw, filterValue, grantDirectory, localPath, noticeFailure, part, q, type CogniaPage, type ImportEntry, type Preview, type Receipt, type Source } from "./page.js";
 import { fold } from "./reading.js";
 
 const uiText = globalThis.t;
@@ -55,8 +55,7 @@ async function uploadFiles(folder: DroppedFolder, tooMany: string, signal?: Abor
     if (!file) { result.push({ path, reason: SKIP_REASON.hidden }); continue; }
     const reason = skipReason(path, file.size, total);
     if (reason) { result.push({ path, reason }); continue; }
-    total += file.size;
-    try { result.push({ path, data: await encode(file) }); } catch { result.push({ path, reason: SKIP_REASON.unreadable }); }
+    try { result.push({ path, data: await encode(file) }); total += file.size; } catch { result.push({ path, reason: SKIP_REASON.unreadable }); }
   }
   return result;
 }
@@ -141,7 +140,9 @@ async function importDropped(page: CogniaPage, files: readonly File[]): Promise<
   if (page.dialog.open) readChoice(page); else openImport(page);
   await look(page, uiText.text("cognia.import.named", { name: folder.name }), async signal => {
     const same = page.state.sources.find(source => source.locator === "upload" && source.name === folder.name) ?? null;
-    const dropped = now.dropped = { name: folder.name, files: await uploadFiles(folder, uiText.text("cognia.import.too-many"), signal), same, update: true };
+    const uploaded = await uploadFiles(folder, uiText.text("cognia.import.too-many"), signal);
+    signal.throwIfAborted();
+    const dropped = now.dropped = { name: folder.name, files: uploaded, same, update: true };
     return sendDropped(page, dropped, signal);
   });
 }
@@ -154,14 +155,17 @@ function fileList(entries: readonly ImportEntry[], only: ImportEntry["status"] |
   const why = (entry: ImportEntry): string => entry.reason ? " · " + (Object.hasOwn(SKIP_REASON_KEY, entry.reason) ? uiText(SKIP_REASON_KEY[entry.reason]!) : esc(entry.reason)) : "";
   const shown = entries.filter(entry => !only || entry.status === only).sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.path.localeCompare(b.path));
   return `<ul class="cognia-files" tabindex="0" aria-label="${uiText("cognia.import.files")}">${shown.map(entry =>
-    `<li data-status="${entry.status}"><span title="${esc(entry.path)}">${esc(entry.path)}</span><em>${uiText(STATUS_KEY[entry.status])}${why(entry)}</em></li>`).join("")}</ul>`;
+    `<li data-status="${entry.status}"><span title="${esc(entry.path)}">${esc(entry.path)}</span><em>${entry.role ? uiText(ROLE[entry.role][1]) + " · " : ""}${uiText(STATUS_KEY[entry.status])}${why(entry)}</em></li>`).join("")}</ul>`;
 }
 
 function drawPreview(page: CogniaPage): void {
   const { preview, dropped, only } = now;
   if (!preview) return;
-  const { entries, source } = preview, amount = bringing(entries), known = page.state.sources.some(item => item.id === source.id);
-  const note = [localPath(source), known && !dropped ? uiText.text("cognia.import.updates") : ""].filter(Boolean).join(" · ");
+  const { entries, source, destination } = preview, amount = bringing(entries);
+  const target = destination && uiText.text(destination.existing_source ? "cognia.import.updates" : "cognia.import.creates", {
+    domain: destination.domain_name ?? uiText.text("cognia.domain.unfiled"), format: SOURCE_FORMAT[source.kind],
+  });
+  const note = [target, localPath(source)].filter(Boolean).join("\n");
   const same = dropped?.same ? `<div class="cognia-same"><span>${uiText("cognia.import.same-name")}</span><div class="mw-toggle-group" role="group" aria-label="${uiText("cognia.import.same-name")}">${
     (["update", "new"] as const).map(as => {
       const on = dropped.update === (as === "update");
@@ -229,6 +233,12 @@ export async function commitImport(page: CogniaPage, button: HTMLButtonElement):
   } catch (error) {
     if (now !== turn) { noticeFailure(page, error, { check_result: () => void reload(page) }); return; }
     turn.preview = preview;
+    // A local directory must be chosen again for a fresh preview. Keep the person's choices, never retry the stale commit.
+    if (localPath(preview.source) && (error as { code?: string } | null)?.code === "cognia.conflict") {
+      void importAgain(page);
+      dialogFailure(page, error);
+      return;
+    }
     dialogFailure(page, error, { retry: () => void commitImport(page, button), check_result: () => { page.dialog.close(); void reload(page); } });
   }
 }

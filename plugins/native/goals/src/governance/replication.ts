@@ -1,19 +1,42 @@
 import type { ProjectReplicaRow, ProjectReplicaRows, ProjectReplicaDefinition } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+
 const errors = defineErrorCodes('goals', { replica_governance_invalid: 'invalid' });
+
+function validObjects(value: ProjectReplicaRow[string], expected?: ProjectReplicaRow[string]): boolean {
+  if (typeof value !== "string") return false;
+  let items: unknown;
+  try { items = JSON.parse(value); } catch { return false; }
+  if (!Array.isArray(items)) return false;
+  // Each confirmed item creates a single goal or adds/removes a single relationship.
+  if (expected === undefined) return items.length === 0;
+  const [item] = items;
+  return (expected === "goal" || expected === "relation") && items.length === 1 && isRecord(item)
+    && item.object_type === expected && typeof item.object_id === "string" && !!item.object_id.trim();
+}
 
 export function validateGovernanceReplication(rows: ProjectReplicaRows): void {
   const proposals = new Map(rows.goal_tree_proposals!.map(row => [row.proposal_id, row]));
   const superseded = new Set(rows.goal_tree_proposals!.map(row => row.supersedes_proposal_id).filter(Boolean));
   const items = new Map(rows.goal_tree_proposal_items!.map(row => [row.item_id, row]));
-  for (const row of rows.goal_tree_proposals!) if (row.supersedes_proposal_id && !proposals.has(row.supersedes_proposal_id)) invalid();
+  for (const row of rows.goal_tree_proposals!) {
+    const previous = row.supersedes_proposal_id;
+    if (previous != null && (previous === row.proposal_id || !proposals.has(previous))) invalid();
+  }
   for (const row of rows.goal_tree_proposal_items!) {
-    if (!proposals.has(row.proposal_id) || (row.revision_proposal_id && !proposals.has(row.revision_proposal_id))) invalid();
+    const proposal = proposals.get(row.proposal_id);
+    if (!proposal || !validObjects(row.materialized_objects_json, row.state === "applied" ? row.kind : undefined)) invalid();
+    if (row.revision_proposal_id != null && (row.revision_proposal_id === row.proposal_id ||
+      proposals.get(row.revision_proposal_id)?.supersedes_proposal_id !== row.proposal_id)) invalid();
+    if (row.supersedes_item_id != null && items.get(row.supersedes_item_id)?.proposal_id !== proposal.supersedes_proposal_id) invalid();
   }
   const byItem = new Map<ProjectReplicaRow[string], ProjectReplicaRow[]>();
   for (const row of rows.goal_tree_item_effects!) {
     if (!proposals.has(row.proposal_id) || items.get(row.item_id)?.proposal_id !== row.proposal_id) invalid();
+    if (row.result !== 'confirmed' && !validObjects(row.materialized_objects_json)) invalid();
+    if ((row.result === 'revised') !== (row.revision_proposal_id != null)) invalid();
     const group = byItem.get(row.item_id) ?? [];
     if (group.some(other => other.result !== 'conflict' && row.result !== 'conflict')) invalid();
     group.push(row); byItem.set(row.item_id, group);
@@ -34,10 +57,8 @@ export function validateGovernanceReplication(rows: ProjectReplicaRows): void {
   }
   for (const item of rows.goal_tree_proposal_items!) {
     if (byItem.has(item.item_id!)) continue;
-    const objects = JSON.parse(String(item.materialized_objects_json));
-    if (!Array.isArray(objects)) invalid();
     const needsDecision = item.state === 'applied' || item.state === 'rejected' || item.state === 'approved'
-      || item.revision_proposal_id !== null || objects.length > 0
+      || item.revision_proposal_id !== null
       || (item.state === 'superseded' && !superseded.has(item.proposal_id));
     if (needsDecision) invalid();
   }

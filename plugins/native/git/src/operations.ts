@@ -11,8 +11,8 @@ import { convertedStaging, NAMED_FILES, putFiles, readRefusal, REVIEW_TEXT, type
 import { parsePorcelainStatus } from "./porcelain.js";
 import { type PushAttempt, pushProblem, pushRefusal } from "./push-notices.js";
 import { NO_AUTHORSHIP, type Authorship } from "./signing.js";
-import { ACTION_TOOL, commitFailure, configured, field, mergeOutcome, readConflictSnapshot, readGitSummary, resolveConflict, runLocalGitOperation, worded, type OperationEnv, type PreparedGitOperation } from "./standing.js";
-import { apartFrom, folder, headCommit, inBatches, optionalGit, reaches, readDiffs, remoteBranch, repoTopLevel, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, type GitReadContext } from "./vcs.js";
+import { ACTION_TOOL, commitFailure, configured, field, mergeOutcome, readConflictSnapshot, readGitSummary, readWithIndex, resolveConflict, runLocalGitOperation, worded, type OperationEnv, type PreparedGitOperation } from "./standing.js";
+import { apartFrom, currentBranch, folder, headCommit, inBatches, optionalGit, reaches, readDiffs, remoteBranch, repoTopLevel, runGit, statusWithoutHelpers, uncertainGitResult, wasNotDispatched, type GitReadContext } from "./vcs.js";
 
 export { indexDocument, inspectGitIndex, prepareGitIndex, type GitIndexFile, type GitIndexIntent, type PreparedGitIndex } from "./index-operations.js";
 export { readConflictFile, readGitSummary, readStanding, type GitStanding, type PreparedGitOperation } from "./standing.js";
@@ -26,7 +26,7 @@ export { readConflictFile, readGitSummary, readStanding, type GitStanding, type 
 export async function prepareGitOperation(context: GitReadContext, workspaceId: string, revision: string, operation: GitOperation, authorship: Authorship = NO_AUTHORSHIP): Promise<PreparedGitOperation> {
   operation = structuredClone(operation);
   const { vcs } = context;
-  const root = await repoTopLevel(vcs, folder(workspaceId)), summary = await readGitSummary(context, workspaceId);
+  const root = await repoTopLevel(vcs, folder(workspaceId)), { summary, index } = await readWithIndex(context, workspaceId);
   if (summary.revision !== revision) throw gitChanged("Repository revision no longer matches the preview", { key: "git.error.changed-since-viewed" });
   const clean = async (client: PluginVcsClient = vcs) => {
     if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
@@ -49,7 +49,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   }
   const env: OperationEnv = { context, workspaceId, root, summary, where, check, clean, authorship };
   switch (operation.action) {
-    case "commit": return prepareCommit(env, operation);
+    case "commit": return prepareCommit(env, operation, index);
     case "commit-undo": return prepareCommitUndo(env, operation);
     case "branch-create": return prepareBranchCreate(env, operation);
     case "branch-switch": return prepareBranchSwitch(env, operation);
@@ -62,14 +62,14 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   }
 }
 
-function prepareCommit({ workspaceId, summary, where, check, authorship }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>): PreparedGitOperation {
+function prepareCommit({ workspaceId, summary, where, check, authorship }: OperationEnv, op: Extract<GitOperation, { action: "commit" }>, index: string): PreparedGitOperation {
   // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
   const message = op.message.trim(), dir = folder(workspaceId);
   if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
   if (!summary.staged.length && !summary.merging) throw gitRefusal("No staged changes to commit", { key: "git.error.nothing-staged" });
   if (summary.conflicted.length) throw gitRefusal("Cannot commit unresolved conflicts", { key: "git.error.commit-with-conflicts" });
   const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
-  return {
+  const prepared: PreparedGitOperation = {
     tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check,
     fields: [...where, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge")), ...authorship.fields],
     async execute(writer) {
@@ -77,11 +77,20 @@ function prepareCommit({ workspaceId, summary, where, check, authorship }: Opera
       try {
         await runGit(writer, dir, ["commit", "--cleanup=verbatim", "-F", "-"], { stdin: message });
       } catch (error) { throw await commitFailure(writer, workspaceId, summary, error, "git.error.commit-refused"); }
-      // Committed: when it cannot be read back any more, it is named by what the person wrote.
-      const head = await runGit(writer, dir, ["log", "-1", "--format=%h %s"]).then(line => line.trim(), () => message.split("\n", 1)[0]!);
-      return gitText("git.host.done-commit", { head });
+      // Read the identity and description together. If another commit has already followed this one, its parent differs.
+      const [id, parents, title, body] = await runGit(writer, dir, ["log", "-1", "--format=%H%x00%P%x00%h %s%x00%B"])
+        .then(line => line.trimEnd().split("\0"), () => []);
+      const matches = id && body === message && (summary.merging ? parents?.split(" ")[0] : parents) === (summary.head_commit ?? "")
+        && await currentBranch(writer, workspaceId).catch(() => null) === (summary.branch ? `refs/heads/${summary.branch}` : "detached");
+      // Even a commit with the same parent and message can have been replaced. Compare the exact modes, paths and object IDs.
+      const parent = !summary.merging && summary.head_commit;
+      const known = matches && (!parent || await runGit(writer, dir, ["diff", "--raw", "--no-abbrev", "-z", "--end-of-options", parent, id])
+        .then(value => value === index, () => false));
+      if (known && parent) prepared.committed = { id, branch: summary.branch };
+      return gitText("git.host.done-commit", { head: known && title ? title : message.split("\n", 1)[0]! });
     },
   };
+  return prepared;
 }
 
 /** Takes back the last commit while it is only here: what it held is staged again, and no file changes. */
@@ -89,6 +98,7 @@ async function prepareCommitUndo({ context, workspaceId, summary, where, check }
   const dir = folder(workspaceId);
   if (summary.head_commit !== op.commit) throw gitChanged("Another commit was made since", { key: "git.error.undo.moved" });
   if (summary.merging) throw gitRefusal("A merge is in progress", { key: "git.error.merge-in-progress" });
+  if (summary.upstream_gone) throw gitRefusal("Tracking branch is missing", { key: "git.error.upstream-gone" });
   if (summary.upstream && !summary.ahead) throw gitRefusal("The commit is already at the remote", { key: "git.error.undo.pushed" });
   const [parents = "", subject = ""] = (await runGit(context.vcs, dir, ["log", "-1", "--format=%P%n%s"])).split("\n");
   // The first commit has nothing before it, and a merge taken back this way would leave the other side's changes as if they were made here.
@@ -129,14 +139,30 @@ async function prepareBranchCreate({ context, workspaceId, summary, where, check
   };
 }
 
-function prepareBranchSwitch({ context, workspaceId, summary, where, check }: OperationEnv, op: Extract<GitOperation, { action: "branch-switch" }>): PreparedGitOperation {
+/** The summary describes the current branch. For a switch or a merge, also hold the branch the person chose to its reviewed commit. */
+async function reviewBranch({ context, workspaceId, check }: OperationEnv, name: string) {
+  const read = async (vcs: PluginVcsClient) => (await optionalGit(vcs, folder(workspaceId), ["rev-parse", "-q", "--verify", "--end-of-options", `refs/heads/${name}`], 1))?.trim();
+  const tip = await read(context.vcs);
+  if (!tip) throw gitChanged("Branch disappeared before review", { key: "git.error.changed-since-viewed" });
+  return {
+    tip,
+    commit: field("git.review.field.target-commit", tip.slice(0, 12)),
+    async check(client: PluginVcsClient = context.vcs) {
+      await check(client);
+      if (await read(client) !== tip) throw gitChanged("Reviewed branch moved", { key: "git.error.changed-during-review" });
+    },
+  };
+}
+
+async function prepareBranchSwitch(env: OperationEnv, op: Extract<GitOperation, { action: "branch-switch" }>): Promise<PreparedGitOperation> {
+  const { context, workspaceId, summary, where } = env;
   const name = op.name.trim(), dir = folder(workspaceId);
   if (!summary.branches.includes(name)) throw gitRefusal("Branch to switch to does not exist", { key: "git.error.branch-missing", args: { name } });
   if (name === summary.branch) throw gitRefusal("Target branch is already checked out", { key: "git.error.already-on-branch" });
-  const uncommitted = summary.staged.length + summary.unstaged;
+  const uncommitted = summary.staged.length + summary.unstaged, { check, commit } = await reviewBranch(env, name);
   return {
-    tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), check,
-    fields: [...where, field("git.review.field.switch-to", name), worded("git.review.field.uncommitted", uncommitted ? gitText("git.review.value.uncommitted", { count: uncommitted }) : gitText("git.review.value.none"))],
+    tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), boundary_text: gitText("git.review.boundary.branch-switch"), check,
+    fields: [...where, field("git.review.field.switch-to", name), commit, worded("git.review.field.uncommitted", uncommitted ? gitText("git.review.value.uncommitted", { count: uncommitted }) : gitText("git.review.value.none"))],
     async execute(writer) {
       await check(writer);
       return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, async () => {
@@ -147,19 +173,21 @@ function prepareBranchSwitch({ context, workspaceId, summary, where, check }: Op
   };
 }
 
-async function prepareMerge({ context, workspaceId, summary, where, check, clean, authorship }: OperationEnv, op: Extract<GitOperation, { action: "merge" }>): Promise<PreparedGitOperation> {
+async function prepareMerge(env: OperationEnv, op: Extract<GitOperation, { action: "merge" }>): Promise<PreparedGitOperation> {
+  const { context, workspaceId, summary, where, clean, authorship } = env;
   const branch = op.branch.trim(), dir = folder(workspaceId);
   if (!summary.branch) throw gitRefusal("Cannot merge into detached HEAD", { key: "git.error.merge-detached" });
   if (!summary.branches.includes(branch)) throw gitRefusal("Local merge source does not exist", { key: "git.error.local-branch-missing", args: { branch } });
   if (branch === summary.branch) throw gitRefusal("Cannot merge a branch into itself", { key: "git.error.merge-into-itself" });
   await clean();
-  const target = summary.branch;
+  const target = summary.branch, { check, commit, tip } = await reviewBranch(env, branch);
   return {
     tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check,
-    fields: [...where, field("git.review.field.merged-branch", branch), ...authorship.fields],
+    fields: [...where, field("git.review.field.merged-branch", branch), commit, ...authorship.fields],
     async execute(writer) {
       await check(writer);
-      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge", "git.error.merge-refused");
+      // A tag with the same short name takes precedence over the branch in git merge.
+      return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, dir, ["merge", "--no-edit", "--end-of-options", tip]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge", "git.error.merge-refused");
     },
   };
 }
@@ -191,12 +219,13 @@ async function prepareResolve({ context, workspaceId, root, summary, where, chec
     if ((await readConflictSnapshot({ ...context, vcs: client }, workspaceId, file)).fingerprint !== reviewed.fingerprint) throw gitChanged("Conflict file changed during review", { key: "git.error.conflict-changed-during-review" });
     if ((await client.indexState({ directory: dir })).checksum !== index) throw gitChanged("Index changed during conflict review", { key: "git.error.index-changed-during-review" });
   };
+  const boundary_text = gitText("git.review.resolve-boundary");
   return {
-    tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text: gitText("git.review.boundary.resolve"), check: checkResolve,
+    tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text, check: checkResolve,
     fields: [...where, field("git.review.field.file", file)],
     // Writing a file is a file-changes review: the platform writes only a path the card lists, with the text it showed.
     document: {
-      shape: "file-changes", action_text: gitText("git.review.resolve.action"), boundary_text: gitText("git.review.resolve-boundary"),
+      shape: "file-changes", action_text: gitText("git.review.resolve.action"), boundary_text,
       before_label_text: gitText("git.review.conflict-before"), after_label_text: gitText("git.review.resolved-after"),
       fields: [{ label_text: gitText("git.review.repository"), value: root }],
       files: [{ path: file, before_text: reviewed.text, after_text: content, before_mode: reviewed.mode, after_mode: reviewed.mode }],

@@ -1,4 +1,5 @@
-import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryBoardRow } from "@molis-ai/molis-work-contracts/services/memory-cards";
+import type { MemoryBoard, MemoryBoardRow, MemoryCandidate, MemoryCardChange, MemoryCardChangeResult, MemoryChangeResult, MemoryForgetting, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 
 /** The 「记忆」 page and the block beside it look at the same memories, so they share one reading of them (116-3). */
 export const say: typeof globalThis.t.text = (key, args) => globalThis.t.text(key, args);
@@ -12,7 +13,7 @@ interface Leaving { id: string; rows: MemoryBoardRow[]; until: number; timer: nu
 
 type Listener = () => void;
 const listeners = new Set<Listener>(), leaving = new Map<string, Leaving>();
-let board: MemoryBoard | undefined, failure: unknown, reading: Promise<void> | undefined;
+let board: MemoryBoard | undefined, failure: unknown, reading: Map<string, MemoryBoardRow> | undefined;
 /** Something changed the memories elsewhere: a conversation, the settings, or another window while this one was behind. */
 export function watchElsewhere(): void {
   const again = () => { if (board) void store.load(); };
@@ -34,11 +35,29 @@ export const store = {
   },
   /** Reads everything again. What is on screen stays until the answer is here; only the latest answer counts. */
   load(): Promise<void> {
-    const run: Promise<void> = read<MemoryBoard>("/board").then(next => { if (reading === run) { board = next; failure = undefined; } }, error => { if (reading === run) failure = error; })
-      .finally(() => { if (reading === run) { reading = undefined; changed(); } });
-    reading = run;
+    // Even the first list can arrive after a newer detail. Keep only versions received during this read.
+    const latest = new Map<string, MemoryBoardRow>();
+    const run = read<MemoryBoard>("/board").then(next => {
+      if (reading !== latest) return;
+      if (latest.size) next.rows = next.rows.map(row => {
+        const current = latest.get(row.memory_id);
+        return current && current.version > row.version ? current : row;
+      });
+      board = next;
+      failure = undefined;
+    }, error => { if (reading === latest) failure = error; })
+      .finally(() => { if (reading === latest) { reading = undefined; changed(); } });
+    reading = latest;
     changed();
     return run;
+  },
+  /** The detail can arrive even when the list could not be read. Keep both on the latest known text. */
+  receive(item: MemoryItem): void {
+    const id = item.memory_id, row = store.row(id);
+    if ((row && row.version >= item.version) || (!row && !reading)) return;
+    const received = memoryBoardRow(item);
+    if (reading && (reading.get(id)?.version ?? 0) < item.version) reading.set(id, received);
+    if (row) store.patch(id, received);
   },
   /** A change the page knows the outcome of already, shown before the next reading. */
   patch(id: string, next: Partial<MemoryBoardRow>): void {
@@ -165,10 +184,10 @@ interface Change { memory_id: string; action: string; [field: string]: unknown }
 /** One change of one memory; everything is read again behind it. Refused, it throws, for whoever still holds the person's words. */
 export async function applyChange(body: Change, done?: string): Promise<MemoryChangeResult> {
   const shown = store.rows(), result = await send<MemoryChangeResult>(body.action === "erase" ? "/erase" : "/change", body), undo = result.change.undoable ? result.change.change_id : undefined, also = result.also_forgotten;
+  const saved = result.memory;
+  if (saved?.memory_id === body.memory_id) store.receive(saved);
   // What went with it stays at its place with the way back, as anything just forgotten does.
   if (also) { places = shown.map(row => row.memory_id); putAway(also, shown); }
-  // What it says now is known already: shown as it was until the next reading, the person would go on writing in their old words.
-  if (result.memory) { const { version, text, cards, spaces, state, state_reason, expires_at, source, basis, always } = result.memory; store.patch(result.memory.memory_id, { version, text, cards, spaces, state, state_reason, expires_at, source, basis, always }); }
   void store.load();
   tellElsewhere();
   if (done) window.molisToast?.(done, undo ? { undo: async () => { await undoChange(undo); } } : {});

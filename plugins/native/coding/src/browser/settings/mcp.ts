@@ -22,21 +22,26 @@ interface Mcp {
   readonly field: <Kind extends Field = HTMLInputElement>(name: string) => Kind;
   servers: McpServer[];
   workspaces: Workspace[];
-  editing: { id: string; version: number } | null;
+  draft: { editing: { id: string; version: number } | null; revision: number };
   readonly pending: Map<string, Control>;
-  inFlight: boolean;
+  inFlight?: Promise<void>;
+  again?: boolean;
+  saved?: string;
+  announceRead: boolean;
 }
 
 const currentLocale = () => document.documentElement.lang || "";
 const isHidden = (state: Mcp) => document.hidden || Boolean(state.root.closest("[hidden]"));
 
 const unreadable = (state: Mcp, error: unknown) => {
-  showFailure(state.q("[data-mcp-status]"), error, uiText.text("coding.mcp-config.unreadable"), {
-    retry: () => void refresh(state).then(() => status(state, uiText.text("coding.mcp-config.read")), next => unreadable(state, next)),
-  });
+  state.announceRead = true;
+  const context = [state.saved, uiText.text("coding.mcp-config.unreadable")].filter(Boolean).join(" ");
+  showFailure(state.q("[data-mcp-status]"), error, context, { retry: () => void refresh(state) });
 };
 
 const status = (state: Mcp, text: string) => {
+  state.announceRead = false;
+  delete state.saved;
   state.q("[data-mcp-status]").textContent = text;
 };
 const api = <Answer>(state: Mcp, path: string, body?: unknown) =>
@@ -47,10 +52,13 @@ const transport = (state: Mcp) => {
   state.q("[data-mcp-stdio]").hidden = kind !== "stdio";
   state.q("[data-mcp-http]").hidden = kind !== "http";
 };
+function targetForm(state: Mcp, server?: McpServer) {
+  state.draft = { editing: server ? { id: server.id, version: server.version } : null, revision: 0 };
+  state.q("[data-mcp-form-title]").textContent = server ? uiText.text("coding.mcp-config.edit-title", { name: server.label }) : uiText.text("coding.mcp-config.add");
+}
 const reset = (state: Mcp) => {
-  state.editing = null;
+  targetForm(state);
   state.form.reset();
-  state.q("[data-mcp-form-title]").textContent = uiText.text("coding.mcp-config.add");
   transport(state);
 };
 
@@ -67,8 +75,7 @@ function chooseWait(select: HTMLSelectElement, ms: number) {
 /** Puts a server in the form to change it. */
 function edit(state: Mcp, server: McpServer) {
   const { field } = state;
-  state.editing = { id: server.id, version: server.version };
-  state.q("[data-mcp-form-title]").textContent = uiText.text("coding.mcp-config.edit-title", { name: server.label });
+  targetForm(state, server);
   field("label").value = server.label;
   field<HTMLSelectElement>("transport").value = server.transport;
   field("enabled").checked = server.enabled;
@@ -145,29 +152,51 @@ function render(state: Mcp) {
   if (!state.servers.length) list.textContent = uiText.text("coding.mcp-config.none");
 }
 
-/** Reads the servers and the project's directories through Coding's own route and draws them. */
-async function refresh(state: Mcp) {
-  if (state.inFlight) return;
-  state.inFlight = true;
-  try {
-    const result = await api<{ mcp?: McpServer[]; workspaces: Workspace[] }>(state, "/state");
-    if (!state.host.scope.alive) return;
-    state.servers = result.mcp || [];
-    state.workspaces = result.workspaces;
-    const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
-    if (select.dataset.options !== key) {
-      select.replaceChildren(...state.workspaces.map(item => {
-        const option = el("option", item.canonical_path);
-        option.value = item.workspace_id;
-        return option;
-      }));
-      select.dataset.options = key;
-      if (state.workspaces.some(item => item.workspace_id === previous)) select.value = previous;
-    }
-    render(state);
-  } finally {
-    state.inFlight = false;
+type Listing = { mcp?: McpServer[]; workspaces: Workspace[] };
+
+function showList(state: Mcp, result: Listing) {
+  state.servers = result.mcp || [];
+  state.workspaces = result.workspaces;
+  const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
+  if (select.dataset.options !== key) {
+    select.replaceChildren(...state.workspaces.map(item => {
+      const option = el("option", item.canonical_path);
+      option.value = item.workspace_id;
+      return option;
+    }));
+    select.dataset.options = key;
+    if (state.workspaces.some(item => item.workspace_id === previous)) select.value = previous;
   }
+  render(state);
+}
+
+/** A refresh requested during a read needs a newer answer, in particular just after a save. */
+function refresh(state: Mcp): Promise<void> {
+  if (state.inFlight) {
+    state.again = true;
+    return state.inFlight;
+  }
+  const read = async () => {
+    try {
+      do {
+        state.again = false;
+        try {
+          const result = await api<Listing>(state, "/state");
+          if (!state.host.scope.alive) return;
+          if (state.again) continue;
+          showList(state, result);
+          if (state.announceRead) status(state, state.saved ?? uiText.text("coding.mcp-config.read"));
+          delete state.saved;
+        } catch (error) {
+          if (!state.again && state.host.scope.alive) unreadable(state, error);
+        }
+      } while (state.again && state.host.scope.alive);
+    } finally {
+      delete state.inFlight;
+    }
+  };
+  state.inFlight = read();
+  return state.inFlight;
 }
 
 /** Asks the Host to connect, disconnect, cancel or remove a server. */
@@ -199,7 +228,7 @@ async function control(state: Mcp, server: McpServer, action: Control) {
   } finally {
     if (action !== "cancel") state.pending.delete(server.id);
     if (state.host.scope.alive) {
-      await refresh(state).catch(error => { if (state.host.scope.alive) showFailure(state.q("[data-mcp-status]"), error); });
+      await refresh(state);
       if (state.host.scope.alive) render(state);
     }
   }
@@ -207,7 +236,7 @@ async function control(state: Mcp, server: McpServer, action: Control) {
 
 /** What the form holds, as the Host's save route takes it. */
 function formBody(state: Mcp) {
-  const { field, editing } = state, kind = field<HTMLSelectElement>("transport").value;
+  const { field, draft: { editing } } = state, kind = field<HTMLSelectElement>("transport").value;
   const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked,
     connect_timeout_ms: Number(field<HTMLSelectElement>("connect_timeout_ms").value), idle_timeout_ms: Number(field<HTMLSelectElement>("idle_timeout_ms").value) };
   if (kind === "stdio") {
@@ -227,13 +256,23 @@ async function submit(state: Mcp, event: Event) {
   const button = state.form.querySelector<HTMLButtonElement>("[type=submit]");
   if (!button || button.disabled) return;
   button.disabled = true;
+  delete state.saved;
+  const { draft } = state, revision = draft.revision;
   try {
-    await api(state, "/mcp", formBody(state));
+    const { server } = await api<{ server: McpServer }>(state, "/mcp", formBody(state));
     if (!state.host.scope.alive) return;
     state.host.invalidate?.();
-    reset(state);
+    const moved = draft !== state.draft, newer = draft.revision !== revision;
+    // Keep typing in the same form after an add: the next Save edits this server. Never rebind a different form.
+    if (!moved) {
+      if (newer) targetForm(state, server);
+      else reset(state);
+    }
+    const saved = moved ? uiText.text("coding.mcp-config.saved-other", { name: server.label })
+      : newer ? uiText.text("coding.mcp-config.saved-newer", { name: server.label }) : uiText.text("coding.mcp-config.saved");
+    status(state, saved);
+    state.saved = saved;
     await refresh(state);
-    if (state.host.scope.alive) status(state, uiText.text("coding.mcp-config.saved"));
   } catch (error) {
     if (!state.host.scope.alive) return;
     showFailure(state.q("[data-mcp-status]"), error);
@@ -253,8 +292,9 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     if (!found) throw new Error("mcp settings: " + name);
     return found as Kind;
   };
-  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], editing: null, pending: new Map(), inFlight: false };
+  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], draft: { editing: null, revision: 0 }, pending: new Map(), announceRead: true };
   const listenOptions = { signal: host.scope.signal };
+  for (const event of ["input", "change"]) form.addEventListener(event, () => { state.draft.revision++; }, listenOptions);
   form.addEventListener("submit", event => void submit(state, event), listenOptions);
   field<HTMLSelectElement>("auth_connection_id").addEventListener("change", () => {
     const select = field<HTMLSelectElement>("auth_connection_id");
@@ -267,26 +307,20 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   }, listenOptions);
   field("transport").addEventListener("change", () => transport(state), listenOptions);
   q("[data-mcp-reset]").addEventListener("click", () => reset(state), listenOptions);
-  const read = () => refresh(state)
-    .then(() => { if (host.scope.alive) status(state, uiText.text("coding.mcp-config.read")); })
-    .catch(error => { if (host.scope.alive) unreadable(state, error); });
-  const offRefresh = host.onRefresh(async () => {
-    if (!host.scope.alive) return;
-    await refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
-  });
+  const offRefresh = host.onRefresh(() => { if (host.scope.alive) return refresh(state); });
   if (typeof offRefresh === "function") host.scope.own(offRefresh);
   const onVisibilityChanged = () => {
     if (!state.root.isConnected || !host.scope.alive || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
+    if (!isHidden(state) && !state.inFlight) void refresh(state);
   };
   document.addEventListener("visibilitychange", onVisibilityChanged, listenOptions);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
   // The first read fills both the server list above the form and its workspace selector.
-  void read().finally(() => { if (host.scope.alive) form.hidden = false; });
+  void refresh(state).finally(() => { if (host.scope.alive) form.hidden = false; });
 }
 
 // Merged from browser/settings/page.ts

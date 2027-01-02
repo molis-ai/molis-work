@@ -1,7 +1,7 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import type { Route } from "./dom.js";
+import { savedReadFailed, type Route } from "./dom.js";
 import type { FormDrafts } from "./form-drafts.js";
 
 export interface DialogsHost {
@@ -104,7 +104,7 @@ function populateTrashDialog(
 }
 
 function postTrashRequest(route: Route, goalId: string, trashed: boolean, reason = "") {
-  return molisWorkRequest<{ status?: string }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/trash"), {
+  return molisWorkRequest<{ status?: string; pending_relation_ids?: string[] }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/trash"), {
     method: "POST",
     body: { trashed, reason },
     fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
@@ -202,7 +202,7 @@ export function createTrashDialogController(host: DialogsHost) {
       trashIntent = null;
       clearCollectionUiState();
       host.restored(intent.goalId);
-      void refreshBoard(true);
+      void Promise.resolve(refreshBoard(true)).catch(error => savedReadFailed(host.showError, error));
     } catch (error) {
       molisWorkRequest.show(trashError, error, globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"));
       trashError.hidden = false;
@@ -220,30 +220,40 @@ export function createTrashDialogController(host: DialogsHost) {
     const work = async () => {
       const result = await postTrashRequest(route, goalId, false);
       if (!["restored", "already_active"].includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
+      return result;
     };
+    let outcome;
     try {
-      await (window.molisBusy ? window.molisBusy(trigger, work) : work());
+      outcome = await (window.molisBusy ? window.molisBusy(trigger, work) : work());
     } catch (error) {
       restoring = false;
-      host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+      host.showError(globalThis.t.text("goals.dialogs-client.restore-failed"), error);
       return;
     }
     restoring = false;
     clearCollectionUiState();
     host.restored(goalId);
-    void refreshBoard();
-    showToast(globalThis.t.text("goals.dialogs-client.restored-title", { title: goalTitle }), {
+    const refresh = () => Promise.resolve(refreshBoard(true)).catch(error => savedReadFailed(host.showError, error));
+    void refresh();
+    if (outcome?.status !== "restored") {
+      showToast(globalThis.t.text("goals.dialogs-client.already-restored", { title: goalTitle }));
+      return;
+    }
+    const message = outcome.pending_relation_ids?.length
+      ? globalThis.t.text("goals.dialogs-client.restored-with-paused-links", { title: goalTitle })
+      : globalThis.t.text("goals.dialogs-client.restored-title", { title: goalTitle });
+    showToast(message, {
       tone: "success",
       undo: () => {
-        void postTrashRequest(route, goalId, true).then(() => refreshBoard(), (error: unknown) => {
-          host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+        void postTrashRequest(route, goalId, true).then(refresh, (error: unknown) => {
+          host.showError(globalThis.t.text("goals.dialogs-client.undo-restore-failed"), error);
         });
       },
     });
   };
 
   const clearTrashDraft = () => {
-    if (!trashForm) return false;
+    if (!trashForm || trashPending) return false;
     forgetWritten(trashForm, drafts);
     const reason = trashReason();
     if (reason) reason.value = "";

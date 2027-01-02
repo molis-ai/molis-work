@@ -46,7 +46,14 @@ test("what is put aside is published from its circle, and the project looks befo
   await waitFor(`document.querySelector('${PANEL} ${project(river)}')`);
   assert.equal(await evaluate(`document.querySelectorAll('${PANEL} input:checked').length`), 0, "the first time no project is chosen for the person");
   assert.match(await text(PANEL), /还将启用 文档/u, "what else it turns on is said before it is sent");
+  await click("[data-publish=name]");
+  const projectName = "  Project  two　草稿  ";
+  await evaluate(`(() => { const input = document.querySelector('[data-publish-name] input'); input.value = ${JSON.stringify(projectName)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await click(CIRCLE); await click(CIRCLE);
+  await waitFor("document.querySelector('[data-publish-name] input')?.checkVisibility()");
   await click(project(river)); await click(project(boat));
+  await waitFor("document.querySelector('[data-publish=send]:enabled')");
+  assert.equal(await evaluate("document.querySelector('[data-publish-name] input').value"), projectName);
   await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);
   assert.match(await text(PANEL), /^已发布 Checklist 第 1 版 /u);
@@ -62,6 +69,7 @@ test("what is put aside is published from its circle, and the project looks befo
   await click(CIRCLE); await click(CIRCLE);
   await waitFor(`document.querySelector('${project(river)}')?.checked`);
   assert.equal(await evaluate(`document.querySelector('${project(boat)}').checked`), false);
+  await waitFor("document.querySelector('[data-publish=send]:enabled')");
   await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);
   const zh = pageText("zh");
@@ -77,7 +85,15 @@ test("what is put aside is published from its circle, and the project looks befo
   await click("[data-directory-reference]");
   await waitFor("document.querySelector('[data-reference-text]')");
   assert.match(await text("[data-reference-text]"), /Turn the sound up/u, "it stays on the version it had");
+  await evaluate(`(() => { const real = window.fetch; window.restoreReference = () => { window.fetch = real; };
+    window.fetch = (url, ...rest) => String(url).endsWith("/api/publishing/open")
+      ? Promise.resolve(new Response("offline", { status: 503 })) : real(url, ...rest);
+  })()`);
   await click("[data-reference=look]");
+  await waitFor("document.querySelector('[data-reference-problem]')");
+  assert.equal(await evaluate("document.querySelector('[data-reference=switch]').disabled"), true);
+  await evaluate("window.restoreReference()");
+  await click("[data-reference=again]");
   await waitFor("document.querySelector('[data-reference-text] ins')");
   assert.match(await text("[data-reference-text]"), /Bring the canopy/u);
   await click("[data-reference=switch]");
@@ -126,7 +142,9 @@ test("an answer that never came is looked up, never sent again; two plugins' obj
     const reply = await real(...args);
     if (String(args[0]).endsWith("/api/publishing/publish") && ++window.sent === 1) throw new TypeError("lost");
     return reply; }; })()`);
-  await click(project(river)); await click("[data-publish=send]");
+  await click(project(river));
+  await waitFor("document.querySelector('[data-publish=send]:enabled')");
+  await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=check]')", 30_000);
   assert.match(await text(PANEL), /连接中断，发布结果还未确认/u);
   await click("[data-publish=check]");

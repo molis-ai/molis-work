@@ -5,7 +5,7 @@
   "messages": {
     "tavily.connection.auth-help": "Copy the API key starting with tvly- from your Tavily dashboard. Connecting checks usage to verify the key without running a search.",
     "tavily.connection.inbound": "Web search (when set as default)",
-    "tavily.connection.summary": "Web search for AI. Limits and pricing depend on your Tavily plan.",
+    "tavily.connection.summary": "Search the web and get excerpts from matching pages. Limits and pricing depend on your Tavily plan.",
     "tavily.connection.token-label": "Tavily API key",
     "tavily.setup.open-tavily-api-keys": "Open the Tavily dashboard",
     "tavily.permission.network.reason": "Use Tavily for web search and account checks",

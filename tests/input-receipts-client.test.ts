@@ -218,6 +218,27 @@ test("RCPT-324: a correction is the person's own words, filled from a few phrase
   assert.equal(calls.at(-1)![3], "key-2", "RCPT-324 new words are a new correction");
 });
 
+for (const locale of ["zh", "en", "ja"]) test("RCPT-324: preserve typed words even when they match a starter in " + locale, async () => {
+  const { ui } = receipts(locale), { act, calls } = actions();
+  const t = pageText(locale);
+  const root = ui.line(here, supplement({ state: "read" }), { run_id: "first" }, act)!;
+  root.button(t("common.input-receipts.correct")).click();
+  const form = root.find(node => node.tag === "form")!, area = form.find(node => node.tag === "textarea")!;
+  const first = t("common.input-receipts.one-more-thing"), next = t("common.input-receipts.about");
+  form.button(first).click();
+  area.value = first + "x";
+  area.fire("input");
+  area.value = first;
+  area.fire("input");
+  form.button(next).click();
+  assert.equal(area.value, first + "\n" + next);
+  area.value = next;
+  area.fire("input");
+  form.fire("submit");
+  await settled();
+  assert.deepEqual(calls, [["correct", "steer-1", next.trim(), "key-1"]]);
+});
+
 test("CUI-18: a correction with a lost receipt only checks its key, preserves later edits and releases the old surface", async () => {
   const { ui, said } = receipts();
   const checks: string[] = [], posted: string[][] = [];
@@ -234,7 +255,7 @@ test("CUI-18: a correction with a lost receipt only checks its key, preserves la
   form.fire("submit"); form.fire("submit");
   await settled();
   assert.equal(posted.length, 1);
-  assert.ok(form.button("核对送达"));
+  assert.ok(form.button("查看发送状态"));
   form.fire("submit"); await settled();
   assert.deepEqual(checks, ["key-1"]);
   assert.equal(posted.length, 1);
@@ -324,6 +345,21 @@ test("RCPT-325: the original says what it was changed to and the correction what
   assert.equal(lone.all("mw-receipt__link")[0]!.text, "更正对象为较早的补充", "RCPT-325 an original the page did not draw is still named as earlier");
 });
 
+test("RCPT-325: a second correction with the same words opens its own receipt", async () => {
+  const { ui, said } = receipts();
+  const original = ui.line(here, supplement({ state: "read" }), { run_id: "r" })!;
+  const fix = (id: string) => ui.line(here, { turn_id: id, kind: "user", text: "same", steer: { id, state: "read", about: "steer-1" } }, { run_id: "r" })!;
+  const first = fix("first");
+  original.button("查看更正").focus();
+  const second = fix("second");
+  assert.equal(focus.on?.tag, "summary");
+  original.button("查看更正").click();
+  assert.equal(second.revealed, 1);
+  assert.equal(first.revealed, 0);
+  assert.deepEqual(await said(), []);
+  focus.on = null;
+});
+
 test("RCPT-324: focus on the detail's buttons survives a repaint, landing on the redrawn copy", () => {
   const { ui } = receipts(), { act } = actions();
   const root = ui.line(here, supplement({ state: "applied" }), { run_id: "run-1" }, act)!;
@@ -374,6 +410,36 @@ test("RCPT-332, D38: an item opens its receipt and moves focus there; 撤回 tak
   await settled();
   assert.deepEqual(calls, [["withdraw", "q-late"]], "RCPT-332 the page's own withdraw, with the input id");
   assert.equal(ui.tray(here, [], { run_id: "run-2" })!.buttons().some(node => node.text === "撤回"), false, "without the page's actions it only lists");
+});
+
+test("RCPT-332: refreshing a queue keeps keyboard withdrawal on the selected input even with identical labels", async () => {
+  const { ui } = receipts(), { act, calls } = actions();
+  const list = (...ids: string[]) => ui.tray(here, ids.map(input_id => ({ input_id, text: "same" })), { run_id: "r" }, act)!;
+  const tray = list("one", "two");
+  tray.open = true;
+  tray.buttons()[1]!.focus();
+  list("one", "new", "two");
+  focus.on!.click();
+  await settled();
+  assert.deepEqual(calls, [["withdraw", "two"]]);
+  list("one", "new");
+  assert.equal(focus.on?.tag, "summary", "a removed input must not transfer focus to another withdrawal");
+  focus.on = null;
+});
+
+test("RCPT-332: after a step moves, keyboard activation opens the same step even when another has the same name", () => {
+  const { ui } = receipts(), opened: string[] = [];
+  const draw = (ids: string[]) => ui.line(here, supplement({ state: "read", read_by: "call" }), {
+    run_id: "r", added: () => ids.map(id => ({ id, title: "same", state: "ready" })),
+    openStep(id: string) { opened.push(id); },
+  })!;
+  const receipt = draw(["a", "b"]);
+  receipt.open = true;
+  receipt.buttons()[1]!.focus();
+  draw(["a", "new", "b"]);
+  focus.on!.click();
+  assert.deepEqual(opened, ["b"]);
+  focus.on = null;
 });
 
 test("RCPT-333: the tray is one element across repaints, and its count is said once when it changes, never on the first paint", async () => {

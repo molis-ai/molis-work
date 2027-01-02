@@ -19,6 +19,7 @@ const scopes = ["im:message:send_as_bot"];
 
 function readFailure(status: number) {
   if (status === 99991672) return "scope_required";
+  if (status === 99991679) return "forbidden";
   if (status === 99991661 || status === 99991663) return "reauth_required";
   return "upstream";
 }
@@ -50,14 +51,21 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
   const chats = serviceAction(service_id + ".chat.list", {
     ...words.chats, account, effect: "read", result_items: { list: "items", id: "chat_id", title: "name" },
     input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(chat), next_cursor: cursor }),
-  }, (_, call) => list("/open-apis/im/v1/chats", new URLSearchParams(), chat, call));
+  }, async (_, call) => {
+    const page = await list("/open-apis/im/v1/chats", new URLSearchParams(), chat, call);
+    return { ...page, items: page.items.map(({ chat_id, name }) => ({ chat_id, name })) };
+  });
 
   const history = serviceAction(service_id + ".chat.messages", {
     ...words.history, account, effect: "read", result_items: { list: "items", id: "message_id" },
     input: objectSchema({ chat_id: str, cursor }, ["chat_id"]), output: objectSchema({ items: arraySchema(message), next_cursor: cursor }),
-  }, ({ chat_id }, call) => list("/open-apis/im/v1/messages",
+  }, async ({ chat_id }, call) => {
     // Newest first, as every chat here is read. The service answers oldest first unless asked.
-    new URLSearchParams({ container_id_type: "chat", container_id: chat_id, sort_type: "ByCreateTimeDesc", page_size: "50" }), message, call));
+    const page = await list("/open-apis/im/v1/messages",
+      new URLSearchParams({ container_id_type: "chat", container_id: chat_id, sort_type: "ByCreateTimeDesc", page_size: "50" }), message, call);
+    return { ...page, items: page.items.map(({ message_id, msg_type, body, create_time }) =>
+      ({ message_id, msg_type, body: { content: body.content }, create_time })) };
+  });
 
   const read = serviceAction(service_id + ".document.read", {
     ...words.read, account, effect: "read",

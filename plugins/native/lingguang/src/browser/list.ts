@@ -12,7 +12,8 @@ const OPTION = '[role="option"][data-lingguang-id]';
 const displayTitle = (title: string) => title || uiText.text("lingguang.untitled");
 const previewOf = (record: SparkSummary) => {
   // A spark named after its own first line has said it already.
-  return record.summary === record.title ? "" : record.summary || uiText.text("lingguang.list.no-body");
+  if (record.summary && record.summary === sparkSummaryText(record.title)) return "";
+  return record.summary || uiText.text("lingguang.list.no-body");
 };
 
 function fateLabel(description: PlacementDescription): string {
@@ -222,6 +223,7 @@ export function installLoad(page: LingguangPage): void {
   page.openWanted = signal => {
     const id = s.wantedId, place = page.host.placeKey;
     if (!id || signal?.aborted) return Promise.resolve(false);
+    s.openSeq += 1;
     if (opening?.id === id && opening.place === place) return opening.shown;
     const current = (): boolean => page.life.alive && !signal?.aborted && opening?.shown === shown && s.wantedId === id && page.host.placeKey === place;
     const unreadable = () => el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));

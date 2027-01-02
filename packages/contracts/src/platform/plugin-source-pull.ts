@@ -17,6 +17,9 @@ export const PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION = "sources:read_repository
  */
 export const SOURCE_PULL_EVIDENCE_KEY_MISSING = "host.source_pull.evidence_key_missing";
 
+/** A saved body that could not be read. The caller may still show the item's metadata. */
+export const SOURCE_PULL_EVIDENCE_UNAVAILABLE = "host.source_pull.evidence_unavailable";
+
 /** What a plugin holds to keep its references in the platform's evidence ledger and have the bodies nobody holds deleted (`services.evidence`, S-98). */
 export const PLUGIN_EVIDENCE_COLLECT_PERMISSION = "evidence:collect";
 
@@ -148,6 +151,16 @@ export interface AccountPull {
   readonly settings?: Readonly<Record<string, string>>;
 }
 
+/** The scope saved with an unfinished local delivery. Never an account identifier or an authorization. */
+export type SourceDeliveryCheck = Pick<AccountPull, "slot_id" | "integration_id" | "record_key" | "settings"> & {
+  readonly delivery_scope: string;
+};
+
+export interface ConnectorPullOptions extends Partial<SourcePullOptions> {
+  /** Successful account pulls only. Keep with pending local events, never publish or sync. */
+  readonly onDeliveryScope?: (scope: string) => void;
+}
+
 /** One file of an account source's item, saved into the plugin's own declared files (`owner_files`). The account is the one bound to the record. */
 export interface SourceAttachmentSave {
   readonly slot_id: string;
@@ -211,7 +224,9 @@ export interface PluginConnectorSourceClient {
   /** Whether the integration is registered as a source of this slot's service, and its adapter's identity. Pure. */
   open(slot_id: string, integration_id: string): Promise<{ readonly adapter: RawEventAdapter["adapter"] }>;
   /** Concurrent actions and jobs only, never read-only. The binding is read when the pull starts and again when it ends; a change refuses it. */
-  pull(request: ConnectorPullRequest, options?: Partial<SourcePullOptions>): Promise<ConnectorPullReceipt>;
+  pull(request: ConnectorPullRequest, options?: ConnectorPullOptions): Promise<ConnectorPullReceipt>;
+  /** Recheck a local delivery against the original binding, grant and read settings through commit. Does not poll. */
+  verifyDelivery(request: SourceDeliveryCheck): Promise<void>;
   /**
    * Downloads one file of an item into the plugin's own files, for a plugin that declares `owner_files`; the call needs their write permission
    * as well. The Host streams it to disk, so its size costs disk and not memory and has no limit of its own; the plugin never holds the bytes.
@@ -257,7 +272,7 @@ export interface PluginSourcePullClient {
   plan?(request: SourcePullRequest): Promise<{ readonly intent_fingerprint: string }>;
   /** Refused with `SOURCE_PULL_EVIDENCE_KEY_MISSING`, before anything is fetched, while the Home's evidence key is lost. */
   pull?(request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult>;
-  /** The decrypted body of an evidence reference of the Home's evidence store, or `null` when there is none. */
+  /** The decrypted body of an evidence reference of the Home's evidence store, or `null` when absent. An unreadable body raises `SOURCE_PULL_EVIDENCE_UNAVAILABLE`. */
   readonly evidence?: { read(content_ref: string): Promise<string | null> };
   readonly vocabulary?: PluginSourceVocabulary;
   /** Present with `sources:pull_connector`. */

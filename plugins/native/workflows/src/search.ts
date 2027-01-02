@@ -1,7 +1,7 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, defineSearchEntriesAction, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workflowTitle } from "./presentation.js";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { Workflow, WorkflowRun } from "./run.js";
 import { flatSteps, type WorkflowStep } from "./steps.js";
@@ -32,18 +32,18 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
       scoped(caller);
       return read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(flow => {
         const state = flow.last_run ? markOf(standing(store, flow.last_run.run_id).state) : undefined;
-        return { id: flow.workflow_id, title: flow.title || t.text("workflows.flow.untitled"), kind: "workflow", ...(state ? { state } : {}) };
+        return { id: flow.workflow_id, title: workflowTitle(flow.title), kind: "workflow", ...(state ? { state } : {}) };
       }) }]);
     }, { states: ["waiting", "running"] }),
     bindSearchEntriesHandler(workflowsSearchActions.entries, caller => {
       scoped(caller);
-      return read(store => store.list()).map(workflow => ({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title, summary: "",
+      return read(store => store.list()).map(workflow => ({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflowTitle(workflow.title), summary: "",
         updated_at: workflow.updated_at, content: "context" as const, open: { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id } }));
     }),
     bindActionHandler(workflowsSearchActions.subject, async (input, caller) => {
       scoped(caller);
       const workflow = read(store => store.get(input.subject_id));
-      return subjectContextPage({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflow.title,
+      return subjectContextPage({ subject: { kind: "workflow", id: workflow.workflow_id }, revision: String(workflow.revision), title: workflowTitle(workflow.title),
         content: content(workflow), open: { surface: WORKFLOWS_PLUGIN_ID, id: workflow.workflow_id } }, input, caller);
     }),
   ];

@@ -13,8 +13,7 @@ export default spec("supabase", "Supabase", "code", { key: "supabase.connection.
     read: (json) => text(asRecord(json)?.primary_email, asRecord(json)?.username, asRecord(json)?.gotrue_id),
   },
   feed: {
-    collect: async (ctx, http) => mapList((await http.json(get("https://api.supabase.com/v1/projects", bearer(ctx)))).json, "supabase", (row) => item({
-      externalId: `supabase-${text(row.id, row.ref)}`,
+    collect: async (ctx, http) => mapList((await http.json(get("https://api.supabase.com/v1/projects", bearer(ctx)))).json, "supabase", (row) => item("supabase", text(row.id, row.ref), {
       title: text(row.name) || catalogFallback("catalog.fallback.supabase-project", undefined, ctx.locale),
       summary: text(row.region, row.status),
       occurredAt: text(row.created_at),

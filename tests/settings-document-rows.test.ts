@@ -43,10 +43,13 @@ test("S-mcp-personal-binding the top-level settings page shows the card, refresh
   const document = Object.assign(new EventTarget(), { hidden: true, body: new CardElement("body"), querySelector: () => null,
     createElement(tag: string) { const node = new CardElement(tag); nodes.push(node); return node; } });
   const window = new EventTarget();
-  const requests: string[] = [];
+  const requests: unknown[] = [];
   const run = (top: unknown) => vm.runInNewContext(boot, { document, window: Object.assign(window, { top }), Element: CardElement, crypto, CustomEvent,
-    clearTimeout, t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { requests.push(path); throw new Error("expired"); } });
-  const request = { client_id: "runtime:codex", client_title: "Codex", conversation_id: "settings", asked_at: new Date().toISOString() };
+    clearTimeout, t: { text: (key: string) => key }, molisWorkRequest: Object.assign(
+      async (path: string, { body }: { body: unknown }) => { requests.push([path, JSON.parse(JSON.stringify(body))]); throw new Error("expired"); },
+      { show: () => {} },
+    ) });
+  const request = { request_id: crypto.randomUUID(), client_id: "runtime:codex", client_title: "Codex", conversation_id: "settings", asked_at: new Date().toISOString() };
   const attention = (personal_access: typeof request[]) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { personal_access } }));
   run({}); attention([request]);
   assert.equal(nodes.length, 0, "the surrounding page owns the card when settings is in a frame");
@@ -57,10 +60,19 @@ test("S-mcp-personal-binding the top-level settings page shows the card, refresh
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => { refreshes++; });
   await nodes.find(node => node.tag === "footer")!.click!({ target: nodes.find(node => node.dataset.answer === "conversation")!, isTrusted: true });
-  assert.deepEqual(requests, ["/api/settings/mcp/personal-access"]);
+  assert.deepEqual(requests, [["/api/settings/mcp/personal-access", {
+    client_id: request.client_id, request_id: request.request_id, answer: "conversation", conversation_id: request.conversation_id,
+  }]]);
   assert.equal(refreshes, 1);
-  attention([]);
+  const replacement = { ...request, request_id: crypto.randomUUID() };
+  attention([replacement]);
   assert.ok(dialogs[0]!.removed);
+  const next = nodes.filter(node => node.tag === "dialog").at(-1)!;
+  assert.ok(next.open);
+  await nodes.find(node => node.tag === "footer")!.click!({ target: nodes.find(node => node.dataset.answer === "allow")!, isTrusted: true });
+  assert.equal(requests.length, 1, "a button on the removed card cannot answer the new request");
+  attention([]);
+  assert.ok(next.removed);
 });
 
 test("the three rows: names and states are escaped, controls and answers are the caller's (POLISH-30)", () => {

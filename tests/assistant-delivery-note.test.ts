@@ -182,6 +182,45 @@ test("RCPT-372: what is still missing lists every open item, and a queue that wa
   assert.match(lacks({ ...clean, queued_inputs: [] }), /<li>没有排队中的消息<\/li>/, "an empty queue that was read is still said");
 });
 
+for (const language of ["zh", "en", "ja"] as const) test("RCPT-372: a verified change leaves the pending group, without settling another change — " + language, () => {
+  const words = pageText(language);
+  const changes: AssistantActivity[] = [
+    { call_id: "done", verb: "change", target: "A", state: "unknown", settled: "completed", said_at: "2026-10-19T00:05:00Z" },
+    { call_id: "failed", verb: "file-change", target: "B", state: "unknown", settled: "failed" },
+    { call_id: "stopped", verb: "change", target: "C", state: "unknown", settled: "not-run" },
+    { call_id: "still", verb: "change", target: "D", state: "unknown", settled: "pending" },
+    { call_id: "other", verb: "change", target: "A", state: "unknown" },
+    { call_id: "ordinary", verb: "file-change", target: "E", state: "completed" },
+  ];
+  const earlier = round("failed", [turn("t", "补充", steer("s", "read"))], changes);
+  const work = view("completed", [], { rounds: [earlier, round("completed", [], [], "later")] });
+  const before = structuredClone(work);
+  const parts = groups(deliveryNoteHtml(deliveryNote(work)!, words));
+  const recorded = parts[words("workbench.assistant-delivery.what-was-done")]!, waiting = parts[words("workbench.assistant-delivery.what-still-missing")]!;
+  const line = (target: string, state: string) => words("workbench.assistant-delivery.change", { target, state });
+  assert.ok(recorded.includes(line("A", words("workbench.assistant-delivery.edited"))));
+  assert.ok(recorded.includes(line("B", words("workbench.assistant-delivery.not-finished"))));
+  assert.ok(recorded.includes(line("C", words("workbench.call-row.not-run"))));
+  assert.ok(recorded.includes(line("E", words("workbench.assistant-delivery.edited"))));
+  assert.equal(waiting.match(/<li>/g)?.length, 2);
+  for (const target of ["A", "D"]) assert.ok(waiting.includes(line(target, words("workbench.assistant-delivery.result-unconfirmed"))));
+  assert.deepEqual(work, before);
+});
+
+test("RCPT-372: a change stopped before it started is distinct from a failed attempt", () => {
+  const work = view("completed");
+  work.rounds[0]!.activity = [
+    { call_id: "1", verb: "change", target: "Report", state: "failed", error_code: "mainline.subject_in_use" },
+    { call_id: "2", verb: "file-change", target: "Plan", state: "failed", reason: "interrupted" },
+    { call_id: "3", verb: "change", target: "Other", state: "failed", detail: "mainline.subject_in_use" },
+  ];
+  const parts = groups(html(work));
+  const recorded = parts[say("workbench.assistant-delivery.what-was-done")]!;
+  for (const target of ["Report", "Plan"]) assert.ok(recorded.includes(say("workbench.assistant-delivery.change", { target, state: say("workbench.call-row.not-run") })));
+  assert.ok(recorded.includes(say("workbench.assistant-delivery.change", { target: "Other", state: say("workbench.assistant-delivery.not-finished") })));
+  assert.equal(parts[say("workbench.assistant-delivery.what-still-missing")], undefined);
+});
+
 test("RCPT-373: the delivery note leads the outcome slot with two steps; a failed round gives only the retry, a live one nothing", () => {
   const objects = [result("a", "周报"), result("b", "纪要"), result("c", "附件")];
   const one = view("completed", undefined, { objects });

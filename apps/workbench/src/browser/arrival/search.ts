@@ -1,26 +1,15 @@
+import { readClientPluginDirectory } from "../../client-directory.js";
 import { createGlobalSearch } from "../shell/global-search.js";
 
-interface PersonalSearch {
-  open(trigger: HTMLElement): void;
-  close(target: HTMLElement): void;
-  isOpen(): boolean;
-  handleKeyboard(event: KeyboardEvent): boolean;
-}
-
 declare global {
-  var __CHOOSER_SEARCH__: PersonalSearch | null | undefined;
+  var __CHOOSER_SEARCH__: ReturnType<typeof createGlobalSearch> | undefined;
 }
 
-  const entries: { id: string; accepts_objects: boolean }[] = JSON.parse(
-    document.querySelector("script[data-plugin-directory]")?.textContent || "[]",
-  );
-  globalThis.__CHOOSER_SEARCH__ = createGlobalSearch({
-    translate: globalThis.t.text,
-    home: true,
-    projectId: "",
-    route: (path) => path,
-    itemTabs: entries.filter((entry) => entry.accepts_objects).map((entry) => entry.id),
-    setMobileView: () => {},
-    noteSearchActivity: () => {},
-    createProject: (name) => location.assign("/onboarding?mode=new-project&name=" + encodeURIComponent(name)),
-  });
+globalThis.__CHOOSER_SEARCH__ = createGlobalSearch({
+  home: true,
+  projectId: "",
+  route: (path) => path,
+  itemTabs: readClientPluginDirectory(document).filter((entry) => entry.accepts_objects).map((entry) => entry.id),
+  setMobileView: () => {},
+  createProject: (name) => location.assign("/onboarding?mode=new-project&name=" + encodeURIComponent(name)),
+});

@@ -24,6 +24,23 @@ type Row = Record<string, unknown>;
 type Wire = Row & { items: { record: Row & { children: Row[]; artifact_source?: Row & { reference: Row } }; files: Row[] }[]; jobs: Row[] };
 const wireOf = (value: unknown) => structuredClone(value) as Wire;
 
+test("sync preserves the full title while keeping the disk copy in its own item folder", async t => {
+  const title = "新项目 / " + "计划📄".repeat(400);
+  const [source, target] = [shelf(t)(), shelf(t)()];
+  const item = await source.admitText("a note", title);
+  const change = source.replica().next()!;
+  const content = createShelfSyncContent({ spaceId, authorize });
+  const sent = content.encode(change.key, change.value);
+  const arrived = await content.decode(change.key, sent.value, async ({ digest }) => sent.blobs.find(blob => blob.digest === digest)!.bytes);
+  target.replica().receive({ ...change, value: arrived, revision: 1 });
+  assert.deepEqual(target.replica().conflicts(), []);
+  const copy = target.readFile(item.item_id);
+  assert.equal(copy.item.name, title + ".md");
+  assert.equal(copy.bytes.toString(), "a note");
+  assert.equal(copy.item.relative_path.startsWith(`files/${item.item_id}/versions/`), true);
+  assert.ok(Buffer.byteLength(copy.item.relative_path.split("/").at(-1)!) <= 255);
+});
+
 test("a Shelf copy with fields from a newer version is taken in, edited here, and sent back with every one of them", async t => {
   const [openA, openB] = [shelf(t), shelf(t)], bytes = Buffer.from("body");
   await openA().admit({ filename: "one.md", bytes, artifact_source: { project_id: "project", project_path: "/projects/project",
@@ -78,6 +95,8 @@ test("a finished Shelf job keeps a newer version's fields, and what this version
   const refused: ((wire: Wire) => void)[] = [
     wire => { wire.jobs[0]!.runtime = "local"; }, wire => { wire.jobs[0]!.execution = {}; }, wire => { wire.settings = {}; }, wire => { wire.clipboard = []; },
     wire => { delete wire.jobs[0]!.recipe; },
+    wire => { wire.jobs[0]!.recipe = ["summarize"]; },
+    wire => { wire.jobs[0]!.status = ["succeeded"]; },
   ];
   for (const [index, damage] of refused.entries()) {
     const wire = wireOf(newer); damage(wire);

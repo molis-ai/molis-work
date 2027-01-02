@@ -103,12 +103,18 @@ test("RAC-1632: a comment, its quote and a block note are kept as typed, however
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   const long = `第一行  两个空格\n\n${"🟢评".repeat(30000)}\n最后一行`;
   try {
-    const page = store.create({ title: "长评论", body: body(false) });
+    const note = long + "\r\n  末行";
+    const page = store.create({ title: "长评论", body: { type: "doc", content: [
+      { type: "paragraph", attrs: { note }, content: [{ type: "text", text: "本人撰写的正文" }] },
+    ] } });
     const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text" as const, mark_id: "gone", excerpt: long } };
     const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
     assert.equal(thread.messages.at(-1)!.body, long, "only the blank ends are dropped");
     assert.equal(thread.anchor.excerpt, long, "the quoted words are kept whole");
     const reread = store.comments.get(page.id, "wide");
+    const unchanged = store.get(page.id);
+    assert.deepEqual(unchanged, page);
+    assert.equal((unchanged.body.content![0] as { attrs: { note: string } }).attrs.note, note);
     assert.deepEqual([reread.messages.map(message => message.body), reread.anchor.excerpt], [[long], long], "the stored thread reads back whole");
     assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), { code: "pages.invalid", text_key: "pages.error.comment-empty" }, "a blank comment is still refused");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }

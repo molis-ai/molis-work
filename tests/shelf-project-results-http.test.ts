@@ -6,7 +6,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host/testing";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { watchPluginManifests, LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { pinnedArtifact, withBody } from "./fixtures/artifacts.js";
@@ -47,7 +49,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
     const release=installProducers(store.db,{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',artifact_types:['coding.report.v1']});
     try { return library.artifacts.commands.registerVersion(record); } finally { release(); }
   }}};
-  const original=await keepCodingReport(home,projectId,()=>homePermissionServiceNow(home),{session_id:'session-original',run_id:'run-original',title:'已固定的原报告',body_markdown:body},{library:indexed});
+  const reportTitle = "Q3 / Q4 ・ " + "進捗".repeat(48);
+  const original=await keepCodingReport(home,projectId,()=>homePermissionServiceNow(home),{session_id:'session-original',run_id:'run-original',title:reportTitle,body_markdown:body},{library:indexed});
   // Rows of Coding's report type whose body the 成果库 keeps itself (batch 111-3b), as no current writer makes them: listed, but Coding reads
   // only the reports it keeps itself.
   const line={artifact_id:'coding-report:session-original:run-original',version:1};
@@ -66,6 +69,22 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   // The first plugin request starts the Home instance, which places the first-run sample (D6): count the shelf after that.
   const before=(await shelf.snapshot()).materials.length;
   const preview=await read(); assert.equal(preview.status,200); assert.ok(preview.body.text.endsWith(body));
+  const noCopy: PluginManifest = { ...codingManifest, artifacts: { ...codingManifest.artifacts,
+    produces: codingManifest.artifacts.produces.map(({ copy_out: _mark, ...type }) => type) } };
+  const watch = (id: string, manifest: PluginManifest) => watchPluginManifests({
+    alive: () => true, knownPluginIds: () => [manifest.plugin_uuid], effectiveManifests: () => [manifest],
+  }, id, home);
+  for (const [current, other] of [[noCopy, codingManifest], [codingManifest, noCopy]] as const) {
+    await t.test(`only this project's declaration decides whether the report can leave it (allowed: ${current === codingManifest})`, async () => {
+      const here = watch(projectId, current), elsewhere = watch(randomUUID(), other);
+      try {
+        const choices = await request(base + '/project-results'), selected = await read();
+        assert.equal(choices.status, 200);
+        assert.deepEqual([choices.body.results.length, selected.status], current === codingManifest ? [1, 200] : [0, 400]);
+      } finally { elsewhere(); here(); }
+    });
+  }
+  assert.equal((await read()).status, 200);
   // 113 BM-59..67: the copy is the producer's document as handed over; Shelf writes no heading or disclaimer of its own into it.
   assert.doesNotMatch(preview.body.text,/Shelf/u);
   assert.equal((await shelf.snapshot()).materials.length,before,'reading candidates does not admit copies');
@@ -76,6 +95,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.deepEqual([stale.status,stale.body.code],[409,'shelf.conflict'],JSON.stringify(stale.body));
   const received=await request(path,confirmation); assert.equal(received.status,200,JSON.stringify(received.body));
   const item=received.body.item; assert.deepEqual(item.artifact_source.reference,reference);
+  assert.equal(preview.body.title, reportTitle);
+  assert.equal(item.name, reportTitle + ".md");
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),preview.body.text);
   assert.equal((await request(path,confirmation)).body.item.item_id,item.item_id); assert.equal((await shelf.snapshot()).materials.length,before+1);
   const itemPath=base+'/items/'+encodeURIComponent(item.item_id);

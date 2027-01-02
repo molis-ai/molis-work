@@ -15,8 +15,7 @@ export default spec("zoom", "Zoom", "chat", { key: "zoom.connection.summary" }, 
   feed: {
     list: {
       request: (ctx, page) => get(withParam("https://api.zoom.us/v2/users/me/meetings?type=scheduled&page_size=300", "next_page_token", page), bearer(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.meetings, "zoom", (row) => item({
-        externalId: `zoom-${text(row.id)}`,
+      read: (json, ctx) => mapList(asRecord(json)?.meetings, "zoom", (row) => item("zoom", text(row.id), {
         title: text(row.topic) || catalogFallback("catalog.fallback.zoom-meeting", undefined, ctx.locale),
         url: text(row.join_url) || undefined,
         occurredAt: text(row.start_time),

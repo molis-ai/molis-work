@@ -110,6 +110,32 @@ test("B10-R2: a late successful Send cannot suppress the newer draft's delayed o
   assert.equal(await c.page.evaluate("globalThis.ownerText"), "还没发出的新字");
 });
 
+test("a suggestion that changed since it was shown needs a new click before sending", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return; await c.mountPlain();
+  await c.page.evaluate(`(() => {
+    const root = document.getElementById("composer-probe");
+    globalThis.composerHandle.destroy();
+    globalThis.suggestedWords = ["Move A", "Move B"];
+    globalThis.messagesSent = [];
+    globalThis.composerHandle = window.molisComposer(root, {
+      kind: "plain", entry: "moving", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)},
+      suggestions: () => suggestedWords,
+      submit: async value => { messagesSent.push(value.text); return { state: "sent" }; }
+    });
+  })()`);
+  const button = '#composer-probe .mw-composer__next [data-ix-step-id="1"]';
+  await c.page.wait(`document.querySelector('${button}')?.textContent.includes("Move B")`);
+  await c.page.evaluate(`(() => {
+    suggestedWords[1] = "Move C";
+    document.querySelector('${button}').click();
+  })()`);
+  await c.page.wait(`document.querySelector('${button}')?.textContent.includes("Move C")`);
+  assert.deepEqual(await c.page.evaluate("[messagesSent, document.querySelector('#composer-probe textarea').value]"), [[], ""]);
+  await c.page.click(button);
+  await c.page.wait("messagesSent.length > 0");
+  assert.deepEqual(await c.page.evaluate("messagesSent"), ["Move C"]);
+});
+
 test("draft queues preserve save order and let an owner bind Send to the latest edit synchronously", { timeout: 120_000 }, async t => {
   const c = await open(t); if (!c) return; await c.mountPlain();
   for (const ordered of [false, true]) {

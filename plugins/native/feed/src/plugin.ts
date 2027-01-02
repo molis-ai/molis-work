@@ -6,6 +6,7 @@ import { createFeedPresentationHandlers, feedPublicationHandlers } from "./platf
 import { promptBodies } from "./native-markdown.js";
 import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SOURCE_PULL_EVIDENCE_UNAVAILABLE } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
@@ -14,7 +15,7 @@ import { FeedAttachments } from "./attachments.js";
 import { askForAttachments } from "./store/attachments.js";
 import { feedItemRecord } from "./application-support.js";
 import { feedArtifactPreviewHandler, createFeedContentHandlers } from "./content-actions.js";
-import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, FEED_PLUGIN_ID, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
 import { createFeedJudgments, feedHomeJudgmentTrigger, feedInboxJudgmentTrigger } from "./judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
 import type { LinkedContextInput } from "./page-schema.js";
@@ -78,7 +79,11 @@ export function createFeedPlugin(): PluginDefinition {
       if (!item.materials.some(material => material.content_ref && isFeedBodyRef(material.content_ref))) return item;
       return { ...item, materials: await Promise.all(item.materials.map(async material => {
         if (!material.content_ref || !isFeedBodyRef(material.content_ref)) return material;
-        const content = evidenceBodies ? await evidenceBodies.read(material.content_ref) : null;
+        let content: string | null = null;
+        try { if (evidenceBodies) content = await evidenceBodies.read(material.content_ref); }
+        catch (error) {
+          if (!(error instanceof ActionError && error.code === SOURCE_PULL_EVIDENCE_UNAVAILABLE)) throw error;
+        }
         return content === null ? { ...material, content: null, content_available: false } : { ...material, content, content_available: true };
       })) };
     };
@@ -181,7 +186,7 @@ export function createFeedPlugin(): PluginDefinition {
       let cursor: string | null = null;
       do {
         const page: Page<AttentionEntryRecord> = await actions.invokeQuery<PageRequest, Page<AttentionEntryRecord>>(FEED_STAGE_INBOX_READ, { cursor });
-        entries.push(...page.items);
+        entries.push(...page.items.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID));
         cursor = page.next_cursor;
       } while (cursor !== null);
       return entries;
@@ -204,7 +209,7 @@ export function createFeedPlugin(): PluginDefinition {
       ...attachments.handlers((caller, body) => writer.commit(caller, body)),
       createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
         ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
-      ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, (caller, body) => writer.commit(caller, body)),
+      ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, writer.commit, database.requests),
       ...createFeedInboxHandlers(feed, projectId, {
         hydrate,
         authorize: authorizeRuntimeSource(connections),

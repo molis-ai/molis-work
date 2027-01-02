@@ -343,6 +343,22 @@ test("RAC-2538 FI-C-02 concurrent refreshes share a request only within the same
   for (const [home, token] of [[alpha.home, "original-refresh"], [beta, "beta-refresh"]] as const) {
     assert.equal(connectorProtocolSecrets(home, alpha.id).get("oauth"), `rotated-${token}`);
     assert.equal(connectorProtocolSecrets(home, alpha.id).get("access"), `access-for-${token}`);
+    const saved = withConnectorProtocols(home, store => store.get<ConnectorProtocolConfiguration & { context: Record<string, string> }>(alpha.id));
+    assert.equal(saved?.context.workspace_name, "Work", "an echoed refresh token is not a workspace rename");
+  }
+});
+
+test("RAC-2538 Notion keeps rotated credentials out of the workspace name and accepts ordinary renames", async t => {
+  const f = await connectedNotion(t);
+  let n = 0;
+  for (const name of ["expired-access", "refresh-1", CLIENT.clientSecret, "access-4", "refresh-5", "Renamed"]) {
+    n++;
+    await resolveApiOAuthToken(f.home, f.id, connectorControl(), true, async () => Response.json({
+      access_token: `access-${n}`, refresh_token: `refresh-${n}`, workspace_id: "work", workspace_name: `Workspace ${name}`,
+    }));
+    assert.equal(f.secrets.get("oauth"), `refresh-${n}`);
+    assert.equal(f.secrets.get("access"), `access-${n}`);
+    assert.equal(f.workspace(), name === "Renamed" ? "Workspace Renamed" : "Work");
   }
 });
 

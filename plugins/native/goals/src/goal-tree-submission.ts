@@ -6,7 +6,7 @@ import { type GoalsQueryApi, goalRelationTypes, type CreateGoalInput, type GoalR
 import { createGoalTreeBaselineQuery } from "./proposal-baselines.js";
 import { requestHash } from "./module/command-support.js";
 import { randomUUID } from "node:crypto";
-import { GoalTreeProposalNormalizer } from "./proposal-normalizer.js";
+import { GoalTreeProposalNormalizer, type NormalizedGoalTreeProposalItem } from "./proposal-normalizer.js";
 import type { GoalDecisionAttentionSync } from "./goals-application.js";
 
 export type { GoalTreeSemanticReview } from "./contract/governance-collaboration.js";
@@ -202,6 +202,25 @@ export interface GoalTreeSubmissionPorts {
   attention?: Pick<GoalDecisionAttentionSync, "settleProposal">;
 }
 
+/** The proposal the person reviews must name the same relationship that confirmation will remove. */
+export function resolveRelationTarget(projectId: string, item: NormalizedGoalTreeProposalItem, query: Pick<GoalsQueryApi, "getRelation">): void {
+  if (item.kind !== "relation" || item.operation !== "deactivate" || !item.payload.relation_id) return;
+  const relation = query.getRelation(projectId, String(item.payload.relation_id));
+  // A missing or inactive relationship is a reviewable conflict. Preview and confirmation reject that operation.
+  if (!relation) return;
+  for (const field of ["from_goal_id", "to_goal_id", "type"] as const) {
+    if (item.payload[field] != null && item.payload[field] !== relation[field]) {
+      throw treeErrors["goals.goal_tree_proposal.relation_required"]("Relation ID and endpoints do not match", { key: "goals.error.relation-mismatch" });
+    }
+    item.payload[field] = relation[field];
+  }
+  for (const object_id of [relation.from_goal_id, relation.to_goal_id]) {
+    if (!item.affected_objects.some(object => object.object_type === "goal" && object.object_id === object_id)) {
+      item.affected_objects.push({ object_type: "goal", object_id });
+    }
+  }
+}
+
 /** Submit a proposal, never materialize its suggested Goal and relation changes. */
 export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPorts): Pick<GoalTreeApplicationApi, "submitGoalTreeProposal"> {
   const normalizer = new GoalTreeProposalNormalizer(ports.governance.provenance);
@@ -251,7 +270,7 @@ export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPor
       requireGoalsLibrary(input.project_id);
       const currentCursor = ports.governance.query.eventCursor(input.project_id);
       const baseEventCursor = input.base_event_cursor ?? currentCursor;
-      if (baseEventCursor > currentCursor) {
+      if (!Number.isSafeInteger(baseEventCursor) || baseEventCursor < 0 || baseEventCursor > currentCursor) {
         throw treeErrors["goals.goal_tree_proposal.base_cursor_invalid"]("Invalid proposal base event cursor", { key: "common.error.invalid" });
       }
 
@@ -287,6 +306,7 @@ export function createGoalTreeSubmissionApplication(ports: GoalTreeSubmissionPor
       }
 
       for (const [index, item] of items.entries()) {
+        resolveRelationTarget(input.project_id, item, ports.goals.query);
         const existingItem = ports.governance.records.findGoalTreeItemOwner(item.item_id);
         if (!existingItem) continue;
         const conflictingProposalId = existingItem.proposal_id;

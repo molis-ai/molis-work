@@ -588,6 +588,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     & .assistant-start:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); }
     & .assistant-start-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     & .assistant-start-state { flex: none; color: var(--muted); font-size: 12px; }
+    & .assistant-start-title:first-child + .assistant-start-state { max-width: 60%; overflow-wrap: anywhere; }
     & .assistant-empty-list > :nth-child(-n + 4 of .assistant-start) {
       animation: craft-rise var(--dur-move) var(--ease-quint) both;
       &:nth-child(2 of .assistant-start) { animation-delay: var(--dur-stagger); }
@@ -998,8 +999,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   }
   ${WORKBENCH} .plugin-market-body .mw-card:hover { border-color: var(--line-strong); }
   /* A card with a third action keeps its description readable and moves the actions to a row of their own. */
-  ${WORKBENCH} .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) { flex-wrap: wrap; justify-content: flex-end; row-gap: 8px; }
-  ${WORKBENCH} .plugin-market-body .mw-card:has(> .mw-btn ~ .mw-btn ~ .mw-btn) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
+  ${WORKBENCH} .plugin-market-body .mw-card:has(> :nth-child(3 of .mw-btn:not([hidden]))) > .plugin-market-copy { flex: 1 1 calc(100% - 64px); }
   ${WORKBENCH} .plugin-market-icon { border-radius: 8px; background: var(--nav-hover); color: var(--ink-soft); }
   ${WORKBENCH} .plugin-market-installed-row > * { transition: border-color var(--dur-hover) var(--ease-quint); }
 

@@ -77,7 +77,11 @@ export function notedLine(kept: readonly MemoryKept[], place: NotedPlace, night 
 interface NotedPorts {
   /** Asks the memory service, by its path from `/api/memory` on. */
   post(path: string, body: object): Promise<unknown>;
-  find(changeId: string): MemoryKept | undefined;
+  conversation(): string | null | undefined;
+  /** The local copy currently on screen. */
+  kept(): MemoryKept[] | undefined;
+  /** In the Assistant the night has its own copy, separate from the conversation snapshot. */
+  nightly?(): MemoryKept[];
   /** Reads what was kept anew, and draws the line again. */
   reload(): Promise<void>;
   /** The person opened the line: what came under it is brought into view. By itself here, where the line does not scroll with what it stands in. */
@@ -89,8 +93,8 @@ export const changedElsewhere = (event: Event, mine: object): boolean => {
   const { from, noted } = (event as CustomEvent<{ from?: string; noted?: object }>).detail ?? {};
   return from === "memory" || noted !== undefined && noted !== mine;
 };
-export function notedAnswers({ post, find, reload: reread, opened, signal: portSignal }: NotedPorts) {
-  const mine = {}, timers = new Map<string, number>();
+export function notedAnswers({ post, conversation, kept, nightly, reload: reread, opened, signal: portSignal }: NotedPorts) {
+  const mine = {}, pending = new Set<string>(), timers = new Map<string, number>();
   let disposed = Boolean(portSignal?.aborted);
   const clearTimer = (changeId: string) => {
     const id = timers.get(changeId);
@@ -107,35 +111,55 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
     else signal.addEventListener("abort", stop, { once: true });
   };
   watchAbort(portSignal);
-  /** The conversation reads again, and whatever else shows memories. */
-  const reload = async () => {
-    if (disposed) return;
-    document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { noted: mine } }));
-    await reread();
-  };
   const ask = (path: string, body: object = {}) => post(path, { ...body, operation_id: crypto.randomUUID() });
+  // The same change is offered under the answer and in the summary. Reread only where it was pressed.
+  const actOnce = async (id: string, write: (reload: (expired?: string) => Promise<void>) => Promise<unknown>) => {
+    if (pending.has(id)) return;
+    const work = conversation();
+    const reload = async (expired?: string) => {
+      if (disposed) return;
+      document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { noted: mine } }));
+      if (!work || conversation() !== work) return;
+      // A failed read must not bring the words or controls back from the last successful read.
+      if (expired) for (const rows of [kept(), nightly?.()]) {
+        if (rows) for (let i = rows.length - 1; i >= 0; i--) if (rows[i]!.memory_id === expired) rows.splice(i, 1);
+      }
+      await reread();
+    };
+    pending.add(id);
+    try { await write(reload); }
+    finally { pending.delete(id); }
+    await reload();
+  };
   /** What was just kept is forgotten, with a minute to think again; what replaced an older one goes back to it. */
   const takeBack = async (change: MemoryKept) => {
-    if (!KEPT.has(change.kind)) { await ask(`/changes/${encodeURIComponent(change.change_id)}/undo`); await reload(); return; }
-    const { forget_id, until } = await ask("/forget", { memory_ids: [change.memory_id] }) as MemoryForgetting, over = Date.parse(until);
-    forgotten.set(change.change_id, { forget_id, until: over, text: change.text });
-    clearTimer(change.change_id);
-    if (!disposed) {
+    const id = change.change_id, memory = change.memory_id;
+    if (!memory || mayComeBack(change)) return;
+    await actOnce(id, async reload => {
+      if (!KEPT.has(change.kind)) return ask(`/changes/${encodeURIComponent(id)}/undo`);
+      const { forget_id, until } = await ask("/forget", { memory_ids: [memory] }) as MemoryForgetting;
+      const receipt = { forget_id, until: Date.parse(until), text: change.text };
+      forgotten.set(id, receipt);
+      clearTimer(id);
+      if (disposed) return;
       const timer = window.setTimeout(() => {
-        timers.delete(change.change_id);
-        if (!disposed) void reload().catch(() => undefined);
-      }, Math.max(0, over - Date.now()));
-      timers.set(change.change_id, timer);
-    }
-    await reload();
+        if (disposed || forgotten.get(id) !== receipt) return;
+        timers.delete(id);
+        forgotten.delete(id);
+        void reload(memory).catch(() => undefined);
+      }, Math.max(0, receipt.until - Date.now()));
+      timers.set(id, timer);
+    });
   };
   const keepAfterAll = async (change: MemoryKept) => {
     const one = forgotten.get(change.change_id);
     if (!one) return;
-    await ask(`/forget/${encodeURIComponent(one.forget_id)}/undo`);
-    clearTimer(change.change_id);
-    forgotten.delete(change.change_id);
-    await reload();
+    await actOnce(one.forget_id, async () => {
+      await ask(`/forget/${encodeURIComponent(one.forget_id)}/undo`);
+      if (forgotten.get(change.change_id) !== one) return;
+      clearTimer(change.change_id);
+      forgotten.delete(change.change_id);
+    });
   };
   return { mine, takeBack, keepAfterAll, listen(root: HTMLElement, signal: AbortSignal): void {
     watchAbort(signal);
@@ -145,11 +169,14 @@ export function notedAnswers({ post, find, reload: reread, opened, signal: portS
       if (opened) opened(); else line.scrollIntoView({ block: "nearest" });
     }, { signal, capture: true });
     root.addEventListener("click", event => {
-      const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-noted]"), change = pressed && find(pressed.dataset.memoryChange!);
-      if (!pressed || !change?.memory_id) return;
+      const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-noted]");
+      if (!pressed) return;
+      const matches = (row: MemoryKept) => row.change_id === pressed.dataset.memoryChange;
+      const change = kept()?.find(matches) ?? nightly?.().find(matches);
+      if (!change?.memory_id) return;
       const act = pressed.dataset.memoryNoted;
       pressed.disabled = true;
-      void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : ask("/change", { memory_id: change.memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] }).then(reload))
+      void (act === "undo" ? takeBack(change) : act === "again" ? keepAfterAll(change) : actOnce(change.change_id, () => ask("/change", { memory_id: change.memory_id, action: "spaces", spaces: [MEMORY_EVERYWHERE] })))
         .catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); }).finally(() => { pressed.disabled = false; });
     }, { signal });
   } };
@@ -167,7 +194,7 @@ export function mountNoted(place: HTMLElement, signal: AbortSignal, opened: () =
     const mine = ++asked, found = await molisWorkRequest<MemoryKeptHere>(conversationPath(about.session, "kept", about.since), { signal });
     if (mine === asked && !signal.aborted) { read = found; draw(); }
   };
-  const answers = notedAnswers({ opened, signal, reload: () => reread().catch(error => { draw(); throw error; }), find: id => read?.kept.find(one => one.change_id === id),
+  const answers = notedAnswers({ opened, signal, conversation: () => about?.session.id, kept: () => read?.kept, reload: () => { draw(); return reread(); },
     post: (path, body) => molisWorkRequest(`${about!.session.project_id ? "/projects/" + encodeURIComponent(about!.session.project_id) : ""}/api/memory${path}`, { body }) });
   answers.listen(place, signal);
   document.addEventListener("molis-work:memory-changed", event => { if (changedElsewhere(event, answers.mine)) void reread().catch(() => undefined); }, { signal });

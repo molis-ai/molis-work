@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import type { AcceptanceSubject, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
+import { ACCEPTANCE_PROVIDER_ID, acceptanceRequestId, type AcceptanceSubject, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAcceptance } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
@@ -25,6 +26,33 @@ function library(t: TestContext) {
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   return store;
 }
+
+test("a trusted record only vouches for the person, object, item, revision, delivery and answer actually reviewed", async t => {
+  for (const changed of ["person", "subject", "item", "revision", "delivery", "answer", "none"]) {
+    const store = library(t), project_id = "p1", actor_id = changed === "person" ? "another-person" : "web-user";
+    writeProjectRoot(store.db, project_id, at);
+    const service = new GoalProjectApplication(store).acceptanceOf(project_id);
+    const person = { project_id, actor_id: "web-user", person: true, session: null };
+    service.set(person, { subject: WORK, requirements: [{ id: "r1", statement: "Compare prices", requires_person: true }] });
+    await service.deliver(person, { subject: WORK, version: "v1" }, NO_EVIDENCE);
+    const input = { subject: WORK, version: "v1", accepts: [{ id: "r1", version: 1 }], returns: [] };
+    const requestId = acceptanceRequestId(WORK), owner = { scope: "project", project_id, provider_id: ACCEPTANCE_PROVIDER_ID } as const;
+    const target = { owner: { kind: "system", ...owner } as const, subject: { kind: "acceptance_subject", id: changed === "subject" ? acceptanceRequestId(GOAL) : requestId }, version: "before" };
+    const id = changed === "item" ? "r2" : "r1", version = changed === "revision" ? "2" : "1";
+    const reviewed = store.db.transaction(() => service.decide(person, input, "decision", () => {
+      projectReviewDecisions(store.db, project_id).commit({
+        reference: { owner: { kind: "trusted-decision", ...owner }, id: requestId, version: "before" }, choice_id: "apply", request_key: "command",
+      }, { actor_id, source: { kind: "person", actor_id, entry: { source: "web", conversation_ref: "test", message_ref: "test" } } },
+      input, { review: { target, requirements: [{
+        id, version, disposition: changed === "answer" ? "returned" : "accepted", evidence: [],
+        target: { owner: target.owner, subject: { kind: "acceptance_requirement", id: `${requestId}:${id}` }, version: `r${version}@${changed === "delivery" ? "v2" : "v1"}` },
+      }] } }, at, () => {}, "decision");
+    })).immediate();
+    const item = reviewed.requirements[0]!;
+    assert.deepEqual([item.person, item.awaiting_voucher, reviewed.complete],
+      changed === "none" ? ["accepted", false, true] : ["pending", true, false], changed);
+  }
+});
 
 /** The steps of PEQ-16 on one subject: three items, a first version, one accepted and one returned, a rework touching the returned one. */
 async function review(store: LocalProjectDatabase, projectId: string, subject: AcceptanceSubject): Promise<AcceptanceView> {

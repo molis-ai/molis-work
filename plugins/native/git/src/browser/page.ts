@@ -57,6 +57,7 @@ export interface Prepared {
   readonly from?: ResultSelection;
   /** The files it left alone and why, which its card would have named. */
   readonly leftOut?: string;
+  readonly undoMessage?: string;
 }
 
 /** Cross-view callbacks wired once during `mountGit` so browser modules stay acyclic. */
@@ -72,7 +73,7 @@ export interface GitHooks {
   paintPullRequest(): void;
   openReview(source?: HTMLElement | null, back?: Place): Promise<void>;
   /** Reads what became of the operation asked for last. */
-  refreshPrepared(): Promise<void>;
+  refreshPrepared(only?: "history"): Promise<void>;
   stageFiles(action: "stage" | "unstage", paths: readonly (readonly string[])[] | null, item?: Selected): Promise<void>;
   prepare(operation: { action: string } & Record<string, unknown>, title: string, source?: HTMLElement | null, revision?: string): Promise<void>;
   clearOutcome(): void;
@@ -138,18 +139,17 @@ export interface GitPage {
   readonly unshown: Set<string>;
   nextStep: "push" | "pr" | null;
   /** The commit made here last, and what the person wrote for it: taken back, the words are theirs again. */
-  /** What was written for the commit under way. */
-  committing: string | null;
-  committed: { readonly commit: string; readonly message: string } | null;
+  committed: NonNullable<OperationRecord["committed"]> & { readonly message: string } | null;
   directoryItem?: ReturnType<typeof readChangeId>;
   records: OperationRecord[];
+  recordsReady: boolean;
   operationsCursor: string | null;
   operationsTicket: number;
   summary: SourceSummary | null;
   /** The message offered while the box is empty: what was handed over with the changes, else one written from what is staged. */
   draft: string;
-  /** The folder this page was opened on for something handed over, until it is read and that is taken; and the message that came along. */
-  handing: string | null;
+  /** The current handover, including edits made while the folder, handed files or later rows are read. */
+  handing: { folder: string; phase: "ready" | "taking" | "failed"; picked: boolean; typed: boolean } | null;
   /** The folder this page's tab is for, once something was handed over there: the next one comes to the same tab. */
   handedTo: string | null;
   handedMessage: string;
@@ -179,8 +179,8 @@ export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
     message: q("[data-git-commit-message]"), scStatus: q("[data-git-sc-status]"), heard: q("[data-git-heard]"), operations: q("[data-git-operations]"), conflictText: q("[data-git-conflict-text]"),
     drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, working: 0, whenIdle: () => {}, opener: null,
     folder: undefined, elsewhere: false, workspace: "", workspaceName: "", generation: 0, resultSelection: { kind: "list" }, reopen: null, view: null, viewFolder: undefined,
-    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committing: null, committed: null,
-    records: [], operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
+    changeRows: [], changesCursor: null, picks: { staged: new Set(), changes: new Set() }, landed: new Set(), unshown: new Set(), nextStep: null, committed: null,
+    records: [], recordsReady: false, operationsCursor: null, operationsTicket: 0, summary: null, draft: "", handing: null, handedTo: null, handedMessage: "", busy: false, lastPrepared: null, afterRead: null, asked: null, waiting: null, inPlace: null, indexAttempt: null,
     comparison: null, layout: "unified", conflictSides: { ours: ":ours", theirs: ":theirs" },
   };
 }
@@ -348,6 +348,13 @@ export function indexTitle(action: "stage" | "unstage", paths: readonly string[]
 
 export interface Popover { toggle(open: boolean, focus?: boolean): void }
 
+/** On a resize the trigger can move and the popover itself can get narrower. */
+export function placePopover(page: GitPage, box: HTMLElement, button: HTMLElement): void {
+  const frame = page.host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
+  box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - box.offsetWidth - 8)) + "px";
+  box.style.setProperty("--git-pop-top", Math.max(8, at.bottom - frame.top + 4) + "px");
+}
+
 /** A box of choices under the button it belongs to. Escape, a press elsewhere or a choice closes it; the arrows go through `choices`. */
 export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement, choices: string, opened: () => void): Popover {
   const { lifetime, host } = page;
@@ -356,14 +363,13 @@ export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement
     box.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
     if (!open) { if (focus) button.focus({ preventScroll: true }); return; }
-    const frame = host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
-    box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - 368)) + "px";
-    box.style.top = at.bottom - frame.top + 4 + "px";
+    placePopover(page, box, button);
     opened();
   };
   const ime = createImeGuard();
   ime.bind(box, lifetime.signal);
   lifetime.listen(button, "click", () => toggle(box.hidden));
+  lifetime.listen(window, "resize", () => { if (!box.hidden) placePopover(page, box, button); });
   lifetime.listen(box, "keydown", event => {
     const key = event as KeyboardEvent, rows = [...box.querySelectorAll<HTMLButtonElement>(choices)], field = box.querySelector<HTMLElement>("input");
     if (ime.isActive(key)) return;

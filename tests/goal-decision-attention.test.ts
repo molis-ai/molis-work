@@ -106,14 +106,15 @@ function goalDecisionEntries(app: GoalProjectApplication) {
 }
 
 test("submitting a Goal proposal writes one open Attention row and keeps it for later proposals on the same Goal", () => {
-  const data = fixture();
+  const data = partitionFixture();
   try {
     propose(data.app, "child-a", "propose-a");
     let entries = goalDecisionEntries(data.app);
     assert.equal(entries.length, 1);
     assert.equal(entries[0]?.status, "open");
     assert.equal(entries[0]?.reason, "goal_decision");
-    assert.equal(entries[0]?.owner_plugin_uuid, GOALS_PLUGIN_ID, "the entry says Goals owns it, which is how the Inbox lists it");
+    const reader = attentionReader(attentionIn(data.store.db, data.directory, BOARD));
+    assert.equal(reader.getWaiting(entries[0]!).owner_plugin_uuid, GOALS_PLUGIN_ID);
     const entryId = entries[0]!.entry_id;
     propose(data.app, "child-b", "propose-b");
     entries = goalDecisionEntries(data.app);
@@ -165,11 +166,16 @@ test("deciding the last pending proposal marks Attention done; a new submit reop
 test("reconcile does not reopen a dismissed Goal decision; a new submit does", () => {
   const data = fixture();
   try {
+    const earlier = propose(data.app, "earlier", "propose-earlier");
+    decide(data.app, earlier.proposal_id, "decide-earlier");
     propose(data.app, "child-dismiss", "propose-dismiss");
     const open = goalDecisionEntries(data.app)[0];
     assert.ok(open);
     data.app.goalsStore.db.prepare("UPDATE molis_attention_entries SET status = 'dismissed', revision = revision + 1, completed_at = updated_at WHERE entry_id = ?").run(open.entry_id);
     data.app.goalDecisionAttention.reconcile(BOARD);
+    assert.equal(goalDecisionEntries(data.app)[0]?.status, "dismissed");
+    assert.equal(decide(data.app, earlier.proposal_id, "decide-earlier").replayed, true);
+    propose(data.app, "child-dismiss", "propose-dismiss");
     assert.equal(goalDecisionEntries(data.app)[0]?.status, "dismissed");
     propose(data.app, "child-after-dismiss", "propose-after-dismiss");
     assert.equal(goalDecisionEntries(data.app)[0]?.status, "open");
@@ -215,7 +221,6 @@ test("RAC-806 the Inbox lists the decision reminder Goals keeps under its own id
     propose(data.app, "child-owner", "propose-owner");
     const mine = ownedGoalDecisionEntries(data.app);
     assert.equal(mine.length, 1);
-    assert.equal(mine[0]?.owner_plugin_uuid, GOALS_PLUGIN_ID);
     // Another plugin may declare the same kind for the same bare id (S9-0b): the Inbox does not resolve it as a Goal's.
     const otherOwner = "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb";
     const otherLibPath = partitionPluginScope(data.directory, BOARD, otherOwner, otherOwner).libraryPath();
@@ -234,7 +239,9 @@ test("RAC-806 the Inbox lists the decision reminder Goals keeps under its own id
     const reader = attentionReader(attentionIn(data.store.db, data.directory, BOARD));
     assert.deepEqual(reader.page(undefined, (entry, owner) => reader.waiting(entry, owner)).items.map(entry => entry.entry_id), [mine[0]!.entry_id]);
     assert.throws(() => reader.getWaiting({ owner_plugin_uuid: otherOwner, entry_id: otherEntryId }), { code: "attention.entry_not_found" });
-    assert.equal(reader.getWaiting({ owner_plugin_uuid: GOALS_PLUGIN_ID, entry_id: mine[0]!.entry_id }).entry_id, mine[0]!.entry_id);
+    const entry = reader.getWaiting({ owner_plugin_uuid: GOALS_PLUGIN_ID, entry_id: mine[0]!.entry_id });
+    assert.equal(entry.owner_plugin_uuid, GOALS_PLUGIN_ID);
+    assert.equal(entry.entry_id, mine[0]!.entry_id);
   } finally {
     data.store.close();
     rmSync(data.directory, { recursive: true, force: true });

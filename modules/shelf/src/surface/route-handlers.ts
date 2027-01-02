@@ -208,9 +208,13 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.settings.read": async () => ({ status: 200, body: await call(shelfActions.settings, {}) }),
     "shelf.sample": async () => withShelf(await call(shelfActions.sample, {})),
     "shelf.admit": async ({ request }) => {
-      const body = request.body;
+      // Caller identity comes from the host. A claimed principal must not change which action checks the link.
+      const { principal: _untrusted, ...body } = request.body;
       const text = stringValue(body.text);
-      if (text && isHttpUrl(text)) return withShelf(await call(shelfActions.capture, { url: text }));
+      // Only a bare pasted link requests a fetch. Files, sensitive inputs and the desktop's capture:false detour only save the input.
+      if (text && isHttpUrl(text) && Object.keys(body).every(key => key === "text")) {
+        return withShelf(await call(shelfActions.capture, { url: text }));
+      }
       const input: { -readonly [K in keyof ShelfAdmitActionInput]: ShelfAdmitActionInput[K] } = {};
       for (const key of ["text", "title", "filename", "bytes_base64", "mime"] as const) {
         const value = stringValue(body[key]);
@@ -222,7 +226,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         if (typeof body.size_bytes === "number" && Number.isSafeInteger(body.size_bytes) && body.size_bytes >= 0) input.size_bytes = body.size_bytes;
       }
       const admitted = await call(shelfActions.admit, input);
-      if (body.original !== true || !input.filename) return withShelf(admitted);
+      if (text || body.original !== true || !input.filename) return withShelf(admitted);
       const registered = await call(shelfActions.original, { item_id: admitted.item.item_id }).then(() => true, () => false);
       return withShelf({ ...admitted, original_registered: registered });
     },
@@ -230,15 +234,14 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const name = stringValue(request.body.name);
       const raw = Array.isArray(request.body.entries) ? request.body.entries : [];
       if (!name || !raw.length) throw shelfErrors.invalid("No folder selected", { key: "shelf.error.folder-required" });
-      const entries = raw.flatMap((entry) => {
-        if (!entry || typeof entry !== "object") return [];
+      const entries = raw.map((entry) => {
+        if (!entry || typeof entry !== "object") throw shelfErrors.invalid("Invalid folder entry", { key: "shelf.error.folder-conflict" });
         const record = entry as Record<string, unknown>;
         const relative = stringValue(record.relative);
-        if (!relative || typeof record.bytes_base64 !== "string") return [];
+        if (!relative || typeof record.bytes_base64 !== "string") throw shelfErrors.invalid("Missing folder entry path or content", { key: "shelf.error.folder-conflict" });
         const mime = stringValue(record.mime);
-        return [{ relative, bytes_base64: record.bytes_base64, ...(mime ? { mime } : {}) }];
+        return { relative, bytes_base64: record.bytes_base64, ...(mime ? { mime } : {}) };
       });
-      if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "shelf.error.folder-empty" });
       return withShelf(await call(shelfActions.admitFolder, { name, entries, ...(request.body.sensitive === true ? { sensitive: true } : {}) }));
     },
     "shelf.hide": async ({ params }) => { await call(shelfActions.hide, { item_id: requireItemId(params.item_id) }); return withShelf({}); },
@@ -265,7 +268,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       const selectedIds = itemIds.length ? itemIds : itemId ? [itemId] : [];
       if (!selectedIds.length) return failWithShelf(shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" }));
       const minimumCount = button?.minimum_count ?? 1;
-      if (selectedIds.length < minimumCount) return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
+      if (new Set(selectedIds).size < minimumCount) return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       // This is the person's own run: a recipe they changed follows the words they keep for it now, whatever the page last read.
       const words = button?.requires_agent ? (await call(shelfActions.settings, {})).shortcuts.find((action) => action.replaces === recipe) : undefined;
@@ -278,17 +281,18 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       };
       if (request.body.async === true) {
         const invoke = options.invokeBackground ?? ((def, input, control) => options.actions.invoke(def, input, control));
-        return { status: 202, body: { ...jobs.start((control) => invoke(definition, jobInput, control), options.execution), snapshot: await snapshot() } };
+        const current = await snapshot();
+        return { status: 202, body: { ...jobs.start((control) => invoke(definition, jobInput, control), options.execution), snapshot: current } };
       }
       try { return await withShelf(await call(definition, jobInput)); }
       catch (error) { return failWithShelf(error); }
     },
     "shelf.recipe.try": async ({ request }) => ({ status: 200, body: await call<unknown, unknown>(shelfActions.tryRecipe, request.body) }),
     "shelf.job.read": async ({ params }) => {
-      await snapshot();
+      const current = await snapshot();
       const tracked = jobs.read(requireJobId(params.job_id));
       if (!tracked) throw shelfErrors.item_not_found("Shelf job not found", { key: "shelf.error.job-missing" });
-      return withShelf(tracked);
+      return { status: 200, body: { ...tracked, snapshot: current } };
     },
     "shelf.job.cancel": async ({ params }) => {
       const job_id = requireJobId(params.job_id);

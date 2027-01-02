@@ -248,3 +248,95 @@ test("untitled scores retain their default endpoints and distinguish person-auth
   assert.deepEqual(store.get(score.id).criteria, ["low", { endpoint: "high" }]);
   assert.equal(store.get(score.id).name, "未命名评分");
 });
+
+test("a rule edited a millisecond later is first, even when its name sorts last", async t => {
+  const { store } = await fixture(t, "order-ms");
+  mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-10-16T08:00:00.000Z") });
+  t.after(() => mock.timers.reset());
+  const last = store.create({ name: "Z" });
+  store.create({ name: "A" });
+  store.update(last.id, { instructions: "Now the newest" });
+  assert.equal(store.list()[0]!.id, last.id);
+});
+
+test("a sample without a label has no language until displayed; undo preserves a typed label", async t => {
+  const { store } = await fixture(t, "samples");
+  const rule = store.create({ name: "Samples" });
+  store.addSample(rule.id, { input: "One" });
+  store.addSample(rule.id, { input: "Two", label: "Sample 1" });
+  const saved = store.delete(rule.id);
+  assert.deepEqual(saved.samples.map(row => row.label), ["", "Sample 1"]);
+  const restored = store.createFrom({ definition: definitionOf(saved), samples: saved.samples });
+  assert.deepEqual(restored.samples, saved.samples);
+});
+
+test("duplicate sample ids cannot make a later remove delete two samples", async t => {
+  const { store } = await fixture(t, "samples-distinct");
+  const saved = store.delete(store.create({ name: "Samples" }).id);
+  const sample = { id: "same", label: "", input: "First" };
+  assert.throws(() => store.createFrom({ definition: definitionOf(saved), samples: [sample, { ...sample, input: "Second" }] }), { code: "functions.invalid" });
+  assert.deepEqual(store.list(), []);
+});
+
+const declared = { declarer: "system.demo", use_id: "demo.note", rule: { function_key: "declared.note", name: "是否保留", instructions: "Decide", options: criteria, subject_kinds: ["note"] } };
+
+test("a rule selected in place of a plugin follows its own key change on another device", async t => {
+  const { a, b, send } = await pair(t, "namesake-sync");
+  b.store.seedDeclaredRules([declared]);
+  const mine = a.store.update(a.store.create({ name: declared.rule.name, function_key: "original" }).id, { instructions: "Mine", criteria });
+  send(a, b);
+  b.store.chooseNamesake(declared.rule.function_key, mine.id, true);
+  a.store.update(mine.id, { function_key: "renamed" });
+  send(a, b);
+  const other = b.store.create({ name: "另一个", function_key: "original" });
+  b.store.update(other.id, { instructions: "Something else", criteria });
+  assert.equal(b.store.namesakes()[0]?.choice, "own");
+  assert.equal(b.store.asAsked(b.store.getByKey(declared.rule.function_key)!).instructions, "Mine");
+});
+
+test("a stale namesake switch cannot change a different pair; clearing the chosen name still allows switching back", async t => {
+  const { store } = await fixture(t, "namesake-switch");
+  store.seedDeclaredRules([declared]);
+  const first = store.update(store.create({ name: declared.rule.name }).id, { instructions: "First", criteria });
+  const second = store.update(store.create({ name: declared.rule.name }).id, { instructions: "Second", criteria });
+  const choice = store.namesakes()[0]!, stale = choice.own_id === first.id ? second : first;
+  store.chooseNamesake(choice.function_key, choice.own_id, true);
+  assert.throws(() => store.chooseNamesake(choice.function_key, stale.id, false), { code: "functions.conflict" });
+  store.update(choice.own_id, { name: "" });
+  assert.deepEqual(store.namesakes(), [{ ...choice, choice: "own" }]);
+  store.chooseNamesake(choice.function_key, choice.own_id, false);
+  assert.equal(store.namesakes()[0]?.own_id, stale.id);
+});
+
+test("a batch of declarations with conflicting owners or a failed target lookup writes nothing", async t => {
+  const { store } = await fixture(t, "seed");
+  assert.throws(() => store.seedDeclaredRules([declared, { ...declared, declarer: "system.other" }]), { code: "functions.rule_key_taken" });
+  assert.deepEqual(store.list(), []);
+  const other = { ...declared, rule: { ...declared.rule, function_key: "declared.other" } };
+  const failure = new Error("owner unavailable");
+  assert.throws(() => store.seedDeclaredRules([declared, other], rule => {
+    if (rule.function_key === other.rule.function_key) throw failure;
+    return {};
+  }), failure);
+  assert.deepEqual(store.list(), []);
+});
+
+test("equally named declarations keep their plugin labels separate from namesake matching", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rules-display-"));
+  const store = createFunctionsService({
+    home, provider: judgeWith(() => ({ choice: "save" })),
+    declaredTitle: () => "Same title",
+    distinguishTitle: (rule, title) => title + (rule.declared_by === "system.demo" ? " • A" : " • B"),
+  });
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const second = { ...declared, declarer: "system.other", rule: { ...declared.rule, function_key: "declared.other" } };
+  store.seedDeclaredRules([declared, second]);
+  const own = store.update(store.createChoice({ name: "Same title" }).id, { instructions: "Mine", criteria });
+  const pairs = () => Object.fromEntries(store.namesakes().map(pair => [pair.function_key, pair]));
+  assert.equal(pairs()[declared.rule.function_key]?.name, "Same title • A");
+  assert.equal(pairs()[second.rule.function_key]?.name, "Same title • B");
+  store.chooseNamesake(second.rule.function_key, own.id, true);
+  assert.equal(pairs()[declared.rule.function_key]?.choice, "undecided");
+  assert.equal(pairs()[second.rule.function_key]?.choice, "own");
+  assert.equal(store.get(own.id).name, "Same title");
+});

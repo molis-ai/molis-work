@@ -29,6 +29,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   const todos = () => { const store = openTodoStore(homeDirectory, undefined, projectId!); try { return store.list({ actor: "user", actorId: "test" }); } finally { store.close(); } };
   const paragraphs = (lines: readonly string[]) => ({ type: "doc" as const, content: lines.map((text, at) => ({ type: "paragraph", attrs: { id: `p${at}` }, content: [{ type: "text", text }] })) });
   const [from, into] = pages(store => [store.create({ title: "志愿者提醒", body: paragraphs(LINES) }).id, store.create({ title: "入场指引", body: paragraphs(["原有的一段"]) }).id]);
+  const previous = pages(store => store.create({ title: "车辆调度", body: paragraphs(["只供查找"]) }));
   const shot = async (name: string) => {
     if (!process.env.BL_SCREENSHOT_DIR) return;
     const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
@@ -74,6 +75,12 @@ test("selected words open what will be made, with what it needs; made on one pre
   const openPanel = async (locale: "zh" | "en" | "ja" = "zh") => {
     const entry = "[...document.querySelectorAll('.mw-ctx:not([hidden]) button[data-key^=\"intake.\"]')][0]";
     await waitFor(entry);
+    const fee = pageText(locale)("workbench.make.selection-cost");
+    assert.ok(await evaluate(`(() => {
+      const note = ${entry}.querySelector('.mw-ctx__badge');
+      return note?.checkVisibility() && note.innerText.includes(${JSON.stringify(fee)}) &&
+        note.scrollWidth <= note.clientWidth && note.scrollHeight <= note.clientHeight;
+    })()`), `drafting scope and possible charge visible before choosing in ${locale}`);
     await evaluate(`${entry}.click()`);
     // With no model the bar offers the directory's first entry; the panel puts the same words into any other.
     const todo = `[...${PANEL}?.querySelectorAll('[data-make=to]') ?? []].find(item => item.title === ${JSON.stringify(pageText(locale, "todo")("todo.intake.todo.verb"))})`;
@@ -148,13 +155,15 @@ test("selected words open what will be made, with what it needs; made on one pre
       if (window.__down) return new Response(JSON.stringify({ ...out, fallback: { reason: "failed", message: "" } }), { status: 200, headers: { "content-type": "application/json" } });
       delete out.fallback;
       if (out.items?.length === 1) out.items.push(structuredClone(out.items[0]));
-      for (const draft of out.items ?? [out]) { delete draft.fallback; draft.basis = "model"; draft.input.due_date = "下周五"; Object.assign(draft.form.find(item => item.field === "due_date"), { value: "下周五", state: "missing" }); }
+      const value = window.__impossibleDay ? "2026-02-29" : "下周五";
+      for (const draft of out.items ?? [out]) { delete draft.fallback; draft.basis = "model"; draft.input.due_date = value; Object.assign(draft.form.find(item => item.field === "due_date"), { value, state: "missing" }); }
       return new Response(JSON.stringify(out), { status: 200, headers: { "content-type": "application/json" } });
     }; }`);
   await act("split");
   const dates = `[...${PANEL}.querySelectorAll('.mw-make__item [data-field=due_date]')]`;
   await waitFor(`${dates}.length === 2 && ${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
   assert.deepEqual(await evaluate(`${dates}.map(field => [field.value, field.closest('.mw-make__need').querySelector('small').textContent])`), [["", "下周五"], ["", "下周五"]]);
+  assert.ok(await evaluate(`${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.selection-cost"))})`));
   await clean("several to be made");
   // The words have the whole line: what is under them starts no further left and ends no further right.
   assert.ok(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__item')].every(item => { const [words, need] = ['input[data-field=title]', '.mw-make__need'].map(at => item.querySelector(at).getBoundingClientRect()); return Math.abs(words.left - need.left) < 1 && Math.abs(words.right - need.right) < 1; })`));
@@ -163,6 +172,35 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("make");
   await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.due_date ?? null]).sort(), [[LINES[0], "2026-12-25"], [LINES[1], null]].sort());
+  await undoTodos();
+
+  // Move one entry into two. The actual owner refuses the second write, then accepts just that item on retry.
+  await select(true);
+  const initial = "志愿者两项安排";
+  await editTitle(initial);
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes(${JSON.stringify(initial)})`);
+  await move();
+  await act("split");
+  await waitFor(`${dates}.length === 2`);
+  await evaluate(`{ const send = window.fetch;
+    window.__attempts = [];
+    window.fetch = (input, init) => {
+      if (!String(input?.url ?? input).includes("/api/contextual/make")) return send(input, init);
+      const body = JSON.parse(init.body);
+      window.__attempts.push(body.inputs.map(row => row.title));
+      if (window.__attempts.length === 1) delete body.inputs[1].title;
+      return send(input, { ...init, body: JSON.stringify(body) });
+    }; }`);
+  await act("make");
+  await waitFor(`${lead}?.value === ${JSON.stringify(LINES[1])} && ${PANEL}.innerText.includes(${JSON.stringify(pageText("zh")("workbench.make.move-progress", { made: 1, left: 1 }))})`);
+  assert.deepEqual(todos().map(item => item.title).sort(), [initial, LINES[0]].sort());
+  await clean("one left to create on a move");
+  assert.equal(await evaluate(`${PANEL}.querySelector('[data-make=make]').textContent.trim()`), pageText("zh")("workbench.make.again"));
+  await act("make");
+  await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`);
+  assert.deepEqual(await evaluate("window.__attempts"), [LINES, [LINES[1]]]);
+  assert.deepEqual(todos().map(item => item.title).sort(), [...LINES].sort());
   await undoTodos();
 
   // One line the model finds two things in is split even after it was edited; put together again, the edit is back.
@@ -177,9 +215,12 @@ test("selected words open what will be made, with what it needs; made on one pre
   await act("split");
   await waitFor(`${PANEL}.querySelector('[data-make=again]')`);
   await evaluate(`(() => { const field = ${due}; field.value = "2026-12-26"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
-  await evaluate("window.__down = false");
+  await evaluate("window.__down = false; window.__impossibleDay = true");
   await act("again");
   await waitFor(`${PANEL}.querySelectorAll('.mw-make__item').length === 2`);
+  assert.deepEqual(await evaluate(`${dates}.map(field => [field.value, field.closest('.mw-make__need').querySelector('small')?.textContent])`), [["", "2026-02-29"], ["", "2026-02-29"]]);
+  await act("one");
+  await waitFor(`!${PANEL}.querySelector('.mw-make__item') && ${due}?.value === '2026-12-26'`);
 
   // Move into two to-dos. The owner rejects the second, then commits it but loses its reply.
   await open("zh");
@@ -234,12 +275,25 @@ test("selected words open what will be made, with what it needs; made on one pre
   await open("zh", false);
   await act("attach");
   await waitFor(`document.activeElement?.matches('[data-make-find]')`);
-  await command("Input.insertText", { text: "入场指引" }, sessionId);
+  const before = pages(store => store.get(into!)).version;
+  await command("Input.insertText", { text: "车辆调度" }, sessionId);
+  await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('车辆调度')`, 30_000);
+  // Change the query and press Return within the same turn, before the new search can answer.
+  assert.ok(await evaluate(`(() => {
+    const field = ${PANEL}.querySelector('[data-make-find]');
+    field.value = "入场指引";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    return document.activeElement === field && !${PANEL}.querySelector('[data-make=take]');
+  })()`));
   await waitFor(`${PANEL}.querySelector('[data-make=take]')?.textContent.includes('入场指引')`, 30_000);
   await shot("attach-zh");
   await act("take");
   await waitFor(`${CARD}?.textContent.includes('入场指引')`, 20_000);
-  const body = JSON.stringify(pages(store => store.get(into!)).body);
+  const current = pages(store => store.get(into!));
+  assert.ok(current.version > before);
+  assert.equal(pages(store => store.get(previous.id)).version, previous.version);
+  const body = JSON.stringify(current.body);
   assert.ok(body.includes("原有的一段") && body.includes(LINES[0]!) && body.includes("志愿者提醒"), body);
 
   for (const [locale, width, theme] of [["en", 1024, "dark"], ["ja", 390, "light"]] as const) {

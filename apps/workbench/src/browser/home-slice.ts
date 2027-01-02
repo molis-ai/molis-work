@@ -12,7 +12,7 @@ export function replaceHomeRecent(all: SurfaceHomeDisplay, slice: SurfaceHomeDis
 }
 
 /** Each installation owns its rows and text. A dual plugin's single overview and navigation still use the full directory's resolution. */
-export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisplay, owner: string, partition: string | null): SurfaceHomeDisplay {
+export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisplay, owner: string, partition: string | null, source: "fresh" | "previous" = "fresh"): SurfaceHomeDisplay {
   const dual = (all.slice_partitions?.[owner]?.length ?? 0) > 1;
   const scope = partition === null ? "home" : "project";
   const overview = !dual || all.overview_partitions?.[owner] === partition;
@@ -45,7 +45,9 @@ export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisp
         items: mergeItems(group.items, next?.items ?? []) });
     } else if (!group.owner_plugin_id) {
       const next = slice.groups.find(value => value.kind === group.kind && !value.owner_plugin_id);
-      groups.push({ ...group, items: mergeItems(group.items, next?.items ?? []) });
+      // One installation can reveal a failed read, but its recovery alone cannot vouch for all the others.
+      const state = source === "fresh" && group.kind === "attention" && next?.state === "unreadable" ? next.state : group.state;
+      groups.push({ ...group, state, items: mergeItems(group.items, next?.items ?? []) });
     } else groups.push(group);
   }
   groups.push(...added.filter(group => !used.has(group)));
@@ -67,6 +69,8 @@ export function keepWhileReading(before: SurfaceHomeDisplay | null, next: Surfac
   return next.groups.reduce((all, { kind, state, owner_plugin_id: owner }) => {
     const partitions = owner ? next.slice_partitions?.[owner] : undefined;
     if (kind !== "plugin" || state !== "reading" || !owner || !said.has(owner) || partitions?.length !== 1) return all;
-    return { ...replaceHomeSlice(all, { ...before, recent: undefined }, owner, partitions[0]!), corrections_revision: next.corrections_revision };
+    // Keep only the prior owner's rows. The new full read supplies the current waiting status.
+    const kept = replaceHomeSlice(all, { ...before, recent: undefined }, owner, partitions[0]!, "previous");
+    return { ...kept, corrections_revision: next.corrections_revision };
   }, next);
 }

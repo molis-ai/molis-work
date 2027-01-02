@@ -33,9 +33,10 @@ const read = serviceAction("bitbucket.pull.read", {
 }, async ({ workspace, repository, id }, { request, cursor, refuse }) => {
   const url = path(workspace, repository) + "/" + id;
   const position = cursor.read();
-  const { data: { title, state, description } } = await request(url, {
+  const { data: { id: found, title, state, description } } = await request(url, {
     response: objectSchema({ ...pull.properties, description: { type: "string" } }),
   });
+  if (found !== id) return refuse("upstream");
   // Bitbucket goes on through a pull request's activity by a mark of its own, and refuses a page number.
   const { data } = await request(url + "/activity" + (position ? "?" + new URLSearchParams({ ctx: position }) : ""), {
     response: objectSchema({ values: arraySchema(objectSchema({ comment }, [])), next: str }, ["values"]),

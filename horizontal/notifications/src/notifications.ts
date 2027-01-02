@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
-import {
-  NOTIFICATION_LATER_CHANGED, type NotificationChoice, type NotificationKindRef, type NotificationLater, type NotificationOccurrence, type NotificationPage, type NotificationPutOff,
-  type NotificationQuietInput, type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
+import type {
+  NotificationChoice, NotificationKindRef, NotificationLater, NotificationOccurrence, NotificationPage, NotificationPutOff,
+  NotificationQuietInput, NotificationQuietRule, NotificationReceipt, NotificationRecord, NotificationState, NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
 import { pageCursor, sha256Json, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
@@ -132,11 +132,13 @@ export class Notifications<Content extends object> {
   }
 
   /** What was seen or is no longer news, newest first, while its words are kept. */
-  earlier(cursor: string | null, size: number): NotificationPage<Content> {
+  earlier(cursor: string | null, size: number, notificationId: string | null = null): NotificationPage<Content> {
     const place = pageCursor(["text", "text"], "person", ["notifications.earlier"]), after = place.decode(cursor);
-    const rows = this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND state IN ('new', 'seen') AND NOT ${CURRENT}
+    // Opening a system banner can land beyond the first page. Narrow the same list before paging.
+    const only = notificationId === null ? "" : " AND notification_id = ?";
+    const rows = this.db.prepare(`SELECT * FROM notifications WHERE ${LISTED} AND state IN ('new', 'seen') AND NOT ${CURRENT}${only}
       AND (? IS NULL OR (arrived_at, notification_id) < (?, ?)) ORDER BY arrived_at DESC, notification_id DESC LIMIT ?`)
-      .all(this.#ago(NOTIFICATION_FRESH_MS), after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null, size + 1);
+      .all(this.#ago(NOTIFICATION_FRESH_MS), ...(notificationId === null ? [] : [notificationId]), after?.[0] ?? null, after?.[0] ?? null, after?.[1] ?? null, size + 1);
     const last = rows.length > size ? rows[size - 1]! : undefined;
     return { items: this.#records(rows.slice(0, size)), next_cursor: last ? place.encode(String(last.arrived_at), String(last.notification_id)) : null };
   }
@@ -259,10 +261,10 @@ export class Notifications<Content extends object> {
     if (changes) this.options.changed?.();
   }
 
-  /** Drops the content of what is long past. What still waits for the person keeps it, and so does what they put off to a time. */
+  /** A pending choice, including waiting for a change, still needs its mark and related notifications. */
   prune(): number {
     return Number(this.db.prepare(`UPDATE notifications SET content_json = NULL WHERE content_json IS NOT NULL AND arrived_at < ? AND NOT (waits = 1 AND state IN ('new', 'seen'))
-      AND (later_until IS NULL OR later_until = ?)`).run(this.#ago(CONTENT_KEPT_MS), NOTIFICATION_LATER_CHANGED).changes);
+      AND later_until IS NULL`).run(this.#ago(CONTENT_KEPT_MS)).changes);
   }
 
   #ago(milliseconds: number): string { return new Date(this.#now().getTime() - milliseconds).toISOString(); }

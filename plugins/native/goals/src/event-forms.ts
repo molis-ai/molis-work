@@ -15,12 +15,18 @@ export function createEventFormShared(primitives: GoalsDocumentUiPrimitives) {
 
 export type EventFormShared = ReturnType<typeof createEventFormShared>;
 
+/** A failed read keeps the linked IDs so that drafts can restore their checkboxes, without describing an empty scope. */
+function scopeChoices(rows: readonly GoalRequirementRow[], unreadable: boolean, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]) {
+  const warning = unreadable ? `<p class="form-note">${uiText("goals.event-document-ui.requirements-not-read")}</p>` : "";
+  return warning + rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+}
+
 /** 约定相关的表单：关切、决定、收尾、约定与拟改变化；要求在平台的要求栏里加、改、认可。由 createEventDocumentForms 组合。 */
 export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shared: EventFormShared) {
   const { escapeHtml } = primitives;
   void shared;
   const renderDecisionForm = createDecisionForm(primitives);
-  function renderConcernForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[]): string {
+  function renderConcernForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[], unreadable: boolean): string {
     const open = state.concerns.filter((item) => item.status === "open");
     const existing = open.length
       ? `<label><span>${uiText("goals.event-forms-agreement.existing-issues")}</span><select class="mw-select" name="concern_id"><option value="">${uiText("goals.event-forms-agreement.record-new-concern")}</option>${
@@ -28,7 +34,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       }</select></label>
         <label data-concern-existing hidden><span>${uiText("goals.event-forms-agreement.processed-result")}</span><select class="mw-select" name="action"><option value="open">${uiText("goals.event-forms-agreement.open-new")}</option><option value="resolve">${uiText("goals.event-forms-agreement.resolved")}</option><option value="accept">${uiText("goals.event-forms-agreement.accept-risk")}</option><option value="overturn">${uiText("goals.event-forms-agreement.overturned-counterevidence")}</option></select></label>`
       : `<input type="hidden" name="action" value="open">`;
-    const requirements = rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+    const requirements = scopeChoices(rows, unreadable, escapeHtml);
     const decisions = state.current_decisions.length
       ? `<label data-concern-decision hidden><span>${uiText("goals.event-forms-agreement.referenced-user-decision-required-when-accepting-risk")}</span><select class="mw-select" name="cited_decision_id"><option value="">${uiText("goals.event-forms-agreement.no-reference")}</option>${
         state.current_decisions.map((item) => `<option value="${escapeHtml(item.decision_id)}">${escapeHtml(item.conclusion)} · ${escapeHtml(item.actor_id)}</option>`).join("")
@@ -45,7 +51,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       <fieldset data-concern-new><legend>${uiText("goals.event-forms-agreement.clarify-impact-scope")}</legend>
         <p class="form-note">${uiText("goals.event-forms-agreement.specify-affected-requirement-event-action")}</p>
         ${requirements || `<p class="form-note">${uiText("goals.event-forms-agreement.there-no-completion-requirement-yet-can-still-specify")}</p>`}
-        <details class="form-disclosure"><summary>${uiText("goals.event-forms-agreement.link-specific-event-action-optional")}</summary><label><span>${uiText("goals.event-forms-agreement.related-event-id")}</span><input name="event_ids" placeholder="gevt-…"></label>
+        <details class="form-disclosure"${rows.length ? "" : " open"}><summary>${uiText("goals.event-forms-agreement.link-specific-event-action-optional")}</summary><label><span>${uiText("goals.event-forms-agreement.related-event-id")}</span><input name="event_ids" placeholder="gevt-…"></label>
         <label><span>${uiText("goals.event-forms-agreement.related-action-optional")}</span><input name="scope_action" placeholder="${uiText("goals.event-forms-agreement.example-complete-finish-goal-agreed-action-name")}"></label></details>
       </fieldset>
       <fieldset data-concern-new data-concern-references><legend>${uiText("goals.references.title")}</legend>
@@ -63,7 +69,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
   function renderClosureForm(state: GoalEventStateView): string {
     return `<form class="event-form mw-form" data-event-form="closure" hidden>
       <header class="event-form-heading"><h2>${uiText("goals.event-forms-agreement.explicit-close-out")}</h2></header>
-      <div class="event-form-body"><label><span>${uiText("goals.event-forms-agreement.conclusion")}</span><select class="mw-select" name="kind"><option value="complete">${uiText("goals.event-forms-agreement.done")}</option><option value="cancel">${uiText("goals.event-forms-agreement.cancel")}</option></select></label>
+      <div class="event-form-body"><label><span>${uiText("goals.event-forms-agreement.conclusion")}</span><select class="mw-select" name="kind"><option value="complete">${uiText("goals.event-forms-agreement.done")}</option><option value="cancel">${uiText("goals.event-forms-agreement.cancel-goal")}</option></select></label>
       <label><span>${uiText("goals.event-forms-agreement.result-notes")}</span><textarea name="result" rows="2"></textarea></label><fieldset class="closure-deliverables" data-closure-deliverables><legend>${uiText("goals.event-forms-agreement.deliverable")}</legend><p class="form-note">${uiText("goals.event-forms-agreement.choose-versions-results-library-pin-version-goal-s")}</p><div data-closure-deliverable-list></div><p class="form-note" data-deliverable-read-status role="status" hidden></p><button type="button" class="mw-btn mw-btn--secondary" data-reconcile-deliverables hidden>${uiText("goals.event-forms-agreement.check-deliverables")}</button></fieldset>
       <label><span>${uiText("goals.event-forms-agreement.reason")}</span><textarea name="reason" rows="3"></textarea></label>
       <input type="hidden" name="expected_config_version" value="${state.config.version}">
@@ -96,11 +102,12 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
 /** The user decision and its exact agreement-change comparison; the agreement form factory keeps the same public return. */
 export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
   const { escapeHtml } = primitives;
-  function renderDecisionForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[]): string {
+  function renderDecisionForm(state: GoalEventStateView, rows: readonly GoalRequirementRow[], unreadable: boolean): string {
     const pending = state.pending_decisions[0];
     const agreementChange = pending?.purpose === "agreement_change";
-    const expired = Boolean(agreementChange && pending && agreementChangeRequestExpired(pending, state, rows));
-    const requirements = rows.map((item) => `<label class="check-row"><input type="checkbox" name="requirement_ids" value="${escapeHtml(item.requirement_id)}"><span>${escapeHtml(item.statement)}</span></label>`).join("");
+    // Agreement changes replace only the outcome. Requirements are reviewed separately on the platform.
+    const expired = agreementChange && pending.commitment?.outcome !== state.agreement.outcome;
+    const requirements = scopeChoices(rows, unreadable, escapeHtml);
     const concerns = state.concerns.filter((item) => item.status === "open").map((item) => `<label class="check-row"><input type="checkbox" name="concern_ids" value="${escapeHtml(item.concern_id)}"><span>${escapeHtml(item.title)}</span></label>`).join("");
     const options = pending && !agreementChange
       ? `<fieldset><legend>${uiText("goals.event-forms-decision.option")}</legend>${pending.options.map((option) => `<label class="check-row"><input type="radio" name="selected_option_id" value="${escapeHtml(option.option_id)}"><span><strong>${escapeHtml(option.label)}</strong><small>${escapeHtml(option.impact)}</small></span></label>`).join("")}</fieldset>`
@@ -111,7 +118,7 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
     const effects = agreementChange
       ? `<fieldset><legend>${uiText("goals.event-forms-decision.agreement-change")}</legend>
         <p class="form-note">${uiText("goals.event-forms-decision.must-choose-approve-reject-business-options-above-not")}</p>
-        <label class="check-row"><input type="radio" name="agreement_change_decision" value="authorize" required><span>${uiText("goals.event-forms-decision.approve-agreement-change")}</span></label>
+        <label class="check-row"><input type="radio" name="agreement_change_decision" value="authorize" required${expired ? " disabled" : ""}><span>${uiText("goals.event-forms-decision.approve-agreement-change")}</span></label>
         <label class="check-row"><input type="radio" name="agreement_change_decision" value="deny" required><span>${uiText("goals.event-forms-decision.reject-agreement-change")}</span></label>
       </fieldset>`
       : `<fieldset><legend>${uiText("goals.event-forms-decision.effect")}</legend>
@@ -139,27 +146,6 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
     </form>`;
   }
 
-  function agreementChangeRequestExpired(
-    pending: GoalEventStateView["pending_decisions"][number],
-    state: GoalEventStateView,
-    rows: readonly GoalRequirementRow[],
-  ): boolean {
-    if (!pending.commitment) return true;
-    if (pending.commitment.outcome !== state.agreement.outcome) return true;
-    const recordedIds = new Set(pending.commitment.requirements.map((item) => item.requirement_id));
-    for (const item of pending.commitment.requirements) {
-      const current = rows.find((row) => row.requirement_id === item.requirement_id);
-      if (!current) return true;
-      if (current.statement !== item.statement) return true;
-      if (current.human_decision_required !== item.human_decision_required) return true;
-      if ([...current.bound_type_ids].sort().join("\0") !== [...item.bound_type_ids].sort().join("\0")) return true;
-    }
-    if (pending.proposed_change?.outcome && rows.some((item) => !recordedIds.has(item.requirement_id))) {
-      return true;
-    }
-    return false;
-  }
-
   function renderProposedChange(
     pending: GoalEventStateView["pending_decisions"][number],
     state: GoalEventStateView,
@@ -168,7 +154,7 @@ export function createDecisionForm(primitives: GoalsDocumentUiPrimitives) {
     if (!change) return "";
     const parts: string[] = [];
     if (change.outcome) {
-      const from = pending.commitment?.outcome || state.agreement.outcome;
+      const from = pending.commitment?.outcome ?? state.agreement.outcome;
       parts.push(uiText("goals.event-forms-decision.proposed-result-change", { from, to: change.outcome }));
     }
     return `<div class="reader-lead"><strong>${uiText("goals.event-forms-decision.agreement-change-2")}</strong><ul>${parts.map((part) => `<li>${part}</li>`).join("")}</ul></div>`;

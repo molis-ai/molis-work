@@ -64,6 +64,17 @@ test("R-46 stopping asks the owner again and runs only the stop it still offers,
   assert.deepEqual(stopped, ["alpha/one"]);
 });
 
+test("R-46 a paused interval resumes on its own tick, even with a non-UTC first time", async () => {
+  const { service } = world({ owner: () => [row("shifted", { next_at: "2026-12-25T13:10:00+08:00" }), row("exact", { next_at: "2026-12-25T06:00:00.000Z" })] });
+  const read = await readAutomatic(person, service, "2026-12-25T08:00:00.000Z");
+  assert.deepEqual(read.items.map(item => [item.id, item.next_at]), [["exact", "2026-12-25T08:00:00.000Z"], ["shifted", "2026-12-25T08:10:00.000Z"]]);
+});
+
+test("automatic times with offset and UTC timestamps sort by the instant the person will see", async () => {
+  const { service } = world({ owner: () => [row("utc", { next_at: "2026-12-25T06:00:00Z" }), row("early", { next_at: "2026-12-25T13:10:00+08:00" })] });
+  assert.deepEqual((await readAutomatic(person, service, null)).items.map(item => item.id), ["early", "utc"]);
+});
+
 test("C-11 automatic.hold allows only the person directly or a person-initiated workflow delegation, rejecting judgment_use and unauthorized callers", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-auto-hold-"));
   t.after(() => rm(home, { recursive: true, force: true }));

@@ -76,6 +76,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     const progress = { goal_id, based_on_cursor: runtimeRecorded.goal_event_cursor, summary: "等待用户验收", idempotency_key: "progress" };
     const progressed = await actions.invoke(goalsActions.progress, progress);
     assert.equal(progressed.progress_summary.actor_id, actor_id);
+    assert.equal(progressed.previous_cursor, progress.based_on_cursor);
     assert.deepEqual(await actions.invoke(goalsActions.progress, progress), { ...progressed, replayed: true });
     const typedProgress = { ...progress, idempotency_key: "typed-progress" };
     const typedProgressed = await management.invoke(goalPluginActions.progress, typedProgress);
@@ -96,6 +97,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     // D6 / P1-06 (#2829): a progress summary written against an older Goal cursor is not refused; the latest write is recorded.
     const staleProgress = await actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress" });
     assert.equal(staleProgress.progress_summary.actor_id, actor_id);
+    assert.ok(staleProgress.previous_cursor !== undefined && staleProgress.previous_cursor > progress.based_on_cursor);
     const opened = await actions.invoke(goalsActions.concern, { goal_id, idempotency_key: "open", action: "open", title: "补齐说明",
       statement: "交付还需复查", blocks_closure: true, scope: { requirement_ids: ["human"] } });
     const asked = await actions.invoke(goalsActions.requestDecision, { goal_id, idempotency_key: "ask", purpose: "action",

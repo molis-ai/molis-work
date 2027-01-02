@@ -8,7 +8,7 @@ import { amount } from "./table.js";
 import type { Column, DatasetPage, Version } from "./types.js";
 
 export type Panel = "grid" | "csv" | "history" | "past" | "assist";
-export interface Preview { read_version: number; csv?: string; version_id?: string }
+export interface Preview { read_version: number; csv?: string; restore_export_quotes?: boolean; version_id?: string }
 const size = (columns: number, rows: number) => uiText.text("dataset.list.size", { columns: numberArg(columns, "decimal"), rows: numberArg(rows, "decimal") });
 const date = (item: Version) => uiText.text("common.generated.formatted", { value: dateArg(item.created_at, "datetime") });
 const tooLarge = () => uiText.text("dataset.error.too-large");
@@ -22,12 +22,10 @@ const MAX_ROWS = 10, MAX_COLUMNS = 24;
 
 class PreviewError extends Error {}
 
-/** Display the text the SDK's fromSpreadsheetCell restores on import. Its Node entry is unavailable in the frame.
- * C-05 spreadsheet escaping belongs to the downloaded file only. Never modify the CSV sent for import. */
+/** Only restore a protective apostrophe for an explicitly selected export, matching DatasetStore.importCsv. */
 function previewCell(value: string): string {
-  if (!/^'[=+@\t\r-]/u.test(value)) return value;
-  const raw = value.slice(1);
-  return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(raw) ? value : raw;
+  const raw = value.replace(/^'+/u, "");
+  return raw !== value && /^[=+@\t\r-]/u.test(raw) && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(raw) ? value.slice(1) : value;
 }
 
 /** Keep the grid mounted: leaving the preview returns to the same cells, filter, and page. */
@@ -52,7 +50,6 @@ export function installPanels(page: DatasetPage): void {
       scrollTop = stage.scrollTop;
       returnTo = workspace.querySelector<HTMLElement>(next === "history" ? "[data-open-history]" : "#dataset-sheet-more-button");
     }
-    if (next !== "csv") csvInput.value = "";
     panel = next;
     const grid = next === "grid";
     workspace.dataset.panel = next;
@@ -64,7 +61,6 @@ export function installPanels(page: DatasetPage): void {
     heading.hidden = grid;
     stage.scrollTop = grid && !reset ? scrollTop : 0;
     if (reset) {
-      el.versionNote.value = el.aiPrompt.value = "";
       required(workspace, "[data-filter-toggle]").setAttribute("aria-expanded", "false");
       const wrap = el.tableEl.parentElement!;
       wrap.scrollTop = wrap.scrollLeft = 0;
@@ -80,6 +76,7 @@ export function installPanels(page: DatasetPage): void {
     title.textContent = uiText.text(next === "past" ? "dataset.version.preview" : next === "csv" ? "dataset.import.summary" : next === "assist" ? "dataset.ai.summary" : "dataset.version.heading");
     const record = s.selected!;
     required(heading, "p").textContent = datasetDisplayTitle(record) + " · " + size(record.columns.length, record.row_count);
+    if (next === "csv" && csvInput.value) previewCsv(csvInput.value);
     (next === "assist" ? el.aiPrompt : next === "csv" ? csvInput : title).focus({ preventScroll: true });
   }
 
@@ -121,13 +118,16 @@ export function installPanels(page: DatasetPage): void {
   function showCsv(csv: string, file?: string): void {
     const record = s.selected;
     if (panel !== "csv" || !record || !csv) return;
-    if (new TextEncoder().encode(JSON.stringify({ csv })).length > DATASET_TABLE_BODY_BYTES) throw new PreviewError(tooLarge());
+    const restore = el.restoreQuotes.some(option => option.checked);
+    const input = { csv, ...(restore ? { restore_export_quotes: true } : {}) };
+    if (new TextEncoder().encode(JSON.stringify(input)).length > DATASET_TABLE_BODY_BYTES) throw new PreviewError(tooLarge());
     const [headers, ...rows] = csvRecords(csv, (_, issue) => new PreviewError(uiText.text(issue === "quote" ? "dataset.error.csv-invalid-quote"
       : issue === "unclosed" ? "dataset.error.csv-unclosed-quote" : "dataset.error.csv-extra-columns")));
     if (!headers) throw new PreviewError(uiText.text("dataset.error.csv-header-required"));
-    const names = headers.map((name, i) => name.trim() || uiText.text("dataset.column.default-name", { n: i + 1 }));
+    const cell = (value: string) => restore ? previewCell(value) : value;
+    const names = headers.map((name, i) => cell(name.trim()) || uiText.text("dataset.column.default-name", { n: i + 1 }));
     const columns = names.map((name, j) => ({ name, type: j < MAX_COLUMNS ? inferColumnType(rows.map(row => row[j] ?? "")) : "text" as const }));
-    draw(file || uiText.text("dataset.import.preview"), columns, rows.length, (i, j) => previewCell(rows[i]?.[j] ?? ""), { csv, read_version: record.version });
+    draw(file || uiText.text("dataset.import.preview"), columns, rows.length, (i, j) => cell(rows[i]?.[j] ?? ""), { ...input, read_version: record.version });
   }
 
   function report(error: unknown): void {
@@ -135,9 +135,14 @@ export function installPanels(page: DatasetPage): void {
     problem.hidden = false;
   }
 
-  csvInput.addEventListener("input", () => {
+  function previewCsv(csv: string): void {
     clearPreview();
-    try { showCsv(csvInput.value); } catch (error) { report(error); }
+    try { showCsv(csv); } catch (error) { report(error); }
+  }
+  csvInput.addEventListener("input", () => previewCsv(csvInput.value), options);
+  for (const input of el.restoreQuotes) input.addEventListener("input", () => {
+    for (const option of el.restoreQuotes) option.checked = input.checked;
+    if (panel === "csv" && s.preview?.csv !== undefined) previewCsv(s.preview.csv);
   }, options);
   el.importInput?.addEventListener("change", async () => {
     const file = el.importInput?.files?.[0];

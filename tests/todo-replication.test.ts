@@ -10,7 +10,7 @@ import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-tra
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
-import {type TodoAccess, createTodoActionHandlers, createTodoPlugin, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
+import {type TodoAccess, createTodoActionHandlers, createTodoPlugin, todoActions, todoNudgeActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
 
 const access: TodoAccess = { actor: "user", actorId: "alice" };
 
@@ -76,6 +76,90 @@ test("PCSYNC-TODO-UNDO-01: remote history is undoable through actions after reop
   assert.ok(a!.history(created.id, access).items.find(change => change.change_id === edited.change_id)?.reverted_by);
   assert.equal(f.replicas[0]!.next(), null);
   assert.equal(f.replicas[1]!.next(), null);
+});
+
+test("TDF-06 a delayed nudge follows the original wait when a sync conflict is resolved on another version", async t => {
+  for (const changedPerson of [true, false]) {
+    const f = fixture(t), [here, there] = f.stores, [local, remote] = f.replicas;
+    const client = actionsFor(here!);
+    const waiting = (who: string) => ({ who, what: "Budget", contact: { channel: "email" as const, address: who + "@sample.example" }, follow_up_on: "2026-10-25" });
+    const { id } = here!.create({ title: "Review", waiting: waiting("Alex") }, access).item;
+    const first = f.take();
+    remote!.receive(first);
+    here!.update(id, { notes: "Local" }, access);
+    if (changedPerson) here!.update(id, { waiting: waiting("Blair") }, access);
+    const person = (await client.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+    await assert.rejects(actionsFor(here!, []).invoke(todoActions.list, { person }), { code: "actions.forbidden" });
+    const sent = (await client.invoke(todoActions.list, { person })).items[0]!;
+    assert.ok(sent.wait_change_id);
+    const record = { ids: [id], read_revisions: [{ id, wait_change_id: sent.wait_change_id }],
+      address: sent.waiting!.contact!.address, follow_up_on: "2026-10-30" };
+    there!.update(id, { notes: "Other device" }, access);
+    local!.receive(f.take(1));
+    assert.equal(local!.counts().conflicts, 1);
+    local!.resolve(first.key, "remote");
+    const picked = here!.get(id, access), history = here!.history(id, access);
+    assert.deepEqual([picked.notes, picked.waiting!.who], ["Other device", "Alex"]);
+    assert.ok(picked.revision > sent.revision);
+    await assert.rejects(actionsFor(here!, ["todo:read"]).invoke(todoNudgeActions.record, record), { code: "actions.forbidden" });
+    const result = await client.invoke(todoNudgeActions.record, record);
+    if (changedPerson) {
+      assert.deepEqual(here!.get(id, access), picked);
+      assert.deepEqual(here!.history(id, access), history);
+      assert.deepEqual(result, { items: [], batch_id: null });
+    } else {
+      assert.deepEqual(result.items.map(item => [item.id, item.notes]), [[id, "Other device"]]);
+      assert.deepEqual(here!.get(id, access).waiting, { ...picked.waiting, follow_up_on: "2026-10-30", nudged_at: f.clock.now.toISOString() });
+      await client.invoke(todoActions.revert, { batch_id: result.batch_id! });
+      assert.deepEqual(here!.get(id, access).waiting, picked.waiting);
+    }
+  }
+});
+
+test("TDF-07 equal item revisions on different devices cannot identify a wait", async t => {
+  const f = fixture(t), [here, there] = f.stores;
+  const waiting = (who: string) => ({ who, what: "Budget", follow_up_on: "2026-10-25" });
+  const { id } = here!.create({ title: "Review", waiting: waiting("Alex") }, access).item;
+  f.replicas[1]!.receive(f.take());
+  here!.update(id, { waiting: waiting("Blair") }, access);
+  const read = actionsFor(here!), client = actionsFor(there!);
+  const person = (await read.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+  const sent = (await read.invoke(todoActions.list, { person })).items[0]!;
+  const before = await client.invoke(todoActions.get, { id });
+  assert.deepEqual([before.item.revision, before.item.waiting!.who, sent.waiting!.who], [sent.revision, "Alex", "Blair"]);
+  const receipt = { ids: [id], address: "blair@sample.example", follow_up_on: "2026-10-30" };
+  for (const incomplete of [{ id, revision: sent.revision }, { id }]) {
+    await assert.rejects(client.invoke(todoNudgeActions.record, { ...receipt, read_revisions: [incomplete] } as never),
+      { code: "actions.input_invalid" });
+  }
+  assert.ok(sent.wait_change_id);
+  for (const read_revisions of [[], [{ id, wait_change_id: sent.wait_change_id }]]) {
+    assert.deepEqual(await client.invoke(todoNudgeActions.record, { ...receipt, read_revisions }), { items: [], batch_id: null });
+  }
+  assert.deepEqual(await client.invoke(todoActions.get, { id }), before);
+});
+
+test("TDF-07 a wait with no history stays visible and cannot hide an identifiable wait from the same receipt", async t => {
+  const f = fixture(t), [here, there] = f.stores;
+  const waiting = { who: "Alex", what: "Budget", follow_up_on: "2026-10-25" };
+  const first = here!.create({ title: "Review", waiting }, access).item;
+  const event = f.take();
+  f.replicas[1]!.receive({ ...event, value: { ...event.value as object, changes: [] } });
+  const second = here!.create({ title: "Schedule", waiting }, access).item;
+  f.replicas[1]!.receive(f.take());
+  const client = actionsFor(there!);
+  const person = (await client.invoke(todoActions.list, { view: "waiting" })).people[0]!.key;
+  const { items } = await client.invoke(todoActions.list, { person });
+  const ids = [first.id, second.id];
+  assert.deepEqual(items.map(item => item.id).sort(), [...ids].sort());
+  const before = await client.invoke(todoActions.get, { id: first.id });
+  assert.deepEqual(before.history.items, []);
+  const recorded = await client.invoke(todoNudgeActions.record, { ids, follow_up_on: null,
+    read_revisions: items.flatMap(({ id, wait_change_id }) => wait_change_id ? [{ id, wait_change_id }] : []) });
+  assert.deepEqual(recorded.items.map(item => item.id), [second.id]);
+  assert.deepEqual(await client.invoke(todoActions.get, { id: first.id }), before);
+  const manual = await client.invoke(todoNudgeActions.record, { ids: [first.id], follow_up_on: null });
+  assert.deepEqual(manual.items.map(item => item.id), [first.id]);
 });
 
 test("a day to follow up that came from another device rings here too, beside the person's own reminder, until the wait is over there", t => {
@@ -212,6 +296,9 @@ test("Todo rejects broken nested records before replacing the item, history or o
     ["sources_json", [null]], ["sources_json", [{ title: "Incomplete source" }]],
     ["links_json", [null]], ["links_json", [{ kind: "goal", title: "Missing subject" }]],
     ["waiting_json", { who: "A" }], ["edited_fields_json", ["unknown"]],
+    ["waiting_json", { who: "A", what: "Review", contact: { channel: "email", address: "not an address" }, since: "2026-10-01", follow_up_on: null, nudged_at: null }],
+    ["waiting_json", { who: "A", what: "Review", contact: null, since: "2026-10-01", follow_up_on: null, nudged_at: "2026-02-30T08:00:00Z" }],
+    ["actor", ["user"]], ["kind", ["update"]],
     ["before_json", { link_added: { kind: "goal", subject: null } }],
   ] as const;
   for (const [field, value] of cases) {
@@ -220,8 +307,9 @@ test("Todo rejects broken nested records before replacing the item, history or o
     const item = b!.get(first.id, access), history = b!.history(first.id, access), rows = overview();
     a!.update(first.id, { title: "Should not arrive" }, access);
     const edit = f.take();
-    const bad = structuredClone(edit.value) as { item: Record<string, string>; changes: { before_json: string | null }[] };
+    const bad = structuredClone(edit.value) as { item: Record<string, string>; changes: Record<string, unknown>[] };
     if (field === "before_json") bad.changes.at(-1)!.before_json = JSON.stringify(value);
+    else if (field === "actor" || field === "kind") bad.changes.at(-1)![field] = value;
     else bad.item[field] = JSON.stringify(value);
     remote.receive({ ...edit, value: bad });
     assert.equal(remote.conflicts().find(conflict => conflict.key === edit.key)?.reason, "todo.error.sync_record_invalid", field);

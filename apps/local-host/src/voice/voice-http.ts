@@ -4,7 +4,7 @@ import path from "node:path";
 import type { WebSocket } from "ws";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, bindActionHandler, requireSynchronous, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { VOICE_PROVIDER_ID, VOICE_SOCKET_PATH, voiceStatusAction, type VoiceAvailability, type VoiceClientMessage, type VoiceServerMessage, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { VOICE_PROVIDER_ID, VOICE_SOCKET_PATH, voiceStatusAction, type VoiceAvailability, type VoiceClientMessage, type VoiceSelection, type VoiceServerMessage, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { bindWebSocketAuthority, hostProcess, localizeActionErrorResponse, localizeWebErrorMessage } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { VoiceHelperConnection, VoiceInput, type VoiceHelperPort } from "@molis-ai/molis-work-service-voice";
@@ -16,7 +16,7 @@ import { responseAbortSignal, webEntryDoor, webEntryProvider } from "../web-entr
 import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { WebCoreAttachments } from "../web-routing.js";
-import { chooseVoiceService, chosenVoiceService, voiceChoice, voiceServices } from "./voice-transcription.js";
+import { chooseVoiceService, voiceChoice, voiceServices } from "./voice-transcription.js";
 
 /** The Host's side of voice input (120-2): its page connection, the person's choice of what turns speech into text, and its one directory entry. */
 
@@ -54,20 +54,26 @@ function serveVoiceSocket(core: WebCoreAttachments, controlToken: string, voice:
       message: localizeWebErrorMessage(error, "common.error.unavailable", resolveWebLocale(request.headers.cookie, request.headers["accept-language"])) });
     const dictation = voice.open(progress => progress.type === "failed" ? failed(progress.error, progress.retry) : send(progress));
     let authority: ReturnType<typeof bindWebSocketAuthority> = null;
+    let offered: VoiceSelection | undefined;
     ws.on("message", (raw: Buffer) => {
       let message: VoiceClientMessage;
       try { message = JSON.parse(raw.toString("utf8")) as VoiceClientMessage; } catch { return; }
       if (!message) return;
       if (!authority) {
         authority = message.type === "auth" ? bindWebSocketAuthority(request, controlToken, message.token, ws) : null;
-        if (authority?.valid()) { send({ type: "ready", availability: voice.availability() }); return; }
+        if (authority?.valid()) {
+          const { availability, chosen } = voice.selection();
+          offered = { availability, chosen };
+          send({ type: "ready", ...offered });
+          return;
+        }
         failed(new ActionError("actions.unauthenticated", "Voice socket authentication failed", { text_key: "common.error.forbidden" }), false);
         ws.close();
         return;
       }
       if (!authority.valid()) { ws.close(); return; }
       switch (message.type) {
-        case "start": if (typeof message.language === "string" && message.language) dictation.start(message.language); break;
+        case "start": if (offered && typeof message.language === "string" && message.language) dictation.start(message.language, offered); break;
         case "finish": dictation.finish(); break;
         case "retry": dictation.retry(); break;
         case "open_settings": dictation.openSettings(); break;
@@ -94,10 +100,9 @@ const voiceDoor = webEntryDoor<VoiceSettingsEntry>("voice");
 
 function readVoiceSettings(entry: VoiceSettingsEntry): VoiceSettings {
   return {
-    availability: entry.voice.availability(),
+    ...entry.voice.selection(),
     device: entry.voice.device,
     services: voiceServices(entry.home),
-    chosen: chosenVoiceService(entry.home),
   };
 }
 

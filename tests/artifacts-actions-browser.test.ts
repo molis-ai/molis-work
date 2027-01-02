@@ -31,7 +31,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] }, sessionId);
     await waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 1");
     await click("[data-knowledge-import-submit]");
-    await waitFor("document.querySelector('[data-knowledge-import-status]').textContent === '已导入 1 项，正在整理。'", 10_000);
+    await waitFor("!document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy') && !!document.querySelector('[data-knowledge-import-picked] li.is-done')", 10_000);
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] li.is-done').length"), 1);
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] .is-failed').length"), 0);
     await evaluate("document.querySelector('[data-knowledge-import-dialog]').close()");
@@ -55,7 +55,18 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   await click("[data-artifact-attach-target] summary");
   const target = JSON.stringify({ kind: "goal", id: "V1" });
   await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`, 20_000);
-  await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
+  const picker = "[data-artifact-attach-target] select";
+  assert.equal(await evaluate(`document.querySelector("${picker}").value`), "");
+  await evaluate(`(() => {
+    const select = document.querySelector("${picker}");
+    select.value = ${JSON.stringify(target)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    window.firstInputTarget = select.selectedOptions[0];
+  })()`);
+  await click("[data-artifact-attach-target] summary");
+  await waitFor("!document.querySelector('[data-artifact-attach-target]').open");
+  await click("[data-artifact-attach-target] summary");
+  await waitFor(`!window.firstInputTarget.isConnected && document.querySelector("${picker}").value === ${JSON.stringify(target)}`);
   // Keep the write in flight while the same control is folded and opened again.
   await evaluate(`(() => {
     const send = window.fetch.bind(window);

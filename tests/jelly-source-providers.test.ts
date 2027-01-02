@@ -220,6 +220,25 @@ test("generic public articles retain readable body while omitting executable/pag
   const result = await readMaterialSource("https://example.com/article", { async fetch(target) { return page(target, `<title>示例&amp;文章</title><nav>导航</nav><article><script>secret()</script><p>${"真实公开文章内容。".repeat(8)}</p></article>`); } });
   assert.equal(result.title, "示例&文章"); assert.doesNotMatch(result.text, /secret|导航/); assert.equal(result.coverage.status, "partial");
 });
+test("a pasted link and adjoining text are never sent as one public web address", async () => {
+  const base = "https://archive.example/story", calls: string[] = [];
+  const beforeEffect = () => { calls.push("before"); };
+  const fetch: NonNullable<MaterialSourceOptions["fetch"]> = async url => {
+    calls.push(url);
+    return page(url, "<article><p>The document body has enough text to read.</p></article>");
+  };
+  for (const source of [base + "\nNotes", base + "\r\nNext", base + " draft", base + "\u3000draft", base + "\tprivate",
+    base + "\u0000private", base + "\u0085private", base + "\nhttps://example.org", "https:archive.example/story"]) {
+    for (const pastedLink of [undefined, source]) {
+      await assert.rejects(readSource(source, { beforeEffect, fetch, pastedLink }), { code: "material.source.invalid_url" });
+    }
+  }
+  assert.deepEqual(calls, []);
+  const escaped = base + "%20one?part=two%20words";
+  await readSource(escaped, { beforeEffect, fetch, pastedLink: escaped });
+  assert.deepEqual(calls, ["before", escaped]);
+});
+
 test("cancelled source never starts fetching", async () => {
   const controller = new AbortController(); controller.abort(); let calls = 0;
   await assert.rejects(readMaterialSource("https://example.com", { signal: controller.signal, async fetch() { calls++; throw new Error("should not fetch"); } }), { code: "material.source.cancelled" }); assert.equal(calls, 0);

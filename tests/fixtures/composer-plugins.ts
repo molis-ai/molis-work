@@ -108,7 +108,7 @@ export const mountScript = (pluginId: string, labels: unknown) => `(() => {
     kind: "plain", labels: ${JSON.stringify(labels)}, entry: "comment", draft: { conversation: "c1" },
     controls: [{ kind: "select", id: "tone", label: "语气", value: "plain", options: [{ value: "plain", label: "平实" }, { value: "warm", label: "亲切" }] },
       { kind: "toggle", id: "notify", label: "通知作者", on: false }],
-    commands: globalThis.composerActions,
+    get commands() { return globalThis.composerActions; },
     sources: true,
     near: () => globalThis.composerNear || null,
     attachments: { upload: async (file) => file.name.endsWith(".exe") ? { state: "failed", reason: "这里不收可执行文件" } : { state: "attached", ref: "upload:" + file.name, title: file.name } },

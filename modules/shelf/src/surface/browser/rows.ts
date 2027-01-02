@@ -1,10 +1,10 @@
 import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
-import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
+import { clockLabel, emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
 import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
 import { useNote } from "./material-use.js";
-import { batch, cap, clipById, clockLabel, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type ShelfTab, type Snapshot } from "./model.js";
-import { paintPreview, syncOpenRow, syncShelfStage } from "./preview.js";
+import { batch, cap, clipById, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type ShelfTab, type Snapshot } from "./model.js";
+import { flushEdit, paintPreview, syncOpenRow, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
 const CLIP_PREVIEW = 3;
@@ -41,13 +41,14 @@ function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): st
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
   const line = item.group === "material" ? useOf(page, item) : undefined, note = item.output_truncated ? uiText.text("shelf.rows.incomplete") : line ? useNote(line) : "";
-  const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
+  const copyOp = !hasFile(item) ? "" : page.host.nativeFiles ? op("copy", uiText.text("shelf.preview.copy-file"), "copy")
+    : item.kind === "folder" ? "" : op("copy", uiText.text("shelf.preview.download-file"), "download");
   return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind, item.name) + "</span>"
     + fileTitle(item, note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
     + (!failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
     + (failed ? '<span class="shelf-status" role="img" data-mw-state="failed" title="' + uiText.text("shelf.rows.failed") + '" aria-label="' + uiText.text("shelf.rows.failed") + '"></span>' : "")
-    + '<span class="shelf-ops">' + copyOp + op("hide", uiText.text("shelf.rows.hide-from-list-keep-the"), "hide", lock) + op("delete", uiText.text("shelf.rows.delete-copy"), "trash", lock, true) + "</span></li>";
+    + '<span class="shelf-ops">' + copyOp + op("hide", hasFile(item) ? uiText.text("shelf.rows.hide-from-list-keep-the") : uiText.text("shelf.rows.hide-record"), "hide", lock) + op("delete", hasFile(item) ? uiText.text("shelf.rows.delete-copy") : uiText.text("shelf.rows.delete-entry"), "trash", lock, true) + "</span></li>";
 }
 
 function childHtml(page: ShelfPage, folder: Item, child: Child): string {
@@ -121,6 +122,11 @@ export function paintLists(page: ShelfPage): void {
   }
   if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
+  // A keyboard move, a retry or an outside refresh can put the open item outside the old list.
+  const query = page.search?.value.trim().toLowerCase();
+  const name = page.selected?.name ?? page.selClip?.body;
+  if (query && name && !name.toLowerCase().includes(query)) page.search!.value = "";
+  if (page.selClip && clips.findIndex(clip => clip.clip_id === page.selClip?.clip_id) >= CLIP_PREVIEW) page.clipExpanded = true;
   const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
   fill(page, "materials", snapshot.materials || [], (snapshot.materials || []).length);
   fill(page, "results", snapshot.results || [], (snapshot.results || []).length);
@@ -139,13 +145,18 @@ export function paintLists(page: ShelfPage): void {
 export function updateFoot(page: ShelfPage): void {
   const foot = page.directory.querySelector<HTMLElement>(".shelf-side-foot")!;
   const clips = page.tab === "clipboard";
-  const count = clips ? page.clipSelection.size : batch(page).length;
+  const picked = batch(page);
+  const count = clips ? page.clipSelection.size : picked.length;
   foot.hidden = !page.multiMode && count < 2;
   page.directory.classList.toggle("is-picking", !foot.hidden);
   foot.querySelector("[data-shelf-foot-left]")!.textContent = uiText.text("shelf.rows.count-selected", { count });
   for (const button of foot.querySelectorAll("button")) {
     button.hidden = button.hasAttribute("data-shelf-join-batch") !== clips || (button.dataset.shelfPut === "assistant" && count < 2);
     button.disabled = !count;
+    if (button.hasAttribute("data-shelf-copy-batch")) {
+      button.textContent = page.host.nativeFiles ? uiText.text("shelf.rows.copy") : uiText.text("shelf.rows.download");
+      button.hidden ||= picked.some(item => !hasFile(item) || (!page.host.nativeFiles && item.kind === "folder"));
+    }
   }
 }
 
@@ -167,8 +178,6 @@ function followSelection(page: ShelfPage, selectId: string): void {
   page.selClip = page.selected ? null : clipById(page, selectId) || null;
   page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
   if (page.selClip) page.clipExpanded = true;
-  const query = page.search?.value.trim().toLowerCase();
-  if (page.search && query && !(page.selected?.name || page.selClip?.body || "").toLowerCase().includes(query)) page.search.value = "";
   page.selection = page.selected ? new Set([page.selected.item_id]) : new Set();
   if (selectId === page.wantedId) {
     page.wantedId = null;
@@ -184,8 +193,12 @@ function keepSelection(page: ShelfPage): void {
   if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
   // An editor goes with its item.
   if (!page.selected) page.editing = false;
+  if (page.selectedChild && !page.selected?.children.some(child => child.relative === page.selectedChild?.relative)) {
+    page.selectedChild = null;
+    page.selected = null;
+  }
   page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
-  if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
+  if (page.selected && !page.selectedChild) page.selection.add(page.selected.item_id);
   if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;
   page.clipSelection = new Set([...page.clipSelection].filter((id) => clipById(page, id)));
   if (page.selClip && !page.clipSelection.has(page.selClip.clip_id)) page.clipSelection.add(page.selClip.clip_id);
@@ -195,12 +208,30 @@ function keepSelection(page: ShelfPage): void {
   }
 }
 
+/** A changed list takes precedence over an editor's earlier view of the same copy. */
+export async function stopEdit(page: ShelfPage): Promise<void> {
+  const base = page.editBase;
+  await flushEdit(page);
+  if (!page.editing || base !== page.editBase || !page.lifetime.alive) return;
+  page.editing = false;
+  if (page.selected && itemById(page, page.selected.item_id) !== page.selected) applySnapshot(page, page.snapshot);
+  else paintPreview(page);
+  // A different revision could have been read just before or just after our write. Only re-read.
+  if (base?.checkList && page.selected) await load(page, page.lifetime.signal);
+}
+
 export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
   if (!page.lifetime.alive) return;
   page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
   page.loadVersion++;
   page.textVersion++;
   page.textCache.clear();
+  // A file or paste may arrive while this copy has an editor. Keep the editor and its pending save.
+  if (page.editing) {
+    page.snapshot = next;
+    paintLists(page);
+    return;
+  }
   // A refresh of the same immutable document can reuse its current page. Changing owners releases the cover.
   if (selectId && selectId !== page.selected?.item_id) page.documents.clear();
   page.snapshot = next;
@@ -240,7 +271,10 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
     const { shelfItem, shelfClip } = row.dataset;
     page.directory.querySelector<HTMLElement>(shelfItem ? `[data-shelf-item="${CSS.escape(shelfItem)}"]` : `[data-shelf-clip="${CSS.escape(shelfClip!)}"]`)?.focus({ preventScroll: true });
   }
-  if (inHand) return;
+  if (inHand) {
+    if (page.editing && page.selected) page.textCache.delete(page.selected.item_id);
+    return;
+  }
   if (openPart(page) === before) { renderBar(page, page.lastBarKind); return; }
   if (page.bench.dataset.expanded === "true") syncShelfStage(page);
   page.textVersion++;
@@ -249,13 +283,13 @@ export async function followElsewhere(page: ShelfPage): Promise<void> {
   paintPreview(page);
 }
 
-export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
+export async function load(page: ShelfPage, signal?: AbortSignal): Promise<void> {
   const version = ++page.loadVersion;
   const message = uiText.text("shelf.directory.could-not-read-the-shelf");
   try {
     const next = await read<Snapshot>(page, "/", message, signal);
     page.lifetime.assertCurrent(signal);
-    if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+    if (version === page.loadVersion) applySnapshot(page, next, page.wantedId || undefined);
   } catch (error) {
     if (!signal) throw error;
     if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
@@ -264,7 +298,7 @@ export async function load(page: ShelfPage, selectId?: string, signal?: AbortSig
     retry.type = "button";
     retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
     retry.textContent = uiText.text("common.control.retry");
-    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
+    retry.onclick = () => { retry.disabled = true; void load(page, signal); };
     box.replaceChildren(message, " ", retry);
     box.hidden = false;
   }

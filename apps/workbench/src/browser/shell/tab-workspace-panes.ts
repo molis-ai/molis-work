@@ -299,8 +299,7 @@ function mountPaneNode(
     !node && !gone && shownPlugin && workspace.removedPlugin(shownPlugin) ? shownPlugin : null,
   );
   workspace.showGone(body, gone ? tab : null, () => {
-    workspace.places.closeTabBack(pane.id, tab.id);
-    strip.focusActiveTab();
+    void workspace.places.closeTabAndFocus(pane.id, tab.id);
   });
   if (!node) return;
   const returning = node.parentElement === pool;

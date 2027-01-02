@@ -1,8 +1,8 @@
 import { bindListboxSelection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
+import type { InboxActionEntry, InboxStageData } from "../actions.js";
+import { compareInboxRows, inboxAttentionRank, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -38,7 +38,7 @@ export interface InboxPage {
   shownRows(): HTMLElement[];
   rowOf(key: string): HTMLElement | null;
   /** Reads these entries again and draws them (their rows and details); the open entry stays open. */
-  refreshEntries(keys: readonly string[]): Promise<void>;
+  refreshEntries(keys: readonly string[], saved?: readonly InboxActionEntry[]): Promise<void>;
   /** Opens an entry in the reading page; `focus` puts the keyboard on its title. */
   open(key: string, focus?: boolean): boolean;
   /** Back to the list; `focusRow` puts the keyboard on the row that was open. */
@@ -79,7 +79,7 @@ export function installViews(page: InboxPage): void {
     const empty = page.q("[data-inbox-empty]"), title = page.q("[data-inbox-empty-title]"), text = page.q("[data-inbox-empty-text]");
     const clear = page.q("[data-inbox-search-clear]"), go = page.q("[data-inbox-empty-go]");
     if (!empty || !title || !text || !clear || !go) return;
-    const said = inboxEmptyState(state.view, state.query, counts);
+    const said = inboxEmptyState(state.view, state.query, counts, !!page.q(".inbox-partial"));
     empty.hidden = !said;
     if (!said) return;
     title.textContent = said.title;
@@ -254,6 +254,23 @@ export function affectedEntryKeys(root: HTMLElement, subjects: readonly ActionSu
 
 const rowOrder = (row: HTMLElement) => ({ attention_rank: Number(row.dataset.rank), updated_at: row.dataset.updatedAt!, entry_key: row.dataset.inboxEntryKey! });
 
+const followingRow = (list: HTMLElement, entry: ReturnType<typeof rowOrder>) =>
+  [...list.querySelectorAll<HTMLElement>(ROW)].find(other => compareInboxRows(entry, rowOrder(other)) < 0) ?? null;
+
+/** Undo can make a hidden row visible before the next read. Place it using the same order as that read. */
+export function restoreInboxRowOrder(page: InboxPage, row: HTMLElement, entry: InboxActionEntry): void {
+  const rank = String(inboxAttentionRank(entry));
+  if (row.dataset.rank === rank && row.dataset.updatedAt === entry.updated_at) return;
+  row.dataset.rank = rank;
+  row.dataset.updatedAt = entry.updated_at;
+  const list = page.q("[data-inbox-rows]")!;
+  const following = followingRow(list, rowOrder(row));
+  if (following === row.nextElementSibling) return;
+  const active = document.activeElement;
+  list.insertBefore(row, following);
+  if (active instanceof HTMLElement && row.contains(active)) active.focus({ preventScroll: true });
+}
+
 /** Reuse the stage's renderer for just the requested rows. Unrelated rows and details, including their mounted slots, stay in place. */
 export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: readonly string[], data: InboxStageData): void {
   const entries = inboxStageEntries(data, routePrefix, primitives.text).map(entry => ({
@@ -266,7 +283,7 @@ export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: 
     workspace.querySelector(`[data-inbox-detail="${CSS.escape(key)}"]`)?.remove();
   }
   for (const { entry, row, detail } of entries) {
-    const following = [...list.querySelectorAll<HTMLElement>("[data-inbox-row]")].find(other => compareInboxRows(entry, rowOrder(other)) < 0);
+    const following = followingRow(list, entry);
     if (following) following.insertAdjacentHTML("beforebegin", row); else list.insertAdjacentHTML("beforeend", row);
     workspace.insertAdjacentHTML("beforeend", detail);
   }
@@ -304,7 +321,13 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   const more = root.querySelector<HTMLElement>(".inbox-more"), nextMore = next.querySelector<HTMLElement>(".inbox-more");
   if (more && nextMore) {
     if (!more.closest(":popover-open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
-    else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
+    else {
+      const rule = nextMore.querySelector("[data-inbox-rule]");
+      if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule);
+      // Preserve the focused menu while applyView recalculates whether this rule can run.
+      const evaluate = more.querySelector<HTMLElement>("[data-inbox-evaluate]");
+      if (evaluate) evaluate.dataset.ruleAvailable = nextMore.querySelector<HTMLElement>("[data-inbox-evaluate]")?.dataset.ruleAvailable ?? "false";
+    }
   } else if (nextMore) root.querySelector("[data-inbox-compose-open]")?.after(nextMore);
   else more?.remove();
   // Only a full read covers all sources. Keep an unchanged status in place across repeated reads.

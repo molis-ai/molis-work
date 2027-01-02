@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-service-scheduler",
   "version": "0.0.0",
   "private": true,
-  "description": "Durable one-shot wakeup, lease, and delivery receipts.",
+  "description": "Schedules one-time and recurring work, watches for changes, and records missed deliveries.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

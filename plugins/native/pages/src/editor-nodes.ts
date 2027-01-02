@@ -2,14 +2,14 @@ import { Node } from "prosemirror-model";
 import { Decoration, DecorationSet, EditorView, ViewMutationRecord } from "prosemirror-view";
 import { SIZE_KEYS, actions, bindCardAction, closePagesPopover, dsIcon, field, keepFocus, keepOut, overlayRoot, pagesPopoverAnchor, sizeHandle, t } from "./editor-ui.js";
 import type { PagesEditorMountOptions, Translate } from "./editor-ui.js";
-import { placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, placeOverlay } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { flipTaskAt, nudgeColumnShare, setBookmarkTitle, setImageCaption, setImageWidth, setToggleOpen } from "./commands.js";
 import { PAGES_CODE_LANGUAGES, bookmarkLabel, calloutIconFor, imageAlt, linkClickOpens, safePagesBookmarkTitle, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage } from "./schema-attrs.js";
 import { setColumnWidth } from "./table-edit.js";
 import { onPictureArrived } from "./editor-pictures.js";
 import type { PagesPictures } from "./editor-pictures.js";
-import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
+import { adjustedColumnShares, pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schema.js";
 import type { CopyLabels } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { NodeSelection, Plugin, PluginKey } from "prosemirror-state";
 import { highlightRanges } from "./code-highlight.js";
@@ -29,7 +29,7 @@ export function cardNodeView(kind: "ref" | "task" | "event", node: Node, view: E
     const subtitle = task && due ? t(translate, "pages.editor.task-status-date", { status: task, date: { kind: "date", at: String(due), style: "date" } })
       : task ?? (kind === "event" && at ? t(translate, "pages.editor.event-date", { date: { kind: "date", at: String(at), style: "date" } }) : t(translate, key));
     const heading = dom.querySelector("strong"), line = dom.querySelector(".pages-card-body > span");
-    if (heading && !title) heading.textContent = t(translate, CARD_LOOK[kind][1]);
+    if (heading && !title) heading.textContent = t(translate, kind === "ref" && node.attrs.page_id ? "pages.doc.untitled" : CARD_LOOK[kind][1]);
     if (line) line.textContent = subtitle;
   };
   const paint = (current: Node) => {
@@ -82,7 +82,7 @@ function pickPage(view: EditorView, pos: number, node: Node, options: PagesEdito
     const button = document.createElement("button");
     button.type = "button";
     button.className = "pages-slash-item";
-    button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(item.title)}</strong>`;
+    button.innerHTML = `<span class="pages-slash-icon">${dsIcon("note")}</span><strong>${escapeHtml(item.title || t(options.translate, "pages.doc.untitled"))}</strong>`;
     button.addEventListener("click", () => {
       const at = scope.at(); if (!at?.intact) return;
       view.dispatch(view.state.tr.setNodeMarkup(at.from, undefined, { ...view.state.doc.nodeAt(at.from)?.attrs, page_id: item.id, title: item.title }));
@@ -126,15 +126,15 @@ function editCard(kind: "task" | "event", view: EditorView, pos: number, node: N
     status.append(select);
     const due = field(options.translate, "pages.editor.due-date", String(node.attrs.due || ""), "date");
     pop.append(description.label, status, due.label);
-    read = () => ({ description: description.input.value, status: select.value, due: due.input.value });
+    read = () => ({ description: description.read(), status: select.value, due: due.read() });
   } else {
     const date = field(options.translate, "pages.editor.date", String(node.attrs.at || ""), "date");
     pop.append(date.label);
-    read = () => ({ at: date.input.value });
+    read = () => ({ at: date.read() });
   }
   pop.append(actions(options.translate, () => {
     const at = scope.at(); if (!at?.intact) return;
-    view.dispatch(view.state.tr.setNodeMarkup(at.from, undefined, { ...view.state.doc.nodeAt(at.from)?.attrs, title: title.input.value, ...read() }));
+    view.dispatch(view.state.tr.setNodeMarkup(at.from, undefined, { ...view.state.doc.nodeAt(at.from)?.attrs, title: title.read(), ...read() }));
     scope.close();
   }, scope.close));
   overlayRoot().append(pop);
@@ -192,6 +192,8 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
   };
   const stopDrag = bindResizeDrag(handle, (startX) => {
     const next = dom.nextElementSibling;
+    const parent = dom.parentElement, before = parent?.style.gridTemplateColumns ?? "";
+    const restore = () => { if (parent) parent.style.gridTemplateColumns = before; };
     const pair = dom.getBoundingClientRect().width + (next instanceof HTMLElement ? next.getBoundingClientRect().width : 0);
     return {
       move(ev) {
@@ -200,20 +202,21 @@ export function columnNodeView(node: Node, view: EditorView, getPos: () => numbe
         const left = safePagesColumnShare(current.attrs.width);
         const right = safePagesColumnShare(Number(next.dataset.pagesColumnShare || 1));
         const sum = left + right;
-        const nextLeft = Math.max(0.2, Math.min(sum - 0.2, left + ((ev.clientX - startX) / pair) * sum));
+        const [nextLeft, nextRight] = adjustedColumnShares(left, right, ((ev.clientX - startX) / pair) * sum);
         const tracks = [...list.children].map((child) => {
-          if (child === dom) return `${Math.round(nextLeft * 100) / 100}fr`;
-          if (child === next) return `${Math.round((sum - nextLeft) * 100) / 100}fr`;
+          if (child === dom) return `${nextLeft}fr`;
+          if (child === next) return `${nextRight}fr`;
           return `${safePagesColumnShare((child as HTMLElement).dataset.pagesColumnShare)}fr`;
         });
         list.style.gridTemplateColumns = tracks.join(" ");
       },
-      cancel: paint,
+      cancel: restore,
       up(ev) {
+        restore();
         const pos = getPos();
-        if (pos == null || pair <= 0) return;
+        if (pos == null || pair <= 0 || !next || dom.nextElementSibling !== next) return;
         const $pos = view.state.doc.resolve(pos);
-        if ($pos.parent.type !== pagesSchema.nodes.column_list) return;
+        if ($pos.parent.type !== pagesSchema.nodes.column_list || $pos.index() + 1 >= $pos.parent.childCount) return;
         const left = safePagesColumnShare($pos.parent.child($pos.index()).attrs.width);
         const right = safePagesColumnShare($pos.parent.child($pos.index() + 1)?.attrs.width);
         const tr = nudgeColumnShare(view.state, $pos.before($pos.depth), $pos.index(), ((ev.clientX - startX) / pair) * (left + right));
@@ -271,13 +274,18 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
     const column = dom.cellIndex;
     const table = dom.closest("table");
     const cells = table ? [...table.rows].map((row) => row.cells[column]).filter((cell) => cell != null) : [dom];
+    const restore = () => cells.forEach(cell => {
+      const width = safePagesColumnWidth(cell.dataset.pagesColwidth);
+      cell.style.width = width ? width + "px" : "";
+    });
     return {
       move(ev) {
         const next = safePagesColumnWidth(startWidth + ev.clientX - startX) + "px";
         cells.forEach((cell) => { cell.style.width = next; });
       },
-      cancel: paint,
+      cancel: restore,
       up(ev) {
+        restore();
         const pos = getPos();
         if (pos == null) return;
         const $pos = view.state.doc.resolve(pos);
@@ -303,11 +311,13 @@ export function cellNodeView(node: Node, view: EditorView, getPos: () => number 
   };
 }
 
-export function taskNodeView(node: Node, view: EditorView, getPos: () => number | undefined) {
+export function taskNodeView(node: Node, view: EditorView, getPos: () => number | undefined, translate?: Translate) {
   const dom = document.createElement("li");
   dom.className = "pages-task-item" + (node.attrs.checked ? " is-checked" : "");
   const box = document.createElement("input");
   box.type = "checkbox";
+  const label = (task: Node) => box.setAttribute("aria-label", task.textContent || t(translate, "pages.editor.task"));
+  label(node);
   box.checked = Boolean(node.attrs.checked);
   box.addEventListener("mousedown", keepFocus);
   // The browser toggles the input just before click. Dispatch once, after that native toggle.
@@ -327,6 +337,7 @@ export function taskNodeView(node: Node, view: EditorView, getPos: () => number 
     update(next: Node) {
       if (next.type !== node.type) return false;
       box.checked = Boolean(next.attrs.checked);
+      label(next);
       dom.classList.toggle("is-checked", Boolean(next.attrs.checked));
       node = next;
       return true;
@@ -334,13 +345,15 @@ export function taskNodeView(node: Node, view: EditorView, getPos: () => number 
   };
 }
 
-export function toggleNodeView(node: Node, view: EditorView, getPos: () => number | undefined) {
+export function toggleNodeView(node: Node, view: EditorView, getPos: () => number | undefined, translate?: Translate) {
   const dom = document.createElement("div");
   dom.className = "pages-toggle" + (node.attrs.open ? " is-open" : "");
   const caret = document.createElement("button");
   caret.type = "button";
   caret.className = "pages-toggle-caret";
   caret.innerHTML = dsIcon("chevron-right");
+  caret.setAttribute("aria-label", t(translate, "pages.editor.toggle-2"));
+  caret.setAttribute("aria-expanded", String(Boolean(node.attrs.open)));
   caret.addEventListener("mousedown", keepFocus);
   caret.addEventListener("click", () => {
     const pos = getPos();
@@ -359,6 +372,7 @@ export function toggleNodeView(node: Node, view: EditorView, getPos: () => numbe
       if (next.type !== node.type) return false;
       node = next;
       dom.classList.toggle("is-open", Boolean(next.attrs.open));
+      caret.setAttribute("aria-expanded", String(Boolean(next.attrs.open)));
       return true;
     },
   };
@@ -408,7 +422,8 @@ export function calloutNodeView(
 export function mentionNodeView(node: Node, options: PagesEditorMountOptions) {
   const dom = document.createElement("span");
   dom.className = "pages-mention";
-  dom.textContent = "@" + String(node.attrs.title || "");
+  const name = (current: Node) => "@" + String(current.attrs.title || t(options.translate, "pages.doc.untitled"));
+  dom.textContent = name(node);
   bindCardAction(dom, () => {
     if (node.attrs.page_id) options.onOpenPage?.(String(node.attrs.page_id));
   });
@@ -418,7 +433,7 @@ export function mentionNodeView(node: Node, options: PagesEditorMountOptions) {
     update(next: Node) {
       if (next.type !== node.type) return false;
       node = next;
-      const label = "@" + String(next.attrs.title || "");
+      const label = name(next);
       if (dom.textContent !== label) dom.textContent = label;
       return true;
     },
@@ -461,8 +476,10 @@ export function bookmarkNodeView(node: Node, view: EditorView, getPos: () => num
   const frame = document.createElement("div");
   frame.className = "pages-bookmark";
   frame.contentEditable = "false";
-  const titleInput = document.createElement("input");
-  titleInput.type = "text";
+  const titleInput = document.createElement("textarea");
+  titleInput.rows = 1;
+  titleInput.dataset.fit = "";
+  titleInput.setAttribute("aria-label", t(translate, "pages.editor.name"));
   titleInput.className = "pages-bookmark-title";
   const titleText = document.createElement("strong");
   const url = document.createElement("a");
@@ -490,7 +507,7 @@ export function bookmarkNodeView(node: Node, view: EditorView, getPos: () => num
   titleInput.addEventListener("mousedown", keepOut);
   titleInput.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.shiftKey && !composing(event)) {
       event.preventDefault();
       view.focus();
     }
@@ -559,14 +576,16 @@ export function imageNodeView(node: Node, view: EditorView, getPos: () => number
   handle.addEventListener("focus", read);
   handle.setAttribute("aria-label", t(translate, "pages.editor.resize-width"));
   read();
-  const caption = document.createElement("input");
-  caption.type = "text";
+  const caption = document.createElement("textarea");
+  caption.rows = 1;
+  caption.dataset.fit = "";
+  caption.setAttribute("aria-label", t(translate, "pages.editor.caption"));
   caption.className = "pages-image-caption";
   caption.placeholder = t(translate, "pages.editor.caption");
   caption.addEventListener("mousedown", keepOut);
   caption.addEventListener("keydown", (event) => {
     event.stopPropagation();
-    if (event.key === "Enter") {
+    if (event.key === "Enter" && !event.shiftKey && !composing(event)) {
       event.preventDefault();
       view.focus();
     }

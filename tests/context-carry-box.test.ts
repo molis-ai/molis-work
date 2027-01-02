@@ -86,7 +86,7 @@ test("who it goes to is named as the box names them", t => {
 
 interface Drawn { textContent: string; className: string; readonly dataset: Record<string, string>; readonly marks: Set<string>; readonly children: Drawn[] }
 /** The least of a page that a drag needs: one element under the pointer, the message box, and what the drag draws. */
-function drawn(t: TestContext) {
+function drawn(t: TestContext, target = "assistant") {
   const node = (): Drawn => { const marks = new Set<string>(), children: Drawn[] = [], dataset: Record<string, string> = {}, made: Drawn & Record<string, unknown> = { textContent: "", className: "", innerHTML: "", hidden: false, style: {}, dataset, offsetWidth: 100, offsetHeight: 40, marks, children,
     get childNodes() { return children; }, append: (...nodes: Drawn[]) => { children.push(...nodes); }, replaceChildren: (...nodes: Drawn[]) => { children.splice(0, children.length, ...nodes); }, remove: () => undefined,
     getBoundingClientRect: () => ({ top: 700 }), closest: (selector: string): Drawn | null => selector === "[data-carry-place]" && dataset.carryPlace ? made : null, setAttribute: (name: string) => { marks.add(name); }, removeAttribute: (name: string) => { marks.delete(name); },
@@ -95,12 +95,41 @@ function drawn(t: TestContext) {
   const kept = { sheet: globalThis.CSSStyleSheet, cancel: globalThis.cancelAnimationFrame, window: globalThis.window, width: globalThis.innerWidth, height: globalThis.innerHeight };
   t.after(() => { Object.assign(globalThis, { CSSStyleSheet: kept.sheet, cancelAnimationFrame: kept.cancel, window: kept.window, innerWidth: kept.width, innerHeight: kept.height }); });
   Object.assign(globalThis.document, { adoptedStyleSheets: [], documentElement: { classList: { add: () => undefined, remove: () => undefined } }, createElement: () => { const one = node(); made.push(one); return one; },
-    elementFromPoint: () => ({ closest: (selector: string) => selector === "[data-assistant-composer]" ? { querySelector: () => box } : null }) });
+    elementFromPoint: () => ({ closest: (selector: string) =>
+      target === "dock" ? selector === "[data-discussion-form]" ? { querySelectorAll: () => [Object.assign(box, { checkVisibility: () => true })] } : null
+      : target === "tool" ? selector === "[data-side-tool=discussion]" ? box : null
+      : selector === "[data-assistant-composer]" ? { querySelector: () => box } : null }) });
   Object.assign(globalThis.document.body, { append: () => undefined });
   Object.assign(globalThis, { CSSStyleSheet: class { replaceSync() { /* no styles here */ } }, cancelAnimationFrame: () => undefined, window: {}, innerWidth: 1000, innerHeight: 800 });
   const cells = () => made.find(one => one.className === "mw-carry-row")!.children.filter(cell => cell.dataset.carryPlace).map(cell => cell.children.map(part => part.textContent).join(" ") + (cell.marks.has("data-refused") ? " ✕" : ""));
   return { cells, places: () => made.find(one => one.className === "mw-carry-row")!.children, /** The words beside the pointer. */ hint: () => made[2]!.textContent };
 }
+
+for (const change of ["tool", "dock", "topic", "composing"]) test("a selection stays with the discussion named before release: " + change, async t => {
+  const dock = change === "dock";
+  const s = setup(t, dock ? { dock } : {}), { hint } = drawn(t, dock ? "dock" : "tool");
+  await import("../apps/workbench/src/browser/contextual/carry.js");
+  const drag = globalThis.molisWorkCarry!.begin(passage, null, s.ports);
+  drag.step({ phase: "move", x: 10, y: 10 });
+  await s.settled();
+  const over = [hint(), s.draft.excerpts.length, s.opened.length];
+  if (change === "topic") s.now.room = "new-topic";
+  if (change === "composing") {
+    const query = document.querySelector;
+    Object.assign(document, { querySelector: (selector: string) => selector === "[data-discussion-pane][data-stepping]" ? {} : query(selector) });
+  }
+  drag.step({ phase: "drop", x: 10, y: 10 });
+  await s.settled();
+  assert.deepEqual(over, ["carry.to-receiver:项目主讨论", 0, 0]);
+  if (change === "topic" || change === "composing") {
+    assert.deepEqual([s.draft.excerpts, s.opened, s.refused.length], [[], [], 1]);
+    return;
+  }
+  assert.deepEqual(s.opened.map(one => one.tab), dock ? [] : ["discussion"]);
+  assert.deepEqual(s.draft.excerpts.map(one => one.text), [passage.selection_text]);
+  s.undone[0]!();
+  assert.equal(s.draft.excerpts.length, 0);
+});
 
 test("the page in front takes the box over while the thing is held over it: it is said at once, and it goes to that page", async t => {
   const s = setup(t, {}), { cells, hint } = drawn(t);
@@ -149,6 +178,24 @@ test("words are not put under a conclusion that covers the discussion's box; whi
     await at.put();
     assert.deepEqual([s.draft.excerpts.length, s.refused], why ? [0, [why]] : [1, []]);
   }
+});
+
+test("dropping an object offers the actual names of matters added during the drag", async t => {
+  const candidates = Promise.withResolvers<unknown>(), first = { item_id: "a", name: "场地" }, second = { item_id: "b", name: "路线" };
+  let items = [first], offered: string[] = [];
+  const { ports, asked } = setup(t, { read: input => Object.hasOwn(input as object, "subject") ? candidates.promise
+    : { mainline: { items, groups: [], completed: [] }, counts: { items: {} }, resolved: {} } });
+  const previous = globalThis.molisWorkMainline;
+  t.after(() => { globalThis.molisWorkMainline = previous; });
+  globalThis.molisWorkMainline = await import("../apps/workbench/src/browser/mainline-entry.js");
+  const { placesAtOnce } = await import("../apps/workbench/src/browser/contextual/carry-places.js");
+  const place = placesAtOnce(whole(), ports, (_, choices) => { offered = choices.map(one => one.title); }).find(one => one.id === "work-item")!;
+  const put = place.put({ x: 0, y: 0 });
+  items = [first, second];
+  candidates.resolve({ items: items.map(item => ({ subject: { kind: "work_item", id: item.item_id }, current: false })), next_cursor: null });
+  await put;
+  assert.deepEqual(offered, ["场地", "路线"]);
+  assert.deepEqual(asked.map(one => one.url), ["/api/mainline/holds/candidates", "/api/mainline/items/view"]);
 });
 
 test("the list of places keeps a box that takes nothing of this, with why: the bottom's and the discussion's on the right", async t => {

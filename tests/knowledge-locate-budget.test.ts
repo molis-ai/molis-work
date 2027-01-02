@@ -105,8 +105,7 @@ test("RAC-2499 knowledge.locate@1 answers with omitted, and its output schema re
 const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
 test("RAC-2445: the tree title and the section title shown to the locator keep their complete characters", async () => {
-  // TITLE_CHARS is 120 and one 🙂 is two UTF-16 units: a title of 119 x's plus 🙂 cuts at unit 120, in the middle of 🙂. Without the trim the
-  // model reads a lone high half (written in the JSON as \ud83d); with it, the title is 119 whole x's.
+  // The former 120-unit cut split this emoji. Keep both titles whole.
   const title = `${"x".repeat(119)}🙂`;
   const outline = tree("p1", 1, () => title, () => null);
   outline.title = title;

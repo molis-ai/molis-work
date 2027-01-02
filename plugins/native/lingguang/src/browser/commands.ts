@@ -1,6 +1,6 @@
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createAndOpen, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { LingguangPage, Spark } from "./page.js";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { LingguangPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -73,18 +73,10 @@ function bindOpenRequests(page: LingguangPage, back: () => Promise<void>): void 
 
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
-  const { el, s, request, api } = page;
+  const { el, s, api } = page;
   const capture = async () => {
-    s.wantedId = null;
-    if (!await page.leaveEditing() || !page.life.alive) return;
-    await createAndOpen(() => request<{ spark: Spark }>("POST", api, {}), payload => {
-      if (!page.life.alive) return;
-      s.fresh.set(payload.spark.id, payload.spark.title);
-      page.fillEditor(payload.spark);
-      el.titleInput.focus();
-      el.titleInput.select();
-      page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
-    }, () => page.loadList(), el.note, result => page.life.alive && s.selected?.id === result.spark.id);
+    const opening = page.beginOpening("create");
+    if (await page.leaveEditing() && opening.current()) await page.createSpark(opening);
   };
   const openInOtherPane = async () => {
     const base = s.editorBase;
@@ -97,13 +89,16 @@ export function installCommands(page: LingguangPage): void {
     else host.openBeside(host.pluginId, id, label);
   };
   const readLink = async () => {
+    const opening = page.beginOpening("create");
     await page.save();
+    if (!opening.current()) return;
     const url = await (page.host.pickMaterialText ? page.host.pickMaterialText() : page.askLink());
     if (!url) return;
     const reading = await page.readMaterial(`${api}/source`, { url });
-    if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }));
+    if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }), opening);
   };
   const back = () => page.work.inTurn(async () => {
+    s.openSeq += 1;
     s.wantedId = null;
     if (!await page.leaveEditing() || !page.life.alive) return;
     const left = s.selected?.id;
@@ -129,7 +124,11 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
     ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
     ["[data-lingguang-other-pane]", openInOtherPane],
-    ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
+    ["[data-lingguang-dispatch-current]", async button => {
+      const id = s.selected?.id;
+      await page.save();
+      if (id && page.life.alive && s.selected?.id === id) await page.copySparks(button, [id]);
+    }],
     ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
     ["[data-lingguang-back]", back],
   ];

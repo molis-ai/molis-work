@@ -16,6 +16,7 @@ import { confirmedPlan, type CodingFixedPlan } from "./plans.js";
 import { executionSteps } from "./active-steps.js";
 import { codingResultDocument, type CodingResultDocument } from "./contract.js";
 import { codingChangeSetPreview } from "./changeset.js";
+import { partyText, stepReportNote } from "./step-report.js";
 
 export interface CodingExecutionReport extends CodingReport {
   steps?: CodingReportSteps;
@@ -103,7 +104,8 @@ export function createCodingExecutionReport(input: {
     throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   }
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
-  const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
+  const request = roundRequest(run);
+  const task = request || codingText("coding.turn.request-unavailable");
   // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
   const failure = run.phase === "completed" ? null : explainCodingFailure(run, codingText);
   // What it said before it was told of what was left, and then answered anew, stands in no conversation as its answer.
@@ -116,11 +118,16 @@ export function createCodingExecutionReport(input: {
     return `${state}${output.truncated ? codingText("coding.report.doc.command-truncated") : ""}\n${literal(output.command)}\n${codingText("coding.report.doc.stdout")}\n${literal(output.stdout)}\n${codingText("coding.report.doc.stderr")}\n${literal(output.stderr)}`;
   }).join("\n\n");
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
-  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
-    ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
-    : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)} · ${
-    codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.ended_by === "person-declined" ? "coding.timeline.declined" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
-  }`).join("\n");
+  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => {
+    const what = item.name === "subagent" ? `${codingText("coding.field.subtask")} · ${item.target}`
+      : `${item.name} · ${capabilityStepName(item) ?? (item.name === "compaction" ? item.target || codingText("common.agent.compaction.target") : item.target)}`;
+    if (item.settled) return codingText(item.settled.outcome === "completed" ? "coding.reading.checked-done" : "coding.reading.checked-failed", { what });
+    const state = item.ended_by === "round-ended" ? codingText("common.reading.step-not-run")
+      : item.ended_by === "person-declined" ? codingText("coding.timeline.declined")
+      : item.name === "subagent" ? childStepLabel(item)
+      : codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown");
+    return `${what} · ${state}`;
+  }).join("\n");
   const outputs = new Map(input.commands.map(entry => [entry.call_id, entry.output]));
   // Judged as the conversation judges it, from the same receipts: what ran since the round's first change, each command by its newest run.
   const checks = roundChecks({ ...run, activity: run.activity.map(item => {
@@ -187,7 +194,7 @@ export function createCodingExecutionReport(input: {
       section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
       section(codingText("coding.report.doc.remaining-heading"), remainingSummary),
       section(codingText("coding.report.doc.where-heading"), whereSummary),
-      section(codingText("coding.report.doc.task-heading"), task || codingText("coding.report.doc.task-missing")),
+      section(codingText("coding.report.doc.task-heading"), request ? literal(request) : task || codingText("coding.report.doc.task-missing")),
       ...(input.steps ? [codingReportStepsMarkdown(run, input.steps, literal)] : []),
       ...(input.goal_source_error ? [section(codingText("coding.report.doc.goal-source-heading"), `${codingText("coding.report.doc.goal-source-body")}\n${literal(`${input.goal_source_error.reason}\n${codingText("coding.report.doc.goal-source-fixed", { references: listArg(input.goal_source_error.references.map(fixedTitle)) })}`)}`)] : []),
       ...(input.goal ? [section(codingText("coding.report.doc.goal-heading"), `${literal(`${input.goal.title}\n${codingText("coding.report.doc.goal-id", { goal: input.goal.goal_id })}\n${codingGoalVersionLabel(input.goal, codingText)} · ${codingText("coding.report.doc.goal-event", { cursor: String(input.goal.goal_event_cursor) })}\n${codingText("coding.report.doc.goal-fixed", { reference: fixedTitle(input.goal.reference) })}`)}\n${codingText("coding.report.doc.goal-note")}`)] : []),
@@ -292,13 +299,17 @@ export function codingReportStepsMarkdown(run: AgentRunView, evidence: CodingRep
     const node = board?.nodes.find(node => node.id === step.id);
     const verdict = evidence.verdicts[step.id];
     const lines = [codingText("coding.report.doc.step-title", { index: index + 1, title: step.title }), ...(step.acceptance ? [codingText("coding.report.doc.step-acceptance", { acceptance: step.acceptance })] : []),
-      codingText(node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
+      codingText(node?.unknown_outcome ? "coding.board.state.unknown-outcome" : node ? STEP_STATE[node.state] : "coding.report.doc.step-unknown")];
     if (node) {
       // A person's record and a handover are not the model's report; a subtask's report says which subtask.
       const label = (by?: AgentStepBoard["nodes"][number]["reports"][number]["by"]) => by?.kind === "person" ? codingText("coding.report.doc.step-by-person") : by?.kind === "handover" ? codingText("coding.report.doc.step-by-handover")
-        : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: by.label }) : codingText("coding.report.doc.step-by-model");
-      if (node.owner && node.owner.kind !== "session") lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : node.owner.label }));
-      lines.push(...node.reports.map(report => codingText("coding.report.doc.step-report", { by: label(report.by), note: report.note })));
+        : by && by.kind !== "session" ? codingText("coding.report.doc.step-by-subtask", { label: partyText(by) }) : codingText("coding.report.doc.step-by-model");
+      if (node.owner && (node.owner.kind !== "session" || node.owner.expired)) {
+        const owner = node.owner.kind === "person" ? codingText("coding.report.doc.step-owner-person") : partyText(node.owner);
+        lines.push(codingText("coding.report.doc.step-owner", { owner: node.owner.expired ? codingText("coding.step-change.expired", { owner }) : owner }));
+      }
+      lines.push(...node.reports.map(report => report.change?.kind === "followup" ? stepReportNote(report)
+        : codingText("coding.report.doc.step-report", { by: label(report.by), note: stepReportNote(report) })));
       if (!node.reports.length) lines.push(codingText("coding.report.doc.step-no-reports"));
     }
     if (verdict) {

@@ -1,6 +1,6 @@
 import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabase, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginRequestWriter, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedApplication } from "./application.js";
 import { captureFeedItem, feedCaptureFailure } from "./out-rules.js";
@@ -13,8 +13,8 @@ import { createFeedChanges, type FeedChanges } from "./application-support.js";
  * when one could not be kept.
  */
 export interface FeedWriter {
-  commit<T>(caller: ActionExecutionContext, body: () => T, afterCommit?: () => void): Promise<T>;
-  commitAs<T>(guard: { beforeEffect(): Promise<void>; signal?: AbortSignal }, actorId: string, body: () => T, afterCommit?: () => void): Promise<T>;
+  commit<T>(caller: ActionExecutionContext, body: (requests: PluginRequestWriter) => T, afterCommit?: () => void): Promise<T>;
+  commitAs<T>(guard: { beforeEffect(): Promise<void>; signal?: AbortSignal }, actorId: string, body: (requests: PluginRequestWriter) => T, afterCommit?: () => void): Promise<T>;
   writing(
     definitions: readonly ActionDefinition[],
     bindings: readonly ActionHandlerBinding[],
@@ -54,12 +54,12 @@ export function createFeedWriter(
   const commitAs = async <T>(
     guard: { beforeEffect(): Promise<void>; signal?: AbortSignal },
     actorId: string,
-    body: () => T,
+    body: (requests: PluginRequestWriter) => T,
     afterCommit?: () => void,
   ): Promise<T> => {
     const changes = createFeedChanges();
     const captures: PendingFeedCapture[] = [];
-    const result = await database.transaction(transaction => ports.within(transaction, actorId, body, changes.add, captures), { before: () => guard.beforeEffect() });
+    const result = await database.transaction(transaction => ports.within(transaction, actorId, () => body(transaction.requests), changes.add, captures), { before: () => guard.beforeEffect() });
     await flushCaptures(guard, actorId, captures, changes);
     afterCommit?.();
     const targets = changes.targets();
@@ -70,7 +70,7 @@ export function createFeedWriter(
   };
   const commit = <T>(
     caller: ActionExecutionContext,
-    body: () => T,
+    body: (requests: PluginRequestWriter) => T,
     afterCommit?: () => void,
   ): Promise<T> => commitAs(caller, caller.audit_actor_id ?? caller.actor_id, body, afterCommit);
   const writing = (

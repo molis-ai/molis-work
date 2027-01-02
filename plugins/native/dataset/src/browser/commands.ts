@@ -1,15 +1,15 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, createAndOpen, isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetContent } from "../contract.js";
 import { datasetDisplayTitle } from "../display-title.js";
-import { datasetUrl, uiText } from "./page.js";
+import { datasetUrl, showRefreshFailure, uiText } from "./page.js";
 import * as grid from "./table.js";
 import { catchUp } from "./undo.js";
 import type { Dataset, DatasetPage, Failure, Place } from "./types.js";
 import type { DatasetRecord } from "../contract.js";
 
 type Reply = { dataset: DatasetRecord };
-type Replaced = Reply & { replaced_version_id?: string };
+type Replaced = Reply & { replaced_version_id?: string; undo_skipped?: boolean };
 
 /** Stores the open table before another takes its place. When it can't be stored the person decides; false when they stay. */
 async function leaveEditing(page: DatasetPage): Promise<boolean> {
@@ -25,8 +25,10 @@ async function leaveEditing(page: DatasetPage): Promise<boolean> {
   }
 }
 
+type ColumnRequest = { ask: string; key: string };
+
 /** Reads the open table again, asking first when what is typed would be lost. Also how a write whose outcome is not known is checked. */
-async function reload(page: DatasetPage): Promise<void> {
+async function reload(page: DatasetPage, checked?: ColumnRequest): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   clearTimeout(s.saveTimer);
@@ -39,19 +41,31 @@ async function reload(page: DatasetPage): Promise<void> {
   // Typed on, or moved to another table, while it was being read: that stays.
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
   await page.fillEditor(table);
+  if (checked && s.columnAsks.get(checked.ask) === checked.key) s.columnAsks.delete(checked.ask);
   await page.loadList();
 }
 
 async function createTable(page: DatasetPage): Promise<void> {
   if (!await leaveEditing(page)) return;
-  const left = page.s.editRev;
-  await createAndOpen(() => page.request<Reply>("POST", page.api, {}), async payload => {
+  const left = page.s.editRev, seq = page.s.editorSeq;
+  await createAndOpen(() => page.request<Reply>("POST", page.api, {}), async ({ dataset }) => {
+    page.placed({ verb: "created", title: datasetDisplayTitle(dataset), object: { kind: "dataset", id: dataset.id } });
+    const failed = (error: unknown) => showRefreshFailure(page, error, uiText.text("dataset.create.refresh-failed"));
+    const table = await page.readRows(dataset.id).catch(error => {
+      if (seq === page.s.editorSeq) failed(error);
+      return null;
+    });
+    if (!table || seq !== page.s.editorSeq) return;
     // Typed on in the table still open while the new one was made: that is stored before it gives way.
     if (page.s.editRev !== left && !await leaveEditing(page)) return;
-    const { dataset } = payload, row_count = dataset.rows.length;
-    await page.fillEditor({ ...dataset, row_count, at: { cursor: null, next_cursor: null, previous_cursor: null, start: 0, row_count } }, dataset.version);
-    page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
-  }, () => page.loadList(), page.el.note, result => page.scope.alive && page.s.selected?.id === result.dataset.id);
+    if (seq !== page.s.editorSeq) return;
+    const filling = page.fillEditor(table, dataset.version), opened = page.s.editorSeq;
+    await filling.catch(error => { if (opened === page.s.editorSeq) failed(error); });
+  }, async () => {
+    if (!page.scope.alive) return;
+    try { await page.loadList(); }
+    catch (error) { page.listFailed(error); throw error; }
+  }, page.el.note, result => page.scope.alive && page.s.selected?.id === result.dataset.id);
 }
 
 async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {
@@ -91,7 +105,7 @@ async function pinFixed(page: DatasetPage): Promise<void> {
   page.scope.assertCurrent();
   page.placed({ verb: "versioned", title: datasetDisplayTitle({ title }), object: { kind: "dataset", id }, artifact: payload.artifact,
     note: uiText.text("dataset.fixed.done-note", { version: payload.ordinal }) });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** The columns that were not there before: washed once and, unless the person is writing in the table, brought into view. */
@@ -106,61 +120,93 @@ function showNewColumns({ el, land }: DatasetPage, before: Dataset): void {
  * Adds a column from the prompt box: by its name, or named by the model. The table stays open to typing meanwhile, and may no longer be
  * the one open when the answer comes; its list row is then all that changes.
  */
-async function generateColumn(page: DatasetPage, withModel: boolean): Promise<void> {
+async function generateColumn(page: DatasetPage, prompt: string, withModel: boolean): Promise<void> {
   const { el, s } = page;
-  const table = s.selected!, prompt = el.aiPrompt.value;
+  const table = s.selected!;
   await page.save();
   if (!page.scope.alive || s.selected?.id !== table.id) return;
   // The same ask sent again is the same request: one key until the column is added, so a column already added is not added twice.
-  const ask = JSON.stringify([table.id, withModel, prompt]), key = s.columnAsks.get(ask) ?? crypto.randomUUID();
+  const ask = JSON.stringify([table.id, withModel, prompt]), prior = s.columnAsks.get(ask), key = prior ?? crypto.randomUUID();
   s.columnAsks.set(ask, key);
   let payload: Reply;
   try { payload = await page.request<Reply>("POST", datasetUrl(page, table.id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt }, undefined, key); }
   catch (error) {
-    if (s.selected?.id === table.id || isAbort(error)) throw error;
-    page.host.showToast(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), true);
+    if (isAbort(error)) throw error;
+    if (s.selected?.id === table.id) {
+      // The Host refuses a completed key before it reaches the plugin. Show the current table without guessing which column is ours.
+      if (prior && codeOf(error) === "actions.conflict" && statusOf(error) === 409) return reload(page, { ask, key });
+      return showCommandFailure(page, error, { ask, key });
+    }
+    page.host.showToast(toastText(uiText.text("dataset.ai.failed-elsewhere", { title: datasetDisplayTitle(table) }), () => uiText.text("dataset.ai.check-table")), true);
     return;
   }
   s.columnAsks.delete(ask);
   page.scope.assertCurrent();
+  const same = el.aiPrompt.value === prompt;
+  page.submitted(table.id, "aiPrompt", prompt);
   if (s.selected?.id === table.id) {
-    if (el.aiPrompt.value === prompt) {
-      el.aiPrompt.value = "";
-      if (el.workspace.dataset.panel === "assist") page.showPanel("grid");
-    }
+    if (same && el.workspace.dataset.panel === "assist") page.showPanel("grid");
     // The column is already saved, even if the next read fails.
     el.bench.removeAttribute("data-stage-new");
     page.showNote("");
     // Edits made while the column was being named go first. The Host keeps both, so that save can already bring the column.
     if (s.saveRun || page.unsaved()) await page.save().catch(page.showSaveFailure);
-    await catchUp(page, payload.dataset);
-    showNewColumns(page, table);
+    if (await catchUp(page, payload.dataset, uiText.text("dataset.column.refresh-failed"))) showNewColumns(page, table);
   }
-  await page.loadList();
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
-/** Says the table was replaced. What was there was kept as a version, so one press has it back (Decision 60: undone, not confirmed first). */
-function sayReplaced(page: DatasetPage, id: string, message: string, version: string | undefined): void {
-  if (!version) { page.showNote(message); return; }
-  page.showNote("");
-  page.host.showToast(message, { duration: "long", undo: () => void takeVersion(page, id, version).then(async () => {
-    page.showNote(uiText.text("dataset.version.rolled-back"));
-    await page.loadList();
-  }).catch((error: unknown) => page.showFailure(error)) });
+/** The receipt, not a later read, identifies what the replacement took out and the only write it can undo. */
+async function readReplacement(page: DatasetPage, message: string, { dataset: { id, version: written }, replaced_version_id: previous }: Replaced) {
+  if (previous) {
+    page.showNote("");
+    page.host.showToast(message, { duration: "long", undo: () => void page.work.inTurn(() => takeVersion(page, id, previous, written))
+      .catch((error: unknown) => page.showFailure(error)) });
+  }
+  const receipt = { written, note: previous ? null : message };
+  try { return { ...receipt, table: await page.readRows(id) }; }
+  catch (error) { return { ...receipt, table: null, error }; }
+}
+
+async function showReplacement(page: DatasetPage, taken: Awaited<ReturnType<typeof readReplacement>>): Promise<void> {
+  const { table, note, written } = taken;
+  if (table) {
+    const filling = page.fillEditor(table), seq = page.s.editorSeq;
+    if (note) page.showNote(note);
+    try { await filling; }
+    catch (error) {
+      if (!page.scope.alive || page.s.editorSeq !== seq) return;
+      if (note) page.host.showToast(note);
+      page.showFailure(error);
+    }
+  } else {
+    // Do not offer the previous cells for editing. Closing keeps drafts and leaves a newer read or edits alone.
+    if (!page.unsaved() && !page.s.saveRun && (page.s.read?.version ?? 0) < written) page.closeEditor();
+    if (note) page.host.showToast(note);
+    page.showFailure(taken.error);
+  }
 }
 
 /** Puts a version in the table's place; the open editor follows when it still shows this table. */
-async function takeVersion(page: DatasetPage, id: string, versionId: string): Promise<Replaced> {
+async function takeVersion(page: DatasetPage, id: string, versionId: string, undoOf: number): Promise<void> {
   const { s } = page, seq = s.editorSeq;
   const shown = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === id;
-  const { reply, table } = await page.replacing(async () => {
+  const taken = await page.replacing(async () => {
     if (shown()) await page.save();
-    const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId });
-    return { reply, table: shown() ? await page.readRows(id) : null };
+    page.scope.assertCurrent();
+    const reply = await page.request<Replaced>("POST", datasetUrl(page, id, "/rollback"), { version_id: versionId, undo_of: undoOf });
+    page.scope.assertCurrent();
+    if (reply.undo_skipped) {
+      page.host.showToast(toastText(uiText.text("dataset.undo.changed", { title: datasetDisplayTitle(reply.dataset) }), () => uiText.text("dataset.undo.changed-table")));
+      await catchUp(page, reply.dataset);
+      return null;
+    }
+    const message = uiText.text("dataset.version.rolled-back");
+    if (!shown()) { page.host.showToast(message); return null; }
+    return readReplacement(page, message, { dataset: reply.dataset });
   });
-  page.scope.assertCurrent();
-  if (table && shown()) await page.fillEditor(table);
-  return reply;
+  if (taken && shown()) await showReplacement(page, taken);
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 async function openPanel(page: DatasetPage, panel: "csv" | "history" | "assist"): Promise<void> {
@@ -179,14 +225,14 @@ function chooseImportFile(page: DatasetPage): void {
   input.click();
 }
 
-async function exportTable(page: DatasetPage, run: (target: Dataset, title: string, isCurrent: () => boolean) => Promise<void>): Promise<void> {
+async function exportTable(page: DatasetPage, run: (target: Dataset, isCurrent: () => boolean) => Promise<void>): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
   const target = s.selected;
   const isCurrent = () => page.scope.alive && seq === s.editorSeq && s.selected?.id === target.id;
-  await run(target, datasetDisplayTitle(target), isCurrent);
+  await run(target, isCurrent);
 }
 
 const download = (page: DatasetPage, filename: string, text: string, type: string) => {
@@ -195,37 +241,41 @@ const download = (page: DatasetPage, filename: string, text: string, type: strin
 };
 
 async function exportCsv(page: DatasetPage): Promise<void> {
-  await exportTable(page, async (target, title, isCurrent) => {
-    const payload = await page.request<{ csv?: string }>("GET", datasetUrl(page, target.id, "/export"));
+  await exportTable(page, async (target, isCurrent) => {
+    const { dataset, csv } = await page.request<Reply & { csv: string }>("GET", datasetUrl(page, target.id, "/export"));
     if (!isCurrent()) return;
-    const name = title + ".csv";
-    if (!await download(page, name, "\ufeff" + (payload.csv || ""), "text/csv;charset=utf-8")) return;
-    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: target.row_count }) } });
+    const title = datasetDisplayTitle(dataset), name = title + ".csv";
+    if (!await download(page, name, "\ufeff" + csv, "text/csv;charset=utf-8")) return;
+    page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.csv-format", { count: dataset.rows.length }) } });
   });
 }
 
 async function exportJson(page: DatasetPage): Promise<void> {
-  await exportTable(page, async (target, title, isCurrent) => {
+  await exportTable(page, async (target, isCurrent) => {
     const { dataset } = await page.request<Reply>("GET", datasetUrl(page, target.id));
     if (!isCurrent()) return;
-    const name = title + ".json";
+    const title = datasetDisplayTitle(dataset), name = title + ".json";
     if (!await download(page, name, JSON.stringify(datasetContent(dataset), null, 2), "application/json")) return;
     page.placed({ verb: "exported", title, file: { name, format: uiText.text("dataset.export.json-format") } });
   });
 }
 
-async function saveVersion(page: DatasetPage): Promise<void> {
+async function saveVersion(page: DatasetPage, note: string): Promise<void> {
   const { el, s } = page;
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id, note = el.versionNote.value;
+  const id = s.selected.id;
   await page.request("POST", datasetUrl(page, id, "/versions"), { note });
   page.scope.assertCurrent();
   if (seq !== s.editorSeq || s.selected?.id !== id) return;
   el.bench.removeAttribute("data-stage-new");
-  if (el.versionNote.value === note) el.versionNote.value = "";
-  await page.loadVersions(id);
+  page.submitted(id, "versionNote", note);
+  try { await page.loadVersions(id); }
+  catch (error) {
+    if (seq === s.editorSeq && s.selected?.id === id) showRefreshFailure(page, error, uiText.text("dataset.version.refresh-failed"));
+    return;
+  }
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   page.land(el.versionsEl.firstElementChild);
   page.showNote(uiText.text("dataset.version.saved"));
@@ -237,30 +287,23 @@ async function replacePreview(page: DatasetPage, draft: DatasetPage["s"]["previe
   if (!draft || s.preview !== draft || !s.selected) return;
   const epoch = s.editorSeq, { id } = s.selected;
   const current = () => page.scope.alive && epoch === s.editorSeq && s.selected?.id === id && s.preview === draft;
-  const receipt = (reply: Replaced) => sayReplaced(page, id, draft.version_id ? uiText.text("dataset.version.rolled-back")
-    : uiText.text("dataset.import.done", { count: reply.dataset.rows.length }), reply.replaced_version_id);
   const replaced = await page.replacing(async () => {
     await page.save();
     if (!current()) return;
     const { read_version: _read, ...body } = draft;
     const reply = await page.request<Replaced>("POST", datasetUrl(page, id, draft.version_id ? "/rollback" : "/import-csv"), body);
     if (!current()) return;
-    // The replacement succeeded. A failed read must not leave another replacement or a stale editable grid on screen.
-    try { return { reply, first: await page.readRows(id) }; }
-    catch (error) {
-      if (current()) {
-        page.closeEditor();
-        receipt(reply);
-      }
-      throw error;
+    if (draft.csv !== undefined) {
+      page.submitted(id, "csvInput", page.el.csvInput.value);
+      for (const option of page.el.restoreQuotes) option.checked = false;
     }
+    page.el.bench.removeAttribute("data-stage-new");
+    const message = draft.version_id ? uiText.text("dataset.version.rolled-back") : uiText.text("dataset.import.done", { count: reply.dataset.rows.length });
+    return readReplacement(page, message, reply);
   });
   if (!replaced || !current()) return;
-  const { reply, first } = replaced;
-  const filling = page.fillEditor(first);
-  receipt(reply);
-  await filling;
-  await page.loadList();
+  await showReplacement(page, replaced);
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void> {
@@ -287,8 +330,8 @@ async function deleteTable(page: DatasetPage, found: HTMLElement): Promise<void>
     }
     removed = true;
   }) || !removed) return;
-  if (sameEditor()) page.closeEditor();
-  if (page.scope.alive) await page.loadList();
+  if (sameEditor()) page.closeEditor(true);
+  if (page.scope.alive) await page.loadList().catch(page.listFailed);
 }
 
 /** Another page of rows starts at its top. */
@@ -310,19 +353,21 @@ async function showView(page: DatasetPage, grouped: boolean): Promise<void> {
  * (`page.work`); a `here` one only changes what is on the page and runs at once, and a `beside` one waits for a model and holds nothing
  * else up. An `open` one belongs to the table it was pressed on: when that table has been left by its turn, it is dropped.
  */
+type RunCommand = (page: DatasetPage, found: HTMLElement, open: Dataset) => void | Promise<void>;
 interface Command {
   readonly selector: string;
   readonly when?: "here" | "beside";
   readonly open: boolean;
-  run(page: DatasetPage, found: HTMLElement, open: Dataset): void | Promise<void>;
+  /** Capture what the person submitted before waiting for any earlier write. */
+  prepare(page: DatasetPage): RunCommand;
 }
-
-const always = (selector: string, run: Command["run"]): Command => ({ selector, open: false, run });
-const withOpen = (selector: string, run: Command["run"], when?: Command["when"]): Command => ({ selector, open: true, run, ...(when ? { when } : {}) });
+const always = (selector: string, run: RunCommand): Command => ({ selector, open: false, prepare: () => run });
+const onPress = (selector: string, prepare: Command["prepare"], when?: Command["when"]): Command => ({ selector, open: true, prepare, ...(when ? { when } : {}) });
+const withOpen = (selector: string, run: RunCommand, when?: Command["when"]) => onPress(selector, () => run, when);
 
 /** In the order they are looked for: the first control the click is inside (and that can be used now) is the command. */
 const COMMANDS: readonly Command[] = [
-  withOpen("[data-dataset-reload]", reload),
+  withOpen("[data-dataset-reload]", page => reload(page)),
   always("[data-dataset-new]", createTable),
   withOpen("[data-dataset-artifact]", pinFixed),
   always("[data-dataset-back]", backToList),
@@ -335,33 +380,32 @@ const COMMANDS: readonly Command[] = [
   withOpen("[data-dataset-view]", (page, found) => showView(page, found.dataset.datasetView === "groups")),
   withOpen("[data-dataset-paste-open]", page => openPanel(page, "csv")),
   withOpen("[data-row-remove]", (page, found, open) => grid.removeRow(page, open, found), "here"),
-  withOpen("[data-dataset-generate]", (page) => generateColumn(page, false)),
-  withOpen("[data-dataset-generate-ai]", (page) => generateColumn(page, true), "beside"),
+  onPress("[data-dataset-generate]", page => generateColumn.bind(null, page, page.el.aiPrompt.value, false)),
+  onPress("[data-dataset-generate-ai]", page => generateColumn.bind(null, page, page.el.aiPrompt.value, true), "beside"),
   withOpen("[data-dataset-import-file]", (page) => {
     if (page.el.workspace.dataset.panel !== "csv") page.showPanel("csv");
     chooseImportFile(page);
   }, "here"),
   withOpen("[data-dataset-export-csv]", exportCsv),
   withOpen("[data-dataset-export-json]", exportJson),
-  withOpen("[data-dataset-snapshot]", saveVersion),
-
+  onPress("[data-dataset-snapshot]", page => saveVersion.bind(null, page, page.el.versionNote.value)),
   withOpen("[data-dataset-delete]", deleteTable),
 ];
 
 /** Why a command failed, on the note line, with the way on it names. */
-function showCommandFailure(page: DatasetPage, error: unknown): void {
-  const { s } = page;
+function showCommandFailure(page: DatasetPage, error: unknown, column?: ColumnRequest): void {
+  const { s } = page, table = s.selected?.id;
   const failure = error as Failure;
-  if (page.scope.alive && failure.code === "dataset.conflict") s.saveError = error;
   const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
   const truncated = details?.truncated === true;
   const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
   // Whether the write was done is not known: reading the table again shows it. Truncated AI replies already carry
   // common.error.model-output-truncated and diagnostic call_id, so route them through showFailure as well.
   page.showFailure(error, undefined, truncated ? undefined : { check_result: () => {
-    // The person looks now: whatever the table shows, the next ask is a new one.
-    s.columnAsks.clear();
-    void page.work.inTurn(() => s.selected ? reload(page) : page.loadList()).catch((next: unknown) => page.showFailure(next));
+    // Only a completed check of this request lets a repeated prompt create a new column.
+    void page.work.inTurn(async () => {
+      if (s.selected?.id === table) await (table ? reload(page, column) : page.loadList());
+    }).catch((next: unknown) => page.showFailure(next));
   } }, reply);
 }
 
@@ -381,11 +425,19 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
   const command = COMMANDS.find(({ selector, open }) => button.closest(selector) && (!open || s.selected));
   if (!command) return;
   const found = button.closest<HTMLElement>(command.selector)!, pressedOn = s.selected?.id;
-  const run = async () => { if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found, s.selected!); };
+  const execute = command.prepare(page);
+  const paging = found.closest("[data-dataset-pager]") ? s.pageSeq : null;
+  const run = async () => {
+    if (paging !== null && paging !== s.pageSeq) return;
+    if (!command.open || page.scope.alive && s.selected && s.selected.id === pressedOn) await execute(page, found, s.selected!);
+  };
   try {
     await (command.when === "here" ? run() : page.work.press(button, () => command.when === "beside" ? page.work.track(run) : page.work.inTurn(run)));
   } catch (error) {
     showCommandFailure(page, error);
+  } finally {
+    // The busy button restores its earlier state. Its availability now belongs to the new page.
+    if (paging !== null && page.scope.alive) page.showView();
   }
 }
 
@@ -430,10 +482,12 @@ export function installCommands(page: DatasetPage): void {
   bench.addEventListener("input", (event) => {
     const target = event.target as Element;
     if (target === el.filterInput) {
+      // A pending result already belongs to the old text, even if this clears the filter back to the rows on screen.
+      const seq = ++s.pageSeq;
       clearTimeout(finding);
       finding = setTimeout(() => {
         const query = el.filterInput.value.trim();
-        if (scope.alive && s.selected && query !== s.query) void page.turnTo({}, query).catch(page.showSaveFailure);
+        if (scope.alive && s.selected && seq === s.pageSeq && query !== s.query) void page.turnTo({}, query).catch(page.showSaveFailure);
       }, 200);
       return;
     }

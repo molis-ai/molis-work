@@ -1,12 +1,14 @@
 import type {
   SkillCatalogEntry,
   SkillImportCandidate,
+  SkillImportConfirmRequest,
   SkillImportConfirmResult,
   SkillImportPreview,
   SkillInstallPreview,
   SkillSceneChoice,
   SkillUnavailableReason,
 } from "@molis-ai/molis-work-contracts/services/skills";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { readMarkdown } from "./markdown.js";
 import { actionButton, element as el } from "./elements.js";
@@ -25,6 +27,7 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
   n.addEventListener("click", fn);
   return n;
 };
+const readList = (project: string) => requestSkills(project, "list");
 const installApi = <K extends keyof InstallReplies>(project: string, path: K, body: object = {}) =>
   molisWorkRequest<InstallReplies[K]>(
     "/projects/" + encodeURIComponent(project || "personal") + "/api/plugin-trust/" + path,
@@ -81,59 +84,107 @@ const showError = (box: HTMLElement, failure: unknown, retry?: Retry) => {
   box.replaceChildren(words);
 };
 
+interface SettingChange {
+  state: SkillSetting;
+  key?: string;
+  saved(restore: SkillSetting): void;
+  failed(cause: unknown): void;
+}
+const settingId = (project: string, { ref }: SkillCatalogEntry) => JSON.stringify([project, ref.install_id, ref.skill_id]);
+const undoVersion = (skill: SkillCatalogEntry) => JSON.stringify([skillKey(skill), skill.settings_revision, skill.local_state]);
+const unconfirmed = new WeakSet<SkillCatalogEntry>();
+const pendingSettings = new Map<string, SettingChange & { skill: SkillCatalogEntry; done: Promise<void> }>();
+
+// Saving and undoing change the same setting. Only the last press owns the controls,
+// but every successful write supplies the state the next press can restore.
+const writeSetting = (project: string, skill: SkillCatalogEntry, request: SettingChange) => {
+  const id = settingId(project, skill);
+  const undoFrom = request.key ? undefined : undoVersion(skill);
+  const latest = () => pendingSettings.get(id)!;
+  const accept = (next: SkillCatalogEntry) => {
+    const target = latest().skill;
+    Object.assign(target, next, { enabled: next.enabled, local_state: next.local_state });
+    unconfirmed.delete(target);
+  };
+  const verify = async () => {
+    const target = latest().skill;
+    unconfirmed.add(target);
+    const current = (await readList(project)).skills.find(item => settingId(project, item) === id);
+    if (!current) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
+    if (target === latest().skill) accept(current);
+  };
+  const save = async (): Promise<void> => {
+    let restore: SkillSetting;
+    try {
+      // A missing receipt can mean either outcome. Read this scope before the next requested change.
+      if (unconfirmed.has(latest().skill)) await verify();
+      restore = latest().skill.local_state ?? "inherit";
+      const before = undoVersion(latest().skill);
+      if (!undoFrom || undoFrom === before) {
+        const next = { ...latest().skill };
+        await setSkillState(project, next, request.state, request.key);
+        // A reload can already show a later choice, for both Save and Undo.
+        const visible = latest().skill;
+        if (before !== undoVersion(visible) && undoVersion(next) !== undoVersion(visible)) await verify();
+        else accept(next);
+      }
+      if (latest() !== change) return;
+    } catch (cause) {
+      if (stepOf(cause) === "check_result") unconfirmed.add(latest().skill);
+      if (latest() === change) change.failed(cause);
+      return;
+    } finally {
+      if (latest() === change) pendingSettings.delete(id);
+    }
+    change.saved(restore);
+  };
+  const previous = pendingSettings.get(id)?.done ?? Promise.resolve();
+  const change = { ...request, skill, done: previous.then(save) };
+  pendingSettings.set(id, change);
+  return change.done;
+};
+
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
-  changed: (restore: SkillSetting) => void,
+  changed: (restore?: SkillSetting) => void,
   failure: (cause: unknown, retry: Retry) => void,
-  compact = false,
 ) => {
-  const group = el("fieldset", compact ? "mw-toggle-group skill-segments" : "mw-radio-group");
+  const pending = pendingSettings.get(settingId(project, skill));
+  if (pending) pending.skill = skill;
+  const group = el("fieldset", "mw-toggle-group skill-segments");
   group.append(el("legend", "skill-sr", skill.name + " · " + readText("workbench.settings-skills.usage")));
   group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
   for (const state of ["off", "auto", "manual"] as const) {
-    const label = el("label", compact ? "mw-toggle" : "mw-check-row");
+    const label = el("label", "mw-toggle");
     const radio = el("input", "", null, {
       type: "radio",
       name: "skill-state-" + skillKey(skill),
       value: state,
-      checked: skill.state === state,
+      checked: (pending?.key ? pending.state : skill.state) === state,
     });
     label.append(radio, el("span", "", readText(skillStateText[state])));
-    if (!compact) {
-      label.append(
-        el(
-          "small",
-          "settings-muted",
-          readText(
-            state === "off"
-              ? "workbench.settings-skills.never-use-this-skill"
-              : state === "auto"
-                ? "workbench.settings-skills.let-ai-choose-when-it-applies"
-                : "workbench.settings-skills.use-only-when-you-name-it",
-          ),
-        ),
-      );
+    const failed = (cause: unknown, key: string) => {
+      for (const choice of group.querySelectorAll("input")) choice.checked = choice.value === skill.state;
+      failure(cause, () => void set(key));
+    };
+    // On return, redraw the new controls and leave any later Undo alone.
+    if (pending?.key && pending.state === state) {
+      const key = pending.key;
+      pending.saved = () => changed();
+      pending.failed = cause => failed(cause, key);
     }
-    const set = async (requestKey: string) => {
+    const set = async (key: string) => {
       if (group.disabled || group.ariaBusy === "true") return;
       radio.checked = true;
-      const was = skill.state;
       // Disabling the focused radio blurs it before the detail view can restore focus.
       group.ariaBusy = "true";
       const choices = group.querySelectorAll("input");
       for (const choice of choices) choice.disabled = choice !== radio;
-      try {
-        changed(await setSkillState(project, skill, state, requestKey));
-      } catch (cause) {
-        radio.checked = false;
-        group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
-        failure(cause, () => void set(requestKey));
-      } finally {
-        for (const choice of choices) choice.disabled = false;
-        group.ariaBusy = null;
-        group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
-      }
+      await writeSetting(project, skill, { state, key, saved: changed, failed: cause => failed(cause, key) });
+      for (const choice of choices) choice.disabled = false;
+      group.ariaBusy = null;
+      group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
     };
     radio.addEventListener("change", () => void set(crypto.randomUUID()));
     group.append(label);
@@ -202,8 +253,10 @@ export const preview = (
   panel.append(list);
 };
 
-export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) => {
-  const data = await requestSkills(project, "list");
+export const enable = async (panel: HTMLElement, project: string, pluginId: string, done: () => void) =>
+  renderEnable(panel, project, pluginId, done, await readList(project));
+
+const renderEnable = (panel: HTMLElement, project: string, pluginId: string, done: () => void, data: Awaited<ReturnType<typeof readList>>) => {
   if (Array.isArray(data.scenes)) setScenes(data.scenes);
   const skills = data.skills.filter((s) => s.pack.plugin_id === pluginId);
   if (!skills.length) return done();
@@ -215,7 +268,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
       readText(
         project
           ? "workbench.settings-skills.choose-skills-for-this-project"
-          : "workbench.settings-skills.choose-skills-for-your-personal-space",
+          : "workbench.settings-skills.choose-global-defaults",
       ),
     ),
     el("p", "settings-muted", readText("workbench.settings-skills.off-never-use-auto-let-ai-choose-manual")),
@@ -236,7 +289,6 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
           showError(fail, cause, retry);
           fail.querySelector("p")!.prepend(readText("workbench.settings-skills.nothing-changed") + " ");
         },
-        true,
       ),
       fail,
     );
@@ -248,14 +300,7 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
 };
 
 function renderImportResults(
-  panel: HTMLElement,
-  stage: HTMLElement,
-  fail: HTMLElement,
-  project: string,
-  found: SkillImportPreview,
-  reload: () => Promise<void>,
-  close: () => void,
-  rescan: () => void,
+  stage: HTMLElement, project: string, found: SkillImportPreview, submit: (selection: SkillImportConfirmRequest) => void,
 ) {
   const isProject = Boolean(project && project !== "personal");
   if (!found.candidates.length) {
@@ -315,32 +360,13 @@ function renderImportResults(
   removedBox.dataset.skImportRemoved = "";
   removedBox.setAttribute("role", "status");
   stage.append(removedBox);
-  let submitted = false;
-  const confirm = button(
-    "workbench.settings-skills.agree-and-import",
-    async () => {
-      submitted = true;
-      confirm.disabled = true;
-      fail.hidden = true;
-      try {
-        const chosen = choices.filter((x) => x.check.checked);
-        const result = await installApi(project, "skills/import/confirm", {
-          preview_id: found.preview_id,
-          skill_ids: chosen.map((x) => x.c.skill_id),
-          scope: isProject ? "project" : "home",
-          applies_to: chosen
-            .filter((x) => x.c.applies_to_from !== "file")
-            .map((x) => ({ skill_id: x.c.skill_id, applies_to: x.who.value })),
-        });
-        await reload();
-        // Personal-space imports install in Home. Enable at that same layer, independently of the current partition's detail page.
-        await enable(panel, isProject ? project : "", result.plugin_id, close);
-      } catch (cause) {
-        showError(fail, cause, rescan);
-      }
-    },
-    "primary",
-  );
+  const confirm = button("workbench.settings-skills.agree-and-import", () => {
+    const chosen = choices.filter(x => x.check.checked);
+    submit({
+      preview_id: found.preview_id, skill_ids: chosen.map(x => x.c.skill_id), scope: isProject ? "project" : "home",
+      applies_to: chosen.filter(x => x.c.applies_to_from !== "file").map(x => ({ skill_id: x.c.skill_id, applies_to: x.who.value })),
+    });
+  }, "primary");
   confirm.dataset.skImportConfirm = "";
   const syncSelection = () => {
     const selected = new Set(choices.filter((x) => x.check.checked).map((x) => x.c.skill_id));
@@ -359,7 +385,7 @@ function renderImportResults(
         removedList,
       );
     } else removedBox.replaceChildren();
-    confirm.disabled = submitted || selected.size === 0;
+    confirm.disabled = selected.size === 0;
   };
   for (const { check } of choices) check.addEventListener("change", syncSelection);
   syncSelection();
@@ -375,59 +401,128 @@ export const importPanel = (panel: HTMLElement, project: string, reload: () => P
     panel.closest("[data-kit-settings]")!.querySelector<HTMLTemplateElement>("[data-sk-import-sources]")!.content.cloneNode(true),
     el("option", "", readText("workbench.settings-skills.project-directory"), { value: "project_directory" }),
   );
-  const stage = el("div");
-  const fail = el("div", "", null, { hidden: true });
-  const close = () => {
-    panel.hidden = true;
-    panel.replaceChildren();
+  const stage = el("div"), fail = el("div", "", null, { hidden: true });
+  const close = () => { panel.hidden = true; panel.replaceChildren(); };
+  const cancel = button("common.control.cancel", close, "ghost");
+
+  // The package is already installed. Retrying either read must not consume another preview.
+  const installed = (pluginId: string) => {
+    const scope = project === "personal" ? "" : project;
+    const receipt = el("p", "mw-alert", readText("workbench.import.imported"), { role: "status" });
+    const current = () => panel.contains(receipt);
+    panel.replaceChildren(receipt, fail, cancel);
+    let loaded = false, reading = false;
+    const read = async () => {
+      if (reading || !current()) return;
+      reading = true;
+      fail.hidden = true;
+      try {
+        if (!loaded) { await reload(); loaded = true; }
+        if (!current()) return;
+        const data = await readList(scope);
+        if (current()) renderEnable(panel, scope, pluginId, close, data);
+      } catch (cause) {
+        if (!current()) return;
+        showError(fail, cause, read);
+        if (!stepOf(cause)) fail.append(button("common.control.retry", read));
+      } finally { reading = false; }
+    };
+    void read();
   };
+
+  let turn = 0;
   const scan = button("workbench.settings-skills.find-skills", async () => {
+    const selected = source.value, mine = ++turn;
+    cancel.textContent = readText("common.control.cancel");
+    const current = () => mine === turn && selected === source.value && panel.contains(stage);
     scan.disabled = true;
     fail.hidden = true;
+    stage.replaceChildren();
     try {
-      stage.replaceChildren();
       let chosenSource: { kind: "runtime"; runtime_id: string } | { kind: "project_directory"; directory_id: string } = {
-        kind: "runtime",
-        runtime_id: source.value,
+        kind: "runtime", runtime_id: selected,
       };
-      if (source.value === "project_directory") {
+      if (selected === "project_directory") {
         const picked = await installApi(project, "skills/import/directory", {});
-        if (picked.status === "cancelled") return;
+        if (!current() || picked.status === "cancelled") return;
         chosenSource = { kind: "project_directory", directory_id: picked.directory_id };
       }
       const found = await installApi(project, "skills/import/preview", { source: chosenSource });
-      stage.replaceChildren();
-      renderImportResults(panel, stage, fail, project, found, reload, close, () => scan.click());
+      if (!current()) return;
+      renderImportResults(stage, project, found, async selection => {
+        if (!current() || source.disabled) return;
+        source.disabled = scan.disabled = true;
+        cancel.textContent = readText("common.control.close");
+        for (const field of stage.querySelectorAll<HTMLInputElement>("input,select,button")) field.disabled = true;
+        try {
+          const result = await installApi(project, "skills/import/confirm", selection);
+          if (current()) installed(result.plugin_id);
+        } catch (cause) {
+          if (!current()) return;
+          source.disabled = scan.disabled = false;
+          showError(fail, cause, () => { if (current()) scan.click(); });
+        }
+      });
     } catch (cause) {
-      showError(fail, cause);
+      if (current()) showError(fail, cause);
     } finally {
-      scan.disabled = false;
+      if (current()) scan.disabled = false;
     }
   });
-  panel.append(source, scan, button("common.control.cancel", close, "ghost"), stage, fail);
+  source.addEventListener("change", () => {
+    turn++;
+    stage.replaceChildren();
+    fail.hidden = true;
+    scan.disabled = false;
+  });
+  panel.append(source, scan, cancel, stage, fail);
 };
 
 // The page's own notice under the toolbar: 已保存, with 撤销 putting back the state it had.
+interface SkillDetailHooks {
+  notice: HTMLElement;
+  redraw(): void;
+  reload(): void;
+}
+// The page keeps its notice when a refreshed catalog replaces the detail's entry.
+const shownSkill = new WeakMap<HTMLElement, { skill: SkillCatalogEntry; changed(): void }>();
 const showSavedNotice = (
-  notice: HTMLElement,
+  { notice, reload }: SkillDetailHooks,
   skill: SkillCatalogEntry,
   project: string,
   restore: SkillSetting,
-  redraw: () => void,
 ) => {
   notice.hidden = false;
   notice.className = "mw-alert";
   notice.replaceChildren(el("p", "", readText("workbench.placement.saved")));
-  const undo = button("workbench.context-bus.undo", async () => {
+  const current = () => {
+    const shown = shownSkill.get(notice);
+    return shown && skillKey(shown.skill) === skillKey(skill) ? shown : undefined;
+  };
+  const undo = button("workbench.context-bus.undo", () => {
+    const target = current();
+    if (!target || notice.hidden || !notice.contains(undo)) return;
     undo.disabled = true;
-    try {
-      await setSkillState(project, skill, restore);
-      notice.hidden = true;
-      redraw();
-    } catch (cause) {
-      showError(notice, cause, redraw);
-    }
+    void writeSetting(project, target.skill, {
+      state: restore,
+      saved() {
+        if (notice.contains(undo)) notice.hidden = true;
+        current()?.changed();
+      },
+      failed(cause) {
+        if (notice.hidden || !notice.contains(undo)) return;
+        showError(notice, cause);
+        // The setting may have changed again since this undo. Recheck without repeating the write.
+        const check = button("common.recovery.check-result", () => {
+          if (notice.hidden || !notice.contains(check)) return;
+          notice.hidden = true;
+          reload();
+        });
+        notice.append(check);
+      },
+    });
   });
+  undo.dataset.skillUndo = undoVersion(skill);
   const actions = el("div", "mw-alert__actions");
   actions.append(undo);
   notice.append(actions);
@@ -438,31 +533,49 @@ export const detail = (
   box: HTMLElement,
   skill: SkillCatalogEntry,
   project: string,
-  { notice, redraw }: { notice: HTMLElement; redraw(): void },
+  hooks: SkillDetailHooks,
 ) => {
   const header = el("header");
   const title = el("h3", "", skill.name, { tabIndex: -1 });
+  const source = readText(
+    skill.pack.scope === "home"
+      ? "workbench.settings-skills.global-skill"
+      : project === "personal"
+        ? "workbench.settings-skills.personal-skill"
+        : "workbench.settings-skills.project-skill",
+  );
   header.append(
     title,
-    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label,
-      readText(skill.pack.scope === "home" ? "workbench.index.personal-space" : "workbench.settings-skills.current-project")].filter(Boolean).join(" · ")),
+    el("p", "kit-source", [skill.pack.title, skill.pack.publisher_label].filter(Boolean).join(" · ")),
     el("p", "kit-description", skill.description),
+    el(
+      "p",
+      "settings-muted",
+      readText(
+        !project
+          ? "workbench.settings-skills.changes-global"
+          : project === "personal"
+            ? "workbench.settings-skills.changes-personal"
+            : "workbench.settings-skills.changes-project",
+        { source },
+      ),
+    ),
   );
   const failure = el("div", "", null, { hidden: true });
   const usage = el("div", "kit-skill-use");
+  const changed = (restore?: SkillSetting) => {
+    // The kit can be cached offscreen. A replaced detail no longer shares its page's Undo.
+    if (box.closest("[data-kit-settings]") !== hooks.notice.closest("[data-kit-settings]")) return;
+    failure.hidden = true;
+    hooks.redraw();
+    if (restore) showSavedNotice(hooks, skill, project, restore);
+  };
+  const undo = hooks.notice.querySelector<HTMLElement>("[data-skill-undo]");
+  if (undo && undo.dataset.skillUndo !== undoVersion(skill)) hooks.notice.hidden = true;
+  shownSkill.set(hooks.notice, { skill, changed });
   usage.append(
     el("span", "", readText("workbench.settings-skills.usage"), { ariaHidden: "true" }),
-    stateControls(
-      skill,
-      project,
-      restore => {
-        failure.hidden = true;
-        redraw();
-        showSavedNotice(notice, skill, project, restore, redraw);
-      },
-      (cause, retry) => showError(failure, cause, retry),
-      true,
-    ),
+    stateControls(skill, project, changed, (cause, retry) => showError(failure, cause, retry)),
   );
   const controls = el("div", "kit-reading-controls");
   box.append(header, usage, failure);
@@ -504,6 +617,8 @@ export const detail = (
         const result = (await requestSkills(project, "body", { refs: [skill.ref] })).results[0];
         if (!full.isConnected) return;
         if (!result?.ok) throw new Error(readText("workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the"));
+        full.removeAttribute("role");
+        full.className = "skill-full-text";
         source = result.body;
         show();
       } catch (cause) {

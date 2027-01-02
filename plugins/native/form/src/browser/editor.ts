@@ -1,5 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createRecordList, showListFailure, showModelReason, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, isAbort, showListFailure, showModelReason, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, sameItemOrder } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -76,12 +76,12 @@ const applySavedQuestions = (page: FormPage, sent: readonly (Comparable & { read
     const theirs = (question.changed_at_version ?? 0) > readVersion && (question.changed_at_version ?? 0) < saved.version;
     if (!row && asSent.has(question.id)) continue;
     if (row && theirs && untouched(question.id)) {
-      const fresh = renderQuestion(page, question);
+      const fresh = renderQuestion(question);
       row.replaceWith(fresh);
       row = fresh;
     }
     if (!row || (useSavedOrder && row.previousElementSibling !== previous)) {
-      row ??= renderQuestion(page, question);
+      row ??= renderQuestion(question);
       // Moving a question in the DOM blurs the field the person moved on to while the save was pending.
       const focused = row.querySelector<HTMLElement>(":focus");
       if (previous) previous.after(row); else page.questionsEl.prepend(row);
@@ -99,7 +99,7 @@ export const clearCopyMark = (row: HTMLElement | null) => {
   row.querySelector("[data-question-copy]")?.remove();
 };
 
-export const addOptionRow = (_page: FormPage, container: Element, option?: Partial<FormOption>) => {
+export const addOptionRow = (container: Element, option?: Partial<FormOption>) => {
   const row = make("div", "form-option-row");
   const input = make("input", "mw-input");
   input.dataset.optionLabel = "true";
@@ -116,13 +116,13 @@ export const addOptionRow = (_page: FormPage, container: Element, option?: Parti
   container.append(row);
 };
 
-export const fillOptions = (page: FormPage, row: Element, type: string | undefined, options: readonly Partial<FormOption>[] | undefined) => {
+export const fillOptions = (row: Element, type: string | undefined, options: readonly Partial<FormOption>[] | undefined) => {
   const optionsEl = row.querySelector<HTMLElement>("[data-question-options]")!;
   optionsEl.dataset.questionOptions = type || "";
   optionsEl.replaceChildren();
   if (!usesOptions(type)) return;
   const box = make("div", "form-option-list");
-  (options !== undefined ? options : [{ label: "" }, { label: "" }]).forEach((option) => addOptionRow(page, box, option));
+  (options !== undefined ? options : [{ label: "" }, { label: "" }]).forEach((option) => addOptionRow(box, option));
   const add = make("button", "mw-btn mw-btn--link form-option-add");
   add.innerHTML = svgIcon("plus") + uiText("form.option.add");
   add.type = "button";
@@ -130,7 +130,7 @@ export const fillOptions = (page: FormPage, row: Element, type: string | undefin
   optionsEl.append(box, add);
 };
 
-export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
+export const renderQuestion = (question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
@@ -167,7 +167,7 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   title.value = question.title || "";
   row.querySelector<HTMLSelectElement>("[data-question-type]")!.value = question.type || "text";
   row.querySelector<HTMLInputElement>("[data-question-required]")!.checked = Boolean(question.required);
-  fillOptions(page, row, question.type, question.options);
+  fillOptions(row, question.type, question.options);
   if (question.copy_of) {
     // Kept because this question was changed here and elsewhere at once: the other version, until the person edits or removes it.
     row.dataset.copyOf = question.copy_of;
@@ -215,7 +215,7 @@ export const assist = (page: FormPage, show: boolean) => {
 
 const renderQuestions = (page: FormPage, questions: readonly FormQuestion[], keep?: string) => {
   page.questionsEl.replaceChildren();
-  for (const question of questions) page.questionsEl.append(renderQuestion(page, question));
+  for (const question of questions) page.questionsEl.append(renderQuestion(question));
   editQuestion(page, keep ? [...page.questionsEl.children].find(row => row.getAttribute("data-question-id") === keep) : null);
 };
 
@@ -348,8 +348,21 @@ const readList = async (page: FormPage, more: boolean, signal: AbortSignal) => {
   paintModel(page, payload.ai_available === true, payload.ai_unavailable_reason);
 };
 
-export const loadList = (page: FormPage, more = false) =>
+export const readDirectory = (page: FormPage, more = false) =>
   page.directory.read(() => readList(page, more, page.host.scope.signal));
+
+/** Creation and pagination show their own recovery. Other reads show failures in the directory. */
+export const loadList = (page: FormPage) => {
+  const { signal } = page.host.scope;
+  const load = () => readDirectory(page);
+  return load().catch((error: unknown) => {
+    if (signal.aborted || isAbort(error)) return;
+    page.one("[data-form-more]")!.hidden = true;
+    showListFailure(page.rowsEl, error, {
+      empty: page.empty, title: uiText.text("form.list.failed-title"), hint: uiText.text("form.list.failed-hint"), signal, load,
+    });
+  });
+};
 
 const readRecord = async (page: FormPage, id: string, signal: AbortSignal) => {
   try {
@@ -409,11 +422,6 @@ export const paintModel = (page: FormPage, available: boolean, reasonText?: stri
   showModelReason(page.one("[data-form-ai-reason]")!, { available, reason: page.aiUnavailableReason || uiText.text("form.ai.no-model"), settingsLabel: uiText.text("form.ai.open-settings") });
 };
 
-// A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-export const listFailed = (page: FormPage, error: unknown) => showListFailure(page.rowsEl, error, {
-  empty: page.empty, title: uiText.text("form.list.failed-title"), hint: uiText.text("form.list.failed-hint"), signal: page.host.scope.signal, load: () => loadList(page),
-});
-
 // --- Autosave & reread ---
 
 /**
@@ -440,9 +448,9 @@ export const rereadForm = async (page: FormPage): Promise<boolean> => {
   const seq = page.editorSeq;
   if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
   if (!page.sel || page.editorSeq !== seq) return false;
-  const id = page.sel.id, edits = page.editRev, answers = page.answerRev;
+  const { editRev, answerRev } = page, id = page.sel.id;
   const payload = await page.request<FormAnswer>("GET", formPath(id));
-  if (page.sel?.id !== id || page.editRev !== edits || page.answerRev !== answers || page.editorSeq !== seq) return false;
+  if (page.sel?.id !== id || page.editRev !== editRev || page.answerRev !== answerRev || page.editorSeq !== seq) return false;
   fillEditor(page, payload.form);
   await loadList(page);
   if (page.tab === "results") await loadResults(page);

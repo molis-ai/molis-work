@@ -23,6 +23,7 @@ interface Passage {
   start: number;
   end: number;
   cursor: string | null;
+  text: string;
 }
 type Port = "before" | "after";
 interface HeldItem {
@@ -62,6 +63,7 @@ interface ReaderOptions {
 function selected(body: HTMLElement, name: string, state: { windows: TextWindow[]; text: string }): Passage | "split" | null {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || !body.contains(selection.anchorNode)) return null;
+  if (!body.contains(selection.focusNode)) return "split";
   const block = (node: Node | null) =>
     (node?.nodeType === 1 ? (node as Element) : node?.parentElement)?.closest("[data-" + name + "-window]");
   const first = block(selection.anchorNode);
@@ -77,19 +79,19 @@ function selected(body: HTMLElement, name: string, state: { windows: TextWindow[
     };
     const a = count(range.startContainer, range.startOffset);
     const b = count(range.endContainer, range.endOffset);
-    return b > a ? { start: part.start + a, end: part.start + b, cursor: part.cursor } : null;
+    return b > a ? { start: part.start + a, end: part.start + b, cursor: part.cursor, text: part.text.slice(a, b) } : null;
   }
   if (first || last) return "split";
   const words = selection.toString();
   if (!words.trim()) return null;
   const at = state.text.indexOf(words);
-  return at >= 0 && state.text.indexOf(words, at + 1) < 0 ? { start: at, end: at + words.length, cursor: null } : null;
+  return at >= 0 && state.text.indexOf(words, at + 1) < 0 ? { start: at, end: at + words.length, cursor: null, text: words } : null;
 }
 
-function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
-  const list: Array<Passage & { text: string }> = [];
+function passages(windows: TextWindow[]): Passage[] {
+  const list: Passage[] = [];
   for (const part of windows) {
-    const re = /[^\n]+(?:\n[^\n]+)*/g;
+    const re = /[^\r\n]+(?:(?:\r\n?|\n)[^\r\n]+)*/g;
     let match: RegExpExecArray | null;
     while ((match = re.exec(part.text))) {
       if (match[0].trim()) {
@@ -105,17 +107,21 @@ function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
   return list;
 }
 
-const lineOf = (text: string, at: number) => text.slice(0, at).split("\n").length;
+function lineOf(text: string, at: number): number {
+  // Both halves of a CRLF belong to the line they end.
+  const before = text[at] === "\n" && text[at - 1] === "\r" ? at - 1 : at;
+  return text.slice(0, before).split(/\r\n?|\n/u).length;
+}
 
 // Where a quote is in the file, in the words the person reads: lines when the whole file is here, else how long it is.
-function labelOfRange(state: Reading, start: number, end: number): string {
+function labelOfRange(state: Reading, { start, end, text }: Passage): string {
   const readText = globalThis.t.text;
   if (state.whole) {
     const a = lineOf(state.text, start);
     const b = lineOf(state.text, Math.max(start, end - 1));
     return a === b ? readText("workbench.env.line", { n: a }) : readText("workbench.materials-reader.lines-b", { a, b });
   }
-  return readText("workbench.materials-reader.excerpt", { n: end - start });
+  return readText("workbench.materials-reader.excerpt", { n: Array.from(text).length });
 }
 
 function subjectParts(id: string): { workspace_id: string; path: string[] } | null {
@@ -161,7 +167,7 @@ function openPassageListbox(
     const row = document.createElement("li");
     row.setAttribute("role", "option");
     row.id = name + "-passage-" + index;
-    row.textContent = item.text.slice(0, 120);
+    row.textContent = item.text;
     row.dataset.index = String(index);
     box.append(row);
   });
@@ -282,11 +288,16 @@ function paintReaderText(
   state: Reading,
 ): void {
   const markdown = state.whole && /markdown/.test(state.media_type);
-  if (markdown) renderFile({ ...state.file, truncated: false });
+  if (markdown) renderFile({ ...state.file, data: state.text, revision: state.revision, truncated: false });
   else {
-    body.innerHTML = state.windows
-      .map((part, index) => '<pre class="side-materials-text" data-' + name + '-window="' + index + '">' + escape(part.text) + "</pre>")
-      .join("");
+    // HTML parsing normalizes carriage returns and drops the newline after <pre>. Ranges must index the exact source.
+    body.replaceChildren(...state.windows.map((part, index) => {
+      const block = document.createElement("pre");
+      block.className = "side-materials-text";
+      block.setAttribute("data-" + name + "-window", String(index));
+      block.textContent = part.text;
+      return block;
+    }));
   }
   if (state.next) {
     body.insertAdjacentHTML(
@@ -359,9 +370,17 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     problem.replaceChildren();
     if (error) molisWorkRequest.show(problem, error);
   };
-  const paintHeld = () => paintHeldItem(name, escape, tools, held, state);
+  const paintHeld = () => {
+    paintHeldItem(name, escape, tools, held, state);
+    const add = tools.querySelector<HTMLButtonElement>(sel("add"));
+    if (add) add.textContent = state?.held
+      ? readText(take ? "workbench.picker.add-choice" : "workbench.materials-reader.add-task")
+      : readText(take ? "workbench.materials-reader.choose-file" : "workbench.materials-reader.add-file");
+  };
+  let saving = false;
   // Keep keyboard focus on the trigger. Until the capture returns, Add would take the old choice or the entire file.
   const setCapturing = (busy: boolean) => {
+    saving = busy;
     for (const control of tools.querySelectorAll(sel())) {
       if (busy) control.setAttribute("aria-disabled", "true");
       else control.removeAttribute("aria-disabled");
@@ -375,7 +394,14 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     held.innerHTML = "";
     tools.querySelector("[data-" + name + "-passages]")?.remove();
   };
-  const open = async ({ item, file, isCurrent }: { item?: { subject?: ActionSubject; title?: string } | null; file: FileContent; isCurrent(): boolean }) => {
+  const open = async ({ item, file, isCurrent, onPreview }: {
+    item?: { subject?: ActionSubject; title?: string } | null;
+    file: FileContent;
+    isCurrent(): boolean;
+    // A handled preview may be showing an error. Its in-place retry uses the same selection.
+    onPreview?(shown: boolean): void;
+  }) => {
+    close();
     const subject = item?.subject || file?.subject;
     const where = subject?.kind === "workspace_file" ? subjectParts(subject.id) : null;
     if (!where || file.encoding !== "utf8" || file.revision === "unreadable") { close(); return false; }
@@ -393,6 +419,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
         if (!isCurrent() || state !== target) return true;
         close();
         if (isAbort(error)) return true;
+        onPreview?.(false);
         showLongReadError(body, error, () => {
           if (!isCurrent()) return;
           const note = document.createElement("p");
@@ -400,7 +427,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
           note.setAttribute("role", "status");
           note.textContent = readText("workbench.assistant-tabs.loading");
           body.replaceChildren(note);
-          void open({ item, file, isCurrent });
+          void open({ item, file, isCurrent, onPreview });
         });
         return true;
       }
@@ -409,11 +436,12 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     tools.hidden = false;
     paintReaderText(name, escape, body, renderFile, target);
     paintHeld();
+    onPreview?.(true);
     return true;
   };
   const capture = async (range: Passage | null, port?: Port) => {
     const target = state;
-    if (!target) return;
+    if (!target || saving || (!range && !target.whole)) return;
     const input: MaterialsCaptureInput = {
       workspace_id: target.workspace_id, path: target.path,
       ...(range?.cursor ? { cursor: range.cursor } : { fingerprint: target.revision }),
@@ -425,7 +453,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
       const { ref } = await post<MaterialsCaptureResult>("/api/materials/capture", input);
       if (state !== target) return;
       if (range) {
-        const label = labelOfRange(target, range.start, range.end);
+        const label = labelOfRange(target, range);
         target.held = { ref, label: readText("workbench.materials-reader.selection") + " · " + label, title: target.title + " · " + label };
       } else {
         const label = readText("workbench.picker.pin-snapshot");
@@ -439,7 +467,9 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     }
   };
   const act = async (action: string | null, button: HTMLButtonElement) => {
-    if (!state || button.getAttribute("aria-disabled") === "true") return;
+    if (!state || saving || button.getAttribute("aria-disabled") === "true") return;
+    const choices = tools.querySelector("[data-" + name + "-passages]");
+    if (choices && action !== "quote") return;
     say(null);
     if (action === "next") {
       const target = state;
@@ -457,9 +487,9 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
       return;
     }
     if (action === "drop") { state.held = null; paintHeld(); return; }
-    if (action === "quote" || action === "pin") tools.querySelector("[data-" + name + "-passages]")?.remove();
     if (action === "quote") {
       const range = selected(body, name, state);
+      choices?.remove();
       if (range === "split") { say(new Error(readText("workbench.materials-reader.split-selection"))); return; }
       if (range) await capture(range);
       else openPassageListbox(name, tools, button, state.windows, capture);
@@ -541,9 +571,10 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
       tools: $("[data-stage-materials-tools]")!, held: $("[data-stage-materials-held]")!, problem: $("[data-stage-materials-problem]")!,
       post, renderFile: render,
     });
-    let current = "", disposed = false;
+    let current = "", sequence = 0, disposed = false;
     const show = async (id: string) => {
-      const at = id.indexOf(":"), request = (current = id);
+      const at = id.indexOf(":"), request = ++sequence;
+      current = id;
       delete root.dataset.assistantContext;
       if (at < 1) {
         reader.close();
@@ -557,25 +588,34 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
       reader.close();
       body.innerHTML = '<p class="side-files-note">' + esc(readText("workbench.assistant-tabs.loading")) + "</p>";
       body.scrollTop = 0;
+      const isCurrent = () => !disposed && sequence === request && root.isConnected;
+      const unreadable = () => {
+        delete root.dataset.assistantContext;
+        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      };
       try {
         const file = await molisWorkRequest<FileContent>(host.route("/api/materials/content?id=" + encodeURIComponent(id)), {
           fallback: readText("workbench.side-panel-files.file-could-not-be-read"),
         });
-        if (disposed || current !== request || !root.isConnected) return;
-        // What the person is looking at, for the Assistant and for the tab workspace's check that the file is shown.
-        root.dataset.assistantContext = JSON.stringify({
-          plugin_id: "system.materials",
-          object: { kind: subject.kind, id, title: file.title || title.textContent },
-        });
-        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent: () => !disposed && current === request && root.isConnected })) return;
-        if (!disposed && current === request && root.isConnected) render(file);
+        if (!isCurrent()) return;
+        const onPreview = (shown: boolean) => {
+          if (!isCurrent()) return;
+          if (!shown) return unreadable();
+          root.dataset.assistantContext = JSON.stringify({
+            plugin_id: "system.materials",
+            object: { kind: subject.kind, id, title: file.title || title.textContent },
+          });
+        };
+        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent, onPreview })) return;
+        if (!isCurrent()) return;
+        render(file);
+        onPreview(true);
       } catch (error) {
-        if (disposed || current !== request || !root.isConnected) return;
+        if (!isCurrent()) return;
         current = "";
-        delete root.dataset.assistantContext;
         body.innerHTML = '<p class="side-files-problem"></p>';
         molisWorkRequest.show(body.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
-        root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+        unreadable();
       }
     };
     const onSelect = (event: Event) => {

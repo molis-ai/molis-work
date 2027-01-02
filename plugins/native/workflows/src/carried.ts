@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type {
   ContentAdoptionCurrent, ContentAdoptionInput, ContentAdoptionQuery, ContentAdoptionReadInput, ContentAdoptionReadOutput, ContentAdoptionReadResult,
@@ -56,9 +55,9 @@ export function carriedOf({ title, steps, start }: Pick<Workflow, "title" | "ste
 }
 
 /** A workflow from outside, read by the same rules as one that is saved. One that brings along what stays behind is refused. */
-function parseCarried(body: CarriedWorkflow): CarriedWorkflow {
-  const time = body.time && parseStart({ time: body.time }).time, read = { title: body.title.trim(), steps: parseSteps(body.steps), ...(time ? { time } : {}) };
-  const clean = carriedOf({ title: read.title, steps: read.steps, ...(time ? { start: { time } } : {}) }, () => []);
+function parseCarried(body: CarriedWorkflow, steps: WorkflowStep[], named: NamedBlanks): CarriedWorkflow {
+  const time = body.time && parseStart({ time: body.time }).time, read = { title: body.title.trim(), steps, ...(time ? { time } : {}) };
+  const clean = carriedOf({ title: read.title, steps: read.steps, ...(time ? { start: { time } } : {}) }, named);
   if (!same(clean, body)) throw workflowsErrors.invalid("Not a workflow another space could take", { key: "common.error.invalid" });
   return clean;
 }
@@ -87,14 +86,10 @@ function writtenIn(step: WorkflowStep): string[] {
   return step.type === "judge" ? [...said(step.rule?.title), ...said(step.test?.than), ...step.pass ?? []] : [];
 }
 
-export interface CarriedPorts extends WorkflowsStores { readonly projectId: string; readonly titleOf: (step: WorkflowStep) => string }
+export interface CarriedPorts extends WorkflowsStores { readonly titleOf: (step: WorkflowStep) => string }
 
-export function createCarried({ projectId, titleOf, read, write }: CarriedPorts) {
-  /** The workflow one adoption makes, named by its request: asked again, even after a crash between two writes, it is the same one. */
-  const madeBy = (requestId: string): string => {
-    const hex = createHash("sha256").update(`workflows.carried\0${projectId}\0${requestId}`).digest("hex");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-  };
+export function createCarried({ titleOf, read, write }: CarriedPorts) {
+  const ADOPT = "carried.adopt", REVERT = "carried.revert";
   const subject = (id: string) => ({ kind: "workflow", id });
   const listed = (store: WorkflowsStore, id: string): Workflow | undefined => store.list().find(one => one.workflow_id === id);
   const present = (workflow: Workflow, named: NamedBlanks): ContentAdoptionCurrent<CarriedWorkflow> => ({ state: "present", value: carriedOf(workflow, named), revision: workflow.revision, origin: null });
@@ -116,17 +111,23 @@ export function createCarried({ projectId, titleOf, read, write }: CarriedPorts)
       ] };
     }) }),
 
-    async adopt({ request_id, selection, body }: ContentAdoptionInput<CarriedWorkflow>, named: NamedBlanks, roles: () => Promise<CharacterRoleCatalog | null>): Promise<ContentAdoptionResult> {
-      const wanted = parseCarried(body);
-      if (selection.kind !== "create") return read(store => {
-        const found = listed(store, selection.subject.id);
-        // It is taken as it stands or made anew; one the person has is never written over.
-        if (!found || selection.kind !== "reuse" || found.revision !== selection.expected_revision || !same(carriedOf(found, named), wanted)) throw workflowsErrors.conflict("Workflow changed since it was read", { key: "workflows.error.changed-since" });
-        return { outcome: "reused", subject: subject(found.workflow_id), revision: found.revision };
-      });
-      const catalog = flatSteps(wanted.steps).some(step => step.type === "ai" && step.role && !step.role.ref) ? await roles() : null;
-      const made = await write(store => store.create({ title: wanted.title, steps: withFreshIds(withRoles(wanted.steps, catalog)), ...(wanted.time ? { start: { time: wanted.time } } : {}) }, madeBy(request_id)));
-      return { outcome: "created", subject: subject(made.workflow_id), revision: made.revision };
+    async adopt({ request_id, ...input }: ContentAdoptionInput<CarriedWorkflow>, named: NamedBlanks, roles: () => Promise<CharacterRoleCatalog | null>): Promise<ContentAdoptionResult> {
+      const { selection, body } = input, steps = parseSteps(body.steps);
+      const catalog = selection.kind === "create" && flatSteps(steps).some(step => step.type === "ai" && step.role && !step.role.ref) ? await roles() : null;
+      return write(store => store.requests.once<ContentAdoptionResult>({ operation: ADOPT, key: request_id, input }, () => {
+        const wanted = parseCarried(body, steps, named);
+        if (selection.kind !== "create") {
+          const found = listed(store, selection.subject.id);
+          if (!found || selection.kind !== "reuse" || selection.subject.kind !== "workflow" || found.revision !== selection.expected_revision || !same(carriedOf(found, named), wanted)) {
+            throw workflowsErrors.conflict("Workflow changed since it was read", { key: "workflows.error.reuse-changed" });
+          }
+          // Reuse keeps the content but invalidates the creator's old right to remove it.
+          const reused = store.update(found.workflow_id, {});
+          return { outcome: "reused", subject: subject(reused.workflow_id), revision: reused.revision };
+        }
+        const made = store.create({ title: wanted.title, steps: withFreshIds(withRoles(wanted.steps, catalog)), ...(wanted.time ? { start: { time: wanted.time } } : {}) });
+        return { outcome: "created", subject: subject(made.workflow_id), revision: made.revision };
+      }).value);
     },
 
     read: ({ queries }: ContentAdoptionReadInput<CarriedWorkflow>, named: NamedBlanks): ContentAdoptionReadOutput<CarriedWorkflow> => read(store => {
@@ -134,20 +135,30 @@ export function createCarried({ projectId, titleOf, read, write }: CarriedPorts)
       return { results: queries.map((query: ContentAdoptionQuery<CarriedWorkflow>): ContentAdoptionReadResult<CarriedWorkflow> => {
         if (query.by === "subject") return { kind: "subject", current: one(query.subject.id) };
         if (query.by === "proposal") return { kind: "proposal", candidates: all.filter(workflow => same(carriedOf(workflow, named), query.body)).map(workflow => ({ subject: subject(workflow.workflow_id), current: present(workflow, named) })) };
-        const id = madeBy(query.request_id), current = one(id);
-        return query.operation === "adopt" && current.state === "present"
-          ? { kind: "receipt", operation: "adopt", request_id: query.request_id, receipt: { outcome: "created", subject: subject(id), revision: current.revision }, current }
-          : { kind: "missing", operation: query.operation, request_id: query.request_id };
+        if (query.operation === "adopt") {
+          const receipt = store.requests.done<ContentAdoptionResult>(ADOPT, query.request_id)?.value;
+          if (receipt) return { kind: "receipt", operation: "adopt", request_id: query.request_id, receipt, current: one(receipt.subject.id) };
+        } else {
+          const receipt = store.requests.done<ContentAdoptionRevertResult>(REVERT, query.request_id)?.value;
+          if (receipt) return { kind: "receipt", operation: "revert", request_id: query.request_id, receipt, current: one(receipt.subject.id) };
+        }
+        return { kind: "missing", operation: query.operation, request_id: query.request_id };
       }) };
     }),
 
     /** Takes back one that is still as it came. Changed since, or turned on to start by itself, it is the person's. */
-    revert: ({ subject: { id }, expected_revision }: ContentAdoptionRevertInput): Promise<ContentAdoptionRevertResult> => write(store => {
-      const found = listed(store, id);
-      if (!found) return { outcome: "detached" as const, subject: subject(id), revision: expected_revision };
-      if (found.revision !== expected_revision || store.auto(id)?.on) throw workflowsErrors.conflict("Workflow changed since it was adopted", { key: "workflows.error.changed-since" });
-      store.delete(id);
-      return { outcome: "restored" as const, subject: subject(id), revision: found.revision };
-    }),
+    revert: ({ request_id, ...input }: ContentAdoptionRevertInput): Promise<ContentAdoptionRevertResult> => write(store =>
+      store.requests.once<ContentAdoptionRevertResult>({ operation: REVERT, key: request_id, input }, () => {
+        const { adopt_request_id, subject: { id, kind }, expected_revision } = input;
+        const receipt = store.requests.done<ContentAdoptionResult>(ADOPT, adopt_request_id)?.value;
+        if (!receipt || receipt.outcome !== "created" || receipt.subject.id !== id || kind !== "workflow" || receipt.revision !== expected_revision) {
+          throw workflowsErrors.conflict("No matching workflow creation receipt", { key: "workflows.error.no-receipt" });
+        }
+        const found = listed(store, id);
+        if (!found) return { outcome: "detached", subject: subject(id), revision: expected_revision };
+        if (found.revision !== expected_revision || store.auto(id)?.on) throw workflowsErrors.conflict("Workflow changed since it was adopted", { key: "workflows.error.changed-since" });
+        store.delete(id);
+        return { outcome: "restored", subject: subject(id), revision: found.revision };
+      }).value),
   };
 }

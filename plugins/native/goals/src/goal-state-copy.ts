@@ -13,14 +13,14 @@ export function withinCharacters(value: string, limit: number): boolean {
 
 /**
  * The text `goals.subject.read` gives for one Goal: what it is for and what has been settled, as facts only.
- * A compound parent finished by its children says so as a fact.
+ * A confirmed breakdown and the parent's own completion are separate facts.
  */
 export function goalSubjectText(goal: GoalRecord, state: GoalEventStateView): string {
   const parent = goal.decomposition_state === "closed_compound" && !state.owner;
   return [
     state.intent.title, state.intent.why, state.intent.business_logic, goal.outcome,
     `Current work status: ${state.work_status}`,
-    parent ? "This parent goal is completed collectively by its child goals." : "",
+    parent ? "This parent goal has a confirmed breakdown into child goals." : "",
     state.agreement.outcome ? `Current agreement: ${state.agreement.outcome}` : "",
     state.progress_summary?.summary, state.progress_summary?.next_step ? `Next step: ${state.progress_summary.next_step}` : "",
     state.pending_decisions.length ? `Pending decisions: ${state.pending_decisions.map(item => item.question).join("; ")}` : "",

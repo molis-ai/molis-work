@@ -5,6 +5,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryBoard, MemoryCardChangeResult, MemoryCandidate, MemoryForgetting, MemoryItem, MemoryKeptHere, MemoryPrefs, MemoryReaderCards, MemoryReadersView, MemoryRound, MemoryTidied, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
+import { memoryPrefsRequest } from "./fixtures/memory-prefs.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // What the 「记忆」 page, the block beside a conversation and 「设置 › 记忆」 read, over the page's own door (116-3).
@@ -30,6 +31,19 @@ test("the page is one read: every memory once with its cards and places, the pro
   assert.deepEqual(board.projects, [{ project_id: project.project_id, display_name: "河岸放映会" }], "the personal space is a choice of its own");
   assert.deepEqual(board.waiting?.map(one => [one.text, one.card_id]), [["通知用短句", NOTICES]]);
   assert.deepEqual(board.categories.map(one => one.category_id), [TALK, `${CODING}/coding`]);
+});
+
+test("the confirmed memory edit is the text on the board, and undo brings the original back", async t => {
+  const f = await openTestHome(t), original = await write(f, "请保留  句内间距。");
+  const text = "周三  先写🍵\n  其次是时间。";
+  const result = await f.web.post<{ memory: MemoryItem; change: { change_id: string } }>("/api/memory/change",
+    { memory_id: original.memory_id, action: "update", text, operation_id: crypto.randomUUID() });
+  assert.deepEqual([result.memory.memory_id, result.memory.version, result.memory.text], [original.memory_id, original.version + 1, text]);
+  const current = async () => (await f.web.get<MemoryBoard>("/api/memory/board")).rows.find(row => row.memory_id === original.memory_id)!;
+  const row = await current();
+  assert.deepEqual([row.text, row.source, row.basis], [text, result.memory.source, result.memory.basis]);
+  await f.web.post(`/api/memory/changes/${encodeURIComponent(result.change.change_id)}/undo`, { operation_id: crypto.randomUUID() });
+  assert.equal((await current()).text, original.text);
 });
 
 test("forgotten, it is off the page at once and back within the minute; what was tidied lists only what the person did not do", { timeout: 60_000 }, async t => {
@@ -85,6 +99,28 @@ test("the settings read the switches, everyone who may use memories with what ea
   assert.deepEqual([mayUse(CODING), mayUse("1f390ec9-90d4-40dc-9d14-6a9f4f341144")], [true, false]);
   const here = await choices(`/projects/${project.project_id}/api/memory/choices?scope=project`);
   assert.equal(here.readers.project_id, project.project_id);
+});
+
+test("memory preferences return the saved switch and restoring project defaults leaves the personal space unchanged", async t => {
+  const f = await openTestHome(t), project = await f.createProject("河岸放映会");
+  type Receipt = { prefs: MemoryPrefs; preference_setting: { revision: string; layers: { project?: MemoryPrefs } } };
+  const base = `/projects/${project.project_id}/api/memory`;
+  const projectChoices = () => f.web.get<Receipt>(base + "/choices?scope=project");
+  const personalChoices = () => f.web.get<Receipt>("/api/memory/choices?scope=personal");
+  const initial = await projectChoices(), personal = await personalChoices();
+  const override = { learn_from_ui: !initial.prefs.learn_from_ui };
+  await f.web.post("/api/memory/prefs", memoryPrefsRequest("personal", { prefs: personal.prefs, revision: personal.preference_setting.revision }, override));
+  const before = await projectChoices();
+  const explicit = await f.web.post<Receipt>(base + "/prefs", memoryPrefsRequest("project", { prefs: before.prefs, revision: before.preference_setting.revision }, override));
+  assert.deepEqual(explicit.prefs, { ...initial.prefs, ...override });
+  const back = await f.web.post<Receipt>(base + "/prefs", {
+    key: "memory.project_preferences", layer: "project", expected_revision: explicit.preference_setting.revision,
+    request_id: crypto.randomUUID(), change: { inherit: true },
+  });
+  assert.deepEqual(back.prefs, initial.prefs);
+  assert.equal(back.preference_setting.layers.project, undefined);
+  assert.deepEqual((await projectChoices()).prefs, back.prefs);
+  assert.deepEqual((await personalChoices()).prefs, { ...personal.prefs, ...override });
 });
 
 test("everything forgotten is everything, wherever it is used; a project's own leaves what others use", { timeout: 60_000 }, async t => {

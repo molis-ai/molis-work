@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "salesforce.record.search": "搜索记录",
-    "salesforce.record.search.description": "按关键词搜索指定的 Salesforce 对象，可用 API 名选择返回字段。结果达到 250 条或 2,000 条时可能不完整，请缩小搜索范围。",
+    "salesforce.record.search.description": "按关键词搜索一种 Salesforce 对象，可按 API 名称指定返回字段。多数搜索最多返回 250 条，部分可达 2,000 条。达到上限时，请缩小搜索范围以免遗漏。",
     "salesforce.record.read": "读取记录",
     "salesforce.record.read.description": "按对象 API 名称和记录 ID 读取一条 Salesforce 记录。",
     "salesforce.record.create": "新建记录",
@@ -12,7 +12,7 @@
     "salesforce.record.update": "修改记录",
     "salesforce.record.update.description": "按 ID 修改一条 Salesforce 记录中的指定字段。",
     "salesforce.connection.auth-help": "在实例地址栏填写完整的 Salesforce 地址（如 https://yourorg.my.salesforce.com），在访问令牌栏单独粘贴令牌。",
-    "salesforce.connection.inbound": "订阅读取 Salesforce 任务更新",
+    "salesforce.connection.inbound": "同步 Salesforce 任务的更新",
     "salesforce.connection.summary": "CRM 对象与记录。",
     "salesforce.connection.token-label": "Salesforce 实例与访问令牌",
     "salesforce.credential.instance-url": "实例地址",

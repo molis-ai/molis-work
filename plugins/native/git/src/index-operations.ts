@@ -37,7 +37,7 @@ export const NAMED_FILES = 8;
 
 export interface PreparedGitIndex {
   files: GitIndexFile[];
-  /** The changes asked for that are in it: a rename is one, and two of `files` when it is unstaged. */
+  /** One rename is a single requested change, but updates two entries in `files`. */
   paths: string[];
   /** Files asked for that this review does not touch, by reason. */
   left_out: { why: LeftOutReason; paths: string[] }[];
@@ -226,6 +226,12 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
     // Staging puts the worktree's file over the index entry; unstaging puts HEAD's back. `readDiffs` already read and checked both.
     const [from, to] = staging || read.previous_path ? [before, after] : [after, before];
     if (!read.previous_path) entries.set(name, { path: name, before_text: from.text, after_text: to.text, before_mode: from.mode, after_mode: to.mode });
+    else if (staging) {
+      // A single reviewed worktree rename removes the source and stages the destination together.
+      const old = read.previous_path.join("/"), live = await textEntry(vcs, intent.workspace_id, name, false);
+      entries.set(old, { path: old, before_text: before.text, after_text: null, before_mode: before.mode, after_mode: null });
+      entries.set(name, { path: name, before_text: live.text, after_text: after.text, before_mode: live.mode, after_mode: after.mode });
+    }
     // Unstaging a rename takes the new name out of the index and puts the old one back.
     else for (const file of new Set([name, read.previous_path.join("/")])) {
       const [live, head] = await Promise.all([textEntry(vcs, intent.workspace_id, file, false), textEntry(vcs, intent.workspace_id, file, true)]);

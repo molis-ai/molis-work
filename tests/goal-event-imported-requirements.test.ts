@@ -85,12 +85,52 @@ test("imported criterion and policy requirements arrive on the platform with the
   }
 });
 
-test("still-valid same-scope complete approval satisfies imported policy after the real blocker is resolved", () => {
-  const data = openHistory("approved");
+// GREV-01: the frozen imports used the completion decision as the origin of the policy acceptance.
+// Both records arrived, but a completion decision never vouches for a platform requirement.
+for (const kind of ["approved", "approved-completed"] as const) {
+  test(`${kind}: a completion approval alone leaves the imported policy pending`, () => {
+    const data = openHistory(kind);
+    try {
+      const { app } = data;
+      const state = app.goalEvents.readState(BOARD, "MIXED-OWNER");
+      const approval = state.current_decisions.find(item =>
+        item.effects.some(effect => effect.kind === "authorize_action" && effect.action === "complete"));
+      assert.ok(approval);
+      const policy = onPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER");
+      assert.ok(policy);
+      assert.ok(policy.history.some(item => item.type === "decision" && item.decision === "accepted"
+        && item.decision_id === approval.governance_decision_id));
+      assert.equal(policy.awaiting_voucher, true);
+      assert.equal(policy.person, "pending");
+      assert.equal(policy.satisfied, false);
+      assert.equal(policy.decision, null);
+    } finally {
+      close(data);
+    }
+  });
+}
+
+/** Prepare a history with an independent item decision through the platform, then read it from disk. */
+function openAcceptedHistory(kind: "approved" | "approved-completed") {
+  const data = openHistory(kind);
+  try {
+    data.app.decide(BOARD, "MIXED-OWNER", ["imported-policy:MIXED-OWNER"]);
+    data.store.close();
+    data.store = new LocalProjectDatabase(data.path);
+    data.app = new GoalProjectApplication(data.store);
+    return data;
+  } catch (error) {
+    close(data);
+    throw error;
+  }
+}
+
+test("a separately accepted policy and the same-scope approval allow completion after the blocker is resolved", () => {
+  const data = openAcceptedHistory("approved");
   try {
     const { app, store, path } = data;
-    // MIXED-C1 has only the worker's own "supports" behind it, which meets nothing (PWA-144): the person accepts it first. The acceptance
-    // authorizes nothing, so the complete approval that meets the imported policy is still the original one.
+    // MIXED-C1 has only the worker's own "supports" behind it, which meets nothing (PWA-144): the person accepts it too. The acceptance
+    // authorizes nothing, so the original decision remains the only approval to complete.
     acceptMixedCriterion(app);
     const mixed = app.goalEvents.readState(BOARD, "MIXED-OWNER");
     const policy = mixed.requirements.find((item) => item.requirement_id === "imported-policy:MIXED-OWNER");
@@ -99,7 +139,9 @@ test("still-valid same-scope complete approval satisfies imported policy after t
     );
     assert.ok(original);
     assert.equal(policy?.origin?.kind, "imported_human_approval");
-    // The fixture carries the policy's acceptance on the platform as a vouched trusted decision.
+    const accepted = onPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.decision;
+    assert.ok(accepted);
+    assert.notEqual(accepted.decision_id, original.governance_decision_id);
     assert.deepEqual([onPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.person, onPlatform(app, "MIXED-OWNER", "imported-policy:MIXED-OWNER")?.satisfied], ["accepted", true]);
     assert.equal(onPlatform(app, "MIXED-OWNER", "MIXED-C1")?.satisfied, true);
     assert.deepEqual(mixed.current_decisions.map((item) => item.decision_id), [original.decision_id]);
@@ -154,7 +196,7 @@ test("still-valid same-scope complete approval satisfies imported policy after t
 });
 
 test("real event closure stays distinct; after an explicit continue the old approval no longer counts and the close waits for a fresh nod", () => {
-  const data = openHistory("approved-completed");
+  const data = openAcceptedHistory("approved-completed");
   try {
     const { app } = data;
     const mixed = app.goalEvents.readState(BOARD, "MIXED-OWNER");

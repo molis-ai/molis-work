@@ -66,7 +66,7 @@ const FIELD_LABELS: Record<TodoEditableField, [string, string]> = {
 };
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
-export function todoText(item: TodoItem): string {
+export function todoText(item: Pick<TodoItem, keyof PublishedTodo | "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
   const statusLabel = tryUiText(STATUS_LABELS[item.status][0]) ?? STATUS_LABELS[item.status][1];
   const waitingParts = item.waiting ? [item.waiting.contact ? `${item.waiting.who} <${item.waiting.contact.address}>`.trim() : item.waiting.who, item.waiting.what].filter(Boolean) : [];
   return [
@@ -179,7 +179,8 @@ const viewSchema = choices([
   ["search", "All unarchived to-dos", { key: "todo.view.search" }],
 ], "View");
 const flagSchema = { enum: ["overdue", "due_today", "planned_past", "planned_today", "stale"] };
-const listedSchema = object({ ...itemFields, flags: array(flagSchema), person: nullable(text) });
+const listedFields = { ...itemFields, flags: array(flagSchema), person: nullable(text) };
+const listedSchema = object({ ...listedFields, wait_change_id: id }, Object.keys(listedFields));
 const personSchema = object({ key: text, who: text, contact: waiting.properties.contact, total: { type: "integer", minimum: 1 }, since: nullable(date), nudged_at: nullable(text), follow_up_on: nullable(date) });
 const changeSchema = object({ change_id: id, item_id: id, batch_id: nullable(id), kind: { enum: ["create", "update", "status", "archive", "unarchive", "link", "source", "revert"] },
   actor: { enum: ["user", "assistant", "other"] }, at: text, before: nullable({ type: "object" }), after: { type: "object" }, revision_after: revision, reverted_by: nullable(id) });
@@ -190,6 +191,8 @@ export interface TodoListItem extends TodoItem {
   readonly flags: TodoFlag[];
   /** Whose this is where people are waited on, in the waiting view and in `all` (a key of `people`); null for anything else. */
   readonly person: string | null;
+  /** The last change to this wait, when listing the items for one person. */
+  readonly wait_change_id?: string;
 }
 export interface TodoListResult extends Page<TodoListItem> {
   readonly total: number;
@@ -230,8 +233,9 @@ export const todoActions = {
     object({ id, status: statusInput }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "Updated to-do status", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/item/title" }, undo: undoChange }),
   archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取消归档待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
     object({ id, archived: { type: "boolean", title: "Archived", title_text: { key: "todo.field.archived" } } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
-  remove: define<{ deleted: true; id: string; removal_id: string; title: string }>()("items.delete", "删除待办", "Delete a to-do with its change history. todo.items.restore puts it back within 30 days.", "local_write",
-    object({ id }, ["id"]), object({ deleted: { const: true }, id, removal_id: id, title: text }), { invalidates: deleteTopics, removes_subject: true, deletes: true, undo: { capability_id: "todo.items.restore", input: { removal_id: "removal_id" } } }),
+  remove: define<{ deleted: true; id: string; removal_id: string; title: string }>()("items.delete", "删除待办", "Delete a to-do with its change history. todo.items.restore puts it back within 30 days. Set read_revision to the item.revision the person confirmed. If the to-do changed, read it again and ask for confirmation before retrying.", "local_write",
+    object({ id, read_revision: { ...revision, title: "Version confirmed for deletion", title_text: { key: "todo.field.delete-revision" } } }, ["id"]),
+    object({ deleted: { const: true }, id, removal_id: id, title: text }), { invalidates: deleteTopics, input_subject: { id: "id", expected_revision: "read_revision" }, removes_subject: true, deletes: true, undo: { capability_id: "todo.items.restore", input: { removal_id: "removal_id" } } }),
   restore: define<{ item: TodoItem }>()("items.restore", "恢复删除的待办", "Put back a deleted to-do as it was, with its change history, by the removal_id of its deletion.", "local_write",
     object({ removal_id: { ...id, title: "Deletion to undo", title_text: { key: "todo.field.removal-id" } } }), object({ item: itemSchema }), { invalidates: [], result_subject: { ...resultSubject, made: true } }),
   batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
@@ -314,7 +318,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : todoModelRequired());
   const publication = todoPublication.bind(ports.fixedVersions!, {
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
-    preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on, todo.repeat && recurrenceText(todo.repeat.rule)].filter(Boolean).join("\n") }),
+    preview: todo => ({ media_type: "text/plain", text: [todo.title, todoText({ ...todo, archived_at: null, remind_at: null,
+      waiting: todo.waiting && { ...todo.waiting, contact: null, nudged_at: null }, edited_fields: [], sources: [], links: [] })].join("\n") }),
     save: (snapshot, caller, copyId) => write(store => {
       const { repeat, ...input } = publishedTodo(snapshot);
       const { item } = store.create({ ...input, request_id: "publish:" + copyId }, todoAccess(caller), null, repeat);
@@ -351,7 +356,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     })),
     bindActionHandler(todoActions.status, (input, caller) => write(store => store.setStatus(input.id, input.status, todoAccess(caller)))),
     bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
-    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { const { title } = store.get(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id, removal_id: store.delete(input.id, todoAccess(caller)), title }; })),
+    bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { const { title } = store.get(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id, removal_id: store.delete(input.id, todoAccess(caller), input.read_revision), title }; })),
     bindActionHandler(todoActions.restore, input => write(store => ({ item: store.restoreRemoved(input.removal_id) }))),
     bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
     bindActionHandler(todoActions.revert, (input, caller) => write(store => new TodoOrganizer(store).revert(input, todoAccess(caller)))),
@@ -383,7 +388,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
       create: (input, caller) => write(store => { const { item, change_id } = store.create(input, todoAccess(caller)); return { id: item.id, change_id }; }),
       markDone: (target, done, caller) => write(store => done ? store.setStatus(target, "done", todoAccess(caller)).change_id : store.reopen(target, todoAccess(caller))),
     }),
-    bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
+    bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).filter(entry => !entry.archived_at).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),
     })))),
     bindActionHandler(composerPick, (input, caller) => read(store => todoPicks(store.list(readerAccess(caller)), input))),

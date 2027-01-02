@@ -6,7 +6,7 @@
     "daily-work.directory.name": "Reports and resuming work",
     "daily-work.directory.summary": "Write reports and recaps, or check progress, deadlines, and what’s holding up unfinished work.",
     "daily-work.skill.work-report.name": "Daily and weekly reports",
-    "daily-work.skill.work-report.description": "Turn verified changes over a period into a concise report covering results, decisions, open or blocked items, and suggested next steps. Supports daily, weekly, monthly, and milestone reports or recent recaps for a project or Personal Space.",
+    "daily-work.skill.work-report.description": "Review verified changes, decisions and open items for the period you choose. See sources, gaps and practical suggestions without an automatic ranking.",
     "daily-work.skill.work-report.when-to-use": "For daily or weekly reports, briefs, recaps of the past few hours or days, milestone reviews, or comparisons with an earlier period.",
     "daily-work.skill.work-report.when-not-to-use": "When you only need the status of one item, meeting minutes, a plan for new work, or help deciding what to work on next.",
     "daily-work.skill.work-report.argument-hint": "Period, scope, or audience (all optional)",

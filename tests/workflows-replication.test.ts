@@ -287,6 +287,19 @@ test("P2-5 C-05: synced workflow run and item steps accept internal presentation
   assert.deepEqual(b!.run(run.run_id).steps[0]!.presentation?.link, validLink);
   assert.deepEqual(b!.item(run.run_id, "step-each1", "item-1").steps[0]!.presentation?.link, validLink);
 
+  for (const [event, key, change] of [
+    [defEvent, "malformed-sources", { steps_json: JSON.stringify([{ ...steps[0], uses: {} }, steps[1]]) }],
+    [runEvent, "invalid-trigger-chain", { by_json: JSON.stringify({ kind: "change", at: run.created_at, from: [7] }) }],
+    [runEvent, "invalid-send", { steps_json: JSON.stringify([{ ...saved.steps[0], send: { version: 1, input: [] } }, saved.steps[1]]) }],
+    [itemEvent, "non-text-item", { value_json: 1 }],
+  ] as const) {
+    const value = structuredClone(event.value) as { record: Record<string, unknown> };
+    Object.assign(value.record, change);
+    f.deliver({ ...event, operationId: key, value, revision: f.revision() });
+    assert.throws(() => f.replicas[1]!.resolve(event.key, "remote"), syncRefusal("workflows.error.sync_record_invalid"), key);
+  }
+  assert.deepEqual(b!.get(flow.workflow_id).steps, steps);
+  assert.deepEqual(b!.item(run.run_id, "step-each1", "item-1").value, { id: "item-1" });
   const unsafeHrefs = [
     "https://evil.example",
     "javascript:alert(1)",

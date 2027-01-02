@@ -118,8 +118,8 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       block: read<PresentationBlockInput, PresentationBlockAnswer>,
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
-      attention: () => {
-        const entries = attentionSurfaceEntries(attentionIn(store.db, ports.homeDirectory, projectId));
+      attention: onIncomplete => {
+        const entries = attentionSurfaceEntries(attentionIn(store.db, ports.homeDirectory, projectId), undefined, onIncomplete);
         if (sample) sample.attention = entries;
         return entries;
       },

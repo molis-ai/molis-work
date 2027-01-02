@@ -36,6 +36,7 @@ function formatDirectoryRow(
     attrs: {
       "data-directory-plugin": plugin,
       "data-directory-row": row.id,
+      ...(row.view && !row.opens ? { "data-directory-view": row.view } : {}),
       ...(row.opens ? { "data-directory-opens": row.opens } : {}),
     },
   };
@@ -69,7 +70,8 @@ function buildDirectoryHtml(
       if (section.title) rows.push({ label: section.title, as: "heading" });
       for (const row of visible) {
         if (!row.retained) total++;
-        rows.push(formatDirectoryRow(surface, row, front.plugin === surface && front.item === row.id, publishing));
+        const current = front.plugin === surface && front.item === row.id && (!row.view || !front.view || row.view === front.view);
+        rows.push(formatDirectoryRow(surface, row, current, publishing));
       }
     }
     // Old or incomplete rows remain readable but cannot establish the current count or an empty result.
@@ -109,7 +111,7 @@ function bindDirectoryInteractions(
       host.drag?.(event, button, {
         plugin,
         title: button.title,
-        ...(directoryOpens === "collection" ? { view: id } : { itemId: id }),
+        ...(directoryOpens === "collection" ? { view: id } : { itemId: id, view: button.dataset.directoryView }),
       });
   });
   const act = (event: MouseEvent) => {
@@ -127,7 +129,7 @@ function bindDirectoryInteractions(
       event.preventDefault();
       host.openRow(
         plugin,
-        { id, title: target.title, collection: target.dataset.directoryOpens === "collection" },
+        { id, title: target.title, collection: target.dataset.directoryOpens === "collection", view: target.dataset.directoryView },
         event.altKey ? "beside" : behind ? "behind" : "here",
       );
       if (behind) return;
@@ -369,9 +371,9 @@ export const mountDirectory = (
         const workspace = page.tabWorkspace;
         if (!workspace) return;
         if (row.collection) workspace.openPlugin(plugin, row.id);
-        else if (how === "beside") workspace.openBeside(plugin, row.id, row.title);
-        else if (how === "behind") workspace.openBehind?.(plugin, row.id, row.title);
-        else workspace.openItem(plugin, row.id, row.title);
+        else if (how === "beside") workspace.openBeside(plugin, row.id, row.title, row.view);
+        else if (how === "behind") workspace.openBehind?.(plugin, row.id, row.title, undefined, row.view);
+        else workspace.openItem(plugin, row.id, row.title, row.view);
       },
       chosen: () => page.immersiveNavigation?.hideDirectory(),
     },

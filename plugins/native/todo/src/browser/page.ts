@@ -28,9 +28,9 @@ export interface AssistantWork {
 export type UndoTarget = { change_id: string } | { batch_id: string };
 interface NoteView { readonly key: string; readonly id: string }
 export interface NoteOptions { refresh?: boolean; failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
-export interface CandidateChoice { picked: boolean; editing: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
+export interface CandidateChoice { picked: boolean; editing: boolean; submitting?: boolean; edits: Record<string, string | null | undefined>; accept: Set<string> }
 export interface CandidateDecision { candidate_id: string; action: string; edits?: Record<string, string | null | undefined>; accept_protected?: string[] }
-export interface ApplyPayload { readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
+export interface ApplyPayload { readonly batch: TodoBatch; readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
 
 export interface TodoElements {
   readonly bench: HTMLElement; readonly list: HTMLElement; readonly rowsEl: HTMLElement; readonly empty: HTMLElement; readonly loading: HTMLElement;
@@ -44,10 +44,10 @@ export interface TodoElements {
 export interface TodoState {
   view: string; query: string; items: TodoRow[]; people: Map<string, TodoWaitingPerson>; closed: { items: readonly TodoRow[]; more: boolean } | null; counts: Record<string, number>; today: string; listSeq: number; listCursor: string | null; listTotal: number;
   selected: TodoItem | null; works: AssistantWork[]; worksError: unknown; history: Page<TodoChange>; backlinks: Backlink[]; linkPool: TodoRow[]; related: DetailPayload["related"];
-  picked: Set<string>; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
-  read: { revision: number; title: string; notes: string } | null; busy: boolean; quickAttempt: { fingerprint: string; request_id: string } | null;
+  picked: Set<string>; pendingNote?: symbol; undo: UndoTarget | null; noteView: NoteView | null; noteTimer: number; saveTimer: number; saving: Promise<void> | null; dirtyKeys: Set<string>;
+  read: { revision: number; title: string; notes: string } | null; busy: boolean;
   dropped: Set<string>; quickRead: { text: string; read: TodoQuickRead } | null; detailTicket: number; reminders: ReminderEntry[];
-  reminderSeq: number; batchSeq: number; batches: TodoBatch[]; focusBatch: string; choices: Map<string, CandidateChoice>; linkRelation: string;
+  reminderSeq: number; batchSeq: number; batches: TodoBatch[]; focusBatch: string; closingBatches: Set<string>; choices: Map<string, CandidateChoice>; linkRelation: string;
 }
 
 export interface TodoPage {
@@ -76,7 +76,7 @@ export interface TodoPage {
   openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;
   setBusy(value: boolean): void; renderQuick(): void; paintSave(): void; loadWorks(item: TodoItem, signal?: AbortSignal): Promise<boolean>;
   post<T = ItemPayload>(item: TodoItem, tail: string, body?: Record<string, unknown>): Promise<T>;
-  candidateOf(id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
+  candidateOf(control: Element, id: string): { batch: TodoBatch; candidate: TodoCandidate } | null;
   queueSave(name: string): void; paintOtherEdits(): void; material(item: TodoItem): { title: string; text: string };
   paintDraft(): void; closePop(focusBack?: boolean): void; popClick(target: Element): boolean;
 }
@@ -124,18 +124,33 @@ export const completedNote = ({ item, next }: ItemPayload): string => {
 };
 export const undoOf = (payload: ItemPayload): UndoTarget | null => (payload.change_id ? { change_id: payload.change_id } : null);
 
-/** A confirmed write keeps its receipt even if the list or the selected detail cannot be read back. */
-export async function showAfterChange(page: TodoPage, result: string, undo: UndoTarget | null, ids: readonly string[] = [], current = () => true) {
-  const { host, state } = page;
-  let refresh = false;
+/** The write is already confirmed. A read failure can change its message, never its result or its undo target. */
+export async function showAfterChange(page: TodoPage, result: string, options: {
+  ids?: readonly string[]; removed?: readonly string[]; undo?: UndoTarget | null;
+  /** For actions whose normal result is visible in place, notify only if that view did not refresh. */
+  refreshQuietly?: () => Promise<unknown>;
+  current?: () => boolean;
+  refreshFailure?: string;
+} = {}): Promise<void> {
+  const { state, host } = page;
+  if (!host.scope.alive) return;
+  const note = Symbol(), selected = state.selected?.id, ticket = state.detailTicket;
+  state.pendingNote = note;
+  let failed = false;
   try {
+    if (options.refreshQuietly) { await options.refreshQuietly(); return; }
     await page.load();
-    if (host.scope.alive && state.selected && ids.includes(state.selected.id)) await page.refreshDetail(host.scope.signal);
-  } catch (error) {
-    if (isAbort(error)) return;
-    refresh = true;
+  } catch (error) { if (isAbort(error)) return; failed = true; }
+  if (!host.scope.alive) return;
+  if (selected && state.selected?.id === selected && state.detailTicket === ticket) {
+    try {
+      if (options.removed?.includes(selected)) await page.closeDetail();
+      else if (options.ids?.includes(selected)) await page.refreshDetail(host.scope.signal);
+    } catch (error) { if (isAbort(error)) return; failed = true; }
   }
-  if (host.scope.alive && current()) page.showNote(refresh ? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo, refresh });
+  if (host.scope.alive && state.pendingNote === note && options.current?.() !== false) {
+    page.showNote(failed ? options.refreshFailure ?? uiText.text("todo.note.changed-refresh-failed", { result }) : result, { undo: options.undo ?? null, refresh: failed });
+  }
 }
 
 /** Requests to Todo's routes. Every write that answers with todos tells `changed` about each of them. */
@@ -180,8 +195,8 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const state: TodoState = {
     view: "all", query: "", items: [], people: new Map(), closed: null, counts: {}, today: "", listSeq: 0, listCursor: null, listTotal: 0, selected: null, works: [], worksError: null,
     history: { items: [], next_cursor: null }, backlinks: [], related: [], linkPool: [], picked: new Set(), undo: null, noteView: null, noteTimer: 0, saveTimer: 0,
-    saving: null, dirtyKeys: new Set(), read: null, busy: false, quickAttempt: null, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
-    reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", choices: new Map(), linkRelation: "blocked_by",
+    saving: null, dirtyKeys: new Set(), read: null, busy: false, dropped: new Set(), quickRead: null, detailTicket: 0, reminders: [],
+    reminderSeq: 0, batchSeq: 0, batches: [], focusBatch: "", closingBatches: new Set(), choices: new Map(), linkRelation: "blocked_by",
   };
   const projectId = () => String(host.projectId() || "");
   const dayDiff = (date: string) => Math.round((civil(date).getTime() - civil(state.today || isoDay(new Date())).getTime()) / DAY_MS);
@@ -196,6 +211,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const timeLabel = (iso: string) => { const at = new Date(iso); return `${dayLabel(isoDay(at))} ${pad(at.getHours())}:${pad(at.getMinutes())}`; };
   const showNote = (text: string, options: NoteOptions = {}) => {
     if (options.failure && isAbort(options.failure.error)) return;
+    delete state.pendingNote;
     clearTimeout(state.noteTimer);
     state.noteTimer = 0;
     el.note.hidden = !text;
@@ -249,9 +265,11 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     bench.setAttribute("data-assistant-context", JSON.stringify(context));
   };
   const request = todoRequest(host, (item) => page.tellAssistant("change", item));
-  const candidateOf = (id: string): { batch: TodoBatch; candidate: TodoCandidate } | null => {
-    for (const batch of state.batches) { const candidate = batch.candidates.find(entry => entry.candidate_id === id); if (candidate) return { batch, candidate }; }
-    return null;
+  const candidateOf: TodoPage["candidateOf"] = (control, id) => {
+    const batchId = control.closest<HTMLElement>("[data-todo-batch-review]")?.dataset.todoBatchReview;
+    const batch = state.batches.find(entry => entry.batch_id === batchId);
+    const candidate = batch?.candidates.find(entry => entry.candidate_id === id);
+    return batch && candidate ? { batch, candidate } : null;
   };
   const page = {
     settled: afterPress(target => [el.rowsEl, el.remindersBox, el.reviewEl].some(part => part.contains(target)), host.scope.signal),

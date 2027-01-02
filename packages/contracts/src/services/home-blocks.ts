@@ -1,5 +1,5 @@
 import type { HomePlatformBlock } from "../platform/presentation.js";
-import type { HomeBlock, HomeLayout } from "./surface-composition.js";
+import type { HomeBlock, HomeLayout, HomeLayoutSave } from "./surface-composition.js";
 
 /** The widths of a block, in columns of six (`HomeBlockFrame.width`). */
 export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
@@ -20,4 +20,14 @@ export function homeBlocks(layout: HomeLayout | null | undefined, plugins: reado
   }
   for (const plugin_id of plugins) if (!blocks.some(held => held.kind === "plugin" && held.plugin_id === plugin_id)) blocks.push({ id: "plugin:" + plugin_id, kind: "plugin", plugin_id });
   return blocks;
+}
+
+/** Apply just the drawing to the current arrangement. An older name must not undo a rename or a cleared title. */
+export function replaceHomePage(layout: HomeLayout | null, original: NonNullable<HomeLayoutSave["replacing"]>, page: HomeBlock): HomeLayout | null {
+  const block = layout?.blocks.find(held => held.id === original.block_id);
+  if (!layout || block?.kind !== "piece" || page.kind !== "piece" || block.id !== page.id) return null;
+  if (block.piece_id === page.piece_id) return layout;
+  if (block.piece_id !== original.piece_id) return null;
+  const next = { ...block, piece_id: page.piece_id, ...(original.suggest_name && !block.name && page.name ? { name: page.name } : {}) };
+  return { ...layout, blocks: layout.blocks.map(held => held === block ? next : held) };
 }

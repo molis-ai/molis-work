@@ -12,7 +12,7 @@ import { createStageActions, ENTRY, shownFeedRow, type FeedScrollState, type Fee
 
 const uiText = globalThis.t;
 
-const CONTROL_KEYS = ["data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
+const CONTROL_KEYS = ["data-feed-quick", "data-feed-view", "data-feed-filter-trigger", "data-feed-filter-reset", "data-feed-current-sync", "data-feed-entry-id", "data-feed-page", "data-feed-material-page",
   "data-feed-action", "data-open-source-record", "data-retry-feed-detail"] as const;
 
 /** Find the same reading control after a refresh or a language change. */
@@ -139,16 +139,16 @@ function applyStageFilter(
     const match = state.focusedItem ? data.feedEntryId === state.focusedItem : q("[data-feed-page]") ? true : (page.selection === "all" || (data.feedEntryTask || data.feedEntrySourceId) === page.selection) && (source === "all" || data.feedEntrySource === source) && (provider === "all" || data.feedEntryProvider === provider)
       && (time === "all" || age >= 0 && age <= ({ day: 1, week: 7, month: 30 }[time] ?? 0) * 86400000)
       && (status === "all" || status === "active" ? status === "all" || data.feedEntryStatus !== "archived" : data.feedEntryStatus === status)
-      && (!query || (data.feedEntrySearch || "").includes(query)) && (state.quick === "unread" ? data.feedEntryRead !== "read" : state.quick === "saved" ? data.feedEntryStatus === "saved" : true);
+      && (!query || (data.feedEntrySearch || "").includes(query)) && (state.quick !== "unread" || data.feedEntryRead !== "read");
     (row.closest<HTMLElement>("[data-feed-item-wrap]") || row).hidden = !match;
     return match;
   });
   const body = q("[data-feed-rows]");
   if (!q("[data-feed-page]")) rows.sort((a, b) => sort === "source" ? (a.dataset.feedEntrySource || "").localeCompare(b.dataset.feedEntrySource || "") : sort === "title" ? (a.dataset.feedEntryTitle || "").localeCompare(b.dataset.feedEntryTitle || "") : sort === "oldest" ? (a.dataset.feedEntryTime || "").localeCompare(b.dataset.feedEntryTime || "") : (b.dataset.feedEntryTime || "").localeCompare(a.dataset.feedEntryTime || "")).forEach(row => body?.append(row.closest("[data-feed-item-wrap]") || row));
-  const count = q("[data-feed-result-count]");
-  if (count) count.textContent = uiText.text("feed.stage.count-count", { count: visible.length });
+  const count = q("[data-feed-result-count]"), failed = q("[data-feed-refresh-error]")?.hidden === false;
+  if (count) { count.hidden = failed; count.textContent = uiText.text("feed.stage.count-count", { count: visible.length }); }
   const empty = q("[data-feed-empty]");
-  if (empty) empty.hidden = visible.length > 0;
+  if (empty) empty.hidden = failed || visible.length > 0;
   if (state.selected && !visible.some(row => row.dataset.feedEntryId === state.selected)) collapse();
   const first = visible.find(row => row.dataset.feedEntryId === state.selected) || visible[0];
   rows.forEach(row => row.tabIndex = row === first ? 0 : -1);
@@ -171,7 +171,7 @@ function applyStageFilter(
 
 function buildStageQueryInput(page: FeedPage, state: FeedStageState, value: (name: string, fallback: string) => string): Record<string, string> {
   if (state.focusedItem) return { filter: JSON.stringify({ item_id: state.focusedItem, status: "all" }) };
-  const input: Record<string, string> = { status: state.quick === "saved" ? "saved" : value("status-filter", "active"), sort: value("sort", "newest") };
+  const input: Record<string, string> = { status: value("status-filter", "active"), sort: value("sort", "newest") };
   if (page.selection !== "all") input.source_id = page.selection;
   const search = value("search", "").trim();
   if (search) input.search = search;
@@ -213,6 +213,8 @@ async function loadPersistedDetail(
     if (state.selected !== id || state.detailRequest !== controller) return null;
     const detail = new DOMParser().parseFromString(feedDetail(host, reply), "text/html").querySelector<HTMLElement>(detailOf(id));
     if (!detail) throw new Error(uiText.text("feed.stage.item-detail-response-incomplete"));
+    const source = detail.querySelector<HTMLElement>("[data-open-source-record]");
+    if (source && !page.q('[data-feed-task="' + CSS.escape(source.dataset.openSourceRecord!) + '"]')) source.remove();
     if (more && kept?.detail) {
       const loaded = [...kept.detail.querySelectorAll(".feed-materials > ul > li")];
       const list = detail.querySelector(".feed-materials > ul");
@@ -285,7 +287,7 @@ export function feedStage(page: FeedPage) {
     state.quick = saved?.quick === "unread" || saved?.quick === "saved" ? saved.quick : "all";
     for (const [name, initial] of Object.entries(FILTER_DEFAULTS)) {
       const field = q<HTMLInputElement | HTMLSelectElement>("[data-feed-" + name + "]");
-      const value = saved?.fields?.[name];
+      const value = name === "status-filter" && state.quick === "saved" ? "saved" : saved?.fields?.[name];
       if (field) field.value = typeof value === "string" ? value : initial;
     }
   };

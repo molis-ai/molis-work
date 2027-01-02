@@ -7,7 +7,8 @@ import type { UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/pl
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
-import type { ArtifactDocumentSourceOffer, ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
+import { bindImportAccounts } from "./import-accounts.js";
+import type { ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -94,7 +95,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   heading.id = "knowledge-picker-title";
   head.append(heading, close);
   const tools = el("div", "knowledge-picker-tools"), query = el("input", "mw-input");
-  query.type = "search"; query.placeholder = uiText.text("workbench.picker.find-title-content"); query.setAttribute("aria-label", uiText.text("workbench.picker.find-knowledge")); query.dataset.knowledgePickerQuery = "";
+  query.type = "search"; query.dataset.knowledgePickerQuery = "";
   const kind = el("select", "mw-select");
   kind.setAttribute("aria-label", uiText.text("workbench.picker.scope")); kind.dataset.knowledgePickerKind = "";
   kind.append(new Option(uiText.text("workbench.picker.project-knowledge"), "pieces"), new Option(uiText.text("workbench.picker.workspace-files"), "files"));
@@ -113,7 +114,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
   const foot = el("footer"), count = el("span", "knowledge-picker-count"), cancel = button(uiText.text("common.control.cancel"), "mw-btn--secondary"), confirm = button(uiText.text("workbench.picker.add"), "mw-btn--primary");
   count.dataset.knowledgePickerCount = ""; confirm.dataset.knowledgePickerConfirm = "";
   cancel.addEventListener("click", () => box.close());
-  confirm.addEventListener("click", () => { on.confirm(); box.close(); });
+  confirm.addEventListener("click", on.confirm);
   foot.append(count, cancel, confirm);
   box.append(head, tools, stage, picked, messages, foot);
   query.addEventListener("input", on.typed);
@@ -147,11 +148,10 @@ function buildPreview(back: () => void): HTMLElement {
 }
 
 /** One listed piece: its tick, its title and where it is from, and 预览 for a folder file when the page has a reader. */
-function rowItem(row: Row, checked: boolean, change: (box: HTMLInputElement) => void, open: (() => void) | null): HTMLLIElement {
+function rowItem(row: Row, bind: (box: HTMLInputElement) => void, open: (() => void) | null): HTMLLIElement {
   const uiText = globalThis.t;
   const item = el("li", "knowledge-picker-row"), label = el("label"), box = el("input", "mw-check"), copy = el("span", "knowledge-picker-copy");
-  box.type = "checkbox"; box.checked = checked;
-  box.addEventListener("change", () => change(box));
+  box.type = "checkbox"; bind(box);
   copy.append(el("strong", "", row.title), el("small", "", row.plugin_title + (row.note ? " · " + row.note : "")));
   label.append(box, copy);
   item.append(label);
@@ -180,7 +180,8 @@ export function knowledgeSearchNotice(status: KnowledgeSearchResponse["status"])
   return null;
 }
 
-async function fetchPickerRows(base: string, files: boolean, text: string): Promise<{ rows: Row[]; notice: SearchNotice | null }> {
+interface PickerPage { rows: Row[]; notice: SearchNotice | null; next?: number }
+async function fetchPickerRows(base: string, files: boolean, text: string, offset: number, current: () => boolean): Promise<PickerPage> {
   if (files) {
     const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
     const found = await request()<KnowledgeGlobResponse>(base + "/glob?pattern=" + encodeURIComponent(pattern));
@@ -197,13 +198,18 @@ async function fetchPickerRows(base: string, files: boolean, text: string): Prom
       notice: knowledgeSearchNotice(found.status),
     };
   }
-  const listed = await request()<KnowledgeCardsResponse>(base + "/overview?view=cards");
-  return {
-    rows: listed.cards.filter(card => !card.excluded && card.state !== "missing")
-      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief)),
-    notice: listed.listing ? knowledgeSearchNotice("indexing")
-      : listed.total > listed.cards.length ? { text: globalThis.t.text("workbench.picker.first-page") } : null,
-  };
+  // The offset counts all cards, including those that are not available for picking.
+  while (current()) {
+    const listed = await request()<KnowledgeCardsResponse>(base + "/overview?view=cards" + (offset ? "&offset=" + offset : ""));
+    const rows = listed.cards.filter(card => !card.excluded && card.state !== "missing")
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief));
+    offset += listed.cards.length;
+    const more = offset < listed.total;
+    const notice = listed.listing ? knowledgeSearchNotice("indexing") : null;
+    if (!more || !listed.cards.length) return { rows, notice: more ? { text: globalThis.t.text("workbench.picker.first-page") } : notice };
+    if (rows.length) return { rows, notice, next: offset };
+  }
+  return { rows: [], notice: null };
 }
 
 let lastPicked: UiTransferVisualSnapshot | null = null;
@@ -228,28 +234,43 @@ export function bindKnowledgePicker(): void {
   document.documentElement.dataset.knowledgePicker = "1";
   const uiText = globalThis.t;
   let dialog: HTMLDialogElement | null = null, asked: PickRequest | null = null, seq = 0, timer = 0, reader: MaterialsReader | null = null, viewing = "";
-  let rows: Row[] = [], complete = false, lastQueryKey = "";
+  let rows: Row[] = [], phase: "loading" | "error" | "ready" = "loading", lastQueryKey = "";
   const chosen = new Map<string, Picked>();
   /** The live reference a listed folder file was taken as, by its id. */
   const fileRefs = new Map<string, string>();
   /** Ticked files still being read for this request: the choice is whole only once each is in it or refused. */
-  let reading = 0;
+  const reading = new Map<string, symbol>();
+  const boxes = new Map<HTMLInputElement, Row>();
+  let preview = 0, partial = false, next: number | undefined;
+  const resetSource = () => { $<HTMLSelectElement>("source").replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), "")); };
   const prefix = () => document.body.dataset.routePrefix || "";
   const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const answer = (outcome: Outcome, items: Picked[] = []) => {
     if (!asked) return;
     const id = asked.request_id;
     asked = null;
+    clearTimeout(timer); seq++;
+    hidePreview();
+    // Measure while visible, but close before the reply can open the next picker.
+    if (outcome === "confirmed") dialog?.close();
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
-  const hidePreview = () => { viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
+  const hidePreview = () => { preview++; viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
   const feedback = (text: string) => {
     $("feedback").setAttribute("role", "status");
     $("feedback").textContent = text;
   };
   const choose = (item: Picked): boolean => {
     const max = asked?.max, key = keyOf(item.ref);
-    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { feedback(uiText.text("workbench.picker.up-count-count-time", { count: max })); return false; }
+    const file = item.ref.subject.kind === FILE && item.ref.pin.mode === "current" && !item.ref.range ? item.ref.subject.id : null;
+    const previous = file ? fileRefs.get(file) : undefined;
+    if (!chosen.has(key) && !previous && max !== undefined && chosen.size >= max) { feedback(uiText.text("workbench.picker.up-count-count-time", { count: max })); return false; }
+    if (file) {
+      // Choosing the whole preview settles this file. A pending tick cannot bring it back after removal.
+      reading.delete(file);
+      if (previous) chosen.delete(previous);
+      fileRefs.set(file, key);
+    }
     feedback(""); chosen.set(key, item); paintChosen(); return true;
   };
   const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
@@ -257,7 +278,8 @@ export function bindKnowledgePicker(): void {
   async function show(row: Row): Promise<void> {
     const kit = globalThis.molisWorkMaterials;
     if (!kit || !row.file || !dialog) return;
-    const pane = $("preview"), body = $("preview-body"), id = row.file, ticket = viewing = id;
+    const pane = $("preview"), body = $("preview-body"), id = viewing = row.file, ticket = ++preview;
+    const current = () => preview === ticket && !!dialog?.open;
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
@@ -269,76 +291,106 @@ export function bindKnowledgePicker(): void {
     pane.hidden = false; dialog.classList.add("has-preview");
     try {
       const file = await request()<FileContent>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
-      if (viewing !== ticket) return;
-      if (!await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: () => viewing === ticket })) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
+      if (!current()) return;
+      const opened = await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: current });
+      if (!current()) return;
+      if (!opened) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
       body.focus();
-    } catch (error) { if (viewing === ticket) { body.replaceChildren(); request().show(body, error); } }
+    } catch (error) { if (current()) { body.replaceChildren(); request().show(body, error); } }
   }
 
-  function reloadButton(label: string) {
+  function reloadButton(label: string, offset = 0) {
     const btn = button(label, "mw-btn--secondary");
-    btn.addEventListener("click", () => void load());
+    btn.addEventListener("click", () => void load(offset));
     $("status").append(" ", btn);
   }
 
-  async function load(): Promise<void> {
+  async function load(offset = 0): Promise<void> {
     clearTimeout(timer);
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
-    const queryKey = `${files ? "files" : "pieces"}:${text}`, status = $("status");
-    complete = false; feedback("");
-    if (queryKey !== lastQueryKey) rows = [];
-    status.setAttribute("role", "status");
-    status.textContent = uiText.text("workbench.picker.searching");
+    const queryKey = `${files ? "files" : "pieces"}:${text}`, sameQuery = queryKey === lastQueryKey;
+    phase = "loading"; feedback("");
+    if (!sameQuery) { rows = []; next = undefined; partial = false; resetSource(); }
+    const field = $<HTMLInputElement>("query");
+    field.placeholder = files ? uiText.text("workbench.picker.find-file") : uiText.text("workbench.picker.find-title-content");
+    field.setAttribute("aria-label", files ? field.placeholder : uiText.text("workbench.picker.find-knowledge"));
+    $("status").setAttribute("role", "status");
+    $("status").textContent = uiText.text("workbench.picker.searching");
     draw(rows);
     try {
-      const { rows: nextRows, notice } = await fetchPickerRows(prefix() + "/api/knowledge", files, text);
+      const page = await fetchPickerRows(prefix() + "/api/knowledge", files, text, offset, () => ticket === seq);
       if (ticket !== seq) return;
-      complete = !notice; lastQueryKey = queryKey; rows = nextRows;
-      status.textContent = notice?.text ?? "";
-      if (notice?.refresh) reloadButton(uiText.text("workbench.side-panel-files.refresh-list"));
+      phase = "ready"; lastQueryKey = queryKey; next = page.next; partial = !!page.notice;
+      rows = offset ? [...rows, ...page.rows] : page.rows;
+      $("status").textContent = page.notice?.text ?? "";
+      if (page.notice?.refresh) reloadButton(uiText.text("workbench.side-panel-files.refresh-list"));
       const source = $<HTMLSelectElement>("source"), was = source.value;
       source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
       source.value = [...source.options].some(option => option.value === was) ? was : "";
       draw(rows);
     } catch (error) {
       if (ticket !== seq) return;
+      phase = "error";
+      const status = $("status");
       status.setAttribute("role", "alert");
-      request().show(status, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry: () => void load() });
-      if (!stepOf(error)) reloadButton(uiText.text("common.control.retry"));
+      request().show(status, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry: () => void load(offset) });
+      if (!stepOf(error)) reloadButton(uiText.text("common.control.retry"), offset);
+      draw(rows);
     }
   }
 
-  async function takeFile(row: Row, box: HTMLInputElement): Promise<void> {
-    const owner = asked;
-    box.disabled = true; reading += 1; paintChosen();
+  async function takeFile(row: Row): Promise<void> {
+    const file = row.file;
+    if (!asked || !file || reading.has(file)) return;
+    const ticket = Symbol(), current = () => !!asked && reading.get(file) === ticket;
+    reading.set(file, ticket); paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
-        { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
-      if (!owner || asked !== owner) return;
-      const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
-      if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
-    } catch (error) { if (owner && asked === owner) { box.checked = false; $("feedback").setAttribute("role", "alert"); request().show($("feedback"), error); } }
-    finally { box.disabled = false; if (asked === owner) { reading -= 1; paintChosen(); } }
+        { body: { ref: { subject: { kind: FILE, id: file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
+      if (!current()) return;
+      const ref: MaterialRef = { subject: { kind: FILE, id: file }, pin: { mode: "current", read_revision: read.read_revision } };
+      choose({ ref, title: row.title });
+    } catch (error) { if (current()) { $("feedback").setAttribute("role", "alert"); request().show($("feedback"), error); } }
+    finally { if (current()) { reading.delete(file); paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
-    if (!box.checked) { feedback(""); chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? ""); paintChosen(); return; }
+    if (!box.checked) {
+      feedback(""); chosen.delete(row.ref ? keyOf(row.ref) : fileRefs.get(row.file!) ?? "");
+      if (row.file) fileRefs.delete(row.file);
+      paintChosen(); return;
+    }
     if (row.ref) { if (!choose({ ref: row.ref, title: row.title })) box.checked = false; return; }
-    void takeFile(row, box);
+    void takeFile(row);
   };
   function draw(all: Row[]): void {
     const source = $<HTMLSelectElement>("source").value, kit = globalThis.molisWorkMaterials;
     const shown = all.filter(row => !source || row.plugin_title === source);
-    $("list").replaceChildren(...shown.map(row => rowItem(row, isChosen(row), box => tick(row, box), row.file && kit ? () => void show(row) : null)));
-    if (complete && !shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
+    boxes.clear();
+    const list = $("list");
+    list.replaceChildren(...shown.map(row => rowItem(row, box => {
+      boxes.set(box, row);
+      box.addEventListener("change", () => tick(row, box));
+    }, row.file && kit ? () => void show(row) : null)));
+    if (phase === "ready" && next !== undefined) {
+      const item = el("li"), more = button(uiText.text("workbench.picker.load-more"), "mw-btn--secondary");
+      more.addEventListener("click", () => void load(next));
+      item.append(more); list.append(item);
+    } else if (phase === "ready" && !partial && !shown.length) list.append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
     paintChosen();
   }
   function paintChosen(): void {
+    for (const [box, row] of boxes) {
+      box.disabled = !!row.file && reading.has(row.file);
+      box.checked = box.disabled || isChosen(row);
+    }
     $("chosen").replaceChildren(...[...chosen].map(([key, item]) => chosenItem(item, () => {
       feedback(""); chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = reading > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
+    const confirm = $<HTMLButtonElement>("confirm");
+    confirm.textContent = !chosen.size && asked?.selected?.length ? uiText.text("workbench.picker.clear") : uiText.text("workbench.picker.add");
+    confirm.disabled = reading.size > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {
@@ -349,15 +401,21 @@ export function bindKnowledgePicker(): void {
     dialog ??= buildDialog({
       confirm: () => {
         const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect(), picked = [...chosen.values()];
-        lastPicked = box && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
+        lastPicked = box && box.width > 0 && box.height > 0 && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
         answer("confirmed", picked);
       },
-      closed: () => { clearTimeout(timer); answer("cancelled"); seq++; hidePreview(); },
-      typed: () => { seq++; clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },
-      kind: () => void load(), source: () => draw(rows),
+      closed: () => answer("cancelled"),
+      typed: () => {
+        clearTimeout(timer); seq++; lastQueryKey = ""; rows = []; phase = "loading";
+        $("status").setAttribute("role", "status");
+        $("status").textContent = uiText.text("workbench.picker.searching");
+        draw(rows);
+        timer = window.setTimeout(() => void load(), 250);
+      },
+      kind: () => { hidePreview(); void load(); }, source: () => draw(rows),
       back: () => { const was = viewing; hidePreview(); dialog?.querySelector<HTMLElement>(`[data-knowledge-picker-open="${CSS.escape(was)}"]`)?.focus(); },
     });
-    asked = detail; rows = []; lastQueryKey = ""; reading = 0;
+    asked = detail; rows = []; phase = "loading"; lastQueryKey = ""; reading.clear();
     chosen.clear(); fileRefs.clear(); hidePreview();
     for (const item of detail.selected ?? []) {
       chosen.set(keyOf(item.ref), { ref: item.ref, title: item.title });
@@ -379,30 +437,46 @@ const MAX_BYTES = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES;
 const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
 const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface PickedFile { file: File; path: string }
-interface ImportSources { sources?: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
 
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
 
-async function dropped(items: DataTransferItemList): Promise<PickedFile[]> {
-  const out: PickedFile[] = [];
+async function dropped(items: DataTransferItemList) {
+  const files: PickedFile[] = [], unreadable: string[] = [];
   const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
-    if (!wanted(prefix + entry.name + (entry.isDirectory ? "/" : ""))) return;
-    if (entry.isFile) {
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      out.push({ file, path: prefix + file.name });
-      return;
-    }
-    const reader = (entry as FileSystemDirectoryEntry).createReader();
-    for (;;) {
-      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
-      if (!batch.length) break;
-      for (const child of batch) await walk(child, prefix + entry.name + "/");
+    const path = prefix + entry.name + (entry.isDirectory ? "/" : "");
+    if (!wanted(path)) return;
+    try {
+      if (entry.isFile) {
+        const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+        files.push({ file, path: prefix + file.name });
+        return;
+      }
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!batch.length) break;
+        for (const child of batch) await walk(child, path);
+      }
+    } catch {
+      // A failed entry does not invalidate the files already read or its siblings.
+      unreadable.push(path);
     }
   };
-  const roots = [...items].map(item => item.webkitGetAsEntry()).filter((entry): entry is FileSystemEntry => entry !== null);
+  // Collect every handle during the drop event, before the first asynchronous read.
+  const roots: FileSystemEntry[] = [];
+  let position = 0;
+  for (const item of items) {
+    if (item.kind === "string") continue;
+    position++;
+    let entry: FileSystemEntry | null;
+    try { entry = item.webkitGetAsEntry(); }
+    catch { entry = null; }
+    if (entry) roots.push(entry);
+    else unreadable.push(globalThis.t.text("workbench.import.dropped-item", { n: position }));
+  }
   for (const entry of roots) await walk(entry, "");
-  return out;
+  return { files, unreadable };
 }
 
 async function bodyOf(file: File): Promise<Record<string, unknown>> {
@@ -419,13 +493,16 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
 }
 
 const note = (mark: HTMLElement | null | undefined, text: string) => { if (mark) { mark.textContent = text; mark.title = text; } };
-const importWarning = (saved: Imported) => saved.warnings[0] === undefined ? undefined : globalThis.say.text(saved.warnings[0]);
-function offerProblemText(problem: NonNullable<ArtifactDocumentSourceOffer["problem"]>): string {
-  if (problem.text_key) return globalThis.t.text(problem.text_key);
-  return globalThis.t.text("common.error.unavailable");
-}
-
-function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: PickedFile[]) => void, open: () => void): void {
+const importReceipt = (saved: Imported, result: string) =>
+  [result, ...saved.warnings.map(warning => globalThis.say.text(warning))].join("\n");
+function bindFileSelection(
+  root: HTMLElement,
+  dialog: HTMLDialogElement,
+  take: (items: PickedFile[], unreadable?: string[], overlapping?: boolean) => void,
+  open: () => void,
+  rejected: () => void,
+): () => void {
+  let generation = 0, completed = 0;
   const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
     const input = $<HTMLInputElement>(selector);
@@ -442,20 +519,30 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       if (opens && !dialog.open) open();
-      void dropped(event.dataTransfer.items).then(take).catch(() => undefined);
+      const ticket = generation, previous = completed;
+      void dropped(event.dataTransfer.items).then(({ files, unreadable }) => {
+        if (ticket !== generation) return;
+        // Concurrent drops belong to the same selection. Keep both sets of unreadable entries.
+        const overlapping = completed !== previous;
+        completed++;
+        take(files, unreadable, overlapping);
+      }, () => { if (ticket === generation) rejected(); });
     });
   };
   accept($("[data-knowledge-import-drop]"), false);
   const browse = root.querySelector<HTMLElement>("[data-side-files-browse]");
   if (browse) accept(browse, true);
+  return () => { generation++; };
 }
 
-function showChoices(field: HTMLSelectElement, options: HTMLOptionElement[], selected: string | undefined, prompt: string): void {
-  // Only undefined allows the browser to choose the first option. A missing choice must be made again.
-  const kept = options.find(option => option.value === selected);
-  if (!kept && options.length && selected !== undefined) options.unshift(new Option(prompt, ""));
-  field.replaceChildren(...options);
-  if (kept) field.value = kept.value;
+function fileRows(items: PickedFile[]) {
+  const rows = document.createDocumentFragment();
+  for (const item of items) {
+    const row = el("li");
+    row.append(el("span", "", item.path), el("small"));
+    rows.append(row);
+  }
+  return rows;
 }
 
 async function runFileImportBatch(
@@ -469,7 +556,7 @@ async function runFileImportBatch(
   drawPicked: () => void,
 ): Promise<void> {
   const uiText = globalThis.t;
-  const failedText = () => uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector");
+  const failedText = () => uiText.text("workbench.import.file-failed");
   if (!queue.length) return;
   drawPicked();
   let done = 0, failed = 0, attempted = 0;
@@ -493,18 +580,20 @@ async function runFileImportBatch(
       done += 1;
       imported.add(item);
       rows[index]?.classList.add("is-done");
-      note(mark, saved.reused ? uiText.text("workbench.import.unchanged") : importWarning(saved) ?? uiText.text("workbench.import.imported"));
+      note(mark, importReceipt(saved, saved.reused ? uiText.text("workbench.import.unchanged") : uiText.text("workbench.import.imported")));
     } catch (error) {
       failed += 1;
       rows[index]?.classList.add("is-failed");
       note(mark, request().text(error));
     }
   }
-  const latest = getPicked();
+  // Keep every receipt in place and show the next selection before the unreadable paths.
+  const added = getPicked().slice(queue.length);
+  if (added.length) pickedList.insertBefore(fileRows(added), pickedList.children[queue.length] ?? null);
   // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
-  const remainingAll = [...queue.slice(attempted), ...latest.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
+  const remainingAll = [...queue.slice(attempted), ...added, ...queue.slice(0, attempted).filter(item => !imported.has(item))];
   setPicked(remainingAll);
-  const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.done-imported-organizing-now", { done });
+  const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.batch-saved", { done });
   const remaining = remainingAll.length - failed;
   status.textContent = isStopping()
     ? uiText.text("workbench.import.stopped", { done, failed, remaining })
@@ -525,115 +614,113 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const base = (document.body.dataset.routePrefix || "") + "/api/artifacts";
   const status = $("[data-knowledge-import-status]"), pickedList = $("[data-knowledge-import-picked]");
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]"), cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
-  const source = $<HTMLSelectElement>("[data-knowledge-import-source]"), account = $<HTMLSelectElement>("[data-knowledge-import-connection]");
-  const address = $<HTMLInputElement>("[data-knowledge-import-url]"), note = $("[data-knowledge-import-connection-note]");
-  let picked: PickedFile[] = [], active: ImportBatch | null = null, sources: ImportSources | undefined, reading = 0;
-  let sourceDisabled = true, accountDisabled = true;
+  let picked: PickedFile[] = [], active: ImportBatch | null = null, onlineResult = "";
+  let unreadable: string[] = [];
+  const address = $<HTMLInputElement>("[data-knowledge-import-url]");
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
-  const controls = () => {
+  function controls() {
     const busy = active !== null;
-    source.disabled = busy || sourceDisabled;
-    account.disabled = busy || accountDisabled;
+    submit.disabled = busy || (kind() === "online" ? !accounts.selection() : !picked.length);
     address.disabled = busy;
     dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => { input.disabled = busy; });
-    const retry = note.querySelector?.<HTMLButtonElement>("[data-molis-failure-step='retry'], [data-knowledge-import-retry]");
-    if (retry) retry.disabled = busy;
-    submit.disabled = busy || (kind() === "online" ? accountDisabled || !account.value : !picked.length);
+    accounts.lock(busy);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
     if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");
-  };
+  }
+  const clearResult = () => { onlineResult = ""; if (kind() === "online" && !active) status.textContent = ""; };
+  const accounts = bindImportAccounts(dialog, base + "/import/sources", request, clearResult, controls);
+  address.addEventListener("input", clearResult);
   async function exclusive(batchKind: ImportBatch["kind"], run: (batch: ImportBatch) => Promise<void>) {
     if (active) return;
     const batch: ImportBatch = { kind: batchKind, phase: "running" };
     active = batch; controls();
     try { await run(batch); }
-    finally { active = null; controls(); root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click(); }
+    finally {
+      active = null;
+      if (batchKind === "online" && kind() !== "online") drawPicked();
+      if (kind() === "online") status.textContent = onlineResult;
+      else if (batchKind === "files" && unreadable.length) status.textContent += "\n" + uiText.text("workbench.import.drop-incomplete");
+      controls();
+      root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click();
+    }
   }
+  // Keep failures after the selectable files. The running import owns one row per queued file.
+  const showUnreadable = (into: HTMLElement | DocumentFragment, paths: string[]) => {
+    for (const path of paths) {
+      const row = el("li", "is-failed"), name = el("span", "", path);
+      name.title = path;
+      row.append(name, el("small", "", uiText.text("workbench.import.drop-unreadable")));
+      into.append(row);
+    }
+  };
   const drawPicked = () => {
-    const selection = document.createDocumentFragment();
-    for (const item of picked) { const row = el("li"); row.append(el("span", "", item.path), el("small")); selection.append(row); }
+    const selection = fileRows(picked);
+    showUnreadable(selection, unreadable);
     pickedList.replaceChildren(selection);
     if (kind() !== "online") submit.disabled = !!active || !picked.length;
     status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
+    if (unreadable.length) status.textContent += picked.length
+      ? "\n" + uiText.text("workbench.import.drop-incomplete")
+      : uiText.text("workbench.import.drop-failed");
   };
-  const take = (items: PickedFile[]) => { picked = [...picked, ...items.filter(item => wanted(item.path))]; if (!active) drawPicked(); };
-  const switchKind = () => {
+  const take = (items: PickedFile[], failed: string[] = [], overlapping = false) => {
+    const eligible = items.filter(item => wanted(item.path));
+    picked = [...picked, ...eligible];
+    if (active?.kind === "files") {
+      unreadable = [...unreadable, ...failed];
+      showUnreadable(pickedList, failed);
+      return;
+    }
+    unreadable = overlapping ? [...unreadable, ...failed] : failed;
+    if (active || kind() === "online") return;
+    drawPicked();
+    if (!eligible.length && !unreadable.length) status.textContent = uiText.text("workbench.import.no-files");
+  };
+  const switchKind = async () => {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online && active?.kind !== "online") void connections();
-    if (!online && !active) drawPicked();
+    if (online) {
+      if (!active) status.textContent = onlineResult;
+      if (active?.kind !== "online") await accounts.refresh();
+    } else if (!active) drawPicked();
   };
-  function showAccounts(previous?: string) {
-    const offer = sources?.offered.find(item => item.source === source.value), problem = offer?.problem;
-    const rows = !sources || !offer || problem ? [] : sources.connections.filter(row => row.service_id === offer.service_id && row.state === "connected");
-    showChoices(account, rows.map(row => new Option(row.display_name, row.connection_id)),
-      previous ?? (rows.length > 1 ? "" : undefined), uiText.text("common.connection-slot.choose-account-connection"));
-    accountDisabled = !offer || !rows.length || sources?.sources?.[offer.source] === false;
-    note.textContent = problem ? offerProblemText(problem)
-      : !offer && sources?.offered.length ? ""
-      : !offer || (rows.length && accountDisabled) ? uiText.text("common.error.unavailable")
-      : rows.length ? uiText.text("workbench.import.document-read-account-needs-read-access")
-      : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
-    controls();
-  }
-  async function connections() {
-    const turn = ++reading;
-    sourceDisabled = accountDisabled = true; note.textContent = ""; controls();
-    try {
-      const next = await request()<ImportSources>(base + "/import/sources");
-      if (turn !== reading) return;
-      const prior = sources?.offered.find(item => item.source === source.value);
-      const same = prior && next.offered.find(item => item.source === prior.source && item.plugin_id === prior.plugin_id && item.service_id === prior.service_id);
-      showChoices(source, next.offered.map(item => new Option(globalThis.say.text(item.label_ref), item.source)),
-        sources ? same?.source ?? "" : undefined, uiText.text("workbench.artifacts.error.source-required"));
-      sources = next;
-      sourceDisabled = !next.offered.length;
-      showAccounts(same ? account.value : undefined);
-    } catch (error) {
-      if (turn !== reading) return;
-      const fallback = uiText.text("workbench.import.connection-state-cannot-be-loaded");
-      if (typeof request().show === "function") request().show(note, error, fallback, { retry: () => void connections() });
-      else note.textContent = request().text(error, fallback);
-      if (!note.querySelector?.("[data-molis-failure-step='retry']")) {
-        const retry = button(uiText.text("common.control.retry"), "mw-btn--secondary");
-        retry.dataset.knowledgeImportRetry = "";
-        retry.addEventListener("click", () => void connections());
-        note.append?.(" ", retry);
-      }
-      controls();
-    }
-  }
   async function importOnline() {
+    const account = accounts.selection();
+    if (!account) return;
     const url = address.value.trim();
-    if (!/^https:\/\//u.test(url)) { status.textContent = uiText.text("workbench.import.enter-document-s-https-url"); return; }
+    const showResult = (value: string) => { onlineResult = value; status.textContent = value; };
+    if (!/^https:\/\//u.test(url)) { showResult(uiText.text("workbench.import.enter-document-s-https-url")); return; }
     status.textContent = uiText.text("workbench.import.reading-saving");
     try {
       const saved = await request()<Imported>(base + "/import", {
-        body: { source: source.value, url, connection_id: account.value },
-        fallback: uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector"),
+        body: { ...account, url },
+        fallback: uiText.text("workbench.import.online-failed"),
       });
-      status.textContent = uiText.text("workbench.import.imported-title-organizing-now", { title: saved.title });
-    } catch (error) { status.textContent = request().text(error); await connections(); }
+      showResult(importReceipt(saved, saved.reused
+        ? uiText.text("workbench.import.document-unchanged", { title: saved.title })
+        : uiText.text("workbench.import.document-saved", { title: saved.title })));
+    } catch (error) {
+      showResult(request().text(error));
+      await accounts.refresh();
+    }
   }
 
   submit.addEventListener("click", () => void (kind() === "online"
     ? exclusive("online", importOnline)
     : exclusive("files", batch => runFileImportBatch(base, batch, picked, () => picked, next => { picked = next; }, pickedList, status, drawPicked))));
   cancel.addEventListener("click", () => {
-    if (!active) { picked = []; drawPicked(); dialog.close(); return; }
+    if (!active) { cancelDrops(); picked = []; unreadable = []; clearResult(); drawPicked(); dialog.close(); return; }
     if (active.kind === "online") { dialog.close(); return; }
     active.phase = "stopping"; controls();
     status.textContent = uiText.text("workbench.import.stopping");
   });
-  const clearResult = () => { if (!active) status.textContent = ""; };
-  dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => { clearResult(); switchKind(); }));
-  source.addEventListener("change", () => { clearResult(); showAccounts(); });
-  account.addEventListener("change", () => { clearResult(); controls(); });
-  address.addEventListener("input", clearResult);
+  dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => void switchKind()));
   dialog.querySelectorAll("header [data-knowledge-import-close]").forEach(control => control.addEventListener("click", () => dialog.close()));
-  const open = () => { dialog.showModal(); switchKind(); };
-  bindFileSelection(root, dialog, take, open);
+  const open = () => { if (!active) status.textContent = ""; dialog.showModal(); void switchKind(); };
+  const cancelDrops = bindFileSelection(root, dialog, take, open, () => {
+    if (!active && kind() !== "online") status.textContent = uiText.text("workbench.import.drop-failed");
+  });
   root.querySelector("[data-knowledge-import-open]")?.addEventListener("click", open);
 }

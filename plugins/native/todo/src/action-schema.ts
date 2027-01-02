@@ -35,7 +35,7 @@ export function isTodoTime(value: unknown): value is string {
 
 /** An instant must carry its offset so "09:00" never silently means another zone's morning. */
 export function isTodoInstant(value: unknown): value is string {
-  return isIsoTimestamp(value) && OFFSET.test(value.trim());
+  return isIsoTimestamp(value) && isTodoDate(value.slice(0, 10)) && value[10] === "T" && isTodoTime(value.slice(11, 16)) && OFFSET.test(value);
 }
 
 /** Today's date and whole-day steps are the SDK's shared calendar helpers: `YYYY-MM-DD` in this computer's time zone. */

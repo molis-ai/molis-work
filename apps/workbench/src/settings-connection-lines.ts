@@ -5,6 +5,7 @@ import { MCP_DEFAULT_WAITS } from "@molis-ai/molis-work-contracts/platform/mcp-c
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchSourceView, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { CONNECTOR_SUMMARY_MAX_CHARS, connectorCardText, connectorName, recommendedMethod } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection } from "./settings-view.js";
+import { webSearchSourceLabel } from "./scripts/settings-helpers.js";
 
 /**
  * 设置 › 外部连接 is one page (settled 2026-12-21, docs/design/whole-product/README.md#sources-124): two lines for each connection,
@@ -87,6 +88,8 @@ export function connectionLineState(connection: ConnectorSettingsConnection, car
   const retry = status?.connectivity.retry_at;
   if (retry && Date.parse(retry) > now) return { need: false, words: uiText.text("workbench.connection-lines.slow-down", { time: shortTime(retry) }) };
   if (status?.connectivity.state === "failed" || run?.failure_class === "unavailable") {
+    if (!checkable(connection, card)) return { need: true, words: uiText.text(card ? "workbench.connectors.error.check-in-use" : "workbench.connection-lines.plugin-gone"),
+      act: { name: "detail", label: uiText.text("workbench.connection-lines.look") } };
     const time = shortTime(run?.failing_since ?? status?.connectivity.observed_at);
     return { need: true, words: time ? uiText.text("workbench.connection-lines.unreachable-at", { time }) : uiText.text("workbench.connection-lines.unreachable"), act: { name: "check", label: uiText.text("workbench.connection-lines.check-again") } };
   }
@@ -95,7 +98,7 @@ export function connectionLineState(connection: ConnectorSettingsConnection, car
 
 /** A key for the platform's own services is only tried where it is used; an MCP server answers a check wherever its address came from. */
 export function checkable(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined): boolean {
-  return Boolean(connection.project_id) || !connection.confirmation && connection.state !== "disconnected" && (card?.declared_by !== null || connection.auth_method === "mcp");
+  return Boolean(connection.project_id) || !connection.confirmation && connection.state !== "disconnected" && (Boolean(card && card.declared_by !== null) || connection.auth_method === "mcp");
 }
 
 function reachWords(connection: ConnectorSettingsConnection): string {
@@ -133,6 +136,7 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
       <div class="connection-more__remove" data-more-remove hidden>
         <strong>${uiText("workbench.connection-lines.remove-title", { name })}</strong>
         <p data-remove-words>${uiText("workbench.connection-lines.remove-words")}</p>
+        ${connection.enabled === false ? "" : `<p>${uiText("workbench.connection-lines.pause-instead")}</p>`}
         <div class="connection-more__answers">${renderButton({ label: uiText.text("common.control.cancel"), variant: "ghost", attrs: { "data-line-act": "remove-cancel" } })}
           ${connection.enabled === false ? "" : renderButton({ label: uiText.text("workbench.connection-lines.turn-off"), variant: "secondary", attrs: { "data-line-act": "off" } })}
           ${renderButton({ label: uiText.text("workbench.connection-lines.remove"), variant: "danger", attrs: { "data-line-act": "remove-confirm" } })}</div>
@@ -149,15 +153,17 @@ function renderMore(connection: ConnectorSettingsConnection, card: ConnectorSett
 export function renderConnectionLine(connection: ConnectorSettingsConnection, card: ConnectorSettingsCardView | undefined, mark = ""): string {
   const state = connectionLineState(connection, card);
   const custom = connection.auth_method === "mcp" && card?.declared_by === null;
-  const name = custom || !card ? connection.display_name : connectorName(card);
-  const account = custom ? "MCP" : connection.account_label || (connection.display_name === name ? "" : connection.display_name);
+  const service = custom || !card ? connection.display_name : connectorName(card);
+  const account = custom ? "MCP" : connection.account_label || (connection.display_name === service ? "" : connection.display_name);
+  // The same service can have multiple accounts. Menus, confirmations and receipts must identify the one selected.
+  const name = !custom && account && account !== service ? uiText.text("workbench.connection-lines.source-account", { source: service, account }) : service;
   const at = connection.status?.last_call?.at ?? connection.status?.connectivity.observed_at;
   const act = state.act && renderButton({ label: state.act.label, variant: state.need ? "primary" : "secondary", size: "sm", attrs: { "data-line-act": state.act.name, "aria-label": uiText.text("workbench.connection-lines.act-on", { action: state.act.label, name }) } });
   const address = custom && connection.mcp_endpoint && connection.mcp_authentication ? JSON.stringify({ endpoint: connection.mcp_endpoint, authentication: connection.mcp_authentication,
     sign_in_header: connection.mcp_sign_in_header ?? "", ...connection.mcp_waits }) : "";
   return `<li class="connection-line${state.need ? " is-needed" : ""}" data-connection-line="${e(connection.connection_id)}" data-line-service="${e(connection.service_id)}" data-line-name="${e(name)}" data-line-revision="${e(connection.revision)}"${address ? ` data-line-address="${e(address)}"` : ""}${state.stopped ? ` data-line-stopped="${e(state.stopped.time)}"` : ""}>
     <span class="connection-line__mark">${mark}${state.need ? renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } }) : ""}</span>
-    <div class="connection-line__copy"><p class="connection-line__name"><strong>${e(name)}</strong>${account ? `<span>${e(account)}</span>` : ""}</p><p class="connection-line__words" data-line-words>${e(state.words)}</p></div>
+    <div class="connection-line__copy"><p class="connection-line__name"><strong>${e(service)}</strong>${account ? `<span>${e(account)}</span>` : ""}</p><p class="connection-line__words" data-line-words>${e(state.words)}</p></div>
     <div class="connection-line__side">${act ?? (at ? `<time datetime="${e(at)}">${e(shortTime(at))}</time>` : "")}${renderMore(connection, card, name)}</div>
   </li>`;
 }
@@ -185,13 +191,18 @@ export function renderWebSearchSentence(view: WebSearchSettingsView | undefined,
     body: `${body}<p class="connection-say__result" role="status" data-web-search-said hidden></p><p class="connection-say__result" role="alert" data-web-search-error hidden></p>${engine}`,
   });
   if (!view) return words(`<p class="connection-say">${uiText("workbench.connection-lines.search-unread")}</p>`);
-  const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(source.source_id === WEB_SEARCH_BUILTIN_SOURCE ? uiText.text(source.state === "quota_exhausted" ? "workbench.connection-lines.builtin-search-used-up" : "workbench.connection-lines.builtin-search")
-      : source.state === "needs_attention" ? uiText.text("workbench.connection-lines.source-attention", { source: sourceName(source) }) : sourceName(source))}</option>`;
+  const option = (source: WebSearchSourceView) => `<option value="${e(source.source_id)}" data-state="${source.state}"${source.service_id ? ` data-service="${e(source.service_id)}"` : ""}${source.is_default ? " selected" : ""}>${e(webSearchSourceLabel(source, uiText.text))}</option>`;
   const gone = view.default_unusable && !view.sources.some(source => source.is_default) ? `<option value="" selected disabled>${uiText("workbench.connection-lines.source-gone")}</option>` : "";
   const pick = renderSelect({ optionsHtml: gone + view.sources.map(option).join(""), attrs: { "data-web-search-pick": true, "aria-label": uiText.text("workbench.settings-web-search.default-source") } });
-  const keys = view.sources.filter(source => source.kind === "service").map(source => {
+  // The last account can disappear while the picker is open. Keep one form per known service.
+  const services = new Map(view.sources.filter(source => source.service_id).map(source => [source.service_id, source]));
+  const keys = [...services.values()].map(source => {
     const card = cards.find(row => row.connector_id === source.service_id), label = uiText.text("workbench.connection-lines.key-of", { name: source.title });
-    return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
+    const help = "web-search-help-" + e(source.service_id);
+    return `<form class="connection-say__key" data-web-search-key="${e(source.service_id)}" data-service-generation="${e(card?.generation ?? "")}" data-service-title="${e(source.title)}" hidden>
+      <p class="mw-muted" id="${help}">${e(card?.auth_help || label)}</p>
+      <input class="mw-input" type="password" autocomplete="off" required placeholder="${e(label)}" aria-label="${e(label)}" aria-describedby="${help}">
+      ${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>`;
   }).join("");
   const spent = view.sources.find(source => source.is_default && source.state === "quota_exhausted");
   const broken = view.default_unusable ? `<p class="connection-say is-needed">${renderStatusMark({ label: uiText.text("workbench.connection-lines.needs-you"), state: "answer", tone: "attention", plain: true, labelAttrs: { class: "mw-sr-only" } })}${spent?.refused_at ? uiText("workbench.connection-lines.search-used-up", { time: shortTime(spent.refused_at) }) : uiText("workbench.connection-lines.search-stopped")}</p>` : "";

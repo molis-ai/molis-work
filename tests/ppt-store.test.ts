@@ -24,6 +24,24 @@ test("W5-01-PPT-STORE-01: one PPT declaration and one SQL port under the partiti
   assert.deepEqual(stores.read(current => current.list()).map(item => item.id), [deck.id]);
 });
 
+test("an edited slide keeps the extra fields it received and its id remains usable in personal sync", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ppt-slide-edit-"));
+  const from = openPptStore(home, "a"), target = openPptStore(home, "b");
+  t.after(async () => { from.close(); target.close(); await rm(home, { recursive: true, force: true }); });
+  const deck = from.create({ title: "Workshop" }), slide = deck.slides[0]!;
+  const { record } = from.exportRecord(deck.id);
+  const extended = { ...slide, id: "🟢".repeat(80), future_layout: { kind: "split" } };
+  const transferred = { ...record, slides_json: JSON.stringify([extended]) };
+  const moved = target.putRecord(transferred, "move", deck.id);
+  const changed = target.update(deck.id, { slides: [{ id: extended.id, notes: "First draft" }] });
+  assert.deepEqual({ ...changed.slides[0] }, { ...extended, notes: "First draft", changed_at_version: moved.version + 1 });
+  for (const id of ["", "  ", "🟢".repeat(81)]) {
+    assert.throws(() => target.update(deck.id, { slides: [{ id, title: "Bad id" }] }), { code: "ppt.invalid" });
+    assert.throws(() => target.putRecord({ ...record, slides_json: JSON.stringify([{ ...slide, id }]) }, "copy"), { code: "ppt.invalid" });
+  }
+  assert.deepEqual(target.get(deck.id), changed);
+});
+
 // W5-01-PPT-STORE-02: the production seam rolls back the deck and the receipt together when a copy or receive fails halfway.
 test("W5-01-PPT-STORE-02: a failed copy or receive leaves no half deck or receipt", async t => {
   const home = await mkdtemp(join(tmpdir(), "ppt-store-rollback-"));

@@ -192,8 +192,11 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
     if (url.pathname.startsWith("/api/")) {
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Project database missing", { text_key: "common.error.not-found" }));
     } else {
-      response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
+      const message = options.project
+        ? readWorkbenchText("workbench.request.project-file-unavailable")
+        : readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }));
+      response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+      response.end(`${message}\n`);
     }
     return true;
   } },
@@ -255,13 +258,17 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     let view = await cachedMolisWorkWebView(webViewCache, options);
     const { shown, revision } = await shownPluginSelection(options.projectId, projectOpen);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
-    if (serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
+    if (serverOptions.homeDirectory) {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
-      const team = access.status;
-      const grant = team?.projectAccess.find(row => row.projectId === options.projectId && !row.deleted);
-      view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins", { projectId: options.projectId }),
-        project: view.project && { ...view.project, can_delete: access.allows("deleteProject", { projectId: options.projectId }),
-          ...(team && grant && { sharing: { teamId: team.teamId, role: grant.role, readOnly: team.readOnly } }) } };
+      if (access.spaceKind === "team") {
+        const team = access.status;
+        const grant = team?.projectAccess.find(row => row.projectId === options.projectId && !row.deleted);
+        view = { ...view, discussion: false, can_manage_project_plugins: access.allows("manageProjectPlugins", { projectId: options.projectId }),
+          project: view.project && { ...view.project, recycle_only: true, can_delete: access.allows("deleteProject", { projectId: options.projectId }),
+            ...(team && grant && { sharing: { teamId: team.teamId, role: grant.role, readOnly: team.readOnly } }) } };
+      } else if (access.spaceKind === "personal" && view.project) {
+        view = { ...view, project: { ...view.project, recycle_only: true } };
+      }
     }
     // Each shown plugin's stage reads its own data, as the person and with only that read's permissions (T-133).
     // A stage is given only the request parameters it names in `stage_data.input`, from its own plugin's declared page route (T-116).

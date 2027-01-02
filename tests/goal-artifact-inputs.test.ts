@@ -15,6 +15,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { pageText } from "./fixtures/page-text.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
@@ -140,7 +141,7 @@ test("inputs from anyone but the person are proposals, kept apart from deliverab
 
 // An input an Agent or an MCP client only proposed (specs/archive/repository-anti-corruption §1, 2026-10-10) is shown for what it is, and the
 // person decides it from the Goal's own input list.
-test("a proposed input shows on the Goal as pending with 认可; the person's accept makes it confirmed and theirs, and removing takes it off", async t => {
+test("a proposed input shows on the Goal as pending with its confirmation action; the person's accept makes it confirmed and theirs, and removing takes it off", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "goal-inputs-accept", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "test" }); return created; });
@@ -169,7 +170,10 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   // Pending ones say so, in words, and carry the button that accepts them; a confirmed one reads as followed and carries none. The raw state is never printed.
   const before = await page();
   assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-state[^>]*>待确认</);
-  assert.match(rowOf(before, "binding-feed-a"), /data-placement-input-accept[^>]*>认可这条输入<\/button>/);
+  const zh = pageText("zh", "goals");
+  assert.ok(rowOf(before, "binding-feed-a").includes("data-placement-input-accept"));
+  assert.ok(rowOf(before, "binding-feed-a").includes(">" + zh("goals.inputs.accept-input") + "</button>"));
+  assert.equal(before.includes(zh("goals.inputs.create-goal")), before.includes("data-placement-create="));
   assert.match(rowOf(before, "binding-feed-c"), /data-placement-input-mode="live"/);
   // The list sits behind one closed row, which says how many wait.
   assert.match(before, /data-goal-materials-entry><span>输入<\/span><span>3 份，2 份待确认<\/span>/);
@@ -177,7 +181,7 @@ test("a proposed input shows on the Goal as pending with 认可; the person's ac
   assert.doesNotMatch(before, /(?:proposed|confirmed) · /);
   const english = await page("en");
   assert.match(rowOf(english, "binding-feed-a"), /data-placement-input-state[^>]*>Pending confirmation</);
-  assert.match(rowOf(english, "binding-feed-a"), />Accept this input<\/button>/);
+  assert.ok(rowOf(english, "binding-feed-a").includes(">" + pageText("en", "goals")("goals.inputs.accept-input") + "</button>"));
 
   // Accept: the same receipt becomes confirmed, and the list shows it so.
   const accepted = await post({ binding_id: "binding-feed-a", action: "accept" });

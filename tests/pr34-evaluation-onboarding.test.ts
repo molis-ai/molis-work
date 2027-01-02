@@ -1,70 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { setImmediate as flush } from "node:timers/promises";
+import { host, installDom, makeRoot } from "./fixtures/evaluation-page.js";
 import test from "node:test";
 import type { EvaluationRoundView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { FakeDocument, FakeElement, FakeEvent } from "./fixtures/fake-page.js";
-
-type LocaleEntry = string | { plural_arg: string; forms: Record<string, string> };
-type LocaleTable = Record<string, LocaleEntry>;
-
-function loadLocale(locale: "en" | "zh" | "ja"): (key: string, params?: Record<string, unknown>) => string {
-  const raw = JSON.parse(
-    readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"),
-  ) as { messages: LocaleTable };
-  const strings = raw.messages;
-  return (key: string, params?: Record<string, unknown>) => {
-    const entry = strings[key];
-    assert.ok(entry !== undefined, `missing locale key ${key} in ${locale}`);
-    const template = typeof entry === "string"
-      ? entry
-      : Number(params?.[entry.plural_arg] ?? 0) === 1 && entry.forms.one
-        ? entry.forms.one
-        : (entry.forms.other ?? Object.values(entry.forms)[0] ?? "");
-    return template.replace(/\{([^}]+)\}/g, (_, name: string) => {
-      const value = params?.[name];
-      if (value && typeof value === "object" && "kind" in value) {
-        const spec = value as { kind: string; number?: number; at?: string; style?: string };
-        if (spec.kind === "number") {
-          return new Intl.NumberFormat(
-            locale,
-            spec.style === "compact" ? { notation: "compact" } : spec.style === "percent" ? { style: "percent" } : undefined,
-          ).format(spec.number ?? 0);
-        }
-        if (spec.kind === "date") return spec.at ?? "";
-      }
-      return String(value ?? "");
-    });
-  };
-}
-
-const flush = async (turns = 6) => {
-  for (let i = 0; i < turns; i++) await Promise.resolve();
-};
-
-function installDom(locale: "en" | "zh" | "ja" = "en") {
-  const doc = new FakeDocument();
-  const translate = loadLocale(locale);
-  const g = globalThis as Record<string, unknown>;
-  g.document = doc;
-  g.HTMLElement = FakeElement;
-  g.CSS = { escape: (value: string) => value.replace(/[^a-zA-Z0-9_-]/g, "\\$&") };
-  g.innerWidth = 1280;
-  g.innerHeight = 800;
-  g.addEventListener = () => {};
-  g.getComputedStyle = () => ({ overflowY: "visible" });
-  g.location = { pathname: "/settings/evaluation", search: "" };
-  g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  g.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  g.t = { text: translate };
-  g.say = { text: (v: { key: string; args?: Record<string, unknown> }) => translate(v.key, v.args) };
-  g.format = { number: (v: number) => new Intl.NumberFormat(locale).format(v) };
-  g.molisWorkSubscribeShellEvents = () => ({ close() {} });
-  g.molisAnchoredMenu = false;
-  const toast = doc.createElement("div");
-  toast.setAttribute("data-settings-toast", "");
-  doc.body.append(toast);
-  return { doc, translate };
-}
+import { FakeEvent } from "./fixtures/fake-page.js";
 
 function sampleRound(overrides: Partial<EvaluationRoundView> = {}): EvaluationRoundView {
   return {
@@ -121,33 +60,23 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
   const { mountEvaluation } = await import("../apps/workbench/src/browser/evaluation/page.js");
 
   // 1) ?draft must not bypass records-off, and must open once allowed.
-  const root = doc.createElement("section");
-  root.setAttribute("data-ev-models", "[]");
+  const { root } = makeRoot(doc);
   root.setAttribute("data-ev-draft", "personal:work-1:run-1");
-  const body = doc.createElement("div");
-  body.setAttribute("data-ev-body", "");
-  root.append(body);
-  doc.body.append(root);
-  mountEvaluation(root as unknown as HTMLElement);
-  await flush(12);
+  mountEvaluation(host(root));
+  await flush();
   assert.equal(draftCalls, 0, "samples/draft must not be called while work records for evaluation are off");
   assert.equal(root.querySelector("[data-ev-side]"), null, "draft form must stay closed while records are off");
   const allowBtn = root.querySelector("[data-ev-allow]");
   assert.ok(allowBtn);
   allowBtn.click();
-  await flush(16);
+  await flush();
   assert.equal(draftCalls, 1, "allowing evaluation opens the pending ?draft");
   assert.ok(root.querySelector("[data-ev-side]"), "draft side panel opened after permission granted");
 
   // 2) Cold start: 0 models and 0 comparable rounds disable dead dropdown tokens.
-  const coldRoot = doc.createElement("section");
-  coldRoot.setAttribute("data-ev-models", "[]");
-  const coldBody = doc.createElement("div");
-  coldBody.setAttribute("data-ev-body", "");
-  coldRoot.append(coldBody);
-  doc.body.append(coldRoot);
-  mountEvaluation(coldRoot as unknown as HTMLElement);
-  await flush(12);
+  const { root: coldRoot } = makeRoot(doc);
+  mountEvaluation(host(coldRoot));
+  await flush();
   const modelToken = coldRoot.querySelector('[data-ev-pick="model"]')!;
   const againstToken = coldRoot.querySelector('[data-ev-pick="against"]')!;
   const timesToken = coldRoot.querySelector('[data-ev-pick="times"]')!;
@@ -164,14 +93,9 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
 
   // 3) Unreported usage shows "–" and no-usage cost summary instead of "0".
   rounds = [sampleRound()];
-  const usageRoot = doc.createElement("section");
-  usageRoot.setAttribute("data-ev-models", "[]");
-  const usageBody = doc.createElement("div");
-  usageBody.setAttribute("data-ev-body", "");
-  usageRoot.append(usageBody);
-  doc.body.append(usageRoot);
-  mountEvaluation(usageRoot as unknown as HTMLElement);
-  await flush(12);
+  const { root: usageRoot, body: usageBody } = makeRoot(doc);
+  mountEvaluation(host(usageRoot));
+  await flush();
   const html = usageBody.innerHTML;
   assert.ok(html.includes(translate("workbench.settings-evaluation.cost-last-no-usage", { minutes: { kind: "number", number: 2, style: "decimal" } })));
   assert.match(html, /Average tokens per question<\/td><td class="ev-num">–<\/td>/);
@@ -182,14 +106,9 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
     usage: { elapsed_ms: 120_000, timed_runs: 2, model_requests: 2, requests_without_usage: 1, input_tokens: 200, output_tokens: 100, cache_read_tokens: 40,
       matched_prompt_tokens: 200, matched_cache_read_tokens: 40, requests_without_cache_pair: 1 },
   } as Partial<EvaluationRoundView>)];
-  const partialRoot = doc.createElement("section");
-  partialRoot.setAttribute("data-ev-models", "[]");
-  const partialBody = doc.createElement("div");
-  partialBody.setAttribute("data-ev-body", "");
-  partialRoot.append(partialBody);
-  doc.body.append(partialRoot);
-  mountEvaluation(partialRoot as unknown as HTMLElement);
-  await flush(12);
+  const { root: partialRoot, body: partialBody } = makeRoot(doc);
+  mountEvaluation(host(partialRoot));
+  await flush();
   assert.ok(partialBody.innerHTML.includes(translate("workbench.assistant-side-context.coverage-mark", { mark: translate("workbench.assistant-side-context.partial") })));
   assert.deepEqual(toasts, []);
 });
@@ -206,39 +125,81 @@ test("evaluation anchored menu delegates to installAnchoredMenu without leaking 
   let redrawn = 0;
   let picked = "";
 
-  openMenu(a1 as unknown as HTMLElement, [{ label: "One", chosen: true, choose: () => { picked = "one"; } }], () => { redrawn += 1; }, () => { closed1 += 1; });
+  openMenu(host(a1), [{ label: "One", chosen: true, choose: () => { picked = "one"; } }], () => { redrawn += 1; }, () => { closed1 += 1; });
   assert.equal(doc.listeners.count("pointerdown"), 0, "must not attach manual document pointerdown listener");
   const menu = doc.querySelector("[data-ev-menu]")!;
   assert.equal(menu.classList.contains("mw-anchored-menu"), true);
   assert.equal(menu.getAttribute("popover"), "auto");
   assert.equal(a1.getAttribute("popovertarget"), menu.id);
   assert.equal(menu.querySelector('[data-at="0"]')?.getAttribute("role"), "menuitemcheckbox");
-  await flush(4);
+  await flush();
   assert.equal(a1.getAttribute("aria-expanded"), "true");
 
   // Opening a second menu closes the first and invokes its closed callback.
-  openMenu(a2 as unknown as HTMLElement, [{ label: "Two", note: "Second option", chosen: false, choose: () => { picked = "two"; } }], () => { redrawn += 1; }, () => { closed2 += 1; });
+  openMenu(host(a2), [{ label: "Two", note: "Second option", chosen: false, choose: () => { picked = "two"; } }], () => { redrawn += 1; }, () => { closed2 += 1; });
   assert.equal(closed1, 1);
   assert.equal(a1.hasAttribute("popovertarget"), false);
   const menu2 = doc.querySelector("[data-ev-menu]")!;
   assert.equal(a2.getAttribute("popovertarget"), menu2.id);
 
   // Opening the same anchor again toggles it closed instead of reopening.
-  openMenu(a2 as unknown as HTMLElement, [{ label: "Two", chosen: false, choose: () => {} }], () => {}, () => {});
+  openMenu(host(a2), [{ label: "Two", chosen: false, choose: () => {} }], () => {}, () => {});
   assert.equal(closed2, 1);
   assert.equal(doc.querySelector("[data-ev-menu]"), null);
 
   // Choosing an option closes, redraws, and calls closed once.
   let closed3 = 0;
-  openMenu(a1 as unknown as HTMLElement, [{ label: "Pick me", chosen: false, choose: () => { picked = "picked"; } }], () => { redrawn += 1; }, () => { closed3 += 1; });
+  openMenu(host(a1), [{ label: "Pick me", chosen: false, choose: () => { picked = "picked"; } }], () => { redrawn += 1; }, () => { closed3 += 1; });
   const item = doc.querySelector('[data-at="0"]')!;
   item.click();
-  await flush(4);
+  await flush();
   assert.equal(picked, "picked");
   assert.equal(redrawn, 1);
   assert.equal(closed3, 1);
   assert.equal(doc.querySelector("[data-ev-menu]"), null);
   assert.equal(a1.hasAttribute("popovertarget"), false);
+});
+
+for (const count of [2, 4]) test(`VUX-28: a menu's own arrow move happens once and unhandled keys still work (${count} items)`, async () => {
+  const { doc } = installDom();
+  const { openMenu } = await import("../apps/workbench/src/browser/evaluation/question.js");
+  const { moveFocusByArrow } = await import("../apps/workbench/src/browser/assistant/stage.js");
+  const button = document.createElement("button");
+  document.body.append(button);
+  const options = Array.from({ length: count }, (_, index) => ({
+    label: String(index + 1), chosen: false, choose: () => assert.fail("moving focus must not choose an action"),
+  }));
+  openMenu(button, options, () => {});
+  await flush();
+  const menu = document.querySelector<HTMLElement>("[data-ev-menu]")!;
+  const items = [...menu.querySelectorAll<HTMLElement>("[data-at]")];
+  const key = (key: string) => {
+    const event = new FakeEvent("keydown", { key, bubbles: true, cancelable: true });
+    doc.activeElement!.dispatchEvent(event);
+    return event;
+  };
+  assert.equal(document.activeElement, items[0]);
+  key("ArrowDown");
+  assert.equal(document.activeElement, items[1], "the default behavior moves one item");
+  key("Home");
+  // The Assistant moves focus on its own menu before the same key bubbles up to the shared document.
+  menu.addEventListener("keydown", event => {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (moveFocusByArrow(items, document.activeElement, event.key)) event.preventDefault();
+    }
+  });
+  key("ArrowDown");
+  assert.equal(document.activeElement?.getAttribute("data-at"), "1", "one step down");
+  key("ArrowUp");
+  assert.equal(document.activeElement, items[0]);
+  key("End");
+  assert.equal(document.activeElement, items.at(-1));
+  key("ArrowDown");
+  assert.equal(document.activeElement, items[0]);
+  assert.equal(key("Escape").defaultPrevented, false, "Escape is left to the native popover");
+  menu.hidePopover();
+  await flush();
+  assert.equal(document.activeElement, button);
 });
 
 test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles, validates empty paste, and catches file.text() errors", async () => {
@@ -270,23 +231,23 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
   doc.body.append(root);
 
   // 1) Deep pagination (> 20 pages) succeeds.
-  openForm(root as unknown as HTMLElement, { mode: "from", draft: "personal:w1:run-deep" }, async () => {});
-  await flush(80);
+  openForm(host(root), { mode: "from", draft: "personal:w1:run-deep" }, async () => {});
+  await flush();
   assert.equal(requestedBefore.length, 25);
   assert.equal(root.querySelector("[data-ev-request]")?.value, "Deep round");
 
   // 2) Cursor cycle stops cleanly and reports round-gone instead of looping forever.
   mode = "cycle";
   requestedBefore.length = 0;
-  openForm(root as unknown as HTMLElement, { mode: "from", draft: "personal:w1:run-missing" }, async () => {});
-  await flush(20);
+  openForm(host(root), { mode: "from", draft: "personal:w1:run-missing" }, async () => {});
+  await flush();
   assert.equal(requestedBefore.length, 2);
   assert.equal(toasts.length, 1);
   assert.equal((toasts[0]!.error as Error).message, translate("workbench.settings-evaluation.round-gone"));
 
   // 3) Empty paste shows validation alert; valid paste adds the material.
-  openForm(root as unknown as HTMLElement, { mode: "write" }, async () => {});
-  await flush(8);
+  openForm(host(root), { mode: "write" }, async () => {});
+  await flush();
   root.querySelector("[data-ev-add-material]")!.click();
   doc.querySelector('[data-at="0"]')!.click();
   root.querySelector("[data-ev-paste-add]")!.click();
@@ -311,7 +272,7 @@ test("evaluation form paginates beyond 20 earlier_rounds, stops on cursor cycles
   };
   root.querySelector("[data-ev-add-material]")!.click();
   doc.querySelector('[data-at="1"]')!.click();
-  await flush(8);
+  await flush();
   assert.equal(toasts.length, 2);
   assert.equal(toasts[1]!.error, fileFailure);
 });

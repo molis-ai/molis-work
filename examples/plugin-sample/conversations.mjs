@@ -45,10 +45,11 @@ export function mountConversations(host, root) {
   });
   scope.own(() => conversation.destroy());
 
-  let shown = null, titles = new Map();
+  let shown = null, titles = new Map(), reading = 0, selection = 0;
   // The tab a conversation was opened in carries its name.
   const named = () => { if (titles.has(shown)) host.recordSelected(shown, titles.get(shown)); };
   function open(session_id) {
+    selection++;
     shown = session_id;
     place.hidden = !session_id;
     if (!session_id) return conversation.close();
@@ -58,10 +59,13 @@ export function mountConversations(host, root) {
   }
 
   async function load(signal) {
+    const current = ++reading;
     try {
       const { sessions, incomplete } = await host.invokeAction({ capability_id: "agent.sessions.list" }, ["prologue"]);
       scope.assertCurrent(signal);
-      list.replaceChildren(...sessions.filter(one => !one.archived).map(one => {
+      if (current !== reading) return;
+      const visible = sessions.filter(one => !one.archived);
+      list.replaceChildren(...visible.map(one => {
         const item = document.createElement("li"), button = document.createElement("button");
         button.type = "button";
         button.className = "mw-btn mw-btn--ghost";
@@ -74,22 +78,24 @@ export function mountConversations(host, root) {
       }));
       titles = new Map(sessions.map(one => [one.session_id, one.title]));
       named();
-      said.textContent = incomplete ? t.text("notes.helper.incomplete") : sessions.length ? "" : t.text("notes.helper.none");
+      said.textContent = incomplete ? t.text("notes.helper.incomplete") : visible.length ? "" : t.text("notes.helper.none");
     } catch (error) {
-      if (scope.alive && !signal.aborted) molisWorkRequest.show(said, error);
+      if (current === reading && scope.alive && !signal.aborted) molisWorkRequest.show(said, error);
     }
   }
 
   form.onsubmit = async event => {
     event.preventDefault();
     const button = form.querySelector("button");
+    if (button.disabled) return;
     button.disabled = true;
+    const field = form.elements.request, request = field.value, chosen = ++selection;
     try {
-      const { id } = await host.invokeAction(action("helper.run"), { request_id: crypto.randomUUID(), request: form.elements.request.value });
+      const { id } = await host.invokeAction(action("helper.run"), { request_id: crypto.randomUUID(), request });
       const work = await host.invokeAction(action("helper.read"), { id });
       scope.assertCurrent();
-      form.reset();
-      if (work.open) open(work.open.id);
+      if (field.value === request) form.reset();
+      if (chosen === selection && work.open) open(work.open.id);
       await load(scope.signal);
     } catch (error) {
       if (scope.alive) molisWorkRequest.show(said, error);
@@ -99,12 +105,12 @@ export function mountConversations(host, root) {
   };
 
   root.querySelector("[data-talk]").onclick = async event => {
-    const button = event.currentTarget;
+    const button = event.currentTarget, chosen = ++selection;
     button.disabled = true;
     try {
       const { session_id } = await host.invokeAction({ capability_id: "agent.session.create" }, ["prologue", { title: t.text("notes.helper.talk-title"), role_id: "helper" }]);
       scope.assertCurrent();
-      open(session_id);
+      if (chosen === selection) open(session_id);
       await load(scope.signal);
     } catch (error) {
       if (scope.alive) molisWorkRequest.show(said, error);

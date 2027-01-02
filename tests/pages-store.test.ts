@@ -177,6 +177,54 @@ test("W5-01-PAGES-STORE-02 an import or a copy that fails halfway leaves no docu
   assert.equal(Number(receipts.n), 0);
 });
 
+test("an oversized merged body or malformed block leaves the current document readable", t => {
+  const { store } = pagesOnHome(t);
+  const text = (value: string) => ({ type: "doc" as const, content: [{ ...body(value).content[0]!, attrs: { id: "first" } }] });
+  const { id, version } = store.create({ body: text("Before") });
+  const read = { read_version: version, edited_blocks: ["first"] };
+  const saved = store.update(id, { ...read, body: text("A".repeat(800_000)) });
+  assert.throws(() => store.update(id, { ...read, body: text("B".repeat(800_000)) }), { code: "pages.body_too_large" });
+  assert.deepEqual(store.get(id), saved);
+  for (const node of [null, { type: "paragraph", content: [false] }]) {
+    assert.throws(() => store.update(id, { body: { type: "doc", content: [node] } }), { code: "pages.invalid" });
+    assert.deepEqual(store.get(id), saved);
+  }
+});
+
+test("a move or its compensation keeps a new comment or reply even when the document version did not change", async t => {
+  const home = await mkdtemp(join(tmpdir(), "pages-move-comments-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const source = openPagesStore(home, "source"), target = openPagesStore(home, "target");
+  const { id, version } = source.create({ title: "调研纪要" });
+  const first = { page_id: id, thread_id: "notes", request_id: "first", body: "原评论" };
+  const reply = { ...first, request_id: "second", body: "移动中新增的回复" };
+  const extra = { ...first, thread_id: "extra", request_id: "third", body: "目标空间的评论" };
+  try {
+    source.comments.append(first);
+    const out = source.exportRecord(id);
+    const broken = { ...out.record, comments: [JSON.stringify({ thread_id: first.thread_id })] };
+    assert.throws(() => target.putRecord(broken, "broken", id), { code: "pages.invalid" });
+    assert.deepEqual(target.list(), []);
+    target.putRecord(out.record, "move", id);
+    assert.equal(target.exportRecord(id).revision, out.revision);
+    source.comments.append(reply);
+    assert.equal(source.get(id).version, version);
+    assert.throws(() => source.removeCarried(id, out.revision), { code: "pages.conflict" });
+    assert.equal(target.removeCarried(id, out.revision), true, "the unchanged target can be compensated");
+    const retry = source.exportRecord(id);
+    target.putRecord(retry.record, "retry", id);
+    target.comments.append(extra);
+    assert.throws(() => target.removeCarried(id, retry.revision), { code: "pages.conflict" });
+  } finally { source.close(); target.close(); }
+  for (const project of ["source", "target"]) {
+    const store = openPagesStore(home, project);
+    try {
+      assert.deepEqual(store.comments.get(id, first.thread_id).messages.map(message => message.body), [first.body, reply.body]);
+      if (project === "target") assert.equal(store.comments.get(id, extra.thread_id).messages[0]!.body, extra.body);
+    } finally { store.close(); }
+  }
+});
+
 // W5-01-PAGES-STORE-03: the authority wait comes before the callback, so a refusal never enters the write.
 test("W5-01-PAGES-STORE-03 a refused wait does not enter the write", async t => {
   const home = await mkdtemp(join(tmpdir(), "pages-store-refused-"));

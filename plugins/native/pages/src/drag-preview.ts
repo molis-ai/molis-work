@@ -22,23 +22,35 @@ function firstLeaf(node: Node): Node {
 
 /** Session-local correspondence; no IDs or intermediate state enter the document. */
 export function previewRowPairs(source: Node, next: Node): Array<{ from: number; to: number }> {
-  const before = dragRows(source).map(row => ({ pos: row.pos, node: source.nodeAt(row.pos)! }));
-  const after = dragRows(next).map(row => ({ pos: row.pos, node: next.nodeAt(row.pos)! }));
+  const before = dragRows(source);
+  if (source === next) return before.map(row => ({ from: row.pos, to: row.pos }));
+  const after = dragRows(next);
   const used = new Set<number>();
   const matches = new Map<number, number>();
-  const match = (same: (old: Node, next: Node) => boolean) => {
+  const match = (key: (node: Node) => Node, same?: (old: Node, next: Node) => boolean) => {
+    const byKey = new Map<Node, number[]>();
+    for (let i = after.length - 1; i >= 0; --i) {
+      if (used.has(i)) continue;
+      const id = key(after[i].node), indices = byKey.get(id) ?? [];
+      indices.push(i);
+      byKey.set(id, indices);
+    }
     for (const old of before) {
       if (matches.has(old.pos)) continue;
-      const index = after.findIndex((row, i) => !used.has(i) && same(old.node, row.node));
-      if (index < 0) continue;
+      const indices = byKey.get(key(old.node));
+      if (!indices?.length) continue;
+      let at = indices.length - 1;
+      while (same && at >= 0 && !same(old.node, after[indices[at]].node)) --at;
+      if (at < 0) continue;
+      const index = indices.splice(at, 1)[0];
       used.add(index);
       matches.set(old.pos, after[index].pos);
     }
   };
   // Reserve unchanged children before a reconstructed ancestor can match their text.
-  match((old, node) => old === node);
-  match((old, node) => old.type === node.type && firstLeaf(old) === firstLeaf(node));
-  match((old, node) => firstLeaf(old) === firstLeaf(node) && old.textContent === node.textContent);
+  match(node => node);
+  if (matches.size < before.length) match(firstLeaf, (old, node) => old.type === node.type);
+  if (matches.size < before.length) match(firstLeaf, (old, node) => old.textContent === node.textContent);
   return before.flatMap(row => matches.has(row.pos) ? [{ from: row.pos, to: matches.get(row.pos)! }] : []);
 }
 
@@ -194,14 +206,15 @@ export class DragPreview {
       }
     }
     this.cancelAnimations();
-    commit();
-    const pairs = this.live.state.doc.eq(this.mirror.state.doc)
-      ? previewRowPairs(this.layoutSource, this.mirror.state.doc)
+    const preview = this.mirror.state.doc;
+    try {
+      commit();
+    } finally {
+      this.destroy();
+    }
+    const pairs = this.live.state.doc.eq(preview)
+      ? previewRowPairs(this.layoutSource, preview)
       : previewRowPairs(this.source, this.live.state.doc);
-    this.mirror.destroy();
-    this.mirror.dom.remove();
-    this.closed = true;
-    this.live.dom.classList.remove("pages-drag-source");
     this.animate(elementsAt(this.live, pairs), before, 150, true);
   }
 

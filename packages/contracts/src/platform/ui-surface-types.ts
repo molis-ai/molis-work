@@ -34,7 +34,9 @@ export type InteractionControl =
   | { kind: "text"; value: string; multiline?: boolean; placeholder?: string }
   | { kind: "number"; value: string; unit?: string; step?: number; min?: number; max?: number; integer?: boolean; placeholder?: string; stepLabels?: [string, string] }
   | { kind: "date"; value: string; weekday?: string; placeholder?: string; calendar?: InteractionCalendar; calendarLabel?: string }
-  | { kind: "datetime"; date: string; time: string; zone: string; weekday?: string; calendar?: InteractionCalendar; calendarLabel?: string; dateLabel?: string; timeLabel?: string }
+  | { kind: "datetime"; date: string; time: string; zone: string; weekday?: string; calendar?: InteractionCalendar; calendarLabel?: string; dateLabel?: string; timeLabel?: string;
+      /** For local wall times only, refresh the displayed zone using this localized {zone} and {offset} pattern. Otherwise keep zone as given. */
+      localZoneTemplate?: string }
   /** Objects found by name as the person types: the shared client asks the host's `references(source, query)`, so the card never
    * lists candidates of its own. `source` is the caller's, handed back untouched; `max` caps a multiple pick. */
   | { kind: "reference"; source: string; picked: InteractionReference[]; multiple?: boolean; max?: number; placeholder?: string; labels?: InteractionReferenceLabels };

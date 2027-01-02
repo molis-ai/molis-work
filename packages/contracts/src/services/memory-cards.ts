@@ -4,6 +4,9 @@
  * open it, never what is on it.
  */
 
+/** 近期未使用: not looked at for this long, a memory is folded away on the page; an AI is still given it. */
+export const MEMORY_FOLDED_AFTER_DAYS = 14;
+
 /** What says what a card is for, and what goes for memories newly put on it. A category's are where a card added to it starts. */
 export interface MemoryCardGuide {
   name: string;
@@ -112,6 +115,13 @@ export interface MemoryBoardRow {
   said: string | null;
   /** AI 归纳 (`MemoryItem.pattern`). */
   pattern?: { rests_on: string[] };
+}
+/** A list read and an individual reply show the same fields of the same revision. */
+export function memoryBoardRow(item: import("./memory.js").MemoryItem): MemoryBoardRow {
+  const { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, pattern, check_first, always, looked_at } = item;
+  return { memory_id, version, text, cards, spaces, kind, source, basis, state, state_reason, expires_at, pattern, check_first, always, looked_at,
+    character: item.character_id ? { id: item.character_id, title: item.character_title ?? "" } : null,
+    said: item.evidence.find(one => one.kind === "said")?.text ?? null };
 }
 /** The 「记忆」 page in one read: every category with its cards, every memory as a row, and what waits for the person. */
 export interface MemoryBoard {

@@ -2,8 +2,7 @@ import { asList, asRecord, bearer, nestedText, text, type CatalogAuthContext } f
 import { catalogFallback } from "../../fallback-text.js";
 import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
 
-const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item({
-  externalId: `box-${text(row.id)}`,
+const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item("box", text(row.id), {
   title: text(row.name) || catalogFallback("catalog.fallback.box-file", undefined, ctx.locale),
   url: nestedText(row, ["shared_link", "url"]) || undefined,
   occurredAt: text(row.modified_at),

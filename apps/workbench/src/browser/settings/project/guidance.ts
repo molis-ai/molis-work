@@ -1,4 +1,5 @@
-import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   AddProjectGuidanceResult,
   ProjectGuidanceEntryRecord as Entry,
@@ -6,7 +7,7 @@ import type {
   DecideProjectGuidanceProposalResult as Result,
   UpdateProjectGuidanceResult,
 } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import type { SettingsContainer } from "../elements.js";
+import { actionButton, element, ownPage, type SettingsContainer, type RetainedSettingsPage } from "../elements.js";
 
 function copyGuidanceReceipt(mode: string | null) {
   if (mode === "edit") return globalThis.t.text("workbench.settings.new-project-guidance-revision-active");
@@ -17,26 +18,17 @@ function copyGuidanceReceipt(mode: string | null) {
   return globalThis.t.text("workbench.settings.project-guidance-was-added-will-be-used-all");
 }
 
-/** The writes that put the entry back as it was, in order. An edit also puts a switched-off entry in force, so its undo switches it off again. */
-function guidanceUndoFor(
-  guidancePath: (id?: string) => string,
-  applied: string | null,
-  entry: Entry | null,
-  before?: Entry | null,
-) {
-  if (!entry) return null;
-  const path = guidancePath(entry.guidance_id);
-  if (applied === "add" || applied === "restore") return { path, steps: [{ action: "deactivate" }] };
-  if (applied === "deactivate") return { path, steps: [{ action: "restore" }] };
-  if (applied === "edit" && before) {
-    const edit = { action: "edit", kind: before.kind, content: before.content };
-    return { path, steps: before.active ? [edit] : [edit, { action: "deactivate" }] };
-  }
-  return null;
+/** The receipt identifies the person's exact change across intervening edits and rereads. */
+function guidanceUndoFor(result: AddProjectGuidanceResult | UpdateProjectGuidanceResult | Result) {
+  const revision_id = "revision" in result ? result.revision.revision_id : result.revision_id;
+  return result.entry && revision_id ? { guidance_id: result.entry.guidance_id, revision_id } : null;
 }
 
-/** What a button's write returns: an entry's own change, or the answer to a proposal. */
-type GuidanceActResult = Result & Partial<Pick<UpdateProjectGuidanceResult, "changed">>;
+function undoNotice(code?: string) {
+  if (code === "projects.guidance.undo_changed") return globalThis.t.text("workbench.project-guidance.error.undo-changed");
+  if (code === "projects.guidance.undo_unavailable") return globalThis.t.text("workbench.project-guidance.error.undo-unavailable");
+  return null;
+}
 
 interface GuidanceCtx {
   scope: SettingsContainer;
@@ -57,12 +49,11 @@ interface GuidanceCtx {
   guidancePath(id?: string): string;
   remember(text: string, undo: ReturnType<typeof guidanceUndoFor>): Promise<void>;
   openEditor(mode: "add" | "edit", guidanceId?: string, trigger?: HTMLElement | null): void;
-  /** Sends the writes in order and hands `done` the last one's result. */
-  act(button: HTMLButtonElement, path: string, steps: readonly object[], done: (result: GuidanceActResult) => Promise<void>): Promise<void>;
+  act<T>(button: HTMLButtonElement, path: string, body: object, done: (result: T) => Promise<void>): Promise<void>;
 }
 
 function bindGuidanceSubmit(ctx: GuidanceCtx) {
-  const { editor, form, entries, errorBox, submit, modeInput, idInput, kindInput, contentInput, reasonInput } = ctx;
+  const { editor, form, errorBox, submit, modeInput, idInput, kindInput, contentInput, reasonInput } = ctx;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (ctx.saving) return;
@@ -92,14 +83,13 @@ function bindGuidanceSubmit(ctx: GuidanceCtx) {
     submit.textContent = globalThis.t.text("workbench.settings.saving");
     try {
       const isAdd = mode === "add";
-      const before = entries.find((item) => item.guidance_id === guidanceId) || null;
       const result = await molisWorkRequest<AddProjectGuidanceResult | UpdateProjectGuidanceResult>(ctx.guidancePath(isAdd ? "" : guidanceId), {
         method: "POST",
         body: { action: isAdd ? undefined : mode, kind: kindInput.value, content, reason },
         fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
       });
       await (result.changed
-        ? ctx.remember(copyGuidanceReceipt(mode), guidanceUndoFor(ctx.guidancePath, mode, result.entry, before))
+        ? ctx.remember(copyGuidanceReceipt(mode), guidanceUndoFor(result))
         : ctx.remember(globalThis.t.text("workbench.project-guidance.unchanged"), null));
     } catch (error) {
       molisWorkRequest.show(errorBox, error);
@@ -115,13 +105,20 @@ function bindGuidanceSubmit(ctx: GuidanceCtx) {
   });
 }
 
-function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, search: string) {
+function loadGuidanceDraft(ctx: GuidanceCtx, search: string, cached?: RetainedSettingsPage) {
   // D0225: only an opaque, actor/project/purpose-bound one-time reference crosses the URL.
   const reference = new URLSearchParams(search).get("draft_ref");
   if (!reference) return;
-  const canPrefill = () => ctx.editor.isConnected && !ctx.editorUsed && !ctx.saving;
-  if (new URLSearchParams(location.search).has("draft_ref")) history.replaceState(null, "", location.pathname);
-  else if (container?.dataset.settingsSearch) delete container.dataset.settingsSearch;
+  const page = cached ?? ownPage;
+  let disposed = false;
+  cached?.retain({ dispose() { disposed = true; } });
+  const canPrefill = () => !ctx.editorUsed && !ctx.saving && (cached ? !disposed : ctx.editor.isConnected);
+  // Keep the editor in the settings cache once this one-time address has been used.
+  const address = page.address();
+  if (address.searchParams.get("draft_ref") === reference) {
+    address.searchParams.delete("draft_ref");
+    page.replace(address, { history: "replace" });
+  }
   void molisWorkRequest<{ text: string }>(ctx.routePrefix + "/api/contextual/draft-reference/take", {
     body: { purpose: "project-guidance", reference },
   })
@@ -154,7 +151,7 @@ function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, sear
       }
     })
     .catch((failure) => {
-      if (canPrefill() && ctx.receipt?.isConnected) {
+      if (canPrefill() && ctx.receipt) {
         ctx.receipt.hidden = false;
         ctx.receipt.setAttribute("role", "alert");
         molisWorkRequest.show(ctx.receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!, failure);
@@ -162,25 +159,33 @@ function loadGuidanceDraft(ctx: GuidanceCtx, container: HTMLElement | null, sear
     });
 }
 
-function restoreGuidanceReceipt(ctx: GuidanceCtx, receiptKey: string) {
+function restoreGuidanceReceipt(ctx: GuidanceCtx, receiptKey: string, revisions: ProjectGuidanceView["revisions"]) {
   if (!ctx.receipt) return;
   try {
     const saved = JSON.parse(sessionStorage.getItem(receiptKey) || "null");
     sessionStorage.removeItem(receiptKey);
     const undoButton = ctx.receipt.querySelector<HTMLButtonElement>("[data-guidance-undo]")!;
     if (saved?.text) {
-      ctx.receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!.textContent = saved.text;
+      const text = ctx.receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!;
+      text.textContent = saved.text;
       ctx.receipt.hidden = false;
       const receipt = ctx.receipt;
       queueMicrotask(() => {
         if (receipt.isConnected && !receipt.hidden) receipt.scrollIntoView({ block: "nearest", behavior: "instant" });
       });
       if (undoButton && saved.undo) {
+        const { guidance_id, revision_id } = saved.undo;
+        const current = ctx.entries.find(entry => entry.guidance_id === guidance_id);
+        const latest = revisions.find(row => row.guidance_id === guidance_id && row.revision === current?.revision);
+        if (!latest || latest.revision_id !== revision_id) {
+          text.textContent = undoNotice(latest ? "projects.guidance.undo_changed" : "projects.guidance.undo_unavailable");
+          return;
+        }
         undoButton.hidden = false;
         undoButton.addEventListener("click", () =>
-          ctx.act(undoButton, saved.undo.path, saved.undo.steps, () =>
-            ctx.remember(globalThis.t.text("workbench.project-guidance.undone"), null),
-          ),
+          ctx.act(undoButton, ctx.guidancePath(guidance_id), {
+            action: "undo", undo_revision_id: revision_id, idempotency_key: "web-project-guidance-undo-" + revision_id,
+          }, () => ctx.remember(globalThis.t.text("workbench.project-guidance.undone"), null)),
         );
       }
     }
@@ -189,8 +194,8 @@ function restoreGuidanceReceipt(ctx: GuidanceCtx, receiptKey: string) {
   }
 }
 
-function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, closeEditor: () => void) {
-  const { scope, editor, form, routePrefix, entries } = ctx;
+function bindGuidanceControls(ctx: GuidanceCtx, closeEditor: () => void) {
+  const { scope, editor, form, routePrefix } = ctx;
   const bindTrigger = (button: HTMLElement, mode: "add" | "edit", guidanceId = "") => {
     const open = () => ctx.openEditor(mode, guidanceId, button);
     button.addEventListener("click", open);
@@ -206,21 +211,19 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
     const mode = button.dataset.guidanceAction!,
       guidanceId = button.dataset.guidanceId;
     button.addEventListener("click", () =>
-      ctx.act(button, ctx.guidancePath(guidanceId), [{ action: mode }], (result) =>
-        ctx.remember(copyGuidanceReceipt(mode), result.changed === false ? null : guidanceUndoFor(ctx.guidancePath, mode, result.entry, null)),
+      ctx.act<UpdateProjectGuidanceResult>(button, ctx.guidancePath(guidanceId), { action: mode }, (result) =>
+        ctx.remember(copyGuidanceReceipt(mode), result.changed ? guidanceUndoFor(result) : null),
       ),
     );
   });
   scope.querySelectorAll<HTMLButtonElement>("[data-guidance-proposal-decide]").forEach((button) => {
     const decision = button.dataset.guidanceProposalDecide,
       proposalId = button.dataset.proposalId!;
-    const proposal = (state.proposals || []).find((item) => item.proposal_id === proposalId);
-    const before = proposal?.guidance_id ? entries.find((item) => item.guidance_id === proposal.guidance_id) : null;
     button.addEventListener("click", () =>
-      ctx.act(
+      ctx.act<Result>(
         button,
         routePrefix + "/api/project-guidance/proposals/" + encodeURIComponent(proposalId),
-        [{ decision }],
+        { decision },
         (result) =>
           ctx.remember(
             decision !== "accept"
@@ -228,7 +231,7 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
               : result.applied
                 ? copyGuidanceReceipt(result.applied)
                 : globalThis.t.text("workbench.project-guidance.unchanged"),
-            guidanceUndoFor(ctx.guidancePath, result.applied, result.entry, before),
+            result.applied ? guidanceUndoFor(result) : null,
           ),
       ),
     );
@@ -236,13 +239,14 @@ function bindGuidanceControls(ctx: GuidanceCtx, state: ProjectGuidanceView, clos
   editor.querySelectorAll<HTMLElement>("[data-guidance-editor-close]").forEach((button) => button.addEventListener("click", closeEditor));
   editor.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    if (composing(event)) return event.stopPropagation();
     event.preventDefault();
     closeEditor();
   });
   form.addEventListener("input", () => { ctx.errorBox.hidden = true; });
 }
 
-export function mount(scope: SettingsContainer, options: { search?: string } = {}) {
+export function mount(scope: SettingsContainer, options: { search?: string; page?: RetainedSettingsPage } = {}) {
   const editor = scope.querySelector<HTMLElement>("[data-guidance-editor]")!;
   const form = scope.querySelector<HTMLFormElement>("[data-guidance-form]")!;
   const dataNode = scope.querySelector("[data-project-guidance-json], #project-guidance-data");
@@ -274,6 +278,11 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       submit: globalThis.t.text("workbench.settings.save-new-revision"),
     },
   };
+  const hideEditor = () => {
+    clearTimeout(focusTimer);
+    editor.hidden = true;
+    editor.closest(".guidance-document")?.removeAttribute("data-editing");
+  };
   const ctx: GuidanceCtx = {
     scope,
     editor,
@@ -297,8 +306,29 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       } catch {
         /* The write stands without its receipt. */
       }
-      ctx.saving = false;
-      await globalThis.molisWorkRereadSettings?.(form);
+      // The settings directory may detach this page before the write or its reread completes.
+      const panel = form.closest<HTMLElement>('[data-settings-panel="guidance"]');
+      if (panel) panel.dataset.settingsNeedsRead = "1";
+      const reread = async () => {
+        try {
+          await globalThis.molisWorkRereadSettings?.(form);
+          ctx.saving = false;
+        } catch (failure) {
+          // A standalone page still shows the old revision. Only a read can restore its controls.
+          if (!receipt || !form.isConnected) return;
+          hideEditor();
+          const saved = receipt.querySelector<HTMLElement>("[data-guidance-receipt-text]")!;
+          saved.textContent = text;
+          const error = element("span");
+          molisWorkRequest.show(error, failure, globalThis.t.text("common.error.setting-unreadable"));
+          const retry = actionButton(globalThis.t.text("common.control.retry"));
+          retry.addEventListener("click", () => { retry.disabled = true; void reread(); });
+          receipt.replaceChildren(saved, " ", error, " ", retry);
+          receipt.hidden = false;
+          receipt.scrollIntoView({ block: "nearest" });
+        }
+      };
+      await reread();
     },
     openEditor(mode, guidanceId = "", trigger = null) {
       if (ctx.saving) return;
@@ -309,7 +339,7 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       returnFocus =
         trigger?.nodeType === 1
           ? trigger
-          : document.activeElement?.nodeType === 1
+          : editor.isConnected && document.activeElement?.nodeType === 1
             ? (document.activeElement as HTMLElement)
             : null;
       form.reset();
@@ -325,50 +355,50 @@ export function mount(scope: SettingsContainer, options: { search?: string } = {
       ctx.reasonInput.value = "";
       editor.hidden = false;
       editor.closest(".guidance-document")?.setAttribute("data-editing", "");
+      if (!editor.isConnected) return;
       const reduceMotion = isCraftStill();
       editor.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
       focusTimer = setTimeout(() => { if (!editor.hidden) ctx.contentInput.focus(); }, reduceMotion ? 0 : 220);
     },
-    async act(button, path, steps, done) {
+    async act<T>(button: HTMLButtonElement, path: string, body: object, done: (result: T) => Promise<void>) {
       if (ctx.saving || button.disabled) return;
       ctx.saving = true;
       button.disabled = true;
-      const problem = scope.querySelector<HTMLElement>("[data-guidance-proposal-error]") || receipt;
+      const undo = "action" in body && body.action === "undo";
+      const problem = undo ? receipt : scope.querySelector<HTMLElement>("[data-guidance-proposal-error]") || receipt;
       try {
-        let result!: GuidanceActResult;
-        for (const body of steps) {
-          result = await molisWorkRequest<GuidanceActResult>(path, {
-            method: "POST",
-            body,
-            fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
-          });
-        }
+        const result = await molisWorkRequest<T>(path, {
+          method: "POST",
+          body,
+          fallback: globalThis.t.text("workbench.settings.could-not-save-project-guidance-check-input-try"),
+        });
         await done(result);
-        if (button.isConnected && !ctx.saving) button.disabled = false;
+        if (!ctx.saving) button.disabled = false;
       } catch (error) {
-        ctx.saving = false;
-        button.disabled = false;
+        const notice = undo && undoNotice((error as Partial<UiRequestFailure>)?.code);
+        if (notice) button.hidden = true;
         if (problem) {
           problem.hidden = false;
           problem.setAttribute("role", "alert");
           molisWorkRequest.show(problem.querySelector<HTMLElement>("[data-guidance-receipt-text]") || problem, error);
         }
+        if (notice) return ctx.remember(notice, null);
+        ctx.saving = false;
+        button.disabled = false;
       }
     },
   };
   const closeEditor = () => {
     if (ctx.saving) return;
-    clearTimeout(focusTimer);
     const focusTarget = returnFocus;
-    editor.hidden = true;
-    editor.closest(".guidance-document")?.removeAttribute("data-editing");
+    hideEditor();
     form.reset();
     ctx.errorBox.hidden = true;
     returnFocus = null;
     focusTarget?.focus();
   };
-  bindGuidanceControls(ctx, state, closeEditor);
+  bindGuidanceControls(ctx, closeEditor);
   bindGuidanceSubmit(ctx);
-  restoreGuidanceReceipt(ctx, receiptKey);
-  loadGuidanceDraft(ctx, container, options.search || location.search);
+  restoreGuidanceReceipt(ctx, receiptKey, state.revisions);
+  loadGuidanceDraft(ctx, options.search ?? location.search, options.page);
 }

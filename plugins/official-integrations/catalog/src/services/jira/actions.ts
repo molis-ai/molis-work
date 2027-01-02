@@ -16,13 +16,14 @@ const search = serviceAction("jira.task.search", {
   title_text: { key: "jira.task.search" }, description_text: { key: "jira.task.search.help" },
   account: reader, effect: "read", finds: true, result_items: { list: "items", id: "id", title: "summary" }, input: objectSchema({ jql: str, cursor }, ["jql"]),
   output: objectSchema({ items: arraySchema(found), next_cursor: cursor }),
-}, async ({ jql }, { request, cursor }) => {
+}, async ({ jql }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ jql, fields: "summary,status" });
   const token = cursor.read();
   if (token) params.set("nextPageToken", token);
   const { data } = await request("/rest/api/3/search/jql?" + params, {
-    response: objectSchema({ issues: arraySchema(objectSchema({ id: str, ...issue.properties })), nextPageToken: str }, ["issues"]),
+    response: objectSchema({ issues: arraySchema(objectSchema({ id: str, ...issue.properties })), nextPageToken: str, isLast: { type: "boolean" } }, ["issues"]),
   });
+  if (data.isLast === false && !data.nextPageToken || token && data.nextPageToken === token) return refuse("upstream");
   return { items: data.issues.map(({ id, key, fields }) => ({ id, key, summary: fields.summary, status: fields.status.name })),
     next_cursor: data.nextPageToken ? cursor.next(data.nextPageToken) : null };
 });
@@ -32,7 +33,7 @@ const read = serviceAction("jira.task.read", {
   title_text: { key: "jira.task.read" }, description_text: { key: "jira.task.read.help" },
   account: reader, effect: "read", input: objectSchema({ key: segment, cursor }, ["key"]),
   output: objectSchema({ ...task.properties, description: cursor, comments: arraySchema(comment), next_cursor: cursor }),
-}, async ({ key }, { request, cursor }) => {
+}, async ({ key }, { request, cursor, refuse }) => {
   // Jira v2 returns descriptions and comments as text.
   const path = "/rest/api/2/issue/" + encodeURIComponent(key);
   const start = Number(cursor.read() ?? "0");
@@ -42,6 +43,7 @@ const read = serviceAction("jira.task.read", {
   });
   const description = Reflect.get(data.fields, "description");
   const next = start + page.comments.length;
+  if (next < page.total && next === start) return refuse("upstream");
   return { key: data.key, summary: data.fields.summary, status: data.fields.status.name,
     description: typeof description === "string" ? description : null, comments: page.comments.map(({ id, body }) => ({ id, body })),
     next_cursor: next < page.total ? cursor.next(String(next)) : null };

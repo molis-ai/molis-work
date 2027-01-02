@@ -1,4 +1,4 @@
-import { bindPluginEnableSettings, findPage, load, prepare, type SettingsContainer } from "./elements.js";
+import { bindPluginEnableSettings, findPage, load, prepare, type SettingsContainer, type RetainedSettingsPage } from "./elements.js";
 
 type Bind = (container?: SettingsContainer) => void;
 declare global {
@@ -9,7 +9,7 @@ declare global {
   var molisWorkBindSubscriptionSettings: Bind & { prepare(): Promise<void> };
   var molisWorkBindPluginTrustSettings: Bind;
   var molisWorkBindPluginEnableSettings: Bind;
-  var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string }) => void;
+  var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string; page?: RetainedSettingsPage }) => void;
   var molisWorkBindProjectDirectories: Bind | undefined;
   var molisWorkBindProjectIdentity: Bind;
   var molisWorkBindProjectManager: (container?: SettingsContainer, address?: { hash: string }) => void;
@@ -82,7 +82,7 @@ globalThis.molisWorkBindProjectIdentity = (container = document) => {
   if (personal) load("crossSpace", personal, (client) => client.mount(personal));
 };
 globalThis.molisWorkBindProjectManager = (container = document, address) => {
-  const root = findPage(container, "[data-project-manager], [data-project-create], [data-settings-embed], [data-project-sharing]");
+  const root = findPage(container, "[data-project-manager], [data-project-create], [data-project-sharing]");
   if (root) load("project", root, (client) => client.bindManager(container, address));
 };
 

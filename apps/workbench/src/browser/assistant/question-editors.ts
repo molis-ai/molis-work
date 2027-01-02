@@ -60,11 +60,15 @@ export function namePicker(store: Store, say: ReadText, slot: () => string, list
     /** Those that stand in these words, in their order. A name that is the start of a longer one counts only where it stands alone. */
     named(words: string): AssistantNamed[] {
       let rest = words;
-      return kept().sort((one, other) => other.title.length - one.title.length).filter(({ title }) => {
-        const stands = rest.includes("@" + title);
-        rest = rest.replaceAll("@" + title, "\n");
-        return stands;
-      }).sort((one, other) => words.indexOf("@" + one.title) - words.indexOf("@" + other.title));
+      const first = new Map<string, { at: number; name: AssistantNamed }>();
+      for (const name of kept().sort((one, other) => other.title.length - one.title.length)) {
+        const label = "@" + name.title, at = rest.indexOf(label);
+        if (at < 0) continue;
+        // Mask the whole pick without moving any later ones. A role may have been picked under two names.
+        rest = rest.replaceAll(label, "\n".repeat(label.length));
+        if (at < (first.get(name.id)?.at ?? Infinity)) first.set(name.id, { at, name });
+      }
+      return [...first.values()].sort((one, other) => one.at - other.at).map(one => one.name);
     },
     async choices(query: string, signal: AbortSignal): Promise<ComposerChoiceMention[]> {
       const at = slot();
@@ -122,6 +126,8 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
   } catch (cause) { if (card.dataset.folder === key) { error(cause); delete card.dataset.folder; } }
 }
 
+export type AnswerTarget = Parameters<typeof questionDraft>[1];
+
 interface Options {
   session: Session;
   api: Api;
@@ -130,7 +136,7 @@ interface Options {
   drawn(card: RecordElement, html: string, handlers: InteractionClientHost, key: string): InteractionClient;
   reaskQuestion(work: AssistantWork, run_id: string, question: Question): Promise<void>;
   showError(error: unknown): void;
-  adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
+  adoptView(id: string, view: View, surfaceProblem?: boolean, answer?: AnswerTarget): boolean;
   poll(): void;
   refresh(): Promise<void>;
 }
@@ -152,7 +158,7 @@ function mountQuestionCard(
   const target = { run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
   const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
   const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
-  let timer = 0, showingLocal = false;
+  let timer = 0, showingLocal = false, edits = 0, recheck = false;
   const stop = () => { clearTimeout(timer); timer = 0; };
   const client: InteractionClient = drawn(card, question.html, {
     onAction: async (action, button) => {
@@ -162,26 +168,44 @@ function mountQuestionCard(
       finally { button.disabled = showingLocal; }
     },
     // The existing card autosave pause only coalesces typing. A transition or an explicit submission saves now.
-    onChange: () => { stop(); timer = window.setTimeout(flush, 600); },
+    onChange: () => { edits++; stop(); timer = window.setTimeout(flush, 600); },
     onSubmit: async () => {
       const button = card.querySelector<HTMLButtonElement>("[type=submit]");
       if (!button || button.dataset.loading !== undefined || !current() || question.answerable === false) return;
-      const values = client.read();
+      const values = client.read(), submitted = edits, focused = document.activeElement;
+      if (recheck && !retry.isConnected) { note.textContent = initial; delete note.dataset.tone; }
+      recheck = false;
       button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));
       try {
         const write = flush();
         if (write) await write;
         if (!current()) return;
+        // Saving the draft can take long enough for another edit, even one back to the same words.
+        if (submitted !== edits || client.composing) {
+          if (!retry.isConnected) {
+            recheck = true; note.dataset.tone = "error";
+            note.textContent = readText("workbench.assistant-send.answer-edited");
+          }
+          return;
+        }
+        if (group) group.disabled = true;
         const next = await api("", "POST", { ...target, values }, path + "/answer");
         // A sub-task's question went back to it: this conversation hears of that only with its next round, so it is read again now.
         if (original) { if (current()) { await refresh(); poll(); } }
-        else if (adoptView(work.work_id, next, true)) poll();
+        else if (adoptView(work.work_id, next, true, target)) poll();
       } catch (cause) {
         const error = cause as Problem;
         if (!current()) return;
+        if (group) group.disabled = false;
         if (error.body?.details?.errors) client.showErrors(error.body.details.errors, { focus: true });
         else if (!retry.isConnected) showError(error);
-      } finally { button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove(); }
+      } finally {
+        button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove();
+        if (current()) {
+          if (group) group.disabled = false;
+          if (focused instanceof HTMLElement && card.contains(focused) && document.activeElement === document.body) focused.focus({ preventScroll: true });
+        }
+      }
     },
   }, key);
   // D37. People can read their original answers and ask again, but a closed form cannot accept edits.
@@ -294,9 +318,9 @@ export function questionEditors(options: Options) {
       const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.dataset.folder === key;
       void askFolder(card, key, folder.prompt, api, readText, async workspace_id => {
         if (!current()) return;
-        const next = await api("", "POST", { pending_id: question.pending_id, run_id,
-          pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
-        if (current() && adoptView(work.work_id, next, true)) poll();
+        const target = { pending_id: question.pending_id, run_id, pending_revision: question.pending_revision };
+        const next = await api("", "POST", { ...target, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
+        if (current() && adoptView(work.work_id, next, true, target)) poll();
       }, cause => { if (current()) showError(cause); });
       return;
     }

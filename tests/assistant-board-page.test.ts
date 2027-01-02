@@ -48,7 +48,7 @@ test("once the person has said what became of a write, 「接着做」 is offere
 
 // Save on the Host before holding the reply. A live stream can still show the previous revision when the reply comes in.
 function criteria(step = "done") {
-  const field = Object.assign(new EventTarget(), { value: "" }), box = { querySelector: () => field };
+  const field = Object.assign(new EventTarget(), { value: "" }), box = { querySelector: () => field, ownerDocument: { createElement: () => ({ setAttribute() {} }) }, append() {} };
   const first = Promise.withResolvers<void>(), saves: string[][] = [], checks: object[] = [];
   const original = assistantViewFixtures.failed;
   let saved = { ...original, done_when: "" };

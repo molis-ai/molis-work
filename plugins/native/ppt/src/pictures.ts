@@ -6,11 +6,13 @@ export const PPT_PICTURE_BODY_BYTES = 8_000_000;
 type Size = readonly [width: number, height: number];
 
 function pngSize(bytes: Buffer): Size | null {
-  return bytes.length >= 24 && bytes.readUInt32BE(0) === 0x89504e47 ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : null;
+  return bytes.length >= 33 && bytes.readUInt32BE(0) === 0x89504e47 && bytes.readUInt32BE(4) === 0x0d0a1a0a
+    && bytes.readUInt32BE(8) === 13 && bytes.toString("latin1", 12, 16) === "IHDR" ? [bytes.readUInt32BE(16), bytes.readUInt32BE(20)] : null;
 }
 
 function gifSize(bytes: Buffer): Size | null {
-  return bytes.length >= 10 && bytes.toString("latin1", 0, 3) === "GIF" ? [bytes.readUInt16LE(6), bytes.readUInt16LE(8)] : null;
+  const version = bytes.toString("latin1", 0, 6);
+  return bytes.length >= 13 && (version === "GIF87a" || version === "GIF89a") ? [bytes.readUInt16LE(6), bytes.readUInt16LE(8)] : null;
 }
 
 /** The frame header says the size; every segment before it says how long it is. */
@@ -21,8 +23,13 @@ function jpegSize(bytes: Buffer): Size | null {
     if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1]!;
     if (marker === 0xff) { at += 1; continue; }
-    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)];
-    at += 2 + bytes.readUInt16BE(at + 2);
+    const length = bytes.readUInt16BE(at + 2);
+    if (marker === 0xda || marker === 0xd9 || length < 2 || at + 2 + length > bytes.length) return null;
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      if (length < 11 || length !== 8 + 3 * bytes[at + 9]!) return null;
+      return [bytes.readUInt16BE(at + 7), bytes.readUInt16BE(at + 5)];
+    }
+    at += 2 + length;
   }
   return null;
 }

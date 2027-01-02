@@ -100,17 +100,20 @@ function whoOf(page: Page, task: AgentBoardTask): string {
 /** What was done at the step whose record is on show: read as it opens, and again as the step or, while it is under way, its board moves on. */
 function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
-  if (!task || state?.kind !== "board") { place.hidden = true; return; }
+  if (!task || state?.kind !== "board" || !page.lifetime.visible) { place.hidden = true; return; }
   const next = stepWorkRead(s.stepWork, session, state.view, task, `${s.lastRun?.ref.run_id ?? ""}:${s.lastRun?.phase ?? ""}`);
   if (next !== s.stepWork) {
+    const signal = s.viewSignal;
     s.stepWork = next;
     void api<ReadStep>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; },
       // A page that went out of sight broke the reading off: it is read when the page is drawn again.
-      error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => { if (s.stepWork === next && next.revision !== undefined && page.lifetime.alive) drawRecords(page); });
+      error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => {
+        if (s.stepWork === next && page.lifetime.alive && page.lifetime.visible && (next.revision !== undefined || s.viewSignal !== signal)) drawRecords(page);
+      });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
   const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
-  const { work, failed } = next, verdict = work ? verdictHtml(page, task, work) : "";
+  const { work, failed } = next, verdict = work ? verdictHtml(page, task, work, plan?.node.unknown_outcome) : "";
   const html = work || failed ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
     open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: uiText.text("common.board.work.failed") } : {}),
     // The comparison of a round's changes can be read once the round is over.

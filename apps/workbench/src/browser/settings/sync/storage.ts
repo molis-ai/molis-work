@@ -1,11 +1,12 @@
 import type { SyncHistoryRetention } from "@molis-ai/molis-work-contracts/modules/sync-replication";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { namespace, node, showSyncError, type Action, type Collection, type Dialogs, type SyncPage } from "./dialogs.js";
+import { isProjectCatalog, namespace, node, showSyncError, type Action, type Collection, type Dialogs, type SyncPage } from "./dialogs.js";
 
 interface HistoryPage<T, C> {
   items: T[];
   more: boolean;
   next?: C;
+  permanentCleanup?: boolean;
 }
 interface Version extends SyncHistoryRetention {
   action: "archive" | "write" | "restore";
@@ -28,30 +29,31 @@ interface Quota {
   historyBytes: number;
   reservedAttachmentBytes: number;
 }
-interface Trash {
-  items: {
-    key: string;
-    title?: string;
-    expiresAt: string;
-    namespace: string;
-    revision: number;
-    canRestore?: boolean;
-    canPurge?: boolean;
-  }[];
-  more: boolean;
-  next?: number;
-  permanentCleanup?: boolean;
+interface CopyProject {
+  project_id: string;
+  display_name: string;
+}
+interface TrashItem {
+  key: string;
+  title?: string;
+  project: boolean;
+  expiresAt: number;
+  namespace: string;
+  revision: number;
+  canRestore?: boolean;
+  canPurge?: boolean;
 }
 
 export function historyViews(
-  { root, space, request, act }: SyncPage,
-  { sheet, button, confirmPermanent, appendVersion }: Dialogs,
+  { root, space, request, read, act }: SyncPage,
+  { sheet, button, beginRead, confirmPermanent, appendVersion }: Dialogs,
 ) {
   const readText = globalThis.t.text;
   const historyList = <T, C>(
     title: string,
-    read: (cursor?: C) => Promise<HistoryPage<T, C>>,
-    row: (item: T, dialog: HTMLDialogElement) => HTMLElement,
+    path: (cursor?: C) => string,
+    row: (item: T, dialog: HTMLDialogElement, page: HistoryPage<T, C>) => HTMLElement,
+    trash = false,
   ) => {
     const spaceId = space();
     const body = node("div");
@@ -59,6 +61,7 @@ export function historyViews(
     problem.dataset.syncHistoryProblem = "";
     const loading = node("p", "settings-muted mw-loading", readText("workbench.settings-sync-history.loading"));
     const dialog = sheet(title, body, []);
+    const current = () => dialog.isConnected && space() === spaceId;
     body.append(problem, loading);
     let cursor: C | undefined;
     let pending = false;
@@ -71,24 +74,26 @@ export function historyViews(
       loading.hidden = false;
       if (more) more.disabled = true;
       try {
-        const page = await read(cursor);
-        if (!dialog.isConnected || space() !== spaceId) return;
+        const page = await read<HistoryPage<T, C>>(path(cursor), current);
+        if (!current()) return;
+        if (page.more && (page.next == null || page.next === cursor)) throw new Error(readText("workbench.settings-sync.sync-temporarily-unavailable"));
+        const entries = page.items.map(item => {
+          const entry = row(item, dialog, page);
+          if (!trash) entry.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) auto";
+          return entry;
+        });
         more?.remove();
-        for (const item of page.items) {
-          const entry = row(item, dialog);
-          entry.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) auto";
-          body.append(entry);
-          count++;
-        }
-        if (!count) body.append(node("p", "settings-muted", readText("workbench.settings-sync-history.no-retained-versions")));
+        body.append(...entries);
+        count += entries.length;
+        if (!count && !page.more) body.append(node("p", "settings-muted", readText(trash ? "workbench.settings-sync.trash-empty" : "workbench.settings-sync-history.no-retained-versions")));
         if (page.more) {
           cursor = page.next;
-          more = button("workbench.settings-sync-history.load-more", load);
+          more = button(trash ? "workbench.settings-sync.load-more" : "workbench.settings-sync-history.load-more", load);
           body.append(more);
         } else more = null;
       } catch (failure) {
-        if (dialog.isConnected) {
-          molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void load() });
+        if (current()) {
+          molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), more ? undefined : { retry: () => void load() });
           problem.hidden = false;
           if (!more && !stepOf(failure)) {
             more = button("common.control.retry", load);
@@ -146,47 +151,58 @@ export function historyViews(
     check();
   };
   const cloudHistory = (collection: Collection) => {
-    const ns = namespace(collection.selection);
-    const spaceId = space();
+    const ns = namespace(collection.selection), spaceId = space();
     const query = "?namespace=" + encodeURIComponent(ns);
     // Resolve labels one at a time. A packed record with attachments waits for an explicit inspection.
     let labels = Promise.resolve();
     const keys = historyList<{ key: string; canPreview: boolean; currentRevision: number; retainedAt: number }, string>(
       "workbench.settings-sync-history.cloud-history",
-      (after) => request("/history/keys" + query + (after === undefined ? "" : "&after=" + encodeURIComponent(after))),
+      (after) => "/history/keys" + query + (after === undefined ? "" : "&after=" + encodeURIComponent(after)),
       (item, dialog) => {
         const entry = node("div", "sync-row");
         const path = "/history/version" + query + "&key=" + encodeURIComponent(item.key) + "&revision=";
         const label = historyKey(item.key, item.canPreview
           ? readText("workbench.settings-sync-history.item-at", { name: collection.title, date: date(item.retainedAt) }) : true);
-        if (item.canPreview) labels = labels.then(async () => {
-          if (!dialog.open || space() !== spaceId) return;
-          const result = await request<{ title?: string }>(path + item.currentRevision + "&label=1");
-          if (result.title && dialog.open && space() === spaceId) label.textContent = label.title = result.title;
-        }).catch((failure) => {
-          if (dialog.open && space() === spaceId) showSyncError(dialog.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
-        });
+        if (item.canPreview) {
+          const current = () => dialog.open && space() === spaceId;
+          labels = labels.then(async () => {
+            if (!current()) return;
+            const result = await read<{ title?: string }>(path + item.currentRevision + "&label=1", current);
+            if (result.title && current()) label.textContent = label.title = result.title;
+          }).catch((failure) => {
+            if (current()) showSyncError(dialog.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
+          });
+        }
         entry.append(
           label,
           button("workbench.settings-sync-history.view-versions", () => {
             const versions = historyList<Version, number>(
               "workbench.settings-sync-history.cloud-history",
-              (before) => request("/history" + query + "&key=" + encodeURIComponent(item.key) + (before === undefined ? "" : "&before=" + before)),
+              (before) => "/history" + query + "&key=" + encodeURIComponent(item.key) + (before === undefined ? "" : "&before=" + before),
               (version) => {
                 const row = node("div", "sync-row");
                 row.append(
                   describe(version),
                   button("workbench.settings-sync-history.details", async () => {
+                    const active = beginRead(row);
+                    const current = () => active() && keys.open && versions.open;
                     try {
-                      const view = await request<VersionDetail>(path + version.revision);
-                      if (!versions.open || !keys.open || space() !== spaceId) return;
+                      const view = await read<VersionDetail>(path + version.revision, current);
+                      if (!current()) return;
                       const body = node("div");
-                      const text = view.preview
-                        ? view.preview.content || readText("workbench.settings-sync-history.no-text")
-                        : JSON.stringify(view.value, null, 2) || "null";
+                      const deleted = view.value === null;
                       body.append(historyKey(view.key, view.preview?.title || label.textContent || true),
                         describe({ ...version, ...view, current: view.revision === view.currentRevision }));
-                      appendVersion(body, text, "workbench.settings-sync-history.long-content-shortened-preview");
+                      if (deleted) {
+                        body.append(node("p", "", readText(view.revision === view.currentRevision
+                          ? isProjectCatalog(collection) ? "workbench.settings-sync-projects.recycled" : "workbench.settings-sync-comparison.deleted"
+                          : isProjectCatalog(collection) ? "workbench.settings-sync-projects.restore-recycled" : "workbench.settings-sync-history.restore-deletion-warning")));
+                      } else {
+                        const text = view.preview
+                          ? view.preview.content || readText("workbench.settings-sync-history.no-text")
+                          : JSON.stringify(view.value, null, 2);
+                        appendVersion(body, text, "workbench.settings-sync-history.long-content-shortened-preview");
+                      }
                       const value = { namespace: ns, key: view.key, sourceRevision: view.revision, revision: view.currentRevision };
                       const operationId = crypto.randomUUID();
                       const close = () => {
@@ -199,24 +215,28 @@ export function historyViews(
                       };
                       const actions: Action[] = [];
                       if (view.revision !== view.currentRevision) {
-                        body.append(node("p", "settings-muted", readText("workbench.settings-sync-history.restore-explanation")));
-                        actions.push([readText("workbench.settings-sync-history.restore-current"), async () => {
-                          await act(() => request("/history/restore", { ...value, operationId }, "POST"), false, true);
+                        if (!deleted) body.append(node("p", "settings-muted", readText("workbench.settings-sync-history.restore-explanation")));
+                        actions.push([readText(deleted ? "workbench.settings-sync-history.restore-deletion" : "workbench.settings-sync-history.restore-current"), async () => {
+                          await act(() => request("/history/restore", { ...value, operationId }, "POST"), { propagate: true });
                           if (root.isConnected && space() === spaceId) {
                             close();
-                            window.molisToast?.(readText("workbench.settings-sync-history.restored"));
+                            if (!deleted) window.molisToast?.(readText("workbench.settings-sync-history.restored"));
                           }
                         }]);
                       }
                       if (view.permanentCleanup === true && actions.length)
-                        actions.push([readText("workbench.settings-sync.permanent-cleanup"), () => confirmPermanent(async () => { await act(() => request("/history/purge", { ...value, confirm: true }, "POST"), false, true); close(); })]);
+                        actions.push([readText("workbench.settings-sync.permanent-cleanup"), () => confirmPermanent(
+                          view.key,
+                          readText("workbench.settings-sync.confirm-history-cleanup", { revision: globalThis.numberArg(view.revision, "decimal") }),
+                          async () => { await act(() => request("/history/purge", { ...value, confirm: true }, "POST"), { propagate: true }); close(); },
+                        )]);
                       else if (view.permanentCleanup !== true)
                         body.append(node("p", "settings-muted", readText("workbench.settings-sync-history.permanent-cleanup-not-available-yet-retained-content-still")));
                       const preview = sheet("workbench.settings-sync-history.cloud-history", body, actions);
                       if (view.retainedUntil) watchDeadline(preview, row, view.retainedUntil);
                       if (actions.length) preview.querySelector("footer button")!.classList.replace("mw-btn--secondary", "mw-btn--primary");
                     } catch (failure) {
-                      if (versions.isConnected) showSyncError(versions.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
+                      if (current()) showSyncError(versions.querySelector<HTMLElement>("[data-sync-history-problem]")!, failure);
                     }
                   }),
                 );
@@ -229,13 +249,67 @@ export function historyViews(
       },
     );
   };
-  return { cloudHistory, historyKey };
+  const openTrash = () => {
+    const spaceId = space();
+    return historyList<TrashItem, number>(
+      "workbench.settings-sync.trash",
+      (before) => "/trash" + (before === undefined ? "" : "?before=" + before),
+      (item, dialog, response) => {
+        const row = node("section", "settings-section");
+        const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
+        const { namespace, key, revision } = item;
+        const operationId = crypto.randomUUID();
+        const remove = () => {
+          const body = row.parentElement;
+          row.remove();
+          if (body && !body.querySelector("section,button") && body.querySelector<HTMLElement>(".mw-loading")?.hidden)
+            body.append(node("p", "settings-muted", readText("workbench.settings-sync.trash-empty")));
+        };
+        const restore = button("workbench.settings-sync.restore", async () => {
+          if (space() !== spaceId || !dialog.isConnected || restore.disabled) return;
+          restore.disabled = true;
+          problem.hidden = true;
+          try {
+            await act(() => request("/restore-trash", { namespace, key, revision, operationId }, "POST"), { propagate: true });
+            if (space() === spaceId) remove();
+          } catch (failure) {
+            if (dialog.isConnected && space() === spaceId) showSyncError(problem, failure);
+          } finally { restore.disabled = false; }
+        });
+        restore.disabled = item.canRestore === false;
+        if (restore.disabled) restore.title = readText("common.error.team-policy-denied");
+        row.append(
+          historyKey(item.key, item.title),
+          node("p", "settings-muted", readText("workbench.settings-sync.keep-until", { time: date(item.expiresAt) })),
+          restore, problem,
+        );
+        if (response.permanentCleanup === true) {
+          const purge = button("workbench.settings-sync.permanent-cleanup", () =>
+            confirmPermanent(
+              key,
+              readText(item.project ? "workbench.settings-sync.confirm-project-cleanup" : "workbench.settings-sync.confirm-permanent-cleanup"),
+              async () => {
+                await act(() => request("/purge-trash", { namespace, key, revision, confirm: true }, "POST"), { propagate: true });
+                if (space() === spaceId) remove();
+              },
+            ),
+          );
+          purge.disabled = item.canPurge === false;
+          if (purge.disabled) purge.title = readText("common.error.team-policy-denied");
+          row.append(purge);
+        } else row.append(node("p", "settings-muted", readText("workbench.settings-sync.permanent-cleanup-not-available-yet-retained-content-still")));
+        return row;
+      },
+      true,
+    );
+  };
+  return { cloudHistory, openTrash };
 }
 
 export function bindStorage(
-  { root, error, space, request, act }: SyncPage,
-  { sheet, button, confirmPermanent }: Dialogs,
-  historyKey: ReturnType<typeof historyViews>["historyKey"],
+  { root, error, space, request, read }: SyncPage,
+  { sheet, beginRead }: Dialogs,
+  openTrash: ReturnType<typeof historyViews>["openTrash"],
   megabytes: (bytes: number, places: number) => ReturnType<typeof globalThis.numberArg>,
   refresh: () => Promise<void>,
 ) {
@@ -248,9 +322,10 @@ export function bindStorage(
     const activeSpace = space();
     if (!quotaDetails.open || !activeSpace) return;
     quotaRows.replaceChildren(node("dd", "settings-muted", readText("workbench.settings-sync.loading")));
+    const current = () => generation === quotaRead && root.isConnected && quotaDetails.open && space() === activeSpace;
     try {
-      const breakdown = await request<Quota>("/quota");
-      if (generation !== quotaRead || !root.isConnected || !quotaDetails.open || space() !== activeSpace) return;
+      const breakdown = await read<Quota>("/quota", current);
+      if (!current()) return;
       const rows: [string, number][] = [
         [readText("workbench.settings-sync.quota-current"), breakdown.currentBytes],
         [readText("workbench.settings-sync.quota-trash"), breakdown.trashBytes],
@@ -262,83 +337,56 @@ export function bindStorage(
         ...rows.flatMap(([label, bytes]) => [node("dt", "", label), node("dd", "settings-muted", readText("workbench.settings-sync.megabytes", { size: megabytes(bytes, 2) }))]),
       );
     } catch {
-      if (generation === quotaRead && root.isConnected && quotaDetails.open && space() === activeSpace)
+      if (current())
         quotaRows.replaceChildren(node("dd", "settings-muted", readText("workbench.settings-sync.sync-temporarily-unavailable")));
     }
   });
-  root.querySelector<HTMLElement>("[data-sync-trash]")!.addEventListener("click", async () => {
+  root.querySelector<HTMLElement>("[data-sync-trash]")!.addEventListener("click", openTrash);
+  const copy = root.querySelector<HTMLElement>("[data-sync-copy-local]")!;
+  copy.addEventListener("click", async () => {
+    const current = beginRead(copy);
     try {
-      const body = node("div");
-      const dialog = sheet("workbench.settings-sync.trash", body, []);
-      let before: number | undefined;
-      const load = async () => {
-        const response = await request<Trash>("/trash" + (before === undefined ? "" : "?before=" + before));
-        if (!dialog.isConnected) return;
-        if (!response.items.length && !body.children.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync.trash-empty")));
-        for (const item of response.items) {
-          const row = node("section", "settings-section");
-          row.append(
-            historyKey(item.key, item.title),
-            node("p", "settings-muted", readText("workbench.settings-sync.keep-until", { time: { kind: "date", at: item.expiresAt, style: "datetime-with-seconds" } })),
-          );
-          const restore = button("workbench.settings-sync.restore", () =>
-            act(() => request("/restore-trash", { namespace: item.namespace, key: item.key, revision: item.revision, operationId: crypto.randomUUID() }, "POST"), false, true).then(() => row.remove()),
-          );
-          restore.disabled = item.canRestore === false;
-          if (restore.disabled) restore.title = readText("common.error.team-policy-denied");
-          row.append(restore);
-          if (response.permanentCleanup === true) {
-            const purge = button("workbench.settings-sync.permanent-cleanup", () =>
-              confirmPermanent(async () => {
-                const { namespace, key, revision } = item;
-                await act(() => request("/purge-trash", { namespace, key, revision, confirm: true }, "POST"), false, true);
-                row.remove();
-              }),
-            );
-            purge.disabled = item.canPurge === false;
-            if (purge.disabled) purge.title = readText("common.error.team-policy-denied");
-            row.append(purge);
-          } else row.append(node("p", "settings-muted", readText("workbench.settings-sync.permanent-cleanup-not-available-yet-retained-content-still")));
-          body.append(row);
-        }
-        if (response.more) {
-          before = response.next;
-          const more = button("workbench.settings-sync.load-more", () => { more.remove(); void load(); });
-          body.append(more);
-        }
-      };
-      await load();
-    } catch (failure) {
-      showSyncError(error, failure);
-    }
-  });
-  root.querySelector<HTMLElement>("[data-sync-copy-local]")!.addEventListener("click", async () => {
-    try {
+      const spaceId = space();
       const title = "workbench.settings-sync.copy-local-projects";
-      const { projects } = await request<{ projects: { project_id: string; display_name: string }[] }>("/copy/projects");
+      const { projects } = await read<{ projects: CopyProject[] }>("/copy/projects", current);
       const body = node("div");
-      if (!root.isConnected) return;
+      if (!current()) return;
       if (!projects.length) {
         body.append(node("p", "settings-muted", readText("workbench.settings-sync.copy-local-empty")));
         sheet(title, body, []);
         return;
       }
+      let selection = 0;
+      body.addEventListener("change", () => { selection++; });
+      const name = (project: CopyProject, tag: "span" | "li" = "span") => {
+        const label = node(tag, "", project.display_name);
+        label.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
+        return label;
+      };
       for (const p of projects) {
         const l = node("label", "mw-check-row");
-        l.append(node("input", "mw-check", null, { type: "checkbox", value: p.project_id }), node("span", "", p.display_name));
+        l.append(node("input", "mw-check", null, { type: "checkbox", value: p.project_id }), name(p));
         body.append(l);
       }
       sheet(title, body, [
         [
           readText("workbench.settings-sync.copy-preview"),
           async () => {
+            const turn = selection;
             const ids = [...body.querySelectorAll<HTMLInputElement>("input:checked")].map((el) => el.value);
-            const res = await request<{ projects: unknown[]; preview: { fingerprint: string } }>("/copy/preview", { projectIds: ids }, "POST");
+            const res = await request<{ projects: CopyProject[]; preview: { fingerprint: string } }>("/copy/preview", { projectIds: ids }, "POST")
+              .catch((failure) => { if (turn === selection) throw failure; });
+            if (!body.isConnected || space() !== spaceId) return;
+            if (!res || turn !== selection) throw new Error(readText("workbench.settings-sync.copy-selection-changed"));
             const op = crypto.randomUUID();
-            sheet("workbench.settings-sync.copy-local-projects", node("p", "settings-muted", readText("workbench.settings-sync.copy-summary", { projects: res.projects.length })), [
+            const preview = node("div"), list = node("ul");
+            for (const project of res.projects) list.append(name(project, "li"));
+            preview.append(node("p", "settings-muted", readText("workbench.settings-sync.copy-summary", { projects: res.projects.length })), list);
+            sheet(title, preview, [
               [
                 readText("workbench.settings-sync.copy-confirm"),
                 async () => {
+                  if (!preview.closest("dialog")?.open) return;
                   await request("/copy/execute", { projectIds: ids, fingerprint: res.preview.fingerprint, operationId: op }, "POST");
                   void refresh();
                 },
@@ -348,7 +396,7 @@ export function bindStorage(
         ],
       ]);
     } catch (failure) {
-      showSyncError(error, failure);
+      if (current()) showSyncError(error, failure);
     }
   });
   return function resetQuota() {

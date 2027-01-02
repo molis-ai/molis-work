@@ -1,12 +1,12 @@
 // Regression tests for PR-33: P1-37 (visible error channels), P1-38 (tab-workspace file drop), and P2-24 (characters view/drawer).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderCharacters } from "@molis-ai/molis-work-app-workbench/testing";
+import { renderSideBrowser, SIDE_CONTROLS_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 
@@ -47,7 +47,7 @@ function makeRealm(extra: Record<string, unknown>) {
 // P1-37 Part A: Side-panel browser visible error channel ([data-browser-live])
 // ============================================================================
 
-test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failures visibly with callId/recovery and preserves alert until user acts outside live", async () => {
+test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failures visibly with callId/recovery and preserves alert until user acts outside live", async t => {
   const makeNode = (selector: string) => {
     const node = Object.assign(new EventTarget(), {
       selector,
@@ -149,11 +149,11 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
     TextEncoder,
   });
 
-  const script = readFileSync(new URL("../apps/workbench/dist/side-panel.js", import.meta.url), "utf8");
-  assert.match(script, /data-browser-live/u, "rendered side-browser markup must include data-browser-live");
-  // Mount the live source bundle directly.
-  const entryBundle = browserModule("side-tools/controls", realm);
-  void entryBundle;
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const panel = renderSideBrowser({ icon: () => "", readText: String, escapeHtml: String });
+  assert.match(panel, /data-browser-live\b/u, "the rendered browser needs a visible error channel");
+  vm.runInContext(SIDE_CONTROLS_SCRIPT, realm);
+  assert.equal(sockets.length, 1, "mounting the browser opens one connection");
   const ws = sockets[0]!;
 
   // 1. WebSocket plain { type: "error", message } must surface its real message visibly in data-browser-live.
@@ -243,7 +243,9 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
 // ============================================================================
 
 function inlineRoleEditor(options: {
-  request?: (method: string, path: string) => Promise<unknown>;
+  request?: (method: string, path: string, body?: unknown) => Promise<unknown>;
+  reload?: () => Promise<void>;
+  members?: () => unknown[];
 } = {}) {
   const storage = new Map<string, string>();
   const doc = { activeElement: null as object | null, body: {}, documentElement: { lang: "en" }, createElement: (): object => part("retry") };
@@ -314,16 +316,16 @@ function inlineRoleEditor(options: {
     api: "/projects/p1/api/platform/characters",
     request: async (method: string, path: string, body?: unknown) => {
       requests.push({ method, path, body });
-      if (options.request) return options.request(method, path);
+      if (options.request) return options.request(method, path, body);
       if (method === "POST" && path === "/originals") return { character: { character_id: "char-9" } };
       if (method === "POST" && path === "/members") return { role: { current: { member_id: "mem-9", original: { character_id: "char-9" } }, sections: { work_style: { mode: "follow" }, capabilities: { mode: "follow" } }, state: "active" } };
       if (method === "POST" && path === "/roles/content") return { title: "Reviewer", instructions: "Check code", host_tools: null };
       return {};
     },
     actions: { value: () => null, render() {}, controls() {} },
-    skills: { value: () => [], render() {}, controls() {} },
-    catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: [], plugin_roles: [] }),
-    reload: async () => undefined,
+    skills: { value: () => [], render() {}, controls() {}, async refresh() {}, personalWarning: () => "" },
+    catalog: () => ({ defaults: { personal: null, project: null }, effective: { kind: "assistant", source: "assistant" }, originals: [], members: options.members?.() ?? [], plugin_roles: [] }),
+    reload: options.reload ?? (async () => undefined),
     note() {},
     failure: (error: unknown) => pageFailures.push(error),
     landed() {},
@@ -392,6 +394,108 @@ test("P1-37 the inline character editor keeps failed saves visible and returns t
     ],
     "undo removes project member before disabling original so no orphan row remains",
   );
+});
+
+test("Editing back to the old wording after a role save stays unsaved across a failed refresh and a read-only retry", async () => {
+  for (const failsAt of ["list", "content"]) {
+    let offline = false;
+    const read = (path: string) => {
+      if (offline && path === failsAt) throw new Error("Offline");
+    };
+    const ui = inlineRoleEditor({
+      request: async (method, path) => {
+        if (method === "PUT") return {};
+        assert.equal(path, "/roles/content");
+        read("content");
+        return { title: "Reviewer", instructions: writes().length ? "Use B" : "Use A", host_tools: null };
+      },
+      reload: async () => read("list"),
+    });
+    const writes = () => ui.requests.filter(r => r.method === "PUT");
+    const text = ui.part("instructions");
+    await ui.drawer.open({ kind: "original", id: "char-9" }, null);
+    text.value = "Use B";
+    ui.drawer.changed();
+    offline = true;
+    await ui.drawer.saveNow();
+    assert.equal(writes().length, 1);
+    text.value = "Use A";
+    ui.drawer.changed();
+    assert.equal(ui.drawer.isDirty(), true, "A differs from the saved B");
+    assert.equal(ui.drawerNotice.textContent, "Role saved. Couldn’t refresh the role details.");
+    await ui.part("retry").onclick!();
+    assert.equal(ui.drawer.isDirty(), true);
+    offline = false;
+    await ui.part("retry").onclick!();
+    assert.equal(ui.drawerNotice.textContent, "");
+    assert.equal(text.value, "Use A");
+    assert.equal(ui.drawer.isDirty(), true);
+    assert.equal(writes().length, 1);
+    ui.drawer.escape();
+    assert.equal(ui.panel.hidden, false, "leaving still requires confirmation");
+    ui.drawer.escape();
+    assert.equal(await ui.drawer.saveNow(), true);
+    assert.deepEqual(writes().map(r => (r.body as { instructions: string }).instructions), ["Use B", "Use A"]);
+  }
+});
+
+test("Undo after another member save restores the project wording from the refreshed member", async () => {
+  let offline = true, mode = "follow", current = "Original";
+  const ui = inlineRoleEditor({
+    members: () => [{ title: "Reader", role: { current: { member_id: "mem", original: { kind: "personal", character_id: "orig" } },
+      sections: { work_style: { mode }, capabilities: { mode: "follow" } } } }],
+    request: async (method, path, body) => {
+      if (method === "PUT") {
+        assert.equal(path, "/members/mem");
+        const patch = body as { work_style?: { instructions: string } };
+        current = patch.work_style?.instructions ?? "Original";
+        return {};
+      }
+      assert.equal(path, "/roles/content");
+      const ref = (body as { role: { kind: string } }).role;
+      return { title: "Reader", instructions: ref.kind === "personal" ? "Original" : current, host_tools: null };
+    },
+    reload: async () => { if (offline) throw new Error("Offline"); mode = "override"; },
+  });
+  await ui.drawer.open({ kind: "member", id: "mem" }, null);
+  ui.part("instructions").value = "First";
+  ui.drawer.changed();
+  assert.equal(await ui.drawer.saveNow(), true);
+  ui.part("instructions").value = "Second";
+  ui.drawer.changed();
+  assert.equal(await ui.drawer.saveNow(), false);
+  assert.equal(current, "First");
+  assert.equal(ui.part("instructions").value, "Second");
+  assert.equal(ui.drawer.isDirty(), true);
+  offline = false;
+  assert.equal(await ui.drawer.saveNow(), true);
+  assert.equal(current, "Second");
+  await ui.toasts.at(-1)!.options!.undo!();
+  assert.equal(current, "First");
+  assert.equal(ui.part("instructions").value, "First");
+  assert.deepEqual(JSON.parse(JSON.stringify(ui.requests.filter(r => r.method === "PUT").map(r => r.body))), [
+    { work_style: { instructions: "First" } },
+    { work_style: { instructions: "Second" } },
+    { work_style: { instructions: "First" }, follow: [] },
+  ]);
+});
+
+test("A newly saved role keeps its receipt and undo after a failed list refresh", async () => {
+  let offline = true;
+  const ui = inlineRoleEditor({ reload: async () => { if (offline) throw new Error("Offline"); } });
+  await ui.drawer.open({ kind: "new" }, null);
+  ui.part("title").value = "Reviewer";
+  ui.drawer.changed();
+  assert.equal(await ui.drawer.saveNow(), true);
+  assert.equal(ui.part("saved-name").textContent, "Reviewer");
+  assert.equal(ui.drawerNotice.textContent, "Role saved. Couldn’t refresh the role details.");
+  offline = false;
+  await ui.part("retry").onclick!();
+  assert.equal(ui.drawerNotice.textContent, "");
+  assert.deepEqual(ui.requests.map(r => r.path), ["/originals", "/members"]);
+  await ui.toasts[0]!.options!.undo!();
+  assert.equal(ui.panel.hidden, true);
+  assert.deepEqual(ui.requests.map(r => r.path), ["/originals", "/members", "/members/mem-9/state", "/originals/char-9/state"]);
 });
 
 test("A late role read or retry leaves the composer focused", async () => {
@@ -464,11 +568,11 @@ test("P2-24 disabled character rows keep their remaining menu actions (remove fo
 
 test("G-10 the role page offers each plugin's role with its plugin's name and a switch, and says why one cannot be used", () => {
   const view = browserModule("characters/client", makeRealm({ format: { list: { text: (items: string[]) => items.join(", ") } } }));
-  const role = (role_id: string, state: "active" | "disabled", reason?: string) => ({ ref: { kind: "plugin", plugin_id: "plugin-a", role_id }, title: "角色" + role_id, purpose: "用途",
+  const role = (role_id: string, state: "active" | "disabled", reason?: "disabled" | "plugin_stopped"): CharacterRoleCatalog["plugin_roles"][number] => ({ ref: { kind: "plugin", plugin_id: "plugin-a", role_id }, title: "角色" + role_id, purpose: "用途",
     plugin_title: "写作工具", state, host_tools: null, availability: reason ? { available: false, reason } : { available: true } });
   const gone = { kind: "plugin", plugin_id: "plugin-a", role_id: "gone" } as const;
   const catalog = { in_project: true, originals: [], members: [], plugin_roles: [role("on", "active"), role("off", "disabled", "disabled"), role("stopped", "active", "plugin_stopped")],
-    defaults: { personal: null, project: gone }, effective: { kind: "assistant", source: "assistant", stopped_project_default: gone } } as unknown as CharacterRoleCatalog;
+    defaults: { personal: null, project: gone }, effective: { kind: "assistant", source: "assistant", stopped_project_default: gone } } satisfies CharacterRoleCatalog;
   const html = view.projectBody(catalog, { add: false, menu: null, diff: null, flash: null });
   const row = (id: string) => html.split("data-roles-plugin-row=").find((part: string) => part.startsWith(`"plugin:plugin-a/${id}"`))!;
   for (const id of ["on", "off", "stopped"]) assert.match(row(id), /写作工具/u);

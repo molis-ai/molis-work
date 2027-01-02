@@ -39,73 +39,83 @@ class Element {
   attributes = new Map<string, string>();
   setAttribute(key: string, value: string) { this.attributes.set(key, value); }
   removeAttribute(key: string) { this.attributes.delete(key); }
-  getClientRects() { return [{}]; }
+  getClientRects() { return this.hidden ? [] : [{}]; }
+  click() { assert.equal(this.disabled, false); this.listeners.get('click')!(); }
+  dispatch(type: string, target: Element = this) {
+    Reflect.apply(this.listeners.get(type)!, this, [{ target, preventDefault() {} }]);
+  }
+  choose(value: string) { assert.equal(this.disabled, false); this.value = value; this.dispatch('change'); }
   contains() { return false; }
+}
+
+async function crossSpacePage(all: boolean, alpha: boolean, withBeta = false) {
+  const root = new Element(), writes: unknown[] = [];
+  const receipts: { text: string; undo?: () => void }[] = [];
+  const projects = [{ project_id: 'alpha', display_name: 'Alpha', enabled: alpha }];
+  if (withBeta) projects.push({ project_id: 'beta', display_name: 'Beta', enabled: false });
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
+    root, document: { createElement: () => new Element() }, CustomEvent,
+    window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) { receipts.push({ text, ...options }); } }),
+    t: { text: pageText('en') },
+    async molisWorkRequest(path: string, { method, body }: { method: string; body?: { project_id?: string; project_enabled?: boolean; all_projects?: boolean } }) {
+      assert.equal(path, '/api/settings/personal/cross-space');
+      if (method === 'POST') {
+        writes.push(structuredClone(body));
+        if (body!.project_enabled !== undefined) projects.find(p => p.project_id === body!.project_id)!.enabled = body!.project_enabled;
+        all = body!.all_projects ?? all;
+      }
+      return { enabled: true, all_projects: all, projects: structuredClone(projects) };
+    },
+  });
+  await settle();
+  const box = (index = 0) => root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
+  const change = async (index: number, checked: boolean) => {
+    const input = box(index);
+    input.checked = checked;
+    input.dispatch('change');
+    await settle();
+  };
+  return { root, writes, receipts, projects, box, change };
 }
 
 test('D-13 unchecking a project reports its effective access under the all-projects switch', async () => {
   for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
-    const root = new Element(), requests: unknown[] = [];
-    let selected: boolean = initiallySelected;
-    const receipts: { text: string; undo?: () => void }[] = [];
-    const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-    assert.ok(crossSpace);
-    runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
-      document: { querySelector: () => root, createElement: () => new Element() },
-      window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) {
-        receipts.push({ text, ...options });
-      } }), CustomEvent,
-      t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
-      async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
-        assert.equal(path, '/api/settings/personal/cross-space');
-        if (request.method === 'POST') { requests.push(structuredClone(request.body)); selected = request.body!.project_enabled; }
-        return { enabled: true, all_projects: allProjects, projects: [{ project_id: 'alpha', display_name: 'Alpha', enabled: selected }] };
-      },
-    });
-    await settle();
-    const box = () => root.querySelector('[data-cross-space-projects]').children[0]!.children[0]!;
+    const { projects, box, change, receipts, writes } = await crossSpacePage(allProjects, initiallySelected);
     assert.equal(box().checked, true);
-    box().checked = false;
-    box().listeners.get('change')!();
-    await settle();
-    assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
+    await change(0, false);
+    assert.deepEqual(writes, [{ project_id: 'alpha', project_enabled: false }]);
     assert.equal(box().checked, allProjects);
-    const message = allProjects ? 'still-allowed-space' : 'revoked-space';
+    const message = allProjects ? 'workbench.cross-space.still-allowed-space' : 'workbench.cross-space.revoked-space';
     assert.equal(receipts.length, 1);
-    assert.equal(receipts[0]!.text, 'workbench.cross-space.' + message + ' Alpha');
+    assert.equal(receipts[0]!.text, pageText('en')(message, { name: 'Alpha' }));
     assert.equal(Boolean(receipts[0]!.undo), initiallySelected);
     if (initiallySelected) {
       receipts[0]!.undo!();
       await settle();
-      assert.equal(selected, true);
+      assert.equal(projects[0]!.enabled, true);
     }
   }
 });
 
-test('undoing a cross-space revocation preserves a later change to another project', async () => {
-  const root = new Element();
-  const projects = [
-    { project_id: 'alpha', display_name: 'Alpha', enabled: true },
-    { project_id: 'beta', display_name: 'Beta', enabled: false },
-  ];
-  const receipts: { undo?: () => void }[] = [];
-  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
-  assert.ok(crossSpace);
-  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
-    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
-    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { receipts.push(options); } }),
-    async molisWorkRequest(_path: string, { body }: { body?: { project_id: string; project_enabled: boolean } }) {
-      if (body) projects.find(p => p.project_id === body.project_id)!.enabled = body.project_enabled;
-      return { enabled: true, all_projects: false, projects: structuredClone(projects) };
-    },
-  });
+test('a later change of access mode leaves no hidden single-project grant from an earlier undo', async () => {
+  const { root, writes, change, projects, receipts } = await crossSpacePage(false, true);
+  await change(0, false);
+  const restore = receipts[0]?.undo;
+  assert.ok(restore);
+  const include = root.querySelector('[data-cross-space-all-projects]');
+  include.checked = true;
+  include.dispatch('change');
   await settle();
-  const change = async (index: number, checked: boolean) => {
-    const box = root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
-    box.checked = checked;
-    box.listeners.get('change')!();
-    await settle();
-  };
+  restore();
+  await settle();
+  assert.deepEqual(writes, [{ project_id: 'alpha', project_enabled: false }, { all_projects: true }]);
+  assert.equal(projects[0]!.enabled, false);
+});
+
+test('undoing a cross-space revocation preserves a later change to another project', async () => {
+  const { projects, receipts, change } = await crossSpacePage(false, true, true);
   await change(0, false);
   await change(1, true);
   assert.deepEqual(projects.map(p => p.enabled), [false, true]);
@@ -167,8 +177,8 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);
   assert.equal(originalRow.children[1]!.textContent, '3 pending uploads · 101 conflicts');
-  select.value='a';select.listeners.get('change')!();
-  select.value='b';select.listeners.get('change')!();
+  select.choose('a');
+  select.choose('b');
   await settle();
   assert.deepEqual(requests.map(url=>Object.fromEntries(url.searchParams)),['a','b'].map(partition=>({
     namespace:JSON.stringify(Object.values(selection)),partition,
@@ -184,6 +194,284 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   reader.frame!({ kind: 'platform', topic: 'sync' });
   assert.equal(closed, true, 'disconnecting the settings root closes the shell event subscription');
   assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
+});
+
+const find = (el: Element, label: string): Element | undefined =>
+  el.textContent === label ? el : el.children.map(child => find(child, label)).find(Boolean);
+
+async function syncPage<Body>(
+  request: (path: string, init: { method: string; body?: Body }) => Promise<unknown>,
+  locale: 'zh' | 'en' = 'en',
+  retain?: (page: { dispose(): void }) => void,
+) {
+  const root = Object.assign(new Element(), { querySelectorAll: (): Element[] => [] });
+  const text = pageText(locale);
+  let notify!: () => void, closed = 0;
+  const opened: Element[] = [];
+  class DialogElement extends Element {
+    constructor(readonly tag: string) { super(); }
+    showModal() { opened.push(this); }
+    close() { this.listeners.get('close')!(); }
+    remove() { this.isConnected = false; }
+    focus() {}
+    querySelectorAll(tag: string) {
+      return this.children.filter(child => child instanceof DialogElement && child.tag === tag);
+    }
+  }
+  const { mount } = browserModule('settings/sync/entry', {
+    document: {
+      hidden: false, body: new Element(), createElement: (tag: string) => new DialogElement(tag), addEventListener() {},
+      querySelector: () => null, querySelectorAll: () => opened.filter(el => el.isConnected),
+    },
+    MutationObserver: class { disconnect() {} }, crypto, numberArg, URLSearchParams, t: { text },
+    molisBusy: (_button: Element, work: () => Promise<void>) => work(),
+    molisWorkRequest: Object.assign(request, { show(el: Element, error: Error) { el.textContent = error.message; } }),
+    molisWorkSubscribeShellEvents({ frame }: { frame: (event: object) => void }) {
+      notify = () => frame({ kind: 'platform', topic: 'sync' });
+      return { close: () => closed++ };
+    },
+  });
+  const show = () => mount(root, retain);
+  show();
+  await settle();
+  return { root, opened, text, show, notify, closed: () => closed,
+    conflicts: root.querySelector('[data-sync-conflicts]'), retry: root.querySelector('[data-sync-retry]'),
+    error: root.querySelector('[data-sync-error]'), status: root.querySelector('[data-sync-status]'),
+    automatic: root.querySelector('[data-sync-automatic]') };
+}
+
+test('PCSYNC-16 a late conflict comparison never covers the chosen version or reopens on cancel', async () => {
+  const selection = { plugin_uuid: 'notes', collection_id: 'items' };
+  const collection = { selection, title: 'Notes', pending: 0, decisionCount: 2, waitingCount: 0,
+    conflicts: ['A','B'].map(key => ({ key, title: key, reason: 'changed' })), nextConflict: null };
+  const status = { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: [selection] },
+    collections: [collection], unavailable: [], progress: { selected: 1, conflicts: 2 } };
+  const compare = (key: string) => ({ key, revision: key === 'A' ? 2 : 3, state: key.toLowerCase().repeat(64), local: 'mine ' + key, remote: 'cloud ' + key });
+  for (const action of ['confirm','cancel','failure','old pause']) {
+    const late = Promise.withResolvers<unknown>();
+    const writes: unknown[] = [];
+    const request = async (path: string, init: { method: string; body?: unknown }) => {
+      if (init.method !== 'GET') writes.push([path, structuredClone(init.body)]);
+      if (!path.startsWith('/api/sync/conflict?')) return status;
+      return new URL(path, 'http://localhost').searchParams.get('key') === 'A' ? late.promise : compare('B');
+    };
+    const { opened, conflicts, error, text } = await syncPage(request);
+    const rows = conflicts.children;
+    assert.equal(rows.length, 2);
+    for (const row of rows) find(row, text('workbench.settings-sync.compare-versions'))!.click();
+    await settle();
+    assert.ok(find(opened[0]!, 'mine B'));
+    const confirm = action === 'confirm' || action === 'old pause';
+    if (!confirm) find(opened[0]!, text('common.control.cancel'))!.click();
+    if (action === 'failure') late.reject(new Error('A failed'));
+    else if (action === 'old pause') late.resolve({ available: false, reason: 'Earlier pause' });
+    else late.resolve(compare('A'));
+    await settle();
+    if (confirm) {
+      assert.equal(opened.at(-1)!.isConnected,true);
+      find(opened.at(-1)!, text('workbench.settings-sync.keep-local-version'))!.click();
+    }
+    await settle();
+    assert.deepEqual(writes, confirm ? [['/api/sync/resolve', {
+      namespace: JSON.stringify(['notes','items']), key: 'B', choice: 'local', revision: 3, state: 'b'.repeat(64),
+    }]] : []);
+    assert.equal(opened.length, 1);
+    assert.equal(opened[0]!.isConnected, false);
+    assert.equal(error.hidden, true);
+  }
+});
+
+const conflictPage = (title: string, key = title) => ({ conflicts: [{ key, title, reason: 'changed' }], nextConflict: null });
+function moreConflicts(body: Element) {
+  const more = body.children.at(-1)!;
+  Object.assign(more, { before(...nodes: Element[]) { body.children.splice(-1, 0, ...nodes); } });
+  return more;
+}
+
+const conflictCollection = (name: string) => ({
+  selection: { plugin_uuid: name, collection_id: 'items' }, title: name,
+  pending: 0, decisionCount: 101, waitingCount: 0,
+  partitions: [{ id: 'a', title: 'Alpha' }, { id: 'b', title: 'Beta' }],
+  conflicts: [{ key: 'first', title: 'First', reason: 'changed' }],
+  nextConflict: { key: 'first', waiting: false, snapshot: 'original' },
+});
+const conflictStatus = (...names: string[]) => {
+  const collections = names.map(conflictCollection);
+  return { available: true, device: {}, policy: { spaceId: 's', revision: 1, selections: collections.map(c=>c.selection) },
+    progress: { selected: collections.length }, unavailable: [], collections };
+};
+
+test('PCSYNC-16 a current sync pause clears the list and retries only the status, a superseded pause does neither', async () => {
+  const status = conflictStatus('Notes');
+  const old = Promise.withResolvers<unknown>(), paths: string[] = [];
+  const request = async (path: string) => {
+    paths.push(path.split('?')[0]!);
+    if (path === '/api/sync') return status;
+    if (paths.length === 2) return old.promise;
+    if (paths.length === 3) return conflictPage('Beta', 'active');
+    return { available: false, reason: 'Paused now' };
+  };
+  const { conflicts: rows, retry, status: line } = await syncPage(request);
+  const select = rows.children[0]!.children[0]!;
+  select.choose('a'); select.choose('b');
+  await settle();
+  old.resolve({ available: false, reason: 'Earlier pause' });
+  await settle();
+  assert.ok(find(rows, 'Notes · Beta'));
+  assert.equal(retry.hidden,true);
+  select.choose('a');
+  await settle();
+  assert.equal(rows.children.length,0);
+  assert.equal(line.textContent, 'Paused now');
+  assert.equal(retry.hidden,false);
+  retry.click();
+  await settle();
+  assert.ok(find(rows,'Notes · First'));
+  assert.deepEqual(paths,['/api/sync','/api/sync/conflicts','/api/sync/conflicts','/api/sync/conflicts','/api/sync']);
+});
+
+test('PCSYNC-16 project filters and pages in separate collections do not supersede each other', async () => {
+  for (const paging of [false, true]) {
+    const status = conflictStatus('Notes','Plans');
+    const first = Promise.withResolvers<unknown>(), reads: URL[] = [];
+    const { conflicts } = await syncPage(async path => {
+      if (path === '/api/sync') return status;
+      reads.push(new URL(path,'http://localhost'));
+      return reads.length === 1 ? first.promise : conflictPage('In Beta');
+    });
+    const [notes, noteRows, plans, planRows] = conflicts.children;
+    if (paging) moreConflicts(noteRows!).click();
+    else notes!.children[0]!.choose('a');
+    plans!.children[0]!.choose('b');
+    await settle();
+    first.resolve(conflictPage('In Alpha'));
+    await settle();
+    assert.deepEqual(reads.map(url=>Object.fromEntries(url.searchParams)), [
+      { namespace: '["Notes","items"]', ...(paging ? { after:'first', waiting:'false', snapshot:'original' } : { partition:'a' }) },
+      { namespace: '["Plans","items"]', partition:'b' },
+    ]);
+    assert.ok(find(noteRows!, 'Notes · In Alpha'));
+    assert.ok(find(planRows!, 'Plans · In Beta'));
+    assert.equal(notes!.children[0]!.value, paging ? '' : 'a');
+    assert.equal(plans!.children[0]!.value, 'b');
+  }
+});
+
+test('PCSYNC-16 paging remains available when a sync finishes before or after a stale page', async () => {
+  for (const during of [true, false]) {
+    const status = conflictStatus('Notes');
+    const page = Promise.withResolvers<unknown>(), action = Promise.withResolvers<unknown>();
+    const paths: string[] = [];
+    const { root, conflicts } = await syncPage(async path => {
+      if (path === '/api/sync') return status;
+      paths.push(path.split('?')[0]!);
+      return path === '/api/sync/run' ? action.promise : page.promise;
+    });
+    const body = conflicts.children[1]!;
+    const more = moreConflicts(body);
+    root.querySelectorAll = () => [more];
+    more.click();
+    assert.equal(more.disabled, true);
+    root.querySelector('[data-sync-run]').click();
+    const result = conflictPage('Next', 'next');
+    if (during) { page.resolve(result); await settle(); assert.equal(more.disabled, true); }
+    action.resolve(status);
+    await settle();
+    if (!during) { page.resolve(result); await settle(); }
+    assert.equal(find(body,'Notes · Next'), undefined);
+    assert.equal(more.disabled, false);
+    more.click();
+    await settle();
+    assert.ok(find(body,'Notes · Next'));
+    assert.deepEqual(paths,['/api/sync/conflicts','/api/sync/run','/api/sync/conflicts']);
+  }
+});
+
+test('PCSYNC-16 sync refresh keeps an available project filter and retries it without showing unrelated rows', async () => {
+  for (const action of ['refresh','rename','removed','space','other','in flight']) {
+    const status = conflictStatus('Notes');
+    const fresh = status.collections[0]!, requests: string[] = [], late = Promise.withResolvers<unknown>();
+    const { root, conflicts, notify, text } = await syncPage(async path => {
+      if (path === '/api/sync' || path === '/api/sync/run') return structuredClone(status);
+      requests.push(new URL(path,'http://localhost').searchParams.get('partition')!);
+      if (requests.length === 1) return action === 'in flight' ? late.promise : conflictPage('Before');
+      if (requests.length === 2 && action === 'refresh') throw Error('Offline');
+      return conflictPage('After');
+    });
+    const select = () => conflicts.children.at(-2)!.children[0]!, body = () => conflicts.children.at(-1)!;
+    select().choose('a');
+    await settle();
+    if (action === 'in flight') root.querySelector('[data-sync-run]').click();
+    else {
+      fresh.conflicts[0]!.title = 'Another project';
+      if (action === 'rename') fresh.title = 'New name';
+      if (action === 'space') status.policy.spaceId = 'another';
+      if (action === 'other') fresh.selection.plugin_uuid = 'Other';
+      if (action === 'removed') fresh.partitions[0] = { id: 'new', title: 'Alpha' };
+      notify();
+    }
+    await settle();
+    if (['removed','space','other'].includes(action)) {
+      assert.deepEqual(requests,['a']);
+      assert.equal(select().value,'');
+      assert.ok(find(body(),'Notes · Another project'));
+      continue;
+    }
+    assert.equal(select().value,'a');
+    assert.deepEqual(requests,['a','a']);
+    assert.equal(find(body(),'Notes · Another project'),undefined);
+    if (action === 'refresh') {
+      assert.ok(find(body(),'Offline'));
+      find(body(), text('common.control.retry'))!.click();
+      await settle();
+      assert.deepEqual(requests,['a','a','a']);
+    }
+    late.resolve(conflictPage('Old'));
+    await settle();
+    assert.ok(find(body(),fresh.title + ' · After'));
+    assert.equal(find(body(),'Notes · Old'),undefined);
+    assert.equal(body().hidden,false);
+  }
+});
+
+test('PCSYNC-20 a late project list cannot reopen a dismissed trash dialog or replace the latest result', async () => {
+  const first = Promise.withResolvers<unknown>(), second = Promise.withResolvers<unknown>();
+  const hidden = Promise.withResolvers<unknown>();
+  const item = (recycled: boolean) => ({ items: [{ project_id: 'p', display_name: 'Review', canChange: true, recycled }] });
+  const requests: string[] = [];
+  const replies = [() => first.promise, () => second.promise, () => item(true), () => hidden.promise,
+    () => Promise.reject(new Error('offline')), () => item(false)];
+  const read = async (path: string, init: { method: string }) => {
+    if (path === '/api/sync') return conflictStatus();
+    requests.push(init.method + ' ' + path);
+    return replies.shift()!();
+  };
+  const { root, opened, text, error } = await syncPage(read);
+  const open = () => root.querySelector('[data-sync-projects]').click();
+  open(); open(); open();
+  await settle();
+  assert.ok(find(opened[0]!, 'Restore project'));
+  find(opened[0]!, text('common.control.cancel'))!.click();
+  assert.equal(opened[0]!.isConnected, false);
+  first.resolve(item(false));
+  second.reject(new Error('old request'));
+  await settle();
+  assert.equal(opened.length, 1);
+  assert.equal(error.hidden, true);
+  open();
+  root.hidden = true;
+  hidden.resolve(item(true));
+  await settle();
+  assert.equal(opened.length, 1);
+  root.hidden = false;
+  open();
+  await settle();
+  assert.equal(error.hidden, false);
+  assert.equal(error.textContent, 'offline');
+  open();
+  await settle();
+  assert.ok(find(opened[1]!, 'Move to trash'));
+  assert.deepEqual(requests, Array(6).fill('GET /api/settings/projects/recycle'));
 });
 
 test('sync progress, sizes and counts are whole sentences with the language\'s own digits', async () => {
@@ -206,6 +494,165 @@ test('sync progress, sizes and counts are whole sentences with the language\'s o
   }
 });
 
+function collectionForm(root: Element) {
+  const form = root.querySelector('[data-sync-form]'), fields = root.querySelector('[data-sync-fields]');
+  const box = () => fields.children.at(-1)!.children[0]!.children[0]!;
+  Object.assign(form, { requestSubmit: () => form.dispatch('submit') });
+  Object.assign(fields, { querySelectorAll: (selector: string) => selector !== 'input:checked' || box().checked ? [box()] : [] });
+  const choose = (checked: boolean) => {
+    Object.assign(box(), { checked, matches: () => false });
+    form.dispatch('change', box());
+  };
+  return { form, box, choose };
+}
+
+test('retrying device sync must not submit the draft policy or send a pending document', async t => {
+  const { personalSyncFixture, pagesSyncSelection } = await import('./fixtures/personal-sync-coordinator.js');
+  const fixture = personalSyncFixture(t);
+  const client = fixture.clients[0]!;
+  fixture.withStore(0, store => store.create({ title: '仅保留在本机' }));
+  await client.setDevice(true);
+  assert.deepEqual(client.policy().selections, []);
+  const paths: string[] = [];
+  const attempts: unknown[] = [];
+  const retried = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const issue = async (path: string, options: { method: string; body?: { automatic?: boolean } }) => {
+    if (options.method !== 'GET') {
+      paths.push(path);
+      attempts.push(structuredClone(options.body));
+      if (paths.length === 1) throw new Error('device write interrupted');
+      try {
+        if (path === '/api/sync/policy') await client.save(options.body);
+        else if (path === '/api/sync/device') await client.setDevice(options.body?.automatic);
+        else assert.fail('unexpected action ' + path);
+      } finally { (paths.length === 2 ? retried : saved).resolve(); }
+    }
+    return { available: true, ...client.status() };
+  };
+  let dispose!: () => void;
+  const { root, automatic, notify, show, retry, closed, text } = await syncPage(issue, 'zh', page => { dispose = page.dispose; });
+  const { form, box, choose } = collectionForm(root);
+  root.querySelectorAll = () => [automatic, box()];
+  const visible = (shown: boolean) => { root.isConnected = automatic.isConnected = box().isConnected = shown; };
+  assert.equal(automatic.checked, true);
+  assert.equal(box().checked, false);
+  choose(true);
+  automatic.checked = false;
+  automatic.dispatch('change');
+  assert.equal(automatic.disabled, true);
+  visible(false);
+  notify();
+  await settle();
+  assert.equal(closed(), 0);
+  visible(true);
+  show();
+  assert.equal(automatic.disabled, false);
+  assert.equal(automatic.checked, true);
+  assert.equal(retry.hidden, false);
+  retry.click();
+  await retried.promise;
+  await settle();
+  assert.deepEqual({
+    paths, selections: client.policy().selections, uploads: fixture.events.length,
+    onDevice: client.status().device.automatic, draft: box().checked,
+  }, {
+    paths: ['/api/sync/device', '/api/sync/device'], selections: [], uploads: 0, onDevice: false, draft: true,
+  });
+  assert.deepEqual(attempts, [{ automatic: false }, { automatic: false }]);
+  form.dispatch('submit');
+  assert.equal(box().disabled, true);
+  visible(false);
+  await saved.promise;
+  await settle();
+  visible(true);
+  show();
+  assert.equal(automatic.disabled, false);
+  assert.equal(box().disabled, false);
+  assert.equal(box().checked, true);
+  assert.equal(root.querySelector('[data-sync-reload]').textContent, text('workbench.settings-sync.reload'));
+  assert.equal(paths.at(-1), '/api/sync/policy');
+  assert.deepEqual(client.policy().selections, [pagesSyncSelection]);
+  assert.equal(fixture.events.length, 0);
+  await settle();
+  await client.setDevice(true);
+  notify();
+  await settle();
+  assert.equal(automatic.checked, true);
+  dispose();
+  assert.equal(closed(), 1);
+});
+
+test('when sync pauses after a device retry, the next retry only checks the status', async () => {
+  const requests: string[] = [];
+  const { automatic, show, retry, status, text } = await syncPage(async (path, { method }) => {
+    requests.push(method + ' ' + path);
+    if (requests.length === 2) throw new Error('connection lost');
+    if (requests.length === 3) return { available: false, reason: '服务暂时不可用' };
+    return { available: true, device: { automatic: false }, policy: { spaceId: 'personal', revision: 1, selections: [] },
+      collections: [], unavailable: [], progress: { selected: 0 } };
+  }, 'zh');
+  automatic.checked = true;
+  automatic.dispatch('change');
+  await settle();
+  assert.equal(retry.textContent, text('workbench.settings-sync.retry-enable'));
+  retry.click();
+  await settle();
+  assert.equal(status.textContent, '服务暂时不可用');
+  assert.equal(retry.hidden, false);
+  assert.equal(retry.textContent, text('common.control.retry'));
+  retry.click();
+  await settle();
+  assert.deepEqual(requests, ['GET /api/sync', 'PUT /api/sync/device', 'PUT /api/sync/device', 'GET /api/sync']);
+  assert.equal(automatic.checked, false);
+  assert.equal(retry.hidden, true);
+  show(); await settle();
+  assert.deepEqual(requests.slice(4), ['GET /api/sync']);
+});
+
+test('sync retries respect an unchecked collection until its new scope is saved or discarded', async t => {
+  const { personalSyncFixture, pagesSyncSelection } = await import('./fixtures/personal-sync-coordinator.js');
+  for (const waiting of [true, false]) {
+    const fixture = personalSyncFixture(t);
+    const client = fixture.clients[0]!;
+    await client.save({...client.policy(), selections:[pagesSyncSelection]});
+    fixture.withStore(0, store => store.create({ title: '待上传的私人文档' }));
+    const paths: string[] = [];
+    let run: Promise<void> | undefined;
+    const { root, error, conflicts, text } = await syncPage(async (path, options) => {
+      if (options.method !== 'GET') {
+        paths.push(path);
+        if (path === '/api/sync/run') { run = client.run(); await run; }
+      }
+      const status = client.status();
+      const problem = {key:'other', reason:'blocked', waiting, direction:'upload'};
+      return { available:true, ...status, collections:status.collections.map(row => ({
+        ...row, waitingCount:+waiting, conflicts:waiting ? [problem] : [], failures:waiting ? [] : [problem],
+      })) };
+    }, 'zh');
+    const { box, choose } = collectionForm(root);
+    const selected = box();
+    assert.equal(selected.checked, true);
+    choose(false);
+    const button = conflicts.children.at(-1)!.children.at(-1)!;
+    button.click();
+    await settle();
+    await run;
+    assert.deepEqual({paths, uploads:fixture.events.length}, {paths:[], uploads:0});
+    assert.equal(selected.checked, false);
+    assert.equal(error.textContent, text('workbench.settings-sync.save-before-syncing'));
+    root.querySelector('[data-sync-reload]').click();
+    await settle();
+    assert.equal(selected.checked, true);
+    assert.equal(box().checked, true);
+    button.click();
+    await settle();
+    await run;
+    assert.deepEqual(paths,[waiting ? '/api/sync/run' : '/api/sync/retry-item']);
+    if (waiting) assert.equal(fixture.events.length,1);
+  }
+});
+
 test('the sync indicator says the running transfer as one sentence', async () => {
   const indicator = new Element() as Element & { title?: string };
   runInNewContext(SYNC_INDICATOR_SCRIPT, {
@@ -216,6 +663,70 @@ test('the sync indicator says the running transfer as one sentence', async () =>
   });
   await settle();
   assert.equal(indicator.title, 'View sync details · Syncing… 1.2 / 5 MB');
+});
+
+function syncIndicator(locale: 'en' | 'zh' | 'ja') {
+  const text = pageText(locale), events = new EventTarget(), online = { onLine: true };
+  const indicator = Object.assign(new Element(), { title: '' });
+  const requests: PromiseWithResolvers<unknown>[] = [];
+  let refresh!: () => void;
+  browserModule('settings/sync/indicator', {
+    document: { hidden: false, querySelector: () => indicator, querySelectorAll: () => [indicator], addEventListener() {} },
+    window: events, navigator: online, AbortController, t: { text }, numberArg,
+    molisWorkSubscribeShellEvents({ frame }: { frame: (value: object) => void }) {
+      refresh = () => frame({ kind: 'platform', topic: 'sync' });
+    },
+    molisWorkRequest() { const read = Promise.withResolvers<unknown>(); requests.push(read); return read.promise; },
+  });
+  const connect = (onLine: boolean) => {
+    online.onLine = onLine;
+    events.dispatchEvent(new Event(onLine ? 'online' : 'offline'));
+  };
+  return { text, indicator, label: indicator.querySelector('[data-sync-indicator-label]'), requests, refresh, connect };
+}
+
+test('a late sync receipt cannot replace an offline indicator until another check succeeds', async () => {
+  const { text, label, requests, connect } = syncIndicator('ja');
+  const complete = { available: true, progress: { complete: true } };
+  connect(false);
+  requests[0]!.resolve(complete);
+  await settle();
+  assert.equal(label.textContent, text('workbench.sync-indicator.offline'));
+  assert.equal(requests.length, 1);
+  connect(true);
+  requests[1]!.resolve(complete);
+  await settle();
+  assert.equal(requests.length, 2);
+  assert.equal(label.textContent, text('workbench.sync-indicator.synced-last-check'));
+});
+
+test('PCSYNC-27 reconnect checks immediately and keeps the previous completion time until a current result arrives', async () => {
+  for (const locale of ['zh','en','ja'] as const) {
+    const { text, indicator, label, requests, refresh, connect } = syncIndicator(locale);
+    const last = '2026-12-13T08:00:00.000Z';
+    const stamp = text('workbench.sync-indicator.last-completed', { time: { kind: 'date', at: last, style: 'datetime-with-seconds' } });
+    requests[0]!.resolve({ available: true, lastSuccess: last, progress: { complete: true } });
+    await settle();
+    for (const late of ['done','failed','paused']) {
+      refresh();
+      const old = requests.at(-1)!;
+      connect(false);
+      assert.equal(label.textContent,text('workbench.sync-indicator.offline'));
+      assert.ok(indicator.title.includes(stamp));
+      connect(true);
+      const current = requests.at(-1)!;
+      assert.notEqual(current,old);
+      if (late === 'failed') old.reject(Error('Late'));
+      else old.resolve(late === 'paused' ? { available: false, expired: true } : { available: true, progress: { complete: true } });
+      await settle();
+      assert.equal(label.textContent,text('workbench.settings-sync.loading'));
+      assert.ok(indicator.title.includes(stamp));
+      current.resolve({ available: true, lastSuccess: last, progress: { conflicts: 1 } });
+      await settle();
+      assert.equal(label.textContent,text('workbench.sync-indicator.sync-conflict'));
+    }
+    assert.equal(requests.length,7);
+  }
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
@@ -288,7 +799,7 @@ test('cloud history opens readable drafts and pins, preserves the inspected base
           }
           throw Error(path);
         };
-        historyViews({root,space,request,act:run=>run()},dialogs(root,problem,space)).cloudHistory({
+        historyViews({root,space,request,read:path=>request(path),act:run=>run()},dialogs(root,problem,space)).cloudHistory({
           title:'Drafts',selection:{plugin_uuid:'fixture',collection_id:'drafts'}
         });
       })()`);

@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OBSERVATION_LIMITS } from "@molis-ai/molis-work-contracts/services/observation";
 import {
-  ObservationLayer, observationKeys, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
+  ObservationLayer, observationKeys, purgeObservationPluginFile, readCoverage, readCoverageGaps, readRecords, snapshotText, withObservationSource,
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
@@ -145,6 +145,22 @@ test("OCL-10: the same read by the same work within a minute folds into one reco
   assert.equal(records[1]!.coalesced, undefined);
 });
 
+test("OCL-10: a slow read cannot move the last read backwards or fold into a later minute", t => {
+  const start = Date.parse("2026-10-10T12:00:00.000Z"), now = start + 120_000;
+  const f = fixture(t, { now: () => new Date(now) });
+  const readAt = (offset: number) => f.layer.observed(agent(), read, done({}, { tasks: [] }, { started_at: start + offset, ended_at: now }));
+  readAt(0); readAt(30_000); readAt(10_000);
+  assert.deepEqual(f.records()[0]?.coalesced, { count: 3, last_at: new Date(start + 30_000).toISOString() });
+  readAt(-61_000); readAt(60_000); readAt(60_001);
+  const [first, slow, next, ...others] = f.records();
+  assert.ok(first && slow && next);
+  assert.equal(others.length, 0);
+  assert.deepEqual(first.coalesced, { count: 4, last_at: new Date(start + 60_000).toISOString() });
+  assert.equal(slow.occurred_at, new Date(start - 61_000).toISOString());
+  assert.equal(next.occurred_at, new Date(start + 60_001).toISOString());
+  assert.equal(slow.coalesced, undefined);
+});
+
 test("OCL-11: credential shapes are redacted before a snapshot is kept, and the snapshot says so", t => {
   const f = fixture(t);
   f.layer.observed(agent(), write, done({ header: "authorization: Bearer abc.def" }, { ok: true }));
@@ -271,6 +287,30 @@ test("OCL-09: clearing a plugin's data removes its records and the content of ca
   assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2);
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "purged" && gap.owner === "plugin:notes"));
 });
+
+for (const pending of [true, false]) {
+  test(`OCL-12: a plugin purge invalidates a ${pending ? "queued" : "stored"} fold target`, t => {
+    const f = fixture(t);
+    const query = () => f.layer.observed(agent(), read, done({ q: "retained?" }, { items: ["a"] }));
+    query();
+    const purge = { plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"], project_id: "p1" };
+    if (pending) f.layer.purgePlugin(purge);
+    else {
+      f.layer.flush();
+      purgeObservationPluginFile(f.home, purge, f.env.now().toISOString());
+    }
+    const [old] = f.records();
+    assert.ok(old && old.evidence.length && old.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "purged"));
+    assert.equal(f.db().prepare("SELECT count(*) AS n FROM evidence_blobs").get()!.n, 0);
+    query(); query();
+    const records = f.records();
+    assert.equal(records.length, 2);
+    assert.deepEqual(records[0], old);
+    assert.equal(records[1]!.coalesced?.count, 2);
+    assert.ok(records[1]!.evidence.every(item => item.ref.kind === "snapshot"));
+    assert.equal(f.db().prepare("SELECT count(*) AS n FROM evidence_blobs WHERE digest NOT IN (SELECT digest FROM record_evidence)").get()!.n, 0);
+  });
+}
 
 test("OCL-15: a batch that cannot be written is kept as a lost stretch, and the work it recorded is not failed", t => {
   const f = fixture(t);

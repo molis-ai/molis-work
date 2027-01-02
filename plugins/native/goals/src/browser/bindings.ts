@@ -1,7 +1,7 @@
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { dialogsClient } from "./dialogs.js";
-import { elementOf, FOCUS_KEYS, activateFocusSection, revealDeepLinkFromId, markSearchHit, handleCopyTrigger, type GoalsPageData } from "./dom.js";
+import { elementOf, goalRoutePart, FOCUS_KEYS, activateFocusSection, revealDeepLinkFromId, markSearchHit, handleCopyTrigger, type GoalsPageData } from "./dom.js";
 import type { eventDocumentClient } from "./event-document.js";
 import type { frameContainerClient } from "./frame-container.js";
 import type { lifecycleClient } from "./lifecycle.js";
@@ -134,7 +134,7 @@ function handleGoalsDocumentClick(ports: GoalsBindingsPorts, clickState: ListCli
   const hashAnchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
   if (hashAnchor && !event.defaultPrevented && event.button === 0) {
     const href = hashAnchor.getAttribute("href") || "";
-    const targetId = decodeURIComponent(href.slice(1));
+    const targetId = goalRoutePart(href.slice(1));
     if (targetId) {
       event.preventDefault();
       const reader = panels.eventReaderFromTargetId(targetId);

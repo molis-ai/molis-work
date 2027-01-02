@@ -63,12 +63,12 @@ function pptDialog(name: string, heading: string, hint: string, body: string, su
 
 export function mountPptWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
-    label: "PPT",
+    label: uiText.text("ppt.directory.name"),
     dataset: "ppt",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory">
       ${renderPageHead({ directory: true, title: uiText.text("ppt.directory.name"), actions: renderButton({ label: uiText.text("ppt.action.new"), icon: "plus", variant: "primary", attrs: { "data-ppt-new": "" } }), more: { id: "ppt-page-more", help: true } })}
-      <p class="mw-alert mw-alert--danger" role="alert" data-ppt-open-error hidden></p>
+      <p class="ppt-note ppt-status-note is-error" role="alert" data-ppt-directory-error hidden></p>
       <div class="mw-empty" data-ppt-empty hidden>
         <span class="mw-empty__mark">${icon("presentation")}</span>
         <strong>${uiText("ppt.empty.title")}</strong>
@@ -109,7 +109,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
       <p class="ppt-note ppt-status-note" data-ppt-note role="status" aria-live="polite" hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
         <div class="ppt-meta">
-          <input class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
+          <textarea rows="1" data-fit class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}"></textarea>
           <textarea class="mw-input ppt-description" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
           <details class="ppt-style">
             <summary class="mw-btn mw-btn--ghost mw-btn--sm">${icon("chevron-down")}${uiText("ppt.style.colors")}</summary>
@@ -130,7 +130,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
             </div>
           </div>
           <div class="ppt-slide-editor">
-            <label class="ppt-field">${uiText("ppt.slide.title")}<input class="mw-input" data-ppt-slide-title autocomplete="off"></label>
+            <label class="ppt-field">${uiText("ppt.slide.title")}<textarea class="mw-input" data-ppt-slide-title rows="1" data-fit autocomplete="off"></textarea></label>
             <label class="ppt-field">${uiText("ppt.slide.bullets")}<textarea class="mw-textarea" data-ppt-slide-bullets data-fit rows="6" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea></label>
             <label class="ppt-field">${uiText("ppt.slide.notes")}<textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea></label>
             <div class="ppt-visuals" data-ppt-visuals role="group" aria-label="${uiText("ppt.slide.visuals")}"></div>
@@ -141,7 +141,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
     </div>
     <dialog class="mw-dialog mw-dialog--form ppt-outline-dialog" data-ppt-outline-dialog aria-labelledby="ppt-outline-title">
       <form class="mw-form mw-dialog__shell" data-ppt-outline-form>
-        <header class="mw-form__header"><div><h2 id="ppt-outline-title">${uiText("ppt.outline.heading")}</h2><p>${uiText("ppt.outline.hint")}</p></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-ppt-outline-close aria-label="${uiText("ppt.outline.close")}">${icon("x")}</button></header>
+        <header class="mw-form__header"><div><h2 id="ppt-outline-title">${uiText("ppt.outline.heading")}</h2><p data-ppt-outline-local-hint>${uiText("ppt.outline.hint")}</p></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-ppt-outline-close aria-label="${uiText("ppt.outline.close")}">${icon("x")}</button></header>
         <div class="mw-form__body">
           <div class="mw-toggle-group ppt-outline-sources" data-slot="toggle-group" role="radiogroup" aria-label="${uiText("ppt.outline.source-label")}" data-ppt-outline-sources>
             <button class="mw-toggle is-current" type="button" role="radio" aria-checked="true" data-ppt-outline-source="text">${uiText("ppt.outline.source-text")}</button>
@@ -155,6 +155,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
             <button class="mw-toggle" type="button" role="radio" aria-checked="false" data-ppt-outline-mode="ai">${icon("sparkles")}<span>${uiText("ppt.outline.mode-ai")}</span></button>
           </div>
           <p class="ppt-note" data-ppt-outline-ai-reason hidden></p>
+          <p class="ppt-note" data-ppt-outline-model-note hidden>${uiText("ppt.outline.model-note")}</p>
           <label class="mw-check-row"><input class="mw-check" type="checkbox" name="replace" data-ppt-outline-replace><span>${uiText("ppt.outline.replace")}</span></label>
           <p class="form-error" data-ppt-outline-error role="alert" hidden></p>
         </div>
@@ -176,7 +177,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.group")}</span><select class="mw-select" data-ppt-chart-group></select></label>
         <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.value")}</span><select class="mw-select" data-ppt-chart-value></select></label>
       </div>
-      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.title")}</span><input class="mw-input" data-ppt-chart-name autocomplete="off"></label>
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.chart.title")}</span><textarea class="mw-input" data-ppt-chart-name rows="1" data-fit autocomplete="off"></textarea></label>
       <p class="ppt-note" data-ppt-chart-note role="status"></p>
       <div class="ppt-chart-preview" data-ppt-chart-preview></div>`, uiText("ppt.chart.submit"))}
     ${pptDialog("final", uiText("ppt.final.heading"), uiText("ppt.final.hint"), `

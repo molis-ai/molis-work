@@ -1,5 +1,5 @@
 import { asRecord, bearer, text } from "../../http.js";
-import { atlassianBase, item, mapList, get, jiraHost, spec, withParam } from "../../catalog-entry.js";
+import { atlassianBase, item, mapList, pageToken, get, jiraHost, spec, withParam } from "../../catalog-entry.js";
 
 export default spec("jira", "Jira", "work", { key: "jira.connection.summary" }, { key: "jira.connection.inbound" }, {
   token_label: { key: "jira.connection.token-label" },
@@ -13,11 +13,10 @@ export default spec("jira", "Jira", "work", { key: "jira.connection.summary" }, 
   },
   feed: {
     request: (ctx, { page }) => get(withParam(`${atlassianBase(ctx, "jira")}/rest/api/3/search/jql?jql=${encodeURIComponent("assignee=currentUser() ORDER BY updated DESC")}&maxResults=50&fields=summary,updated`, "nextPageToken", page), bearer(ctx)),
-    next: json => text(asRecord(json)?.nextPageToken),
+    next: json => pageToken(asRecord(json)?.isLast === false, text(asRecord(json)?.nextPageToken)),
     read: (json, ctx) => mapList(asRecord(json)?.issues, "jira", (row) => {
       const fields = asRecord(row.fields);
-      return item({
-        externalId: `jira-${text(row.id, row.key)}`,
+      return item("jira", text(row.id, row.key), {
         title: `${text(row.key)} ${text(fields?.summary)}`.trim(),
         url: text(row.key) ? `https://${jiraHost(ctx)}/browse/${text(row.key)}` : undefined,
         occurredAt: text(fields?.updated),

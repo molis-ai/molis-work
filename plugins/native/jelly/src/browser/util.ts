@@ -83,6 +83,7 @@ const JELLY_ACTIONS = [
   "jelly.series.update",
   "jelly.series.delete",
   "jelly.entries.change",
+  "jelly.entries.delete",
   "jelly.item.discard",
   "jelly.category.save",
   "jelly.category.delete",
@@ -147,8 +148,6 @@ export const relativeDay = (key: string): string => {
     : offset === 1 ? uiText.text("jelly.day.tomorrow")
     : offset === -1 ? uiText.text("jelly.day.yesterday") : "";
 };
-export const clockLabel = (minutes: number | null): string =>
-  minutes === null ? "" : `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 export const parseClock = (value: string): number | null =>
   /^\d{2}:\d{2}$/.test(value) ? Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5)) : null;
 export const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -73,7 +73,7 @@ const typeName = (version: ArtifactBrowserView["versions"][number], title: Artif
 /** Each current reference reader reports its own answer for this version. The key addresses that reader for a retry. */
 export type ArtifactReferenceSource = { key: string } & (
   | { state: "failed"; title?: string }
-  | { state: "links"; plugins: ReadonlyArray<{ plugin_id: string; plugin_title: string; objects: ReadonlyArray<{ id: string; title: string; role: "input" | "output"; proposal: boolean; open: { surface: string; id: string } }> }>; other: number }
+  | { state: "links"; incomplete?: true; plugins: ReadonlyArray<{ plugin_id: string; plugin_title: string; objects: ReadonlyArray<{ id: string; title: string; role: "input" | "output"; proposal: boolean; open: { surface: string; id: string } }> }>; other: number }
   | { state: "objects"; title: string; referrers: ReadonlyArray<{ title: string; open: { surface: string; id: string } }> }
 );
 
@@ -175,7 +175,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   if (embedded && !artifact && view.requested) return `<article class="artifact-embed artifact-missing" role="status">
     <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${uiText("common.artifact.artifact-version-not-found")}</a></h3>
     <p>${uiText("common.artifact.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
-  if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status"' : ""}>
+  if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status" data-artifact-missing' : ""}>
     <h1>${uiText(view.requested ? "common.artifact.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>
     ${view.requested ? `<p>${uiText("workbench.browser-ui.may-belong-another-project-version-has-not-been")}</p><a href="${p.escape(routePrefix + "/artifacts")}">${uiText("workbench.browser-ui.back-artifact-list")}</a>` : ""}</section>`;
   const href = routePrefix + artifactVersionPath(artifact);
@@ -248,11 +248,14 @@ const LINK_ROLES = { input: "workbench.browser-ui.inputs", output: "common.artif
 /** Shared by the initial detail and a retry of one authorized source. */
 export function referenceSources(sources: readonly ArtifactReferenceSource[], p: ArtifactBrowserUiModel["primitives"], languagePreview = false): string {
   const open = (target: { surface: string; id: string }, title: string) => languagePreview ? "" : `<a href="#" data-workbench-item-plugin="${p.escape(target.surface)}" data-workbench-item-id="${p.escape(target.id)}" data-workbench-item-title="${p.escape(title)}" translate="no">${p.escape(title)}</a>`;
+  const retry = (title?: string) => {
+    const message = title ? uiText("workbench.browser-ui.reference-source-failed", { source: title }) : uiText("workbench.browser-ui.reference-links-failed");
+    return `<span role="status" data-artifact-source-error="${p.escape(title ?? "")}">${message}</span> <button type="button" class="mw-btn mw-btn--ghost" data-artifact-reference-retry data-artifact-work-word="retry">${uiText("common.control.retry")}</button>`;
+  };
   return sources.map(source => {
     let content: string;
     if (source.state === "failed") {
-      const message = source.title ? uiText("workbench.browser-ui.reference-source-failed", { source: source.title }) : uiText("workbench.browser-ui.reference-links-failed");
-      content = `<span role="status" data-artifact-source-error="${p.escape(source.title ?? "")}">${message}</span> <button type="button" class="mw-btn mw-btn--ghost" data-artifact-reference-retry data-artifact-work-word="retry">${uiText("common.control.retry")}</button>`;
+      content = retry(source.title);
     } else if (source.state === "objects") {
       if (!source.referrers.length) return "";
       const rows = source.referrers.map(row => `<li>${open(row.open, row.title)}<span>${p.escape(source.title)} · ${uiText("workbench.browser-ui.links-version")}</span></li>`).join("");
@@ -261,7 +264,7 @@ export function referenceSources(sources: readonly ArtifactReferenceSource[], p:
       const groups = source.plugins.map(group => `<h3 class="artifact-links-heading">${p.escape(group.plugin_title)}</h3><ul data-artifact-linked-plugin="${p.escape(group.plugin_id)}">${group.objects
         .map(link => `<li>${open(link.open, link.title)}<span>${uiText(LINK_ROLES[link.proposal ? (link.role === "input" ? "proposed_input" : "proposed_output") : link.role])}</span></li>`).join("")}</ul>`).join("");
       const other = source.other ? `<p class="artifact-links-other">${uiText("workbench.browser-ui.other-references")} · ${source.other}</p>` : "";
-      content = groups + other;
+      content = groups + other + (source.incomplete ? retry() : "");
       if (!content) return "";
     }
     return `<div data-artifact-reference-source="${p.escape(source.key)}">${content}</div>`;

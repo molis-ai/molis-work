@@ -72,9 +72,38 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   for (const one of [beside, at]) { await evaluate(`${nth(one, '[data-memory-looked-act="cancel"]')}.click()`); await waitFor(`!${nth(one, "textarea")}`); }
   await evaluate(`${nth(beside, "summary")}.click()`);
   await pressed("edit"); await waitFor(`document.activeElement?.matches(${JSON.stringify(row + "[open] textarea")})`);
-  await evaluate(`(() => { document.activeElement.value = ${JSON.stringify(reworded)}; })()`); await pressed("save");
+  const input = (text: string) => evaluate(`(() => {
+    const field = document.activeElement;
+    field.value = ${JSON.stringify(text)};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await input(reworded);
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      const answer = await send(...args);
+      if (new URL(args[0]?.url ?? args[0], location.href).pathname === "/api/memory/change") {
+        window.fetch = send;
+        await new Promise(resolve => { window.releaseChange = resolve; });
+      }
+      return answer;
+    };
+  })()`);
+  await pressed("save"); await waitFor("!!window.releaseChange");
+  const drafts = `[...document.querySelectorAll(${JSON.stringify(row + " textarea")})].map(field => field.value)`;
+  try {
+    await click(row + "[open] textarea"); await input("还有一份附件");
+    await click(row + ":not([open]) summary");
+    await click(row + ':last-of-type [data-memory-looked-act="edit"]');
+    await input("地点写全称");
+    assert.deepEqual(await evaluate(drafts), ["还有一份附件", "地点写全称"]);
+  } finally { await evaluate("window.releaseChange()"); }
   await waitFor(`${flat(row + "[open] .memory-looked__words")} === ${JSON.stringify(reworded)}`);
   assert.deepEqual(await board(), [reworded, other].sort());
+  assert.deepEqual(await evaluate(drafts), ["还有一份附件", "地点写全称"]);
+  await pressed("cancel");
+  assert.deepEqual(await evaluate(drafts), ["地点写全称"]);
+  await pressed("cancel");
   await pressed("forget"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="back"]')})`);
   assert.deepEqual(await board(), [other]);
   await pressed("back"); await waitFor(`!!document.querySelector(${JSON.stringify(row + '[open] [data-memory-looked-act="skip"]')})`);

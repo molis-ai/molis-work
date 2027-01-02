@@ -4,7 +4,7 @@ export { naturalFold, overflowSides } from "./micro-rules.js";
 export { installComposerLoader } from "./browser/composer-install.js";
 export { createTypedDateInteraction } from "./interaction-client.js";
 export { createReceiptClient } from "./input-receipts-client.js";
-export { voiceField, type VoiceField } from "./voice-field.js";
+export { canDictateInto, voiceField, type VoiceField } from "./voice-field.js";
 export { captureTransferSnapshot, readTransferSource, pressLook, rememberPresses, type TransferPress, type TransferSource } from "./transfer-snapshot.js";
 
 /** Apply the new look immediately and fade the previous page colour over the live page. */
@@ -111,6 +111,7 @@ export function installAnchoredMenu(): void {
     if (!focus || focus === document.body || menu.contains(focus)) trigger.focus({ preventScroll: true });
   }, true);
   document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented) return;
     const menu = (event.target as Element | null)?.closest?.<HTMLElement>(".mw-anchored-menu");
     if (!menu || !isOpen(menu)) return;
     const items = [...menu.querySelectorAll<HTMLElement>(ITEMS)];

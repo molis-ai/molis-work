@@ -64,7 +64,7 @@ export default { start() {
       driver_id:"probe", async poll({cursor}, control) {
         if (cursor !== null || !binding.has_account || binding.connection_id || binding.credential_ref) throw Error("wrong binding");
         const payload = await get(control, "first"), at = new Date().toISOString();
-        return {ok:true, mode:"live", events:[{raw_event_id:"e",provider_dedupe_id:"d",occurred_at:at,observed_at:at,payload}]};
+        return {ok:true, mode:"live", cursor_after:null, events:[{raw_event_id:"e",provider_dedupe_id:"d",occurred_at:at,observed_at:at,payload}]};
       }
     }})}
   };

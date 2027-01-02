@@ -24,7 +24,7 @@ import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugi
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
 import { ASSISTANT_WORK_LINE_ACTIONS, matterEvidence, onlyOpenHolder } from "@molis-ai/molis-work-service-assistant";
-import { convertTargets } from "./placement-actions.js";
+import { convertTargets, placementRequestId } from "./placement-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
@@ -403,7 +403,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders })).filter(({ kind }) => kind !== "attach");
       };
       if (pathname.endsWith("/targets")) {
-        const targets = (await places().catch(() => [])).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
+        const targets = (await places()).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
           ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))
@@ -421,8 +421,9 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "Missing or invalid placement subject", { text_key: "common.error.invalid" });
       const to = (await places()).find(({ kind, id }) => `${kind}:${id}` === place)?.to;
       if (!to) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
+      const requestId = input.request_id === undefined ? randomUUID() : placementRequestId(input.request_id);
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },
-        to, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
+        to, to_project_id: project.project_id, request_id: `receive:${requestId}`, payload: { title, body: text } }, controller.signal);
       return { status: 200, body: converted as object };
     } });
   } finally {

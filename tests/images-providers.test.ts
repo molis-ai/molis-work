@@ -1,5 +1,5 @@
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -61,9 +61,14 @@ async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeo
 test("images: empty output and unsupported signatures never become saved assets", async t => {
   let output: Awaited<ReturnType<ImageGeneration>> = [];
   const f = await providerFixture(t, async () => output);
+  const invalidPng = Buffer.from(PNG), invalidWebP = Buffer.from("RIFF____WEBP");
+  invalidPng[12] = invalidPng[12]! | 0x80;
+  invalidWebP[9] = invalidWebP[9]! | 0x80;
   for (const [images, reason] of [
     [[], "no_image"],
     [[{ bytes: Buffer.from("<svg onload='steal()' />") }], "invalid_image"],
+    [[{ bytes: invalidPng }], "invalid_image"],
+    [[{ bytes: invalidWebP }], "invalid_image"],
   ] as const) {
     output = images;
     await expectProviderFailure(t, f, reason);
@@ -110,7 +115,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   beforeFile?(binding: { authorization_id: string; revision: string }): void;
 } = {}) {
   const binding = { available: true, revision: request.expected_revision, authorization_id: "original-grant" };
-  const models = (["gpt-image-1.5", "gemini-image"] as const).map((model_id, index): PluginImageModel => ({ provider_id: "studio", model_id, provider_name: "Studio", model_name: model_id,
+  let models = (["gpt-image-1.5", "gemini-image"] as const).map((model_id, index): PluginImageModel => ({ provider_id: "studio", model_id, provider_name: "Studio", model_name: model_id,
     api_format: index ? "gemini-images" : "openai-images", available: true, is_default: !index }));
   let writes = 0, finished: Promise<unknown> | undefined;
   const runtime = await imageRuntimeFixture(t, { ...inProcessProvider, context(context) {
@@ -138,6 +143,10 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   const ports = runtime.contexts.find(context => context.project_id === "project-a")!.services!;
   const client = runtime.client();
   return { runtime, binding, files: ports.ownerFiles!, db: { committed: () => writes },
+    pickDefault(modelId: string) { models = models.map(model => ({ ...model, is_default: model.model_id === modelId })); },
+    useFormat(api_format: PluginImageModel["api_format"]) {
+      models = models.map(model => model.model_id === request.model.model_id ? { ...model, api_format } : model);
+    },
     storedJob: (id: string) => ports.database!.get("SELECT * FROM jobs WHERE id = ?", [id]),
     async start(input = request) {
       const { job } = await client.invoke(actions.start, { request_id: randomUUID(), model: input.model, prompt: input.prompt,
@@ -200,7 +209,11 @@ for (const change of ["rename", "cancel", "revoke", "rekey-before-file"] as cons
 // When an accepted POST /jobs returns malformed JSON (200 "not-json"), the shared molisWorkRequest parser raises
 // `ui_host.invalid_response`, Images retains `pending: { request_id, fingerprint }` in sessionStorage, and an explicit
 // retry sends the exact same request_id + body -> 1 persisted job, 1 provider call, and pending clears on confirmation.
-test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", async t => {
+test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; retry confirms one job and one provider call", t => retryImage(t));
+test("Images: a new default model cannot replace an unconfirmed generation on refresh or reload", t => retryImage(t, "default"));
+test("Images: a model switching from size to aspect ratio cannot resubmit an unconfirmed generation", t => retryImage(t, "format"));
+
+async function retryImage(t: TestContext, change?: "default" | "format") {
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG, mime: "image/png" }]);
   const f = await providerFixture(t, send);
   const client = f.runtime.client();
@@ -216,7 +229,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; removeAttribute(k: string): void;
     addEventListener(type: string, fn: (e: unknown) => void): void;
     removeEventListener(type: string, fn: (e: unknown) => void): void;
-    replaceChildren(...children: unknown[]): void; append(...children: unknown[]): void;
+    prepend(...children: Node[]): void; replaceChildren(...children: unknown[]): void; append(...children: unknown[]): void;
     insertBefore(child: Node, before: Node | null): Node; replaceWith(next: Node): void; remove(): void;
     querySelector(sel: string): Node | null; querySelectorAll(sel: string): Node[];
     closest(sel: string): Node | null; setCustomValidity(msg: string): void;
@@ -238,7 +251,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
       removeAttribute(k) { delete node.attrs[k]; },
       addEventListener(type, fn) { (node.listeners[type] ||= []).push(fn); },
       removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
-      replaceChildren() { children.length = 0; }, append() {},
+      prepend(...nodes) { children.unshift(...nodes); }, replaceChildren() { children.length = 0; }, append() {},
       insertBefore(child) { children.push(child); return child; }, replaceWith() {}, remove() {},
       querySelector() { return null; }, querySelectorAll() { return []; },
       closest() { return null; }, setCustomValidity() {},
@@ -299,7 +312,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     removeEventListener() {},
     setTimeout: (fn: () => void) => { void fn; return 0; },
     clearTimeout() {},
-    Option: class { constructor(readonly text: string) {} },
+    Option: class { dataset = {}; constructor(readonly text: string) {} },
     document: {
       documentElement: makeNode(),
       querySelector: () => null,
@@ -334,18 +347,25 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     abortSignal: () => new AbortController().signal,
   };
   const mount = vm.runInContext(pageClientScript("images"), ctx) as (host: unknown) => void;
-  mount({
-    root,
-    pluginId: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
-    projectId: () => "project-a",
-    pluginRoute: (path: string) => prefix + path,
-    mountPluginClient: () => life,
-    onRefresh: () => () => {},
-    loadMedia() {},
-  });
-  for (const cb of visibleCallbacks) cb(new AbortController().signal);
-  // Wait for the first reads of the models and the jobs: the default model is picked.
-  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setImmediate(resolve));
+  let refresh!: (event: { signal: AbortSignal; trigger: "manual" }) => Promise<void>;
+  const open = async () => {
+    nodes.clear();
+    visibleCallbacks.length = 0;
+    root.listeners = {};
+    mount({
+      root,
+      pluginId: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
+      projectId: () => "project-a",
+      pluginRoute: (path: string) => prefix + path,
+      mountPluginClient: () => life,
+      onRefresh: (read: typeof refresh) => { refresh = read; return () => {}; },
+      loadMedia() {},
+    });
+    for (const cb of visibleCallbacks) cb(new AbortController().signal);
+    // Wait for the first reads of the models and the jobs: the default model is picked.
+    for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setImmediate(resolve));
+  };
+  await open();
   getNode("[data-images-prompt]").value = "同一个请求只生成一次";
   getNode("[data-images-size]").value = "1024x1024";
 
@@ -356,8 +376,15 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     for (let tick = 0; tick < 25; tick++) await new Promise(resolve => setImmediate(resolve));
   };
 
+  if (change === "format") {
+    const select = getNode("[data-images-model]");
+    for (const listener of select.listeners.change ?? []) listener({ target: select });
+  }
   await submitForm();
-  assert.match(getNode("[data-images-note]").textContent, /操作结果未确认|提交结果未确认/u);
+  const words = pageText("zh", "images");
+  const note = getNode("[data-images-note]").textContent;
+  assert.ok([words("common.request-client.we-can-t-tell-whether-finished-refresh-page"), words("images.compose.unconfirmed")]
+    .some(message => message && note.includes(message)), note);
   const storedAfterFirst = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: { request_id: string; fingerprint: string } | null };
   assert.ok(storedAfterFirst.pending?.request_id && storedAfterFirst.pending?.fingerprint,
     "both retry credentials remain in sessionStorage after malformed 200 JSON");
@@ -365,6 +392,35 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     "the real shared molisWorkRequest JSON parser raises ui_host.invalid_response");
   assert.equal(getNode("[data-images-generate]").disabled, false, "generate button unlocks for explicit retry");
 
+  if (change === "format") {
+    const read = () => refresh({ signal: life.signal, trigger: "manual" });
+    f.useFormat("gemini-images");
+    await read();
+    assert.equal(getNode("[data-images-generate]").disabled, true, "the old choice cannot silently drop the size");
+    assert.equal(getNode("[data-images-model-reselect]").hidden, false);
+    await open();
+    await submitForm();
+    assert.equal(posts.length, 1, "reloading and submitting an incompatible selection sends nothing");
+    assert.equal(JSON.parse(storage.get(draftKey)!).pending.request_id, storedAfterFirst.pending.request_id);
+    assert.equal(getNode("[data-images-size]").value, request.size);
+    f.useFormat("openai-images");
+    await read();
+    assert.equal(getNode("[data-images-generate]").disabled, false);
+    assert.equal(getNode("[data-images-model-reselect]").hidden, true);
+  }
+  if (change === "default") {
+    f.pickDefault("gemini-image");
+    const read = () => refresh({ signal: life.signal, trigger: "manual" });
+    const selection = () => JSON.parse(getNode("[data-images-model]").value);
+    await read();
+    assert.deepEqual(selection(), [request.model.provider_id, request.model.model_id], "refresh keeps the original model");
+    await open();
+    assert.deepEqual(selection(), [request.model.provider_id, request.model.model_id], "the draft still names the model after reload");
+    assert.equal(getNode("[data-images-prompt]").value, posts[0]!.prompt);
+    assert.equal(getNode("[data-images-size]").value, request.size);
+    assert.equal(getNode("[data-images-pending-note]").hidden, false);
+    assert.equal(send.mock.callCount(), 1, "refresh and reload do not generate again");
+  }
   await submitForm();
   assert.equal(posts.length, 2, "the person explicitly retries once");
   assert.deepEqual(posts[1], posts[0], "the retry keeps the exact original body and request_id");
@@ -381,4 +437,8 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(send.mock.callCount(), 1, "the image provider was called exactly once");
   const storedAfterRetry = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: unknown };
   assert.equal(storedAfterRetry.pending, null, "confirmed success clears the pending request");
-});
+  if (change === "default") {
+    assert.equal(getNode("[data-images-pending-note]").hidden, true);
+    assert.deepEqual(JSON.parse(getNode("[data-images-model]").value), ["studio", "gemini-image"], "a confirmed job releases the default");
+  }
+}

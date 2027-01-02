@@ -25,6 +25,7 @@ test('GSYNC-05 invalid journal anchors, cross-project rows and decisions fail at
     [w => { w.facts.goals!.goal_work_events![0]!.journal_seq = '@start'; }, { code: 'host.replica_references_invalid' }],
     [w => { w.facts.goals!.goal_event_applied_decisions![0]!.authority_source = 'runtime_dialogue'; }, { code: 'actions.conflict' }],
     [w => { w.facts.goals!.goals![0]!.in_scope_json = '{invalid'; }, { name: 'SyntaxError' }],
+    [w => { w.facts.goals!.goal_work_events!.find(row => row.kind === "system")!.payload_json = '{"operation":"constructor"}'; }, { code: "goals.replica_invalid" }],
     // RISK-01: a concern's cited objects arrive only as Goals writes them (a JSON list of distinct, trimmed, nonempty {kind, id}).
     ...['not json', '{"kind":"risk","id":"r"}',
       '[{"kind":"","id":"r"}]', '[{"kind":"risk","id":"r","title":"copied"}]', '[{"kind":" risk","id":"r"}]',
@@ -181,6 +182,19 @@ test('APR-19 a Goal Tree decision from the workbench preserves exact owner effec
     (rows: ProjectReplicaRows) => { rows.goal_tree_item_effects![0]!.materialized_objects_json = '[]'; },
     (rows: ProjectReplicaRows) => { rows.goal_tree_proposal_items![0]!.materialized_objects_json = '[]'; },
     (rows: ProjectReplicaRows) => { rows.goal_tree_item_effects!.splice(0); },
+    (rows: ProjectReplicaRows) => {
+      rows.goal_tree_item_effects![0]!.materialized_objects_json = '[]';
+      rows.goal_tree_proposal_items![0]!.materialized_objects_json = '[]';
+    },
+    (rows: ProjectReplicaRows) => {
+      const proposal = rows.goal_tree_proposals![0]!;
+      proposal.supersedes_proposal_id = proposal.proposal_id;
+    },
+    (rows: ProjectReplicaRows) => {
+      const item = rows.goal_tree_proposal_items![0]!;
+      item.revision_proposal_id = item.proposal_id;
+      rows.goal_tree_item_effects![0]!.revision_proposal_id = item.proposal_id;
+    },
   ]) {
     const value = structuredClone(current.value);
     edit((goalWire(value) as GoalWire).facts.governance!);
@@ -200,13 +214,13 @@ test('GSYNC-05 malformed facts and foreign space roll back all Goal facts; revok
   const f = await fixture(t), p = f.project.project_id;
   f.edit(0, app => work(app, p)); await f.enable();
   const original = f.events[0]!;
-  const before = f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) }));
+  const before = f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) }));
   const wire = structuredClone(original.value);
   // A column the copy lacks keeps this device's value (decision 105), so the malformed copy carries one of the wrong shape.
   (goalWire(wire) as {facts:{goals:{goals:Array<Record<string,unknown>>}}}).facts.goals.goals[0]!.outcome = { nested: true };
   f.replica(1, r => r.receive({ ...original, operationId: 'malformed', value: wire, revision: original.revision + 1 }));
   assert.equal(f.replica(1, r => r.conflicts()[0]!.reason), 'storage.replica_value_invalid');
-  assert.deepEqual(f.edit(1, (app, db) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: db.readEventsDescending(p) })), before);
+  assert.deepEqual(f.edit(1, (app, _db, goalsDb) => ({ state: app.goalEvents.readState(p, 'goal-main'), events: goalsDb.readEventsDescending(p) })), before);
   const foreign = structuredClone(original.value); (goalWire(foreign) as {spaceId:string}).spaceId = 'another-account';
   f.replica(1, r => r.receive({ ...original, operationId: 'foreign', value: foreign, revision: original.revision + 2 }));
   assert.deepEqual(f.edit(1, app => app.goalEvents.readState(p, 'goal-main')), before.state);
@@ -215,7 +229,7 @@ test('GSYNC-05 malformed facts and foreign space roll back all Goal facts; revok
 
 /** A concern on the wire's first event, complete but for what it cites. */
 function citeConcern(w: GoalWire, cited: string): void {
-  const goals = w.facts.goals!, event = goals.goal_work_events![0]!, at = String(event.created_at);
+  const goals = w.facts.goals!, event = goals.goal_work_events![0]!, at = String(event.received_at);
   (goals.goal_event_concerns ??= []).push({ concern_id: 'concern-cited', goal_id: event.goal_id, event_id: event.event_id,
     title: '供应商', statement: '可能延期', scope_json: '{}', blocks_closure: 0, status: 'open', resolution_reason: null, resolution_event_id: null,
     cited_decision_id: null, previous_status: null, created_at: at, updated_at: at, cited_subjects_json: cited });

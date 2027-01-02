@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
+import { pagePluginDirectory, rememberUiLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 // Security invariants S-01 .. S-08 (docs/system/SECURITY-INVARIANTS.md): the local control entry of the web host.
 // Every test asserts the REFUSAL itself on the production single-Home core or the real installation launcher:
@@ -10,10 +10,11 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 //   S-06  the control token is long, random and owner-only
 //   S-21  no answer of the host can be shown in another origin's frame (clickjacking)
 // The tests import public entries only (tests/*.test.ts may not reach into package sources: pnpm health:check).
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, stat, mkdir, readFile, writeFile } from "node:fs/promises";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
@@ -26,7 +27,7 @@ import { buildSync } from "esbuild";
 import { WebSocket } from "ws";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
-import { MolisWorkLocalHost, createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, createLocalHostWorkbenchRenderer, hostInstaller, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_INSTALL_PERMISSIONS, htmlLang, pluginInstallActions, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -144,8 +145,14 @@ test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and
 // Two starts, because one start can only prove one half on a given machine: with this Node as it is, the launcher says nothing on the
 // locked Node (.nvmrc, CI) and says so on any other; with a preload that makes `process.versions.sqlite` another version, it says so
 // on every machine, which is what keeps the launcher's call to the notice from being deleted unseen.
-async function launcherStartLines(t: TestContext, preload: string[] = []): Promise<{ output: string; errors: string }> {
+async function launcherStartLines(t: TestContext, preload: string[] = [], locale = "zh"): Promise<{ output: string; errors: string }> {
   const home = await mkdtemp(join(os.tmpdir(), "sqlite-version-launcher-"));
+  const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+  const note = words("workbench.web-launcher.project-list-note");
+  if (locale !== "zh") {
+    await hostInstaller.prepareDesktopHome(home);
+    rememberUiLocale(home, locale);
+  }
   const child = spawn(process.execPath, [...preload, "--import", "tsx", LAUNCHER, "--port", "0", "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
   let output = "", errors = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
@@ -156,25 +163,29 @@ async function launcherStartLines(t: TestContext, preload: string[] = []): Promi
     await rm(home, { recursive: true, force: true });
   });
   const deadline = Date.now() + 40_000;
-  while (!output.includes("项目列表") && child.exitCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.match(output, /项目列表/, `the launcher started (stderr: ${errors})`);
+  while (!output.includes(note) && child.exitCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.ok(output.includes(note), `the launcher started (stderr: ${errors})`);
   await new Promise(resolve => setTimeout(resolve, 300));
   return { output, errors };
 }
-const SQLITE_NOTICE = `插件语句检查审过的是 ${PLUGIN_STATEMENT_SQLITE_VERSION}`;
+const sqliteNotice = (locale: string, running: string) =>
+  pageTextForPacks(locale, [shippedPagePack("workbench", locale)])("workbench.web-launcher.sqlite-mismatch", {
+    node: process.version, running, reviewed: PLUGIN_STATEMENT_SQLITE_VERSION, required: readFileSync(new URL("../.nvmrc", import.meta.url), "utf8").trim(),
+  });
 const SQLITE_NOTICE_ENTRY = '"event":"sqlite_version_unreviewed"';
 
 test("SQLD-06 the launcher on this Node says at start that its SQLite is not the reviewed one, and says nothing when it is", { timeout: 60_000 }, async t => {
   const { output, errors } = await launcherStartLines(t);
   const reviewed = process.versions.sqlite === PLUGIN_STATEMENT_SQLITE_VERSION;
   t.diagnostic(`this Node ${process.version} has SQLite ${process.versions.sqlite}; the reviewed one is ${PLUGIN_STATEMENT_SQLITE_VERSION}`);
-  assert.equal(output.includes(SQLITE_NOTICE), !reviewed, `the start lines: ${output}`);
+  assert.equal(output.includes(sqliteNotice("zh", process.versions.sqlite!)), !reviewed, `the start lines: ${output}`);
   assert.equal(errors.includes(SQLITE_NOTICE_ENTRY), !reviewed, `the Host log: ${errors}`);
 });
 
 test("SQLD-06 the launcher says so at start on every machine when the Node's SQLite is another version (a preload makes it 0.0.0)", { timeout: 60_000 }, async t => {
-  const { output, errors } = await launcherStartLines(t, ["--import", 'data:text/javascript,Object.defineProperty(process.versions,"sqlite",{value:"0.0.0"})']);
-  assert.ok(output.includes(SQLITE_NOTICE) && output.includes("SQLite 是 0.0.0"), `the start lines: ${output}`);
+  const { output, errors } = await launcherStartLines(t, ["--import", 'data:text/javascript,Object.defineProperty(process.versions,"sqlite",{value:"0.0.0"})'], "ja");
+  assert.ok(output.includes(sqliteNotice("ja", "0.0.0")), `the start lines: ${output}`);
+  assert.ok(!output.includes(sqliteNotice("zh", "0.0.0")));
   assert.ok(errors.includes(SQLITE_NOTICE_ENTRY), `the Host log: ${errors}`);
 });
 

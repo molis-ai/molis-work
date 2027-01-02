@@ -79,8 +79,9 @@ test("nothing internal leaves with the file: comments, notes, identities, in-app
       text("kept", { type: "comment", attrs: { id: "PRIVATE-mark", text: "PRIVATE-comment" } }),
       text(" link", { type: "link", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x" } }), { type: "page_mention", attrs: { page_id: "PRIVATE-page", title: "Venue" } }] },
     { type: "page_ref", attrs: { page_id: "PRIVATE-page", title: "Roster" } },
+    { type: "bookmark", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x", title: "Venue map" } },
   ])();
-  assert.equal(words(part("word/document.xml")), "Guide|kept link|Venue|Roster");
+  assert.equal(words(part("word/document.xml")), "Guide|kept link|Venue|Roster|Venue map");
   assert.doesNotMatch(all, /PRIVATE|Molis|creator|lastModifiedBy/u);
 });
 
@@ -110,6 +111,32 @@ test("every other block has its place, and what the format cannot hold in one pi
   assert.match(part("word/numbering.xml"), /<w:start w:val="2147483647"\/>/u);
   const [, wide, tall] = /<wp:extent cx="(\d+)" cy="(\d+)"\/>/u.exec(document)!;
   assert.ok(Number(wide) <= 420 * 635 && Number(tall) <= 420 * 635, "a picture in a very narrow column stays small");
+});
+
+test("Word keeps multiline text and exact picture descriptions and counts malformed pictures as omitted", async t => {
+  const png = Buffer.from(PNG.split(",")[1]!, "base64");
+  png[12]! |= 0x80;
+  const gif = Buffer.from("GIF8ba\x01\x00\x01\x00", "latin1");
+  const { file, parts, part } = await exporter(t, "Guide", [
+    p(text("A\r\n  B\rC")),
+    { type: "image", attrs: { src: PNG, alt: "CC" } },
+    { type: "image", attrs: { src: "data:image/png;base64," + png.toString("base64"), alt: "Bad PNG" } },
+    { type: "image", attrs: { src: "data:image/gif;base64," + gif.toString("base64"), alt: "Bad GIF" } },
+  ])();
+  const document = part("word/document.xml");
+  assert.equal(words(document), "Guide|A|  B|C|Bad PNG|Bad GIF");
+  assert.equal(document.split("<w:br/>").length, 3);
+  assert.match(document, /<wp:docPr [^>]*descr="CC"/u);
+  assert.equal(file.pictures_left_out, 2);
+  assert.deepEqual(Object.keys(parts).filter(name => name.startsWith("word/media/")), ["word/media/image1.png"]);
+});
+
+test("side-by-side columns continue after Word's last grid column", async t => {
+  const columns = Array.from({ length: 70 }, (_, n) => ({ type: "column", content: [p(text("column " + n))] }));
+  const { part } = await exporter(t, "Guide", [{ type: "column_list", content: columns }])();
+  const document = part("word/document.xml");
+  assert.deepEqual(document.split("<w:tbl>").slice(1).map(table => table.split("<w:gridCol").length - 1), [63, 7]);
+  assert.equal(words(document), ["Guide", ...columns.map((_, n) => "column " + n)].join("|"));
 });
 
 test("a version that is gone, or holds what Pages cannot read, is refused instead of written in part", async t => {

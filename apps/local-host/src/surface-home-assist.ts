@@ -5,7 +5,7 @@ import type { HomeBlockWidth } from "@molis-ai/molis-work-contracts/services/sur
 import type { HomeActionCard, HomeArrangement, HomeArrangeAsk, HomeDrawAsk, HomeDrawing } from "@molis-ai/molis-work-design-system";
 import { readText } from "@molis-ai/molis-work-host-base";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { actionCardView, assertJsonMatches, draftActionCard, isRecord, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardView, assertJsonMatches, draftActionCard, isRecord, resolveActionSubject, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canBeProposed } from "@molis-ai/molis-work-service-surfaces";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
@@ -61,12 +61,14 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
     }
   };
   /** One call on the person's default text model: no retry and no other model. */
-  async function ask<Answer>(owned: OwnedPrompt, name: string, schema: object, data: Record<string, unknown>, long: Record<string, string>, subjects: readonly ActionSubject[], call: AssistCall): Promise<Answer> {
+  async function ask<Answer>(owned: OwnedPrompt, name: string, schema: object, data: { request: string; previous_requests?: string[]; problem?: string }, long: Record<string, string>, subjects: readonly ActionSubject[], call: AssistCall): Promise<Answer> {
     const generate = generation();
     if (!generate) throw textModelRequired();
     const drafts = draftMaterials();
+    const { previous_requests, request, ...current } = data;
+    const earlier = previous_requests?.length ? { previous_requests: drafts.deliver(JSON.stringify(previous_requests), "previous_requests") } : {};
     const delivered = Object.fromEntries(Object.entries(long).map(([key, value]) => [key, drafts.deliver(value, key)]));
-    const prompt = preparePrompt(home, { ...owned, data: fencedMaterials({ ...data, ...delivered }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
+    const prompt = preparePrompt(home, { ...owned, data: fencedMaterials({ request: drafts.deliver(request, "request"), ...earlier, ...current, ...delivered }, `MATERIALS_${randomUUID().replaceAll("-", "")}`) });
     const reply = await generate(prompt.user, promptRequest(prompt, { structured: { name, schema: schema as never }, maxOutputTokens: "model-window",
       ...(drafts.materials.length ? { text_materials: drafts.materials } : {}), signal: call.signal,
       beforeDispatch: async () => { await call.beforeDispatch(); assertNotKeptFromAi(subjects); } }));
@@ -78,20 +80,20 @@ export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubje
   }
   return {
     /** Every ref in the answer is one the page gave; a place named twice stands once, and one that is put away does not also stand. */
-    async arrange({ request, places: standing }: HomeArrangeAsk, call: AssistCall): Promise<HomeArrangement> {
+    async arrange({ request, previous_requests, places: standing }: HomeArrangeAsk, call: AssistCall): Promise<HomeArrangement> {
       const places = standing.filter(({ about }) => !about || !keptFromAi(about));
       const subjects = places.flatMap(({ about }) => about ? [about] : []);
-      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request }, { places: JSON.stringify(places.map(({ about: _about, ...place }) => ({ ...place, width: widthWord(place.width) }))) }, subjects, call);
+      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request, previous_requests }, { places: JSON.stringify(places.map(({ about: _about, ...place }) => ({ ...place, width: widthWord(place.width) }))) }, subjects, call);
       const known = new Map(places.map(place => [place.ref, place])), away = new Set(answer.away.filter(ref => known.has(ref))), seen = new Set<string>();
       const blocks = answer.blocks.filter(({ ref }) => known.has(ref) && !away.has(ref) && !seen.has(ref) && seen.add(ref)).map(({ look, width, ...block }) => ({ ...block, ...(width ? { width: WIDTH_WORDS[width] } : {}), ...(look && known.get(block.ref)!.looks?.includes(look) ? { look } : {}) }));
       return { blocks, in_order: answer.in_order, away: [...away], why: answer.why.trim() };
     },
-    async draw({ request, current, problem, page_data }: HomeDrawAsk, actions: readonly ActionView[], call: AssistCall): Promise<HomeDrawing> {
+    async draw({ request, previous_requests, current, problem, page_data }: HomeDrawAsk, actions: readonly ActionView[], call: AssistCall): Promise<HomeDrawing> {
       const items = page_data?.items.filter(({ kind, id }) => !keptFromAi({ kind, id })) ?? [];
       const subjects = items.map(({ kind, id }) => ({ kind, id }));
       // A piece is about what is on the page, so it is told what the plugins that have something there can do, and nothing else.
       const here = new Set(items.map(item => item.plugin_id));
-      const answer = await ask<HomeDrawing>(HOME_DRAW, "home_piece", DRAW_SCHEMA, { request, ...(problem ? { problem } : {}) }, { ...(current ? { current: JSON.stringify(current) } : {}), page_data: JSON.stringify({ items }),
+      const answer = await ask<HomeDrawing>(HOME_DRAW, "home_piece", DRAW_SCHEMA, { request, previous_requests, ...(problem ? { problem } : {}) }, { ...(current ? { current: JSON.stringify(current) } : {}), page_data: JSON.stringify({ items }),
         actions: JSON.stringify(actions.filter(view => view.provider.plugin_id && here.has(view.provider.plugin_id)).map(view => ({ provider_id: view.provider.provider_id, capability_id: view.capability_id, title: view.action.title, description: view.action.description, input: inputShape(view.action.input_schema) }))) }, subjects, call);
       if (!answer.html.trim()) throw unusable();
       return { ...answer, name: answer.name.trim() };
@@ -119,5 +121,7 @@ export async function draftHomeAction(home: string, client: ActionClient, caller
       readSubject: subject => resolveActionSubject(client, caller, subject, views, undefined, "header").then(({ context }) => context, () => null), now: () => new Date(), refuse: (_reason, message) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" }) });
   const shown = actionCardView({ ...card, provider: words.providers.get(view) ?? card.provider, capability_title: title, input_schema: { ...card.input_schema, ...words.fields.get(view)?.input_schema } });
   const drawn = assistantCardView(shown, readText, undefined, false);
-  return { view, input: card.input, card: { html: renderInteractionOperation(drawn), reference: ask.reference, input: card.input } };
+  // A kept card can move while the person reads it. Compare what would run, including the target revision when available.
+  const preview = onCard ? sha256CanonicalJson([caller.actor_id, caller.project_id, card.reference, card.effect, card.input, card.target ?? null]) : undefined;
+  return { view, input: card.input, card: { html: renderInteractionOperation(drawn), reference: ask.reference, input: card.input, ...(preview ? { preview } : {}) } };
 }

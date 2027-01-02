@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
@@ -114,11 +115,13 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   const timer = new DueTimer(due, { now: () => now, wake: async entry => { woken.push(entry.due_at); }, expired: entries => { expired.push(...entries.map(entry => entry.due_at)); } });
   t.after(() => { timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
   const daily = { rule: { unit: "day", every: 1, until: "2026-12-19" }, start: "2026-12-14", time: "09:00", time_zone: "Asia/Shanghai" } as const;
+  due.trackUntilMissed(owner, "brief");
   assert.equal(due.repeat(owner, "brief", daily)?.due_at, "2026-12-14T01:00:00.000Z");
 
   now = new Date("2026-12-14T01:00:02.000Z");
   await timer.fire();
   assert.deepEqual(woken, ["2026-12-14T01:00:00.000Z"]);
+  assert.equal(due.confirmUnmissed(owner, "brief"), true);
   assert.equal(due.next(), "2026-12-15T01:00:00.000Z");
 
   // Off for two days and back five minutes after the third time: the two are missed and never run, the third is still within the grace.
@@ -126,6 +129,7 @@ test("a repeating entry goes on to its next time by itself, notes the times the 
   await timer.fire();
   const missed = ["2026-12-15T01:00:00.000Z", "2026-12-16T01:00:00.000Z"];
   assert.deepEqual(expired, missed);
+  assert.equal(due.confirmUnmissed(owner, "brief"), false);
   assert.deepEqual(due.expired({ entry_key: "brief", source: "plugin" }).items.map(item => item.due_at), missed);
   assert.deepEqual(woken.slice(1), ["2026-12-17T01:00:00.000Z"]);
   assert.equal(due.next(), "2026-12-18T01:00:00.000Z");
@@ -182,6 +186,9 @@ test("a plain interval goes on by itself past the times the Host was off for, wh
   await at("2026-12-15T07:50:00.000Z");
   assert.deepEqual(woken.slice(2).sort(), ["2026-12-15T07:40:00.000Z", "2026-12-15T07:50:00.000Z"]);
   assert.equal(due.next(), "2026-12-15T07:52:00.000Z");
+  assert.deepEqual(due.expired().items.map(row => row.due_at).sort(), [
+    "2026-12-14T00:40:00.000Z", "2026-12-15T06:46:00.000Z", "2026-12-15T07:10:00.000Z",
+  ], "one missed time per gap, including one for each source this time");
   for (const every_minutes of [0, 1.5, -5]) assert.throws(() => due.repeat(owner, "bad", { every_minutes, from: interval.from }), { code: "actions.input_invalid" });
 });
 
@@ -259,6 +266,27 @@ test("a registry that cannot be read is said so and looked at again later; nothi
   t.mock.timers.tick(1_000);
   await b.settled();
   assert.deepEqual(b.woken, ["reminder"]);
+});
+
+test("an overdue change or overview refresh is still delivered and never counts as a missed time", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-refresh-"));
+  const owner = { install_id: "inst", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", partition_id: "p1" };
+  const form = { plugin_uuid: "form", kind: "form", id: "signups" };
+  let now = Date.parse("2026-12-20T10:00:00Z");
+  const due = openDueRegistry(home, { now: () => new Date(now) });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const keys = ["watch:a", OVERVIEW_REFRESH_ENTRY_KEY];
+  for (const key of keys) due.trackUntilMissed(owner, key);
+  due.watch(owner, "watch:a", { subject: form, quiet_ms: 120_000, most_ms: 1_800_000 });
+  due.changed("p1", form);
+  due.register(owner, { entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date(now + 180_000).toISOString() });
+  now += 60 * 60_000;
+  assert.deepEqual(keys.map(key => due.confirmUnmissed(owner, key)), [true, true]);
+  const ready = due.dueNow();
+  assert.deepEqual(ready.due.map(entry => entry.entry_key), keys);
+  assert.deepEqual(ready.expired, []);
+  due.clearInstall(owner.install_id);
+  assert.deepEqual(keys.map(key => due.confirmUnmissed(owner, key)), [true, true]);
 });
 
 test("124-8 a change the Host was off for is handed over once by the timer, and one whose wake keeps failing is tried again later, not at once", async t => {
@@ -691,4 +719,91 @@ test("120-4 a clock that was set ahead and back: what was let go of meanwhile is
   registry.changed("p1", of("a")); later(60 * day); registry.changed("p1", of("b")); later(-60 * day);
   registry.subscribe(owner, "time", { to: "project", since: { at: began }, ...times });
   assert.equal(hand("time")?.missing, true);
+});
+
+test("catching up with an overdue interval does not run it inside a project hold", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-hold-gap-"));
+  let now = new Date("2026-12-14T00:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const until = "2026-12-14T03:10:00.000Z";
+  for (const partition_id of ["p", "q"]) {
+    due.repeat({ ...owner, partition_id }, "news", { every_minutes: 30, from: "2026-12-14T00:10:00.000Z" });
+  }
+  now = new Date("2026-12-14T00:12:00.000Z");
+  due.hold("p", until);
+  now = new Date("2026-12-14T00:43:00.000Z");
+  const ready = due.dueNow();
+  assert.deepEqual(ready.due.map(row => row.partition_id), ["q"]);
+  assert.deepEqual(ready.expired.map(row => row.due_at), Array(2).fill("2026-12-14T00:10:00.000Z"));
+  assert.equal(due.readyAt(owner, "news"), until);
+});
+
+test("the missed list stops showing old plugin entries even without another write", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-missed-retention-"));
+  let now = new Date("2026-12-14T01:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  due.register(owner, { entry_key: "old", due_at: "2026-12-14T00:00:00.000Z" });
+  due.register(owner, { entry_key: "later", due_at: "2026-12-14T00:10:00.000Z" });
+  due.dueNow();
+  now = new Date("2027-01-13T00:00:00.000Z");
+  assert.equal(due.expired({ source: "plugin" }).items.length, 2);
+  now = new Date("2027-01-13T00:00:00.001Z");
+  assert.deepEqual(due.expired({ source: "plugin" }).items.map(row => row.entry_key), ["later"]);
+});
+
+test("ending a project hold early restores finite repeats even if their last time was inside it", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-finite-hold-"));
+  let now = new Date("2026-12-24T08:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" };
+  const timing = { rule: { unit: "day", every: 1, count: 2 }, start: "2026-12-24", time: "09:00", time_zone: "UTC" } as const;
+  let due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  due.repeat(owner, "before", timing);
+  due.hold("p", "2026-12-26T00:00:00.000Z");
+  due.repeat(owner, "during", timing);
+  due.repeat(owner, "cancelled", timing);
+  due.cancel(owner, "cancelled");
+  due.close();
+  now = new Date("2026-12-24T09:01:00.000Z");
+  due = openDueRegistry(home, { now: () => now });
+  assert.deepEqual(due.dueNow().due, []);
+  assert.deepEqual(due.entries().items, []);
+  assert.equal(due.readyAt(owner, "before"), null);
+  assert.equal(due.repeat(owner, "during", timing), null);
+  due.hold("p", null);
+  now = new Date("2026-12-25T09:00:00.000Z");
+  assert.deepEqual(due.dueNow().due.map(row => row.entry_key).sort(), ["before", "during"]);
+  assert.deepEqual(due.expired().items, []);
+});
+
+test("a finite repeat entirely inside an uninterrupted hold neither runs nor counts as missed", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-hold-end-"));
+  let now = new Date("2026-12-24T08:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  due.repeat(owner, "last", { rule: { unit: "day", every: 1, count: 1 }, start: "2026-12-24", time: "09:00", time_zone: "UTC" });
+  due.hold("p", "2026-12-24T09:01:00.000Z");
+  now = new Date("2026-12-24T09:02:00.000Z");
+  const { due: ready, expired } = due.dueNow();
+  assert.deepEqual([ready, expired, due.next()], [[], [], null]);
+  assert.equal(due.missedAt(owner, "last", "2026-12-24T09:00:00.000Z"), false);
+});
+
+test("a non-existent date does not move an existing entry and an interval stops at the four-digit year limit", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-date-range-"));
+  let now = new Date("2026-01-01T00:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const from = "9999-12-31T23:59:00.000Z";
+  due.repeat(owner, "final", { every_minutes: 10, from });
+  for (const due_at of ["2026-02-29T09:00:00Z", "9999-12-31T23:59:00-01:00"]) {
+    assert.throws(() => due.register(owner, { entry_key: "final", due_at }), { code: "actions.input_invalid" });
+  }
+  assert.equal(due.next(), from);
+  now = new Date(from);
+  const [entry] = due.dueNow().due;
+  assert.equal(due.settle(entry!), true);
+  assert.equal(due.next(), null);
 });

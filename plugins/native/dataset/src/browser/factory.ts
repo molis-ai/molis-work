@@ -1,4 +1,4 @@
-import { icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead, renderPageMore } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, mountPluginStage, renderButton, renderCheckbox, renderMenuItem, renderPageHead, renderPageMore } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
@@ -44,8 +44,9 @@ function sheetBar(): string {
 }
 
 function mountDatasetWorkbench(root: HTMLElement): void {
+  const restoreQuotes = renderCheckbox({ label: uiText.text("dataset.import.restore-quotes"), attrs: { "data-dataset-restore-quotes": "", autocomplete: "off" } });
   mountPluginStage(root, {
-    label: "Dataset",
+    label: uiText.text("dataset.directory.name"),
     dataset: "dataset",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
@@ -63,6 +64,10 @@ function mountDatasetWorkbench(root: HTMLElement): void {
     <div class="plugin-stage-workspace" data-dataset-stage-workspace hidden>
       ${sheetBar()}
       <p class="dataset-note dataset-status-note" data-dataset-note role="status" aria-live="polite" hidden></p>
+      <p class="dataset-note dataset-status-note is-error" data-dataset-draft-error role="alert" hidden>
+        ${uiText("dataset.draft.failed")}
+        <button type="button" class="mw-btn mw-btn--link" data-dataset-draft-retry>${uiText("dataset.save.retry")}</button>
+      </p>
       <div class="dataset-workspace">
         <div class="dataset-main" data-sheet-panel="grid">
         <div class="dataset-identity" data-dataset-kept data-draft-kept>
@@ -93,6 +98,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
               <button class="mw-btn mw-btn--secondary" type="button" data-dataset-import-file>${icon("upload")}<span>${uiText("dataset.import.choose-file")}</span></button>
               <button class="mw-btn mw-btn--secondary" type="button" data-dataset-paste-open>${uiText("dataset.import.paste")}</button>
             </div>
+            ${restoreQuotes}
           </div>
           <p class="dataset-table-empty" data-dataset-filter-empty hidden>${uiText("dataset.filter.empty")}</p>
           <table class="mw-table" data-dataset-table hidden></table>
@@ -131,6 +137,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
             ${renderButton({ label: uiText.text("dataset.import.choose-file"), icon: "upload", variant: "secondary", attrs: { "data-dataset-import-file": true } })}
             <input type="file" data-dataset-import-input accept=".csv,text/csv,text/plain" hidden>
           </div>
+          ${restoreQuotes}
           <textarea class="mw-textarea" id="dataset-pasted" data-dataset-csv rows="4" placeholder="${uiText("dataset.import.placeholder")}"></textarea>
           <p class="dataset-note" data-csv-problem role="status" hidden></p>
         </section>

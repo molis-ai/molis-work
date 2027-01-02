@@ -1,5 +1,5 @@
 import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createAndOpen, isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createAndOpen, isAbort, statusOf, toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsForSave, withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PPT_SUBJECT_KIND } from "../contract.js";
@@ -15,16 +15,20 @@ async function reloadDeck(page: PptPage): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   clearTimeout(s.saveTimer);
-  if (s.saveRun) await s.saveRun.catch(() => {});
-  if (seq !== s.editorSeq) return;
-  if (page.unsaved() && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
-  if (seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id, edits = s.editRev;
-  const payload = await page.request<Reply>("GET", deckUrl(page, id));
-  // Typed on, or moved to another deck, while it was being read: that stays.
-  if (seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
-  page.fillEditor(payload.presentation);
-  await page.loadList();
+  try {
+    if (s.saveRun) await s.saveRun.catch(() => {});
+    if (seq !== s.editorSeq) return;
+    if (page.unsaved() && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
+    if (seq !== s.editorSeq || !s.selected) return;
+    const id = s.selected.id, edits = s.editRev;
+    const payload = await page.request<Reply>("GET", deckUrl(page, id));
+    // Typed on, or moved to another deck, while it was being read: that stays.
+    if (seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
+    page.fillEditor(payload.presentation);
+  } finally {
+    if (seq === s.editorSeq && page.unsaved() && !s.saveError) void page.save().catch(page.showSaveFailure);
+  }
+  await page.loadList().catch(page.listFailed);
 }
 
 /** Save before leaving the open deck; if saving failed, ask before discarding rather than trapping the person. */
@@ -69,22 +73,60 @@ async function openDeck(page: PptPage, id: string, signal = page.host.scope.sign
   page.fillEditor(payload.presentation);
 }
 
+const chooseDeck = (page: PptPage, id: string) =>
+  page.work.choose(signal => openDeck(page, id, AbortSignal.any([page.host.scope.signal, signal])));
+
+/** Keep the rows while a read is retried. A missing creation receipt can only offer to read the list. */
+function directoryFailure(page: PptPage, error: unknown, retry?: () => Promise<void>): void {
+  const { directoryError: note } = page.el, { signal } = page.host.scope;
+  if (signal.aborted || isAbort(error)) return;
+  if (page.s.selected) return page.showFailure(error);
+  const again = (read: () => Promise<void>) => {
+    if (signal.aborted || page.s.selected || note.hidden) return;
+    note.hidden = true;
+    void read().catch(next => directoryFailure(page, next, read));
+  };
+  note.hidden = false;
+  molisWorkRequest.show(note, error, uiText.text("ppt.error.request"), {
+    ...(retry ? { retry: () => again(retry) } : {}),
+    check_result: () => again(() => page.loadList()),
+  });
+  note.scrollIntoView({ block: "nearest" });
+}
+
 async function backToList(page: PptPage): Promise<void> {
   const seq = page.s.editorSeq;
   if (!await leaveDeck(page)) return;
   if (seq !== page.s.editorSeq) return;
   page.closeEditor();
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** With charts, the person first sees which figures the version keeps; without any there is nothing to ask. */
 async function finalize(page: PptPage): Promise<void> {
-  const { id, slides } = page.open();
-  if (!slides.some(({ chart }) => chart)) return pinFixed(page);
-  // Asked first, so the window can say that a table has newer figures; saved last, so what was typed meanwhile is in the version it shows.
+  const { id } = page.open();
+  const current = () => page.s.selected?.id === id && page.s.removedId !== id && !page.host.scope.signal.aborted;
+  if (page.s.noteOwner === "pin") page.showNote("");
+  // A save can bring a chart another writer just added. Decide from the deck it kept.
+  await page.save();
+  if (!current()) return;
+  const saved = page.open();
+  if (!saved.slides.some(({ chart }) => chart)) {
+    try { await pinFixed(page, saved.version); }
+    catch (error) {
+      if ((error as Failure).code !== "ppt.seen_changed" || !current()) throw error;
+      await page.refresh({ trigger: "manual", signal: page.host.scope.signal });
+      if (current()) page.showNote(uiText.text("ppt.final.changed"), true, "pin");
+    }
+    return;
+  }
+  // Include edits made while checking whether the table has newer figures.
   await page.checkCharts();
   await page.save();
-  if (page.s.selected?.id === id) openFinal(page, id, seen => pinFixed(page, seen));
+  if (current()) openFinal(page, id, async (seen, signal) => {
+    await page.save();
+    if (current() && !signal.aborted) await pinFixed(page, seen);
+  });
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */
@@ -111,16 +153,13 @@ async function refreshChart(page: PptPage): Promise<void> {
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
-async function pinFixed(page: PptPage, seen?: number): Promise<void> {
-  const opened = page.open(), { id } = opened;
-  await page.save();
-  if (page.host.scope.signal.aborted) return;
-  const { title } = page.s.selected?.id === id ? page.s.selected : opened;
-  const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), seen === undefined ? {} : { read_version: seen });
+async function pinFixed(page: PptPage, seen: number): Promise<void> {
+  const { id, title } = page.open();
+  const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), { read_version: seen });
   if (page.host.scope.signal.aborted) return;
   page.placed({ verb: "versioned", title: deckTitle(title), object: { kind: "presentation", id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 async function downloadExport(
@@ -180,13 +219,14 @@ async function deleteDeck(page: PptPage, found: HTMLElement): Promise<void> {
     } catch (error) {
       if (discard && sameEditor() && (statusOf(error) === 409 || (error as Failure).code === "ppt.conflict"))
         page.el.bench.removeAttribute("data-stage-new");
+      if (sameEditor() && page.unsaved() && !s.saveError) void page.save().catch(page.showSaveFailure);
       throw error;
     }
     removed = true;
   });
   if (!deleted || !removed) return;
   if (sameEditor()) page.closeEditor();
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** A color chosen from the swatches: the deck is changed, saved later, and shown again. */
@@ -250,7 +290,7 @@ async function putSlideBack(page: PptPage, deckId: string, slide: Slide, before:
   }
   const { presentation } = await page.request<Reply>("GET", deckUrl(page, deckId)), edited = [slide.id];
   await page.request<Reply>("POST", deckUrl(page, deckId), { slides: itemsForSave(presentation.slides, withItemBack(presentation.slides, slide, before), new Set(edited)), read_version: presentation.version, edited });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 function removeSlide(page: PptPage, button: HTMLElement): void {
@@ -265,7 +305,8 @@ function removeSlide(page: PptPage, button: HTMLElement): void {
   // The button pressed went with its slide: the focus goes to the slide being written.
   page.el.slideList.querySelector<HTMLElement>(".is-selected [data-slide-select]")?.focus({ preventScroll: true });
   page.queueSave();
-  page.host.showToast(uiText.text("ppt.slide.removed", { title: removed.title || uiText.text("ppt.slide.untitled") }), {
+  const message = uiText.text("ppt.slide.removed", { title: removed.title || uiText.text("ppt.slide.untitled") });
+  page.host.showToast(toastText(message, () => uiText.text("ppt.slide.removed-short")), {
     undo: () => void putSlideBack(page, deckId, removed, before, wasShown).catch(page.showFailure),
   });
 }
@@ -329,28 +370,26 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
   if (!button || button.closest("dialog") || button.disabled) return;
   const row = button.closest<HTMLElement>("[data-ppt-id]");
   const command = COMMANDS.find(({ selector, open }) => button.closest(selector) && (!open || s.selected));
+  if (!row && !command) return;
+  if (!s.selected) page.el.directoryError.hidden = true;
   // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
-  const directoryError = page.el.bench.querySelector<HTMLElement>("[data-ppt-open-error]")!;
-  directoryError.hidden = true;
   const menu = button.closest<HTMLDetailsElement>(".plugin-stage-more");
   if (menu?.open) { menu.open = false; menu.querySelector("summary")?.focus(); }
   try {
-    if (row) return await page.work.choose(signal => openDeck(page, row.dataset.pptId ?? "", AbortSignal.any([page.host.scope.signal, signal])));
+    if (row) return await chooseDeck(page, row.dataset.pptId ?? "");
     if (!command) return;
     const found = button.closest<HTMLElement>(command.selector)!, pressedOn = s.selected?.id;
     const run = async () => { if (!command.open || s.selected && s.selected.id === pressedOn) await command.run(page, found); };
     await (command.when === "here" ? run() : page.work.press(button, () => page.work.inTurn(run)));
   } catch (error) {
     if (isAbort(error) || !page.host.scope.alive) return;
-    if (page.el.workspace.hidden) {
-      directoryError.hidden = false;
-      molisWorkRequest.show(directoryError, error, uiText.text("ppt.error.request"));
-      directoryError.scrollIntoView({ block: "nearest" });
-      return;
+    if (!s.selected) {
+      const id = row?.dataset.pptId;
+      return directoryFailure(page, error, id ? () => chooseDeck(page, id) : button.matches("[data-ppt-more]") ? () => page.loadList(true) : undefined);
     }
     if ((error as Failure).code === "ppt.conflict") s.saveError = error;
     if (s.saveError === error) page.showSaveFailure(error);
-    else page.showFailure(error);
+    else page.showFailure(error, undefined, command?.run === finalize ? "pin" : undefined);
   }
 }
 
@@ -362,7 +401,7 @@ export function installCommands(page: PptPage): void {
     if (!(event.target as Element).closest(".ppt-workspace") || !s.selected) return;
     s.selected = page.liveRecord();
     page.paintView(s.selected);
-    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLInputElement)) page.syncSlideLabel();
+    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLTextAreaElement)) page.syncSlideLabel();
     page.queueSave();
   });
 }
@@ -392,7 +431,7 @@ export function installEvents(page: PptPage): void {
       await s.directory.read(async () => {});
       if (!current.aborted && !row() && s.selected?.id !== id) await openDeck(page, id, current);
     }).catch((error: unknown) => {
-      if (!signal.aborted && (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404)) page.showFailure(error);
+      if (!signal.aborted && (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404)) directoryFailure(page, error, () => chooseDeck(page, id));
     });
   }, { signal });
   // Before the bar moves this deck, store what has been typed. A failed save cancels the move.

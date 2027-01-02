@@ -11,7 +11,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testin
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
-test("the Feed reader shows 「升格为 Goal」 only while the project has Goals to write through", { timeout: 60_000 }, async () => {
+test("the Feed reader offers to turn a message into a goal only while the project has Goals", { timeout: 60_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-feed-promote-reader-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   let itemId: string;
@@ -40,7 +40,7 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
       assert.equal(response.status, 200);
       return readFeedFrame(response, prefix);
     };
-    // PEQ-12: a new project does not enable Goals by default, so the Feed reader starts without 「升格为 Goal」.
+    // PEQ-12: a new project does not enable Goals by default, so the Feed reader starts without that action.
     const initial = await detail();
     assert.doesNotMatch(initial, /data-feed-action="promote"/);
     for (const action of ["inbox", "save", "archive"]) assert.match(initial, new RegExp(`data-feed-action="${action}"`));

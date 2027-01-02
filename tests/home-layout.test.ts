@@ -12,10 +12,14 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
-  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECE_MAX_BYTES, homeLayoutOwner, homeLayoutRowOverridesAsCorrections, homePiecesOwner,
+  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, HOME_PIECE_MAX_BYTES, homePiecesOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
 } from "@molis-ai/molis-work-service-surfaces";
 import { homeUsages } from "../apps/local-host/dist/surface-home-usages.js";
+import { todoActions } from "@molis-ai/molis-work-plugin-todo";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // The person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
 // step, 「恢复默认」 brings the default back). Each person's row is theirs: another person in the same project, another project and the
@@ -217,6 +221,262 @@ test("the person's own content is written with the arrangement that shows it, co
     assert.deepEqual(mine.pieces().map(piece => piece.piece_id), ["one"]);
     await mine.save({ layout: { blocks: [{ id: "t", kind: "text", body: "" }] } }, active, now);
     assert.deepEqual(mine.pieces(), []);
+  } finally { close(); }
+});
+
+test("Home preserves the last distinct layout on repeated requests through the page route", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Layout retry");
+  await f.host.withProject(project.reference, () => undefined);
+  const change = async (request: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }) => {
+    const response = await f.request("/projects/" + project.project_id + "/api/host/surface-home", { method: "POST", body: { layout: request } });
+    const value = await response.json() as HomeLayoutState;
+    assert.equal(response.status, 200, JSON.stringify(value));
+    return value;
+  };
+  await t.test("a new project has no layout to undo", async () => {
+    assert.deepEqual(await change({ change: "reset" }), { layout: null, can_undo: false });
+  });
+  await t.test("retrying a save keeps the previous layout", async () => {
+    await change({ change: "save", layout: arranged });
+    await change({ change: "save", layout: moved });
+    await change({ change: "save", layout: moved });
+    assert.deepEqual((await change({ change: "undo" })).layout, arranged);
+  });
+  await t.test("retrying a reset still lets the user undo and redo it", async () => {
+    await change({ change: "save", layout: arranged });
+    await change({ change: "reset" });
+    await change({ change: "reset" });
+    assert.deepEqual((await change({ change: "undo" })).layout, arranged);
+    assert.deepEqual((await change({ change: "undo" })).layout, null);
+  });
+});
+
+test("a kept card runs only the action the person previewed, even when a piece id is used again", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t), project = await home.createProject("Card", [builtinPluginUuid("todo")]);
+  const client = home.host.actionClient(project.reference), me = await home.host.localPersonContext(project.reference);
+  const capability_id = todoActions.create.capability_id;
+  const provider_id = (await client.discover(me)).find(view => view.capability_id === capability_id)!.provider.provider_id;
+  const path = "/projects/" + project.project_id + "/api/host/surface-home", where = { piece_id: "tasks", place: 0 };
+  const save = (title: string) => home.web.post(path, { layout: { change: "save", layout: { blocks: [{ id: "my-card", kind: "piece", piece_id: where.piece_id }] },
+    pieces: [{ piece_id: where.piece_id, content: { kind: "card", items: [
+      { kind: "action", title: "Add", summary: "", reference: { provider_id, capability_id }, input: { title } },
+    ] } }] } });
+  const prepare = () => home.web.post<{ preview: string }>(path, { prepare: where });
+  const titles = async () => (await typedActionClient(client).invoke(me, todoActions.list, { view: "all" })).items.map((item: { title: string }) => item.title);
+  await save("Check the venue");
+  const before = await prepare();
+  // A piece stays immutable while it exists. Two distinct layouts can release it from both the page and its one undo step.
+  await home.web.post(path, { layout: { change: "save", layout: { blocks: [] } } });
+  await home.web.post(path, { layout: { change: "reset" } });
+  await save("Check the date");
+  await assert.rejects(home.web.post(path, { run: { ...where, preview: before.preview } }), { code: "actions.provider_changed" });
+  await assert.rejects(home.web.post(path, { run: where }), { code: "actions.provider_changed" });
+  assert.deepEqual(await titles(), []);
+  const after = await prepare();
+  assert.notEqual(after.preview, before.preview);
+  await home.web.post(path, { run: { ...where, preview: after.preview } });
+  assert.deepEqual(await titles(), ["Check the date"]);
+
+  // Two windows keep different cards. A successful reply must mean the card is still on the page.
+  const keep = (block_id: string) => home.host.surfaceHome(project.reference, {
+    kind: "keep", block_id, name: block_id, content: { kind: "card", items: [
+      { kind: "action", title: "Add", summary: "", reference: { provider_id, capability_id }, input: { title: block_id } },
+    ] },
+  }, "", new AbortController().signal, value => assert.deepEqual(value, { block_id }));
+  const ids = ["first", "second"];
+  const results = await Promise.allSettled(ids.map(keep));
+  for (const [i, result] of results.entries()) {
+    if (result.status === "fulfilled") assert.ok(result.value);
+    else {
+      assert.equal(result.reason.code, "actions.conflict");
+      assert.ok(await keep(ids[i]!));
+    }
+  }
+  const read = await home.web.post<HomeLayoutState>(path, { layout: { change: "read" } });
+  assert.deepEqual(read.layout?.blocks.filter(block => block.kind === "piece").map(block => block.id).sort(), ["first", "my-card", "second"]);
+  assert.deepEqual(await titles(), ["Check the date"]);
+});
+
+test("a queued save uses the layout at submission", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const input = structuredClone(arranged);
+    const ready = Promise.withResolvers<void>();
+    const saved = mine.save({ layout: input }, { ...active, beforeEffect: () => ready.promise }, now);
+    input.blocks.splice(0, 1);
+    ready.resolve();
+    assert.deepEqual((await saved).layout, arranged);
+  } finally { close(); }
+});
+
+test("Home rechecks authority after reading the clock", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    await mine.save({ layout: arranged }, active, now);
+    let authorized = true;
+    await assert.rejects(mine.save({ layout: moved }, { ...active, current: () => { if (!authorized) throw new Error("revoked"); } },
+      () => { authorized = false; return now(); }), { message: "revoked" });
+    assert.deepEqual(mine.read().layout, arranged);
+  } finally { close(); }
+});
+
+test("invalid replacement pieces leave the person's existing custom page and layout intact", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const layout: HomeLayout = { blocks: [{ id: "map", kind: "piece", piece_id: "x" }] };
+    const piece = { piece_id: "x", content: { kind: "page" as const, html: "<p>One</p>", css: "", js: "", asked: "Notes" } };
+    const input = structuredClone(piece), ready = Promise.withResolvers<void>();
+    const saved = mine.save({ layout, pieces: [input] }, { ...active, beforeEffect: () => ready.promise }, now);
+    input.content.html = "<p>Two</p>";
+    ready.resolve();
+    const before = await saved;
+    const more: HomeLayout = { blocks: [...layout.blocks, { id: "second", kind: "piece", piece_id: "y" }] };
+    const repeated = { ...piece, piece_id: "y" };
+    await assert.rejects(mine.save({ layout: more, pieces: [repeated, repeated] }, active, now), { code: "actions.input_invalid" });
+    // An unchanged layout does not make an unrelated or duplicated attachment valid.
+    for (const pieces of [[repeated], [piece, piece]]) {
+      await assert.rejects(mine.save({ layout, pieces }, active, now), { code: "actions.input_invalid" });
+    }
+    assert.deepEqual(mine.read(), before);
+    assert.deepEqual((await mine.undo(active, now)).layout, null);
+    assert.deepEqual((await mine.undo(active, now)).layout, layout);
+    const owner = homePiecesOwner(first.db as unknown as ReplicaDatabase, "project-a", "first", { accepts: () => false, again: () => assert.fail() });
+    assert.throws(() => owner.apply(JSON.stringify(["project-a", HOME_PIECES_JOURNAL, "x"]), { content: {}, created_at: now() }), { code: "actions.input_invalid" });
+    assert.deepEqual(mine.pieces(), [{ ...piece, created_at: now() }]);
+    assert.deepEqual(mine.read(), before);
+  } finally { close(); }
+});
+
+test("a layout received before its contents takes the missing item without losing the previous layout", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const layout: HomeLayout = { blocks: [{ id: "map", kind: "piece", piece_id: "x" }] };
+    const piece = { piece_id: "x", content: { kind: "page" as const, html: "<p>Here</p>", css: "", js: "", asked: "Map" } };
+    const owner = homeLayoutOwner(first.db as unknown as ReplicaDatabase, "project-a", "first");
+    owner.apply(JSON.stringify(["project-a", HOME_LAYOUT_JOURNAL]), { layout, previous: { layout: arranged }, updated_at: now() });
+    assert.equal(mine.piece("x"), null);
+    await mine.save({ layout, pieces: [piece] }, active, now);
+    assert.deepEqual(mine.piece("x"), { ...piece, created_at: now() });
+    assert.deepEqual((await mine.undo(active, now)).layout, arranged);
+    assert.deepEqual((await mine.undo(active, now)).layout, layout);
+  } finally { close(); }
+});
+
+test("queued Home corrections apply to the submitted row and unrelated resets preserve undo", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const subject = { kind: "note", id: "one" };
+    const ready = Promise.withResolvers<void>();
+    const saved = mine.correct({ slot: { kind: "home" }, correction: "remove", subject }, { ...active, beforeEffect: () => ready.promise }, now);
+    subject.id = "two";
+    ready.resolve();
+    assert.deepEqual((await saved).layout?.row_overrides, [{ subject: { kind: "note", id: "one" }, hidden: true }]);
+    await mine.correct({ slot: { kind: "home" }, correction: "reset", subject }, active, now);
+    assert.equal((await mine.undo(active, now)).layout, null);
+  } finally { close(); }
+});
+
+test("a custom page cannot be written after the last authority check", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const controller = new AbortController();
+    await assert.rejects(mine.save({
+      layout: { blocks: [{ id: "notes", kind: "piece", piece_id: "page" }] },
+      pieces: [{ piece_id: "page", content: { kind: "page", html: "<p>Sample</p>", css: "", js: "", asked: "Notes" } }],
+    }, { ...active, current: () => controller.signal.throwIfAborted() }, () => { controller.abort(); return now(); }), { name: "AbortError" });
+    assert.equal(mine.piece("page"), null);
+    assert.deepEqual(mine.read(), { layout: null, can_undo: false });
+  } finally { close(); }
+});
+
+const drawingSave = (id: string) => ({
+  layout: { blocks: [{ id: "event", kind: "piece" as const, piece_id: id }] },
+  pieces: [{ piece_id: id, content: { kind: "page" as const, asked: id, html: "<p>" + id + "</p>", css: "", js: "" } }],
+});
+const replacing = { block_id: "event", piece_id: "Saturday" };
+
+for (const removed of [false, true]) test("a delayed drawing cannot replace a " + (removed ? "removed" : "changed") + " block or take its undo", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const starting = drawingSave("Saturday"), latest = removed ? { layout: { blocks: [] } } : drawingSave("Sunday");
+    await home.save(starting, active, now);
+    const writing = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const pending = home.save({ ...drawingSave("Large"), replacing }, {
+      ...active, beforeEffect: () => { writing.resolve(); return resume.promise; },
+    }, now);
+    await writing.promise;
+    await home.save(latest, active, now);
+    resume.resolve();
+    await assert.rejects(pending, { code: "actions.subject_changed" });
+    assert.deepEqual(home.read().layout, latest.layout);
+    assert.equal(home.piece("Large"), null);
+    assert.deepEqual((await home.undo(active, now)).layout, starting.layout);
+  } finally { close(); }
+});
+
+test("a generated block is applied to the current order and title through the real home route", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Countdown");
+  await f.host.withProject(project.reference, () => undefined);
+  const change = async (request: object) => f.request("/projects/" + project.project_id + "/api/host/surface-home", {
+    method: "POST", body: { layout: { change: "save", ...request } },
+  });
+  const initial = drawingSave("Saturday");
+  const newer = { blocks: [{ id: "text", kind: "text", body: "My note" }, { ...initial.layout.blocks[0], name: "Trip" }] };
+  assert.equal((await change(initial)).status, 200);
+  assert.equal((await change({ layout: newer })).status, 200);
+  const update = await change({ ...drawingSave("Large"), replacing });
+  assert.equal(update.status, 200);
+  const result = await update.json() as HomeLayoutState;
+  assert.deepEqual(result.layout?.blocks, [newer.blocks[0], { ...newer.blocks[1], piece_id: "Large" }]);
+  const stale = await change({ ...drawingSave("Old"), replacing });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json() as { code?: string }).code, "actions.subject_changed");
+});
+
+test("a drawing cannot restore a title the person removed during generation", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const titled = drawingSave("Saturday"), result = drawingSave("Large");
+    for (const input of [titled, result]) Object.assign(input.layout.blocks[0]!, { name: "Old title" });
+    await home.save(titled, active, now);
+    await home.save({ layout: drawingSave("Saturday").layout }, active, now);
+    const updated = await home.save({ ...result, replacing }, active, now);
+    assert.equal(updated.layout?.blocks[0]?.name, undefined);
+    assert.deepEqual(updated.layout, drawingSave("Large").layout);
+  } finally { close(); }
+});
+
+test("a retry that includes manual edits and a drawing can only save the layout just reviewed", async () => {
+  const { first, close } = databases();
+  try {
+    const home = createHomeLayouts(first.db, { actor_id: "first" });
+    const initial = drawingSave("Saturday");
+    await home.save(initial, active, now);
+    const latest = home.read().layout, large = drawingSave("Large");
+    const retry = { ...large, reviewed_layout: latest, layout: { blocks: [...large.layout.blocks, { id: "note", kind: "text" as const, body: "Keep my words" }] } };
+    const waiting = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const pending = home.save(retry, {
+      ...active, beforeEffect: () => { waiting.resolve(); return resume.promise; },
+    }, now);
+    await waiting.promise;
+    const sunday = drawingSave("Sunday");
+    await home.save(sunday, active, now);
+    resume.resolve();
+    await assert.rejects(pending, { code: "actions.conflict" });
+    assert.deepEqual(home.read().layout, sunday.layout);
+    assert.equal(home.piece("Large"), null);
+    assert.deepEqual((await home.undo(active, now)).layout, initial.layout);
+    assert.deepEqual((await home.save(retry, active, now)).layout, retry.layout);
   } finally { close(); }
 });
 

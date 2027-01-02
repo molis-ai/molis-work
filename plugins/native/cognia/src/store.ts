@@ -177,8 +177,10 @@ const CHANGED_CITATIONS = `WITH adopted AS (SELECT body, json_extract(body, '$.s
     AND (? IS NULL OR now.id = ?) AND (? IS NULL OR (c.updated_at, c.id) < (?, ?))
   ORDER BY c.updated_at DESC, c.id DESC, a.key`;
 
-function requireDomain(db: CogniaSql, id: string): void {
-  requireCognia(listDomains(db).some(d => d.id === id), "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+function requireDomain(db: CogniaSql, id: string): Domain {
+  const domain = listDomains(db).find(d => d.id === id);
+  requireCognia(domain, "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+  return domain;
 }
 function resolveDomain(db: CogniaSql, id: string | null | undefined): string | null {
   if (!id) return null;
@@ -373,11 +375,13 @@ export class CogniaStore {
     const material = this.read(id, revision);
     return { material, bytes: Buffer.from(versionData(this.db, material), "base64") };
   }
-  preview(input: ImportInput & Required<Pick<ImportInput, "locator">>): Preview {
+  preview(input: ImportInput & Required<Pick<ImportInput, "locator">>, showDestination = false): Preview {
     const existing = input.source_id ? this.userSource(stringField(input.source_id, "Invalid source id", { key: "common.error.invalid" })) : directorySource(this.db, input.locator);
     requireCognia(!existing || existing.locator === input.locator, "Source locator mismatch", { key: "cognia.error.source-folder-mismatch" });
+    const domainId = existing ? existing.domain_id : input.domain_id;
+    const domain = domainId ? requireDomain(this.db, domainId) : null;
     const source: Source = existing ?? { id: randomUUID(), name: stringField(input.name, "A source needs a name", { key: "cognia.error.source-name-required" }),
-      kind: input.kind, locator: input.locator, domain_id: resolveDomain(this.db, input.domain_id) };
+      kind: input.kind, locator: input.locator, domain_id: domain?.id ?? null };
     const preview: SavedPreview = { id: randomUUID(), source, entries: [], files: [], expires_at: Date.now() + 30 * 60_000 };
     const seen = new Set<string>(); let total = 0;
     for (const file of input.files) {
@@ -406,7 +410,9 @@ export class CogniaStore {
     }
     this.db.run("DELETE FROM cognia_previews WHERE expires_at < ? AND receipt IS NULL", [Date.now()]);
     this.db.run("INSERT INTO cognia_previews VALUES (?,?,?,NULL)", [preview.id, JSON.stringify(preview), preview.expires_at]);
-    const { files: _, ...visible } = preview; return visible;
+    const { files: _, ...visible } = preview;
+    if (showDestination) visible.destination = { existing_source: !!existing, domain_name: domain?.name ?? null };
+    return visible;
   }
   cancelPreview(id: string): void { this.db.run("DELETE FROM cognia_previews WHERE id=? AND receipt IS NULL", [id]); }
   commit(id: string): Receipt {
@@ -419,6 +425,8 @@ export class CogniaStore {
       requireCognia(preview.expires_at > Date.now(), "Import preview expired", { key: "cognia.error.preview-expired" }, cogniaErrors.conflict);
       // Another preview of the same new directory may already have committed.
       const source = directorySource(this.db, preview.source.locator) ?? preview.source;
+      requireCognia(source.domain_id === preview.source.domain_id && source.kind === preview.source.kind,
+        "The existing directory source has a different domain or format", { key: "cognia.error.preview-source-changed" }, cogniaErrors.conflict);
       const receipt: Receipt = { id, source_id: source.id, added: 0, updated: 0, unchanged: 0, kept: 0, skipped: preview.entries.filter(e => e.status === "skipped").length, material_ids: [], entries: structuredClone(preview.entries) };
       this.touch("source", source.id);
       ensureSource(this.db, source);
@@ -467,6 +475,13 @@ export class CogniaStore {
       this.put(next, versionData(this.db, current));
       return next;
     }
+    // A title or domain edit keeps the exact imported bytes (including the encoding and BOM).
+    // Re-encoding the same text would change the download and mark its citations as outdated.
+    if (body === current.body) {
+      const material: Material = { ...next, ...(imported ? { edited: true as const } : {}) };
+      this.put(material, versionData(this.db, current));
+      return material;
+    }
     assertTextSize(body);
     const material: Material = { ...next, ...metadata(body, kept), title: kept, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
     this.put(material, Buffer.from(body).toString("base64")); return material;
@@ -497,12 +512,16 @@ export class CogniaStore {
   /** The person looked at these versions and the conclusion stands; `settled` false takes that back. A later change of the text asks again. */
   settleRecheck(id: string, seen: readonly MaterialVersion[], settled: boolean): void { this.transaction(() => {
     const draft = this.conclusionDraft(id);
-    const checked = (draft.checked ?? []).filter(kept => !seen.some(one => one.material_id === kept.material_id));
-    if (settled) for (const { material_id, revision } of seen) {
+    const reviewed = seen.map(({ material_id, revision }) => {
       const hash = hashOf(this.db, material_id, revision);
       requireCognia(hash, "Material or revision not found", { key: "cognia.error.revision-not-found" }, cogniaErrors.not_found);
-      checked.push({ material_id, hash });
-    }
+      return { material_id, hash };
+    });
+    // A later review of other text on this same source must survive undo of an earlier one.
+    const prior = draft.checked ?? [];
+    const checked = prior.filter(kept => !reviewed.some(one => one.material_id === kept.material_id && (settled || one.hash === kept.hash)));
+    if (settled) checked.push(...reviewed);
+    else if (checked.length === prior.length) return;
     this.db.run("UPDATE cognia_drafts SET body=? WHERE id=?", [JSON.stringify({ ...draft, checked }), draft.id]);
   }); }
   private conclusionDraft(id: string): StoredDraft {

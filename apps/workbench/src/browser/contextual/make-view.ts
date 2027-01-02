@@ -1,6 +1,6 @@
 import type { ContextualDraft, ContextualDraftField } from "@molis-ai/molis-work-contracts/services/contextual";
-import { escapeHtml, icon, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { newRequestId, type Destination, type Found, type Target } from "./api.js";
+import { escapeHtml, icon, isCalendarDate, renderButton, renderSpinner, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pendingRequest, type Destination, type Found, type Target } from "./api.js";
 import type { Wrote } from "./make-loader.js";
 
 /** The creation panel's look, taken up when its program loads (docs/design/whole-product `mkp`). */
@@ -94,10 +94,11 @@ export interface MakeViewSnapshot {
 
 /** Called, it gives escaped HTML; `text` gives the words themselves. */
 const uiText = globalThis.t;
-const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
 /** A date the field cannot show starts empty, with what the model gave beside it. */
-export const unshown = (item: ContextualDraftField) => item.kind === "date" && item.value !== "" && !DAY.test(item.value);
+export const unshown = (item: ContextualDraftField) => item.kind === "date" && item.value !== "" &&
+  // A native date field starts at year 1, even when the action accepts year zero.
+  (!isCalendarDate(item.value) || item.value.startsWith("0000-"));
 export const rowOf = (draft: ContextualDraft): MakeRow => ({
   draft,
   values: Object.fromEntries(draft.form.map(item => [item.field, unshown(item) ? "" : item.value])),
@@ -153,16 +154,14 @@ function inputOf(row: MakeRow): Record<string, unknown> {
   return input;
 }
 
-/** A lost receipt can be retried after other edits. Identical rows still have separate requests. */
+/** A lost receipt can be retried after other edits. Keep a request per input until this row is confirmed or discarded. */
 export function sending(row: MakeRow): Record<string, unknown> {
   const input = inputOf(row);
   if (typeof input.request_id !== "string") return input;
   const { request_id, ...fields } = input;
   const key = JSON.stringify(Object.keys(fields).sort().map(name => [name, fields[name]]));
-  const pending = row.pending ??= new Map<string, string>();
-  const id = pending.get(key) ?? (pending.size ? newRequestId() : request_id);
-  pending.set(key, id);
-  return { ...fields, request_id: id };
+  input.request_id = pendingRequest(row.pending ??= new Map(), key, request_id);
+  return input;
 }
 
 const button = (act: string, label: string, variant: "primary" | "secondary" | "ghost" = "ghost", extra: { disabled?: boolean } = {}) =>
@@ -213,13 +212,14 @@ function renderOne(row: MakeRow): string {
 }
 
 function renderMany(rows: readonly MakeRow[], heading: string): string {
+  const needsInput = (item: ContextualDraftField) => item.state === "missing" || unshown(item);
   return `<h3>${heading}</h3><div class="mw-make__items">${rows.map((row, at) => {
-    const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && item.state !== "missing" && row.values[item.field]);
+    const [lead, ...needs] = row.draft.form, date = needs.find(item => item.kind === "date" && !needsInput(item) && row.values[item.field]);
     return `<div class="mw-make__item"><input type="checkbox" data-row="${at}" data-keep${row.keep ? " checked" : ""} aria-label="${uiText("workbench.make.include")}">${
       lead ? `<input class="mw-input" data-row="${at}" data-field="${escapeHtml(lead.field)}" aria-label="${escapeHtml(lead.label)}" value="${escapeHtml(row.values[lead.field] ?? "")}">` : ""}${
       date ? `<time>${escapeHtml(globalThis.format.date(row.values[date.field]!, "date"))}</time>` : ""}${
       // What the draft lacks or got wrong stays here once filled in, so it can be corrected.
-      needs.filter(item => item.state === "missing").map(item => fieldMarkup(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
+      needs.filter(needsInput).map(item => fieldMarkup(row, at, item, false)).join("")}${row.error ? note(escapeHtml(row.error), "error") : ""}</div>`;
   }).join("")}</div>`;
 }
 
@@ -254,11 +254,11 @@ function renderBody(view: MakeViewSnapshot): string {
   if (chosenOff) return `<div class="mw-make__off"><span>${uiText("workbench.make.off", { plugin: chosenOff.name })}</span>${button("turn-on", uiText.text("workbench.make.turn-on"), "secondary", { disabled: saving })}</div>${failure ? note(escapeHtml(failure), "error") : ""}`;
   const write = page ? `<input class="mw-input mw-make__say" data-make-say aria-label="${uiText("workbench.make.say")}" placeholder="${uiText("workbench.make.say")}" value="${escapeHtml(said)}">` : "";
   if (!rows.length) return write + (drafting ? `<div class="mw-make__wait" aria-busy="true" aria-label="${uiText("workbench.make.drafting")}"><span class="mw-skeleton"></span><span class="mw-skeleton"></span></div>`
-    : failure ? note(escapeHtml(failure), "error") : page ? note(uiText("workbench.make.say-hint")) : "");
-  const progress = view.moveMade !== undefined && !saving ? uiText("workbench.make.move-progress", { made: view.moveMade, left: rows.length }) : "";
+    : failure ? note(escapeHtml(failure), "error") : "");
+  const partial = view.moveMade !== undefined && !saving ? uiText("workbench.make.move-progress", { made: view.moveMade, left: rows.length }) : "";
   const fields = rows.length > 1 || !rows[0]!.keep
-    ? renderMany(rows, progress || uiText("workbench.make.found-n", { n: rows.length }))
-    : (progress && note(progress)) + renderOne(rows[0]!);
+    ? renderMany(rows, partial || uiText("workbench.make.found-n", { n: rows.length }))
+    : (partial && note(partial)) + renderOne(rows[0]!);
   return write + fields + renderStatus(view);
 }
 
@@ -279,8 +279,16 @@ export function renderMakeFoot(view: MakeViewSnapshot): string {
     focus && !several ? button("attach", uiText.text("workbench.make.attach")) : ""}`;
 }
 
+/** Keep the cost beside the controls even when a long list of drafts scrolls. */
+function draftNote(view: MakeViewSnapshot): string {
+  if (view.seek || view.saving || view.fallback?.reason === "unconfigured") return "";
+  if (view.focus) return note(uiText("workbench.make.selection-cost"));
+  return view.page && (!view.rows.length || view.fallback || view.several || view.rows[0]?.draft.multiple)
+    ? note(uiText("workbench.make.say-hint")) : "";
+}
+
 export function renderMakePanelHtml(view: MakeViewSnapshot): string {
-  return `${view.seek ? "" : renderWhere(view)}<div class="mw-make__body">${renderBody(view)}</div><footer>${renderMakeFoot(view)}</footer>`;
+  return `${view.seek ? "" : renderWhere(view)}<div class="mw-make__body">${renderBody(view)}</div>${draftNote(view)}<footer>${renderMakeFoot(view)}</footer>`;
 }
 
 export function renderSeekTargets(panel: HTMLElement, seek: MakeSeek | undefined, failure: string): void {

@@ -4,7 +4,7 @@ import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GitFileMode, GitOperation, WorkspaceGitSummary } from "./action-definitions.js";
+import type { GitFileMode, GitOperation, GitOperationRecord, WorkspaceGitSummary } from "./action-definitions.js";
 import { conflictBlocks } from "./conflict-blocks.js";
 import { gitChanged, gitErrors, gitRefusal, gitText } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
@@ -60,11 +60,16 @@ async function conflictFingerprint(context: GitReadContext, workspaceId: string,
 
 /** Where committing, branching, pushing or opening a PR starts from, with the fingerprint an operation is held to. */
 export async function readGitSummary(context: GitReadContext, workspaceId: string): Promise<WorkspaceGitSummary> {
+  return (await readWithIndex(context, workspaceId)).summary;
+}
+
+/** The raw index changes are part of the revision and stay in this plugin for checking the resulting commit. */
+export async function readWithIndex(context: GitReadContext, workspaceId: string): Promise<{ summary: WorkspaceGitSummary; index: string }> {
   const { vcs } = context;
   const [porcelain, headOrUnborn, refs, remotes, mergeHead, index, remoteMain] = await Promise.all([
     statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]),
     headCommit(vcs, workspaceId),
-    text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+    text(vcs, workspaceId, ["for-each-ref", "--format=%(refname)", "refs/heads"]),
     effectivePushTargets(vcs, workspaceId),
     optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]),
     text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
@@ -73,7 +78,8 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const status = parsePorcelainStatus({ stdout: porcelain });
   const branch = status.head.kind === "detached" ? null : status.head.name;
   const head = status.head.kind === "unborn" ? null : headOrUnborn;
-  const branches = refs.split("\n").filter(Boolean);
+  // Git's %(refname:short) includes an extra "heads/" when another ref shares the name.
+  const branches = refs.split("\n").filter(ref => ref.startsWith("refs/heads/")).map(ref => ref.slice("refs/heads/".length));
   const merging = mergeHead !== null;
   const staged = status.staged.map(change => ({ path: change.path.join("/"), status: change.code[0] ?? "M" }));
   const conflicts = await Promise.all(status.conflicted.map(async change => {
@@ -82,10 +88,12 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   }));
   const from = mergeHead === null ? null : (await optional(vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", mergeHead])) ?? mergeHead.slice(0, 8);
   const revision = sha256Json([head, branch, status.upstream ?? null, index, merging, remotes, conflicts]);
-  return {
+  const summary: WorkspaceGitSummary = {
     outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
+    ...(status.upstream?.gone ? { upstream_gone: true as const } : {}),
     branches, main_branch: remoteMain?.replace(/^(?:remotes\/)?origin\//, "") || (["main", "master"].find(name => branches.includes(name)) ?? null), remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
   };
+  return { summary, index };
 }
 
 export interface PreparedGitOperation {
@@ -100,6 +108,8 @@ export interface PreparedGitOperation {
   kind?: "git-commit-push";
   /** For what pushes: how far it got, as it goes. */
   push?: PushAttempt;
+  /** Recorded in this execution only after Git made the reviewed commit. */
+  committed?: GitOperationRecord["committed"];
 }
 
 export interface OperationEnv {
@@ -241,9 +251,11 @@ export async function resolveConflict(writer: PluginVcsWriteClient, workspaceId:
   try { await writer.writeReviewedFiles({ directory: dir, files: [{ path: reviewed.name, before_fingerprint: reviewed.fingerprint, after_text: content, after_mode: reviewed.mode }] }); }
   catch (error) { throw uncertainResolve(error); }
   try {
+    // A new edit of the same file may be staged while the copy is being refreshed.
+    const { checksum } = await writer.indexState({ directory: dir });
     const refreshed = await (await writer.scratch()).index({ directory: dir, from: "live", name: "index" });
     await runGit(writer, dir, ["update-index", "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"], { scratch_index: refreshed, presets: ["no-hooks", "no-content-filters"] });
-    await writer.publishIndex({ directory: dir, scratch_index: refreshed, expected: (await writer.indexState({ directory: dir })).checksum });
+    await writer.publishIndex({ directory: dir, scratch_index: refreshed, expected: checksum });
   } catch (error) {
     if (wasUncertainRun(error)) throw uncertainResolve(error);
   }

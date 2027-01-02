@@ -51,12 +51,14 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "detail-reading",
   "document-dialogs",
   "focus-sections",
+  "heading-index",
   "input-receipts",
   "interaction",
   "keep-edits",
   "list-stage",
   "notices",
   "presentation-form",
+  "recurrence-editor",
   "resting-state",
   "settings-document",
   "source-ladder",
@@ -472,6 +474,9 @@ export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
 
 /** Maximum length of an optional tab label in openItem and openBeside, in UTF-16 code units. */
 export const UI_ITEM_TITLE_LIMIT = 1000;
+
+/** The frame accepts a toast and its actions together. Length is measured in UTF-16 code units. */
+export const UI_TOAST_TEXT_LIMIT = 4000;
 
 /** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
 export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";

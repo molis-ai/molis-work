@@ -299,7 +299,13 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
     content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
   }
   return { scrub, refresh, close, showing: () => selection !== undefined,
-    open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
+    open(key: string, original: HTMLElement, signal?: AbortSignal) {
+      close();
+      const opened = selection = { key, original, source: ports.source() };
+      // A later choice can supersede a preview before its dialog appears.
+      signal?.addEventListener("abort", () => { if (opened === selection && !dialog?.open) close(false); }, { once: true });
+      void refresh();
+    },
     destroy() { close(); dialog?.remove(); },
   };
 }
@@ -613,7 +619,7 @@ export interface PositionObjects {
   /** What this object can be asked for here now. */
   offers(subject: ActionSubject): Promise<ObjectAct[]>;
   /** False when it is not offered (any more). A look opens beside `trigger`, which gets the focus back. */
-  act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement): Promise<boolean>;
+  act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement, signal?: AbortSignal): Promise<boolean>;
   /** The object in a line, as its owner has it now; `null` when it cannot be seen here (any more). */
   row(subject: ActionSubject): Promise<string | null>;
   invalidate(): void; clear(): void; destroy(): void;
@@ -769,10 +775,10 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
       } });
     const entry = {
       async offers(subject: ActionSubject) { return await settle() ? OBJECT_ACTS.filter(kind => keyOf(subject, kind)) : []; },
-      async act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement) {
+      async act(kind: ObjectAct, subject: ActionSubject, trigger: HTMLElement, signal?: AbortSignal) {
         const key = await settle() ? keyOf(subject, kind) : undefined;
-        if (!key || !shown()) return false;
-        peek.open(key, trigger);
+        if (!key || !shown() || signal?.aborted) return false;
+        peek.open(key, trigger, signal);
         return true;
       },
       async row(subject: ActionSubject) {

@@ -1,6 +1,10 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { openTestHome } from "./fixtures/test-home.js";
+import { goalParts, readGoalsStage } from "./fixtures/goals-stage.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { goalFixture, renderMolisWorkWeb, renderMolisWorkRefreshFragment, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
@@ -60,7 +64,6 @@ const collections = [
   { name: "archive", trash: false, label: "Archived", pageTitle: "Archived goals · Molis Work", emptyTitle: "No archived goals yet",
     note: "Can be restored any time", detail: "Goals can be archived from the top of their page while keeping full history.",
     zhLabel: "已归档", zhTitle: "已归档目标 · Molis Work", zhNote: "可随时恢复" },
-  // The existing Host EN entry for 回收站 is "In trash"; Host words retain priority over the plugin's short label.
   { name: "trash", trash: true, label: "Trash", pageTitle: "Trash · Molis Work", emptyTitle: "Trash is empty",
     note: "Can be restored anytime. History and relationship records are preserved.", detail: "Goals in Trash stay out of your active list and can be restored here anytime.",
     zhLabel: "回收站", zhTitle: "回收站 · Molis Work", zhNote: "可随时恢复，历史记录和关联变更记录都会保留。" },
@@ -72,6 +75,7 @@ for (const entry of entries) for (const collection of collections) {
     const html = runWithLocale("en", () => entry.render(view(), undefined, !collection.trash, collection.trash));
     const surface = entry.name === "page" ? runWithLocale("en", () => goalFixture(view(), undefined, !collection.trash, collection.trash)) : html;
     assert.ok(surface.includes(`<h1>${collection.emptyTitle}</h1>`), "the visible empty collection heading is English");
+    assert.ok(!surface.includes("data-goal-view="), "an empty list has no selected Goal");
     if (entry.name === "page") {
       assert.ok(html.includes(`<title>${collection.pageTitle}</title>`), "the production document title comes from the collection model");
       assert.equal(/id="goal-document-pane"[^>]*aria-label="([^"]*)"/.exec(surface)?.[1], collection.label, "collectionTitle labels the real document pane");
@@ -105,5 +109,52 @@ test("RAC-773: production collection rendering never translates a person's Goal 
     assert.equal(new RegExp(`<h1 id="${collection.trash ? "trash-" : ""}goal-title-user-goal">([^<]*)</h1>`).exec(surface)?.[1], USER_TITLE);
     assert.ok(surface.includes(`>${USER_OUTCOME}<`), "the person's outcome is rendered verbatim, even though it is also a translation key");
     if (entry.name === "page") assert.ok(html.includes(`<title>${USER_TITLE} · Molis Work</title>`));
+  }
+});
+
+test("GREV-02: a list-only refresh adds and removes the empty message inside the affected collection", async t => {
+  const served = await openTestHome(t);
+  const project = await served.createProject("Lists", [GOALS_PLUGIN_ID]);
+  const { project_id } = project;
+  const client = bindActionClient(served.host.actionClient(project.reference), () => ({
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+    project_id, permissions: ["goals:read", "goals:write"],
+  }));
+  const goal_id = "user-goal";
+  await client.invoke(goalsActions.create, { goal_id, title: USER_TITLE, idempotency_key: "create" });
+  for (const { name, emptyTitle } of collections) {
+    const move = (inside: boolean) => {
+      const action = { goal_id, idempotency_key: `${name}-${inside}` };
+      return name === "archive"
+        ? client.invoke(goalsActions.archive, { ...action, archived: inside })
+        : client.invoke(goalsActions.trash, { ...action, trashed: inside });
+    };
+    const refresh = async (locale: string) => {
+      const page = await readGoalsStage(`${served.origin}/projects/${project_id}`,
+        { route_kind: "refresh", view: name, projection: "collection" }, locale);
+      const html = goalParts(page, project_id, project.display_name, locale).refresh();
+      assert.equal(page.data?.selected, null);
+      assert.equal(html.includes("data-document-pane"), false, "list updates leave the document and its drafts in place");
+      const start = html.indexOf(`data-goal-collection-fold="${name}"`);
+      assert.ok(start > html.indexOf("data-tree-scroll") && html.includes("data-tree-scroll"));
+      const end = html.indexOf("</details>", start);
+      assert.ok(end > start);
+      return html.slice(start, end);
+    };
+    const empty = async (locale: string, title: string) => {
+      const list = await refresh(locale);
+      assert.ok(list.includes(`<h1>${title}</h1>`));
+      assert.ok(list.includes(`href="/projects/${project_id}/"`), "the return link keeps the project");
+      assert.equal(list.includes(`data-select-goal="${goal_id}"`), false);
+    };
+    await empty("en", emptyTitle);
+    await move(true);
+    const populated = await refresh("en");
+    assert.ok(populated.includes(`data-select-goal="${goal_id}"`));
+    assert.ok(populated.includes(USER_TITLE));
+    assert.equal(populated.includes(emptyTitle), false);
+    await move(false);
+    await empty("zh", name === "archive" ? "还没有已归档的目标" : "回收站是空的");
+    await empty("ja", name === "archive" ? "アーカイブ済みの目標はまだありません" : "ゴミ箱は空です");
   }
 });

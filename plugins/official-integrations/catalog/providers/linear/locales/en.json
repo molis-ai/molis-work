@@ -3,7 +3,7 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "en",
   "messages": {
-    "linear.task.read.help": "Read a Linear issue and its comments by ID or identifier.",
+    "linear.task.read.help": "Read a Linear issue and its comments by ID or issue identifier, such as ENG-123.",
     "linear.task.read": "Linear · Read an issue",
     "linear.task.create": "Linear · Create an issue",
     "linear.task.create.help": "Create an issue for a Linear team.",
@@ -12,7 +12,7 @@
     "linear.task.comment": "Linear · Comment on an issue",
     "linear.task.comment.help": "Post a comment on the specified Linear issue.",
     "linear.connection.auth-help": "Use a Linear personal API key to connect your account.",
-    "linear.connection.inbound": "Feed reads issues",
+    "linear.connection.inbound": "Sync updates to issues visible to this account",
     "linear.connection.summary": "Issues and comments.",
     "linear.connection.token-label": "Linear API key",
     "linear.guide.mcp-link": "View the official Linear MCP",

@@ -36,5 +36,7 @@ test("HTTP import previews lazily, rejects forged input and preserves the conten
   // The role list names the imported Skills and carries none of their files' contents.
   const list=await request("/roles");assert.equal(list.body.originals.length,1);assert.deepEqual(list.body.originals[0].imported_skills.map((k:{id:string})=>k.id),[s.id]);assert.doesNotMatch(JSON.stringify(list.body),/_ATTACHMENT/u);
   const records=openCharacters(home,"web-user");records.service.setState(id, "tombstoned");records.close();
+  const deleted = await request(`/originals/${id}/file`, { skill_id: s.id, path: "guide.txt" });
+  assert.deepEqual([deleted.status, deleted.body.code, deleted.body.content], [404, "characters.not_found", undefined]);
   const fresh=await request("/imports",{candidate_id:rescanned.candidate_id,selection});assert.equal(fresh.status,200);assert.notEqual(fresh.body.character.character_id,id);
 });

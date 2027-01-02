@@ -52,7 +52,7 @@ function forModel(project_id: string, line: ProjectLine, hidden: (subjects: read
     if (name === null) return undefined;
     // In a matter it goes by the matter's name: only its own is the conversation's to give.
     const its = typeof name === "string" && (step.item_id === undefined || step.matter !== undefined || title === open?.title) ? name : title;
-    return { title: its, subjects: subjects.slice(0, 1), open: open && at === null ? null : open && { ...open, title: at ?? (there ? open.title : name ?? open.title) } };
+    return { title: its, subjects: subjects.slice(0, 1), open: open && at === null ? null : open && { surface: open.surface, id: open.id, title: at ?? (there ? open.title : name ?? open.title) } };
   };
   // The names of what a step belongs to or follows, and its owner's words about it, are other objects' to give.
   const first = line.now && told(line.now), now = first ? { ...first, reason: line.now!.reason } : null;

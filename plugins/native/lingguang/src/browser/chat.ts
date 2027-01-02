@@ -58,7 +58,7 @@ async function readAttachment({ request, api, s }: LingguangPage, id: string) {
 
 function handOverSpark(page: LingguangPage, purpose: string, text: string, open: Spark): void {
   const { host, el, s } = page, recent = s.recent ?? [];
-  const name = open.title || uiText.text("lingguang.page.title");
+  const name = open.title || uiText.text("lingguang.untitled");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {
     materials.push({
@@ -66,13 +66,14 @@ function handOverSpark(page: LingguangPage, purpose: string, text: string, open:
       text: recent.map(message => uiText.text("lingguang.handover.line", { who: roleName(message.role), text: message.body })).join("\n"),
     });
   }
+  const base = s.editorBase;
   page.showAsk(false);
   window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: {
     message_id: crypto.randomUUID(), purpose, source: { surface: host.pluginId, title: uiText.text("lingguang.page.title") },
     object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at },
     text, materials,
   } }));
-  if (purpose === "delegate" && el.askInput.value.trim() === text) el.askInput.value = "";
+  if (s.editorBase === base && purpose === "delegate" && el.askInput.value.trim() === text) el.askInput.value = "";
 }
 
 async function copySparkItems(page: LingguangPage, button: Element, ids: readonly string[]): Promise<void> {
@@ -153,9 +154,9 @@ export function installChat(page: LingguangPage): void {
   el.askInput.addEventListener("input", showActions);
   el.askDialog.addEventListener("cancel", () => page.showAsk(false));
   page.handOver = async (purpose, text) => {
-    const turn = s.askTurn, id = s.editorBase?.record.id;
+    const turn = s.askTurn, place = host.placeKey, id = s.editorBase?.record.id;
     if (pending === turn || !shown || !id) return;
-    const current = () => page.life.alive && s.askTurn === turn && s.editorBase?.record.id === id && !s.wantedId && s.saveState === "saved" && !s.composing;
+    const current = () => page.life.alive && host.placeKey === place && s.askTurn === turn && s.editorBase?.record.id === id && !s.wantedId && s.saveState === "saved" && !s.composing;
     pending = turn;
     showActions();
     try {
@@ -194,39 +195,46 @@ export function installChat(page: LingguangPage): void {
     if (!text) { el.askInput.focus(); return; }
     await page.handOver("delegate", text);
   });
+  const askIme = createImeGuard();
+  askIme.bind(el.askInput, page.life.signal);
   el.askForm.addEventListener("keydown", event => {
+    if (askIme.isActive(event)) return;
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
+    if (event.key === "Enter" && event.target === el.askInput && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      el.askForm.requestSubmit();
+    }
   });
 
   // Only a newer result on screen supersedes a check. Starting a refresh that fails does not.
   let started = 0, shownRead = 0;
-  const checkReply = () => { void refreshConversation(page.life.signal, true); };
-  const refreshConversation = async (signal: AbortSignal, checking = false) => {
+  const refreshConversation = async (signal: AbortSignal, checkReply?: () => void) => {
     const conversation = s.conversation;
-    if (!conversation || s.sending) return;
+    if (!conversation || s.sending) return false;
     const read = ++started, notice = el.note.firstChild;
     const current = () => !signal.aborted && read > shownRead && s.conversation === conversation;
     let payload: ConversationPayload;
     try {
       payload = await request<ConversationPayload>("GET", `${api}/conversations/${encodeURIComponent(conversation.id)}`, undefined, signal);
     } catch (error) {
-      if (!checking) throw error;
+      if (!checkReply) throw error;
       if (current() && el.note.firstChild === notice) page.showFailure(error, undefined, { retry: checkReply });
-      return;
+      return false;
     }
-    if (!current()) return;
+    if (!current()) return false;
     renderContext(el.views.hidden ? payload.sparks : []);
     renderMessages(payload);
     shownRead = read;
-    if (checking) {
-      attempt = null;
+    if (checkReply) {
+      attempts.delete(conversation.id);
       if (el.note.firstChild === notice) page.showNote("");
     }
+    return true;
   };
   page.refreshConversation = refreshConversation;
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
-    const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
+    const own = ids.length === 1 && ids[0] === s.selected?.id;
     if (!own) {
       if (s.selected) {
         if (s.conversation) s.conversation = null;
@@ -243,21 +251,26 @@ export function installChat(page: LingguangPage): void {
     } else if (s.conversation && (el.workspace.hidden || el.workbench.getAttribute("data-expanded") === "false")) {
       s.conversation = null;
     }
-    const base = s.editorBase;
-    const current = () => page.life.alive && s.editorBase === base && !s.conversation && !s.wantedId
-      && (base ? s.saveState === "saved" && !s.composing : ids.every(id => s.picks.has(id)));
+    const opening = page.beginOpening("brainstorm");
+    const current = () => opening.current() && !s.conversation && (own || ids.every(id => s.picks.has(id)));
     if (own) await page.save();
-    if (!current()) return;
+    if (!current() || s.composing) return;
     const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
-    if (!current()) return;
-    ids.forEach(id => s.fresh.delete(id));
+    if (!opening.here()) return;
+    page.keepForDiscussion(ids);
+    // The editor stays live during the request and each write. Include anything typed in the meantime.
+    while (own && current() && !s.composing && (s.saveState === "unsaved" || s.saveState === "saving")) {
+      if (s.saveState === "saving" && s.writing) await s.writing;
+      else await page.save();
+    }
+    if (!current() || s.composing || s.saveState !== "saved") return;
     page.rememberReading();
     s.conversation = payload.conversation;
     el.workbench.setAttribute("data-expanded", "true");
     el.workspace.hidden = false;
     // About the open spark, its text and the talk are two views of one thing; about several, the talk is the page.
     page.showChat(true, !own);
-    el.titleEl.textContent = own ? own.title || uiText.text("lingguang.untitled") : uiText.text("lingguang.action.brainstorm");
+    el.titleEl.textContent = own ? s.selected?.title || uiText.text("lingguang.untitled") : uiText.text("lingguang.action.brainstorm");
     renderContext(own ? [] : payload.sparks);
     talk()?.resume();
     renderMessages(payload);
@@ -265,7 +278,9 @@ export function installChat(page: LingguangPage): void {
     el.chatInput.focus({ preventScroll: true });
   };
   page.closeBrainstorm = () => {
-    if (!s.selected || !s.conversation) return;
+    if (!s.selected) return;
+    s.openSeq += 1;
+    if (!s.conversation) return;
     s.conversation = null;
     page.showChat(false);
     page.restoreReading();
@@ -280,7 +295,7 @@ export function installChat(page: LingguangPage): void {
   let controller: AbortController | null = null;
   // The same words sent again to the same conversation are the same request: one key until it is saved, so a reply the Host already
   // saved (its answer lost on the way) is never asked for and saved a second time.
-  let attempt: { readonly fingerprint: string; readonly key: string } | null = null;
+  const attempts = new Map<string, { readonly body: string; readonly key: string }>();
   stop.addEventListener("click", () => controller?.abort());
   el.chatForm.addEventListener("submit", async event => {
     event.preventDefault();
@@ -299,8 +314,9 @@ export function installChat(page: LingguangPage): void {
     showWords();
     talk()?.toLatest();
     controller = new AbortController();
-    const fingerprint = JSON.stringify([conversationId, body]);
-    if (attempt?.fingerprint !== fingerprint) attempt = { fingerprint, key: crypto.randomUUID() };
+    const previous = attempts.get(conversationId);
+    const attempt = { body, key: previous?.body === body ? previous.key : crypto.randomUUID() };
+    attempts.set(conversationId, attempt);
     const settleDraft = () => {
       if (reply && window.molisStreamText) window.molisStreamText(draftBody, reply, { plain: true, reveal: false });
     };
@@ -317,7 +333,7 @@ export function installChat(page: LingguangPage): void {
       });
       settleDraft();
       if (!payload) throw new Error(uiText.text("lingguang.chat.not-saved"));
-      attempt = null;
+      attempts.delete(conversationId);
       waiting = null;
       if (s.conversation?.id !== conversationId) {
         if (s.discussion?.id === conversationId) page.showDiscussion(discussionOf(payload));
@@ -334,12 +350,14 @@ export function installChat(page: LingguangPage): void {
       unsent.set(conversationId, [body, unsent.get(conversationId)].filter(Boolean).join("\n"));
       if (s.conversation?.id !== conversationId) return;
       showWords();
+      const current = () => s.conversation?.id === conversationId && attempts.get(conversationId) === attempt && !s.sending;
+      const checkReply = () => { if (current()) void refreshConversation(page.life.signal, checkReply); };
       if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words are in the box either way.
       // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
       else page.showFailure(error, undefined, {
         check_result: checkReply,
-        retry: () => el.chatForm.requestSubmit(),
+        retry: () => { if (current() && el.chatInput.value === body) el.chatForm.requestSubmit(); },
       });
     } finally {
       s.sending = false;
@@ -359,7 +377,7 @@ export function installChat(page: LingguangPage): void {
 
 /** Reading a file or a page into a spark: the progress dialog, the link question and the import. */
 export function installMaterial(page: LingguangPage): void {
-  const { el, request, api } = page;
+  const { el, api } = page;
   /** Read a file or a page with its progress shown; closing the dialog stops it. The reading, or null when stopped. */
   page.readMaterial = async (path, payload) => {
     const controller = new AbortController();
@@ -382,7 +400,7 @@ export function installMaterial(page: LingguangPage): void {
   };
 
   page.askLink = () => {
-    const dialog = el.linkDialog, input = required<HTMLInputElement>(dialog, "[data-lingguang-link-input]");
+    const dialog = el.linkDialog, input = required<HTMLTextAreaElement>(dialog, "[data-lingguang-link-input]");
     input.value = "";
     return askDialog(dialog, page.life, accepted => {
       const value = input.value.trim();
@@ -392,15 +410,11 @@ export function installMaterial(page: LingguangPage): void {
   required(el.linkDialog, "[data-lingguang-link-cancel]").addEventListener("click", () => el.linkDialog.close("cancel"));
 
   /** A reading becomes one spark, its origin and anything it could not read said in it. */
-  page.keepReading = async (reading, fallbackTitle, origin) => {
+  page.keepReading = async (reading, fallbackTitle, origin, opening) => {
     const issues = reading.partial && reading.issues && reading.issues.length
       ? uiText.text("lingguang.reading.issues", { issues: listArg(reading.issues) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
-    const payload = await request<{ spark: Spark }>("POST", api, { title: reading.title || fallbackTitle, body });
-    await page.loadList();
-    page.fillEditor(payload.spark);
-    page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
-    if (reading.partial) page.showNote(uiText.text("lingguang.reading.partial"));
+    await page.createSpark(opening, { title: reading.title || fallbackTitle, body, partial: reading.partial });
   };
 
   el.fileInput.addEventListener("change", () => {
@@ -408,11 +422,12 @@ export function installMaterial(page: LingguangPage): void {
     el.fileInput.value = "";
     if (!file) return;
     void (async () => {
+      const opening = page.beginOpening("create");
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
       for (let start = 0; start < bytes.length; start += 32768) binary += String.fromCharCode(...bytes.subarray(start, start + 32768));
       const reading = await page.readMaterial(`${api}/material`, { file_name: file.name, data_base64: btoa(binary) });
-      if (reading) await page.keepReading(reading, file.name.replace(/\.[^.]+$/, ""), uiText.text("lingguang.reading.origin-file", { name: file.name }));
+      if (reading) await page.keepReading(reading, file.name.replace(/\.[^.]+$/, ""), uiText.text("lingguang.reading.origin-file", { name: file.name }), opening);
     })().catch((error: unknown) => page.showFailure(error));
   });
 }

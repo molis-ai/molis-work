@@ -2,7 +2,7 @@
  * Requirements & acceptance column (PWA-144～147) and event information cards/pages (WLN-08, WLN-09, WLN-11, WLN-14).
  * Both paint from the work bar's read and live in its bundle.
  */
-import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { AcceptanceReadResult, AcceptanceRequirementState, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -22,9 +22,13 @@ import type { WorkTasks } from "./work-tasks.js";
 
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
-type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; stale?: boolean };
+type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView; stale?: { error: unknown } };
 const staleNote = (now: KnownAcceptance) => now.stale ? `<p class="mw-alert" role="status">${uiText("workbench.acceptance.stale")}</p>` : "";
-type AcceptanceUi = RequirementColumnUi & { failure?: unknown };
+type AcceptanceUi = RequirementColumnUi & {
+  failure?: unknown;
+  additions?: Map<string, string>;
+  writingAt?: { version: number; delivery: string | null; requirement?: AcceptanceRequirementState };
+};
 
 const acceptanceKey = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
 
@@ -50,7 +54,7 @@ function createAcceptanceReader(route: (path: string) => string, request: UiRequ
       latest.delete(key);
       const view = reply?.views[index], cached = known.get(key);
       if (view) { known.set(key, { target, view }); result.resolve(view); }
-      else if (cached) { cached.stale = true; result.resolve(cached.view); }
+      else if (cached) { cached.stale = { error: failure }; result.resolve(cached.view); }
       else result.reject(failure);
     });
   };
@@ -80,7 +84,7 @@ function drawAcceptanceColumn(
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
   const html = now ? staleNote(now) + renderRequirementColumn(now.view, ui) : "";
-  if (html === prevDrawn) return [prevDrawn, prevForm];
+  if (html === prevDrawn && prevForm === nextForm) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
   const view = column.closest<HTMLElement>(".mw-side-block__body"), at = view?.scrollTop ?? 0;
@@ -98,28 +102,40 @@ function drawAcceptanceColumn(
 }
 
 /** `after`: what of the column's forms is still open when it is done; none, unless it says. */
-type Act = (work: (shown: KnownAcceptance, latest: AcceptanceView) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi) => Promise<void>;
+type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui: AcceptanceUi) => AcceptanceUi, addition?: { id: string; retry: boolean }) => Promise<void>;
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
-  act: Act,
+  act: Act, current: () => AcceptanceView | undefined,
   post: (path: string, body: unknown) => Promise<AcceptanceView>, open: (subject: ActionSubject) => void,
 ): void {
   const item = (from: Element) => { const card = from.closest<HTMLElement>("[data-requirement]"); return card ? { id: card.dataset.requirement!, version: Number(card.dataset.requirementVersion) } : null; };
   const add = (field: HTMLTextAreaElement) => {
     const words = field.value.trim();
     if (!words) { field.focus(); return; }
-    const id = `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
-    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }));
+    const additions = getUi().additions!, previous = additions.get(words);
+    const id = previous ?? `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
+    additions.set(words, id);
+    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }), undefined, { id, retry: !!previous });
+  };
+  const revise = (base: AcceptanceRequirementState, statement: string) => {
+    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{
+      id: base.id, base_version: base.version, statement, requires_person: base.requires_person,
+      ...(base.expected ? { expected: base.expected } : {}), ...(base.part ? { part: base.part } : {}),
+    }] }));
   };
   const send = (from: Element) => {
     const one = item(from), field = from.closest("[data-requirement]")?.querySelector<HTMLTextAreaElement>("textarea"), words = field?.value.trim() ?? "";
     if (!one || !field) return;
-    if (getUi().returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
+    const ui = getUi();
+    if (ui.returning && ui.writingAt && (ui.writingAt.version !== one.version || ui.writingAt.delivery !== current()?.version)) {
+      setUi({ ...ui, failure: undefined, error: uiText.text("workbench.acceptance.error.review-changed") });
+      draw();
+      return;
+    }
+    if (ui.returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
     else if (!words) field.focus();
-    // A text edit changes just the words. Keep the latest values for the other fields.
-    else void act((now, latest) => post("requirements", { subject: now.target, merge: true, requirements: latest.requirements.filter(each => each.id === one.id).map(each =>
-      ({ id: each.id, statement: words, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
+    else if (ui.writingAt?.requirement?.id === one.id) revise(ui.writingAt.requirement, words);
   };
   column.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null, one = target ? item(target) : null;
@@ -127,15 +143,24 @@ function bindAcceptanceColumnInputs(
     const ui = getUi();
     if (target.matches("[data-acceptance-attach-cancel]")) { setUi({ ...ui, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-cancel]")) { setUi({ ...ui, returning: null, editing: null, adding: false, attaching: null, error: "" }); draw(); }
-    else if (target.matches("[data-acceptance-add]")) { setUi({ ...ui, adding: true, returning: null, editing: null, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-add]")) { setUi({ ...ui, adding: true, additions: new Map(), returning: null, editing: null, attaching: null, error: "" }); draw(); }
     else if (target.matches("[data-acceptance-new-send]")) { const field = column.querySelector<HTMLTextAreaElement>("[data-acceptance-new]"); if (field) add(field); }
     else if (target.matches("[data-acceptance-note-send], [data-acceptance-text-send]")) send(target);
     else if (!one) return;
     else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }), ui => ui);
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
     else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
-    else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
-    else if (target.matches("[data-acceptance-edit]")) { setUi({ ...ui, editing: one.id, returning: null, adding: false, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, writingAt: { version: one.version, delivery: current()?.version ?? null }, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-edit], [data-acceptance-restore]")) {
+      const view = current(), requirement = view?.requirements.find(each => each.id === one.id);
+      if (!view || !requirement) return;
+      if (target.matches("[data-acceptance-restore]")) {
+        const entry = requirement.history.find(row => row.type === "requirement" && row.requirement_version === Number(target.dataset.acceptanceRestore));
+        if (entry?.type === "requirement") revise(requirement, entry.statement);
+      } else {
+        setUi({ ...ui, writingAt: { version: one.version, delivery: view.version, requirement }, editing: one.id, returning: null, adding: false, attaching: null, error: "" }); draw();
+      }
+    }
   });
   const imeTail = createImeGuard();
   imeTail.bind(column);
@@ -157,14 +182,21 @@ function bindAcceptanceColumnInputs(
  */
 function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
   act: Act, post: (path: string, body: unknown) => Promise<AcceptanceView>, keep: (file: File) => Promise<ActionSubject>): void {
-  let given: Array<{ evidence_id: string; subject(): ActionSubject | Promise<ActionSubject> }> = [];
+  let given: Array<{ evidence_id: string; subject(): ActionSubject | Promise<ActionSubject> }> = [], version = 0;
   column.addEventListener(OWN_PLACE_EVENT, event => {
     const { what, answer } = (event as CustomEvent<OwnPlaceAsked>).detail, id = (event.target as HTMLElement).dataset.requirement, ui = getUi();
     if (!id || ui.busy) return;
+    const card = event.target as HTMLElement;
     const put: OwnPlace["put"] = now => {
+      if (!column.contains(card) || getUi().busy) return;
+      version = Number(card.dataset.requirementVersion);
       const files = "files" in now ? now.files : [], secret = files.find(file => isCredentialPath(file.name));
       const error = secret ? uiText.text("workbench.acceptance.attach-sensitive", { name: secret.name }) : "";
-      given = "object" in now ? [{ evidence_id: crypto.randomUUID(), subject: () => ({ kind: now.object.kind, id: now.object.id }) }] : files.map(file => ({ evidence_id: crypto.randomUUID(), subject: () => keep(file) }));
+      given = "object" in now ? [{ evidence_id: crypto.randomUUID(), subject: () => ({ kind: now.object.kind, id: now.object.id }) }] : files.map(file => {
+        // If a later attachment fails, retry against the same saved version, without importing it a second time.
+        let saved: ActionSubject | undefined;
+        return { evidence_id: crypto.randomUUID(), subject: async () => saved ??= await keep(file) };
+      });
       // Whatever the person is writing in the column stays as it is.
       setUi({ ...getUi(), error, failure: undefined,
         attaching: error ? null : { id, items: "object" in now ? [now.object.title || now.object.id] : files.map(file => file.name), files: "files" in now } });
@@ -177,10 +209,10 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
   column.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest("[data-acceptance-attach]") : null, id = getUi().attaching?.id;
     if (!button || !id) return;
+    const picked = given, requirement = { id, version };
     void act(async now => {
-      const requirement = now.view.requirements.find(each => each.id === id)!;
       let view = now.view;
-      for (const one of given) view = await post("attach", { subject: now.target, requirement: { id, version: requirement.version }, evidence_id: one.evidence_id, object: await one.subject() });
+      for (const one of picked) view = await post("attach", { subject: now.target, requirement, evidence_id: one.evidence_id, object: await one.subject() });
       return view;
     }, now => ({ ...now, attaching: null }));
   });
@@ -198,32 +230,51 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const column = document.querySelector<HTMLElement>("[data-acceptance-column]") ?? document.createElement("div");
   const kept = `molis.acceptance-side:${document.body.dataset.projectId ?? ""}`, none = (): AcceptanceUi => ({ returning: null, editing: null, adding: false, attaching: null, busy: false, error: "" });
   let open: string | null = null, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
-  // Each deliverable keeps its own open form, and the words in it while another one is shown.
-  const forms = new Map<string, AcceptanceUi>(), words = new Map<string, string>();
-  const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
-  const setUi = (next: AcceptanceUi) => { if (open) forms.set(open, next); };
-  const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
-  // Overview cards may already know of a newer delivery. Form changes stay on the one in the column.
+  // Event cards may read a newer version without updating the open column.
   let displayed: KnownAcceptance | undefined;
-  const redraw = () => { [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), formKey(), drawn, drawnForm); };
+  const forms = new Map<string, AcceptanceUi>();
+  const drafts = new Map<string, { value: string } & Pick<AcceptanceUi, "writingAt" | "additions">>();
+  const uiOf = (key: string | null): AcceptanceUi => key !== null && forms.get(key) || none();
+  const formKey = (ui = uiOf(open)) => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
+  const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
+  const remember = () => {
+    const left = field();
+    if (left && left.value !== left.defaultValue) drafts.set(drawnForm, { value: left.value, writingAt: uiOf(open).writingAt, additions: uiOf(open).additions });
+  };
+  const setUi = (next: AcceptanceUi) => {
+    if (!open) return;
+    if (next.returning || next.editing || next.adding) {
+      if (formKey(next) !== drawnForm) remember();
+      else next = { ...next, writingAt: uiOf(open).writingAt };
+    }
+    forms.set(open, next);
+  };
+  const redraw = () => {
+    const key = formKey(), draft = drafts.get(key);
+    if (open && draft) {
+      displayed = known.get(open);
+      forms.set(open, { ...uiOf(open), writingAt: draft.writingAt, additions: draft.additions });
+    }
+    [drawn, drawnForm] = drawAcceptanceColumn(column, request, displayed, uiOf(open), key, drawn, drawnForm);
+    if (draft) {
+      const back = field();
+      if (back) { back.value = draft.value; drafts.delete(key); }
+    }
+  };
   const draw = () => { displayed = open ? known.get(open) : undefined; redraw(); };
   const side = (detail: { target?: AcceptanceTarget; close?: true }) => { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "acceptance", focus: false, ...detail }, cancelable: true })); };
-  const field = () => column.querySelector<HTMLTextAreaElement>("textarea");
   /** Opens the block on a deliverable already read. */
   const show = (key: string) => {
     if (open !== key) {
-      const left = field();
-      if (left) words.set(formKey(), left.value);
+      remember();
       // What was let go here and not attached yet is held once for the whole block: it does not wait behind another deliverable.
       if (open && uiOf(open).attaching) forms.set(open, { ...uiOf(open), attaching: null });
       openSeq++; open = key; draw();
-      const written = words.get(formKey()), back = field();
-      words.delete(formKey());
-      if (back && written !== undefined) back.value = written;
     } else draw();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
-    (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-switch]"))?.focus();
+    // Opening the column should focus what needs reading, never a button that immediately approves it.
+    (column.querySelector<HTMLElement>("[data-lead]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-switch]"))?.focus();
   };
   /** The block came into sight. After a reload it goes back to the deliverable it was on; only which one is kept, never its words. */
   const shown = (asked?: AcceptanceTarget | null) => {
@@ -245,22 +296,35 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   });
   // A reload may have put the block back before this ran: nobody says so again.
   if (column.checkVisibility?.()) shown();
-  const act: Act = async (work, after = none) => {
-    const targetKey = open, now = displayed;
+  const act: Act = async (work, after, addition) => {
+    const targetKey = open, now = displayed, submitting = drawnForm;
     if (!targetKey || !now || uiOf(targetKey).busy) return;
     forms.set(targetKey, { ...uiOf(targetKey), busy: true, error: "" }); redraw();
+    // Replaying an existing requirement would edit it, including words since changed in another window.
+    const checked = async () => {
+      const view = await read(now.target);
+      const stale = known.get(targetKey)?.stale;
+      if (stale) throw stale.error;
+      return addition && view.requirements.some(one => one.id === addition.id);
+    };
     try {
-      const updated = await work(now, known.get(targetKey)!.view);
-      written(targetKey, now.target, updated);
-      forms.set(targetKey, { ...after(uiOf(targetKey)), busy: false, error: "" });
+      if (!addition?.retry || !await checked()) {
+        try { written(targetKey, now.target, await work(now)); }
+        catch (error) { if (!await checked().catch(() => false)) throw error; }
+      }
+      if (!after) drafts.delete(submitting);
+      forms.set(targetKey, { ...(after ? after(uiOf(targetKey)) : none()), busy: false, error: "" });
     } catch (error) {
-      await read(now.target).catch(() => undefined);
-      forms.set(targetKey, { ...uiOf(targetKey), busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
+      const ui = uiOf(targetKey), view = known.get(targetKey)?.view;
+      // After a refused return, the next press refers to the delivery shown with that refusal.
+      const rejected = !after && ui.returning && view?.requirements.find(one => one.id === ui.returning);
+      if (rejected && view) ui.writingAt = { version: rejected.version, delivery: view.version };
+      forms.set(targetKey, { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error });
     }
     if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, redraw, act, post, openObject);
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, redraw, act, () => displayed?.view, post, openObject);
   bindEvidence(column, () => uiOf(open), setUi, redraw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };
@@ -311,6 +375,11 @@ const ASK_WORD = {
   done: "workbench.work-line.asked-done",
 } as const;
 
+export function openEventTarget(host: Pick<WorkBarHost, "openItem" | "openSurface">, target: NonNullable<WorkLineEvent["open"]>): void {
+  if (target.kind === "surface" || !target.id) host.openSurface(target.surface);
+  else host.openItem(target.surface, target.id, target.title, target.view);
+}
+
 export type PositionViews = ReturnType<typeof createPositionViews>;
 export type EventCardOpen = LineEventPress & { composed: boolean };
 export interface EventCardHandle { update(): void; destroy(): void }
@@ -324,7 +393,14 @@ export interface EventCardLine {
   acceptance(slot: HTMLElement, subject: ActionSubject): AcceptanceOverview;
   press(event: WorkLineEvent): LineEventPress;
 }
-type ReceiversCache = { asked: boolean; targets?: Parameters<typeof renderCardResult>[0]["targets"] };
+type ReceiversCache = {
+  targets?: Parameters<typeof renderCardResult>[0]["targets"];
+  deliveries: Map<string, { status: "" | "busy" | "done"; place: string; requests: Map<string, string> }>;
+  read(): void;
+  paint(): void;
+};
+
+const deliveryOf = (event: WorkLineEvent) => JSON.stringify([event.id, event.subject.kind, event.subject.id, event.occurred_at, event.title, event.content]);
 
 function paintCardHeader(
   facts: HTMLElement, now: HTMLElement | null, nothing: HTMLElement | null, factOwner: HTMLElement | null, factState: HTMLElement | null,
@@ -377,29 +453,42 @@ function mountEventCard(
   const rest = slot.querySelector<HTMLElement>("[data-card-body-home]"), own = slot.querySelector<HTMLElement>("[data-card-own]")!, nothing = slot.querySelector<HTMLElement>("[data-card-nothing]");
   const factOwner = slot.querySelector<HTMLElement>("[data-fact-owner]"), factState = slot.querySelector<HTMLElement>("[data-fact-state]");
   const accepting = line.acceptance(slot.querySelector<HTMLElement>("[data-card-acceptance]")!, card.subject);
-  let rows = "", named = "", asks = "", offered = "", owned = "", composed = !card.composed, shelf: "" | "busy" | "done" = "", placed = "", choosing = false;
+  let rows = "", named = "", asks = "", offered = "", owned = "", composed = !card.composed, choosing = false, delivery = "";
   const objects = card.composed ? host.positions?.()?.mount(body, ((b, signal) => host.positionRead!("/api/mainline/event/surfaces", b, signal)) as Parameters<PositionViews["mount"]>[1], {
     source: () => ({ subject: card.subject }), visibilityRoot: slot, onPaint: () => { composed = true; paint(); },
   }) : undefined;
   slot.addEventListener("click", pressed => {
     const target = pressed.target instanceof Element ? pressed.target : null, event = line.event(card.subject);
     if (!event) return;
-    if (target?.closest("[data-event-open]") && event.open) { if (event.open.kind === "surface" || !event.open.id) host.openSurface(event.open.surface); else host.openItem(event.open.surface, event.open.id, event.open.title); }
-    else if (target?.closest("[data-event-receive-more]") && !shelf) { choosing = !choosing; paint(); }
-    else if (target?.closest("[data-event-receive]") && !shelf && request) {
-      choosing = false;
-      const place = target.closest<HTMLElement>("[data-event-receive]")!.dataset.eventReceive ?? "";
+    const receive = target?.closest<HTMLElement>("[data-event-receive-more],[data-event-receive]");
+    if (target?.closest("[data-event-open]") && event.open) openEventTarget(host, event.open);
+    else if (receive && request) {
+      if (event.wing !== "done" || deliveryOf(event) !== delivery) { paint(); return; }
+      const previous = receivers.deliveries.get(delivery);
+      if (previous?.status) return;
+      const place = receive.dataset.eventReceive;
+      if (place === undefined) { choosing = !choosing; paint(); return; }
       const to = event.open && event.open.kind !== "surface" && event.open.id ? { surface: event.open.surface, id: event.open.id, title: event.open.title } : event.subject;
       const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
-      shelf = "busy"; paint();
-      void request(host.route("/api/mainline/receive"), { body: { place, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n"),
+      // The receipt belongs to the delivery, even when the card that sent it has closed.
+      const sent = previous ?? { status: "", place, requests: new Map<string, string>() };
+      const id = place === PLATFORM_RECEIVE_STATION ? null : sent.requests.get(place) ?? crypto.randomUUID();
+      if (id) sent.requests.set(place, id);
+      sent.place = place; sent.status = "busy";
+      receivers.deliveries.set(delivery, sent);
+      receivers.paint();
+      void request(host.route("/api/mainline/receive"), { body: { place, ...(id ? { request_id: id } : {}), source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n"),
         // A long text is not on the line: the Host asks the event's owner for the whole of it.
         event: { source: event.source, event_id: event.event_id, address } } })
         .then((answer) => {
-          shelf = "done"; placed = place;
+          sent.requests.clear();
+          sent.status = "done";
           const went = place === PLATFORM_RECEIVE_STATION ? { kind: "shelf" as const } : placeOfObject((answer as { open?: { surface?: string; project_id?: string } } | null)?.open, document.body.dataset.projectId ?? null);
           if (went) requestTransfer({ to: went });
-        }, (error: unknown) => { shelf = ""; request.toast?.(document.querySelector("[data-toast]") as never, error); }).finally(paint);
+        }, (error: unknown) => {
+          sent.status = "";
+          request.toast?.(document.querySelector("[data-toast]") as never, error);
+        }).finally(receivers.paint);
     }
   }, { signal: gone.signal });
   if (!parked && !page) slot.addEventListener("click", event => { if (event.target instanceof Element && event.target.closest("[data-event-park]")) { park(card); host.parked?.(card.subject); } }, { signal: gone.signal });
@@ -413,11 +502,14 @@ function mountEventCard(
     if (body.parentElement !== home) { if (owners) askBody.append(body); else if (rest) rest.prepend(body); else facts.after(body); }
     const slim = composed && !body.querySelector(".mw-presentation:not(.mw-presentation--chip)");
     // Beside a conversation its own card only says how it stands: a round that ended was answered, and what it made is under its answer.
-    const done = event?.wing === "done", offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open), shelf, placed, choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
-    if (done && card.composed && !receivers.asked && request) {
-      receivers.asked = true;
-      void request(host.route("/api/mainline/receive/targets"), { body: {} }).then(answer => { receivers.targets = (answer as { targets?: typeof receivers.targets }).targets; paint(); }, () => { receivers.asked = false; });
-    }
+    const done = event?.wing === "done";
+    const shown = done && card.composed ? deliveryOf(event) : "";
+    const sent = receivers.deliveries.get(shown);
+    if (shown !== delivery || sent?.status) choosing = false;
+    if (shown && shown !== delivery) receivers.read();
+    delivery = shown;
+    const offer = done && card.composed ? renderCardResult({ id: line.keyOf(card.subject), preview: slim ? event.content.trim() : "", open: Boolean(event.open),
+      shelf: sent?.status ?? "", placed: sent?.place ?? "", choosing, ...(receivers.targets ? { targets: receivers.targets } : {}) }) : "";
     if (offer !== offered) { offered = offer; result.hidden = !offer; result.innerHTML = offer; }
     const finished = Boolean(offer) && !asked && !owners && !page;
     if (finished) { if (result.parentElement !== ask) ask.append(result); } else if (result.parentElement === ask) own.after(result);
@@ -442,16 +534,28 @@ function mountEventCard(
   const read = () => { void objects?.update().then(() => { composed = true; paint(); }, () => { composed = true; paint(); }); };
   slot.hidden = false; live.add(paint); paint(); read(); accepting.update();
   return {
-    update() { paint(); read(); accepting.update(); },
+    update() { paint(); if (delivery) receivers.read(); read(); accepting.update(); },
     destroy() { gone.abort(); live.delete(paint); objects?.destroy(); accepting.destroy(); slot.replaceChildren(); if (!parked && !page) slot.hidden = true; },
   };
 }
 
 export function installEventCards(host: WorkBarHost, line: EventCardLine): { mount(slot: HTMLElement, card: EventCardOpen): EventCardHandle; page(slot: HTMLElement, card: EventCardOpen): EventCardHandle; park(card: EventCardOpen): void; paint(): void; setItem(item: string | null): void; sideChanged(): void } {
-  const receivers: ReceiversCache = { asked: false };
   const { molisWorkRequest: request } = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
   const live = new Set<() => void>(), baseKey = `molis.work-line.parked:${document.body.dataset.projectId ?? ""}`;
-  let key = baseKey;
+  let key = baseKey, loading = false;
+  const receivers: ReceiversCache = {
+    deliveries: new Map(),
+    paint() { for (const paint of live) paint(); },
+    read() {
+      if (!request || loading || receivers.targets) return;
+      loading = true;
+      void request<{ targets: NonNullable<ReceiversCache["targets"]> }>(host.route("/api/mainline/receive/targets"), { body: {}, readOnly: true }).then(answer => {
+        receivers.targets = answer.targets;
+        receivers.paint();
+      }, error => request.toast?.(document.querySelector("[data-toast]") as never, error, undefined, { steps: { retry: receivers.read } }))
+        .finally(() => { loading = false; });
+    },
+  };
   const side = document.querySelector<HTMLElement>("[data-side-parked]"), tab = document.querySelector<HTMLElement>('[data-side-tool="conversation"]');
   let parked: Array<{ card: EventCardOpen; slot: HTMLElement; handle: EventCardHandle }> = [];
   const draw = (slot: HTMLElement, card: EventCardOpen, isParked: boolean, isPage = false) =>
@@ -501,5 +605,5 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
     parked = []; key = next; restoreParked();
   }
   restoreParked();
-  return { mount: (slot, card) => draw(slot, card, false), page: (slot, card) => draw(slot, card, false, true), park: card => park(card), paint() { for (const paint of live) paint(); }, setItem, sideChanged: showSide };
+  return { mount: (slot, card) => draw(slot, card, false), page: (slot, card) => draw(slot, card, false, true), park: card => park(card), paint: receivers.paint, setItem, sideChanged: showSide };
 }

@@ -1,7 +1,7 @@
 import type { UiPluginClientHost, UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import { agentRoundMessages, agentRoundOver, isTerminalAgentPhase, type AgentRunRef, type AgentRunView, type AgentSessionView, type AgentSubagentCommand, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentPartQuestion } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { MwSubtaskDetail } from "../ui/boards.js";
 import { changeName } from "../ui/reading-turn.js";
 import { t } from "../ui/text.js";

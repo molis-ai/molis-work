@@ -56,15 +56,15 @@ async function submitAcceptanceDecision(host: HostPersonEntry, project: LocalHos
     const result = "result" in decided && decided.result ? decided.result as AcceptanceView : await read();
     return attachReviewReference(host, project, result, entry);
   };
-  if (input.returns.length === 0 && input.accepts.length > 0) {
+  // The column always sends a single item. It uses "apply" below and never selects the whole-delivery choice.
+  if (input.returns.length === 0 && input.accepts.length > 1 && new Set(input.accepts.map(item => item.id)).size === input.accepts.length) {
     const current = await read();
     if (current && current.version === input.version.trim() && input.accepts.every(selected => current.requirements.some(item => item.id === selected.id && item.version === selected.version))) {
       const standing = await readProjectReview(host, project, lookup, entry);
-      const choiceId = input.accepts.length === 1 ? `accept:${input.accepts[0]!.id}` : "accept_all";
-      const match = standing.choices.find(choice => choice.id === choiceId && choice.availability.available
+      if (standing.target.version !== acceptanceStateDigest(current)) throw new ActionError("actions.conflict", "The review changed while selecting an acceptance choice", { text_key: "workbench.acceptance.error.review-changed" });
+      const match = standing.choices.find(choice => choice.id === "accept_all" && choice.availability.available
         && choice.accepts.length === input.accepts.length && input.accepts.every(item => choice.accepts.includes(item.id)));
-      // IDs can be identical on the next delivery. Reuse the standing choice only for the state we checked.
-      if (match && standing.target.version === acceptanceStateDigest(current)) return submit(standing, match.id);
+      if (match) return submit(standing, match.id);
     }
   }
   const prepared = await readProjectReview(host, project, {

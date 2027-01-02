@@ -240,21 +240,28 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
     if (hand.busy) return;
     const left = change.kind === "remove" ? above(change.node) : undefined;
     // As the person made it: another round may be under way by the time the answer is here.
-    const shown = hand.now?.round ?? "", at = hand.at;
+    const shown = hand.now?.round ?? "", at = hand.at, opening = displayed.get(place);
     // On closing the pane keepHand took the latest words. The form that sent the request can be an older one.
     const current = () => field && ((displayed.get(place)?.hand === hand && place.querySelector<HTMLTextAreaElement>(FIELD))
       || (field.isConnected || hand.words === undefined ? field.querySelector("textarea") : null));
+    // Typing and then returning to the same words still starts another draft.
+    let edited = false;
+    const input = (event: Event) => { if (event.target === current()) edited = true; };
+    if (field) place.addEventListener("input", input);
     hand.busy = true;
     delete hand.said;
     about(change.kind === "add" ? NEW_STEP : change.node);
     try {
       const { node, told } = await does.change(change);
+      if (displayed.get(place) !== opening) return;
       // Other words make it another step, in the same place.
       if (change.kind !== "add") about(change.kind === "remove" ? left : node);
+      let newer = false;
       if (hand.at === at && change.kind !== "order" && change.kind !== "assign") {
         const area = current(), draft = area?.value ?? hand.words;
         // A rename returns the replacement step. Subsequent edits belong to it.
-        if (draft !== undefined && "title" in change && draft !== change.title) {
+        if (draft !== undefined && "title" in change && (edited || draft !== change.title)) {
+          newer = !!draft.trim();
           hand.words = draft;
           if (change.kind === "rename") hand.renamed = node;
         } else {
@@ -264,9 +271,11 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
           delete hand.renamed;
         }
       }
-      hand.said = { text: t.text(told ? "common.board.told" : "common.board.saved") };
+      const saved = t.text(told ? "common.board.told" : "common.board.saved");
+      hand.said = { text: newer ? saved + " " + t.text("common.board.newer") : saved };
       if (told) delete hand.over; else hand.over = shown;
     } catch (error) {
+      if (displayed.get(place) !== opening) return;
       refuse(error);
       // What the person wrote is kept, whatever went wrong. Where the step had begun meanwhile it can still be asked for as a new one.
       if (hand.at !== at) return;
@@ -274,17 +283,20 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
       if (area) hand.words = area.value;
       if ((error as { code?: unknown }).code === "agent.board_step_started") { delete hand.renamed; hand.at = NEW_STEP; about(NEW_STEP); }
     } finally {
+      if (field) place.removeEventListener("input", input);
       delete hand.busy;
-      const held = displayed.get(place)?.hand === hand && place.contains(document.activeElement);
-      const was = stood(), area = current(), editing = area && area === document.activeElement && hand.words !== undefined;
-      keepSelection(place, hand, area);
-      does.redraw();
-      carry(was);
-      if (held && !editing && displayed.get(place)?.hand === hand) {
-        if (hand.at === NEW_STEP && (at === NEW_STEP || hand.words !== undefined)) toNewStep(place);
-        else if (hand.at === undefined) land();
-        // The choice was drawn anew with what holds now: the keyboard stays on it.
-        else if ((change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
+      if (displayed.get(place) === opening) {
+        const held = displayed.get(place)?.hand === hand && place.contains(document.activeElement);
+        const was = stood(), area = current(), editing = area && area === document.activeElement && hand.words !== undefined;
+        keepSelection(place, hand, area);
+        does.redraw();
+        carry(was);
+        if (held && !editing && displayed.get(place)?.hand === hand) {
+          if (hand.at === NEW_STEP && (at === NEW_STEP || hand.words !== undefined)) toNewStep(place);
+          else if (hand.at === undefined) land();
+          // The choice was drawn anew with what holds now: the keyboard stays on it.
+          else if ((change.kind === "order" || change.kind === "assign") && !place.contains(document.activeElement)) place.querySelector<HTMLElement>(`.mw-step-pick--${change.kind === "order" ? "order" : "who"}`)?.focus({ preventScroll: true });
+        }
       }
     }
   };
@@ -299,6 +311,8 @@ export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(ch
   const part = (event: Event, selector: string) => event.target instanceof Element ? event.target.closest<HTMLElement>(selector) : null;
   const stepOf = (element: Element) => element.closest<HTMLElement>("[data-step]")?.dataset.step ?? "";
   const move = (at: string | undefined) => {
+    // Reopening the same step does not reopen the submitted form.
+    if (hand.busy) displayed.set(place, { hand });
     const left = hand.at, held = place.contains(document.activeElement);
     if (at === undefined) delete hand.at; else hand.at = at;
     delete hand.words;

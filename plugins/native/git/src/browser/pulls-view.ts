@@ -6,7 +6,7 @@ import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSum
 import { fileTools, readerFacts, readerHead, readerTitle } from "./pull-reader.js";
 import { diffLabels } from "./diff.js";
 import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
-import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
+import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewOut, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
 const format = globalThis.format;
@@ -45,6 +45,8 @@ const action = (name: string, label: string, { value = "", look = "ghost", glyph
 const outside = (url: string | null, label: string, look = "mw-btn mw-btn--ghost mw-btn--sm", glyph?: PluginIconName) =>
   url && /^https:\/\//u.test(url) ? `<a class="${look}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${glyph ? icon(glyph) : ""}<span>${label}</span></a>` : "";
 const note = (words: string, act = "") => `<div class="git-note" role="status">${icon("alert")}<span>${words}</span>${act}</div>`;
+const retry = (name: "list" | "again") => action(name, uiText("git.pulls.try-again"), { look: "secondary" });
+const stale = (readAt: string, name: "list" | "again") => note(uiText("git.pulls.stale", { time: format.date(readAt, "time") }), retry(name));
 
 // --- One line of the list ---
 
@@ -79,6 +81,16 @@ const item = (state: PullsState, id: string, mark: string, title: string, sub: s
   `<button type="button" class="pr-line" data-pull-do="item" data-value="${id}" data-pull-anchor="status:${id}" ${id === "talk" ? "" : `aria-expanded="${state.items.has(id)}"`}>${mark}<strong>${title}</strong>${sub ? `<small>${sub}</small>` : ""}${icon("chevron-down")}</button>`;
 const fact = (mark: string, title: string, sub = "") => `<section class="pr-item"><div class="pr-line">${mark}<strong>${title}</strong><small>${sub}</small></div></section>`;
 
+/** The pull request may be on another branch, or even a same-named branch in a different repository. */
+function conflictHelp(state: PullsState, pull: PullDetail): string {
+  const target = state.answer?.state === "ready" ? state.answer.repository : null;
+  if (!pull.head || !pull.base || !pull.head_repository || (pull.from_fork && (!target?.owner || !target.name))) return uiText("git.pulls.conflict-source-unknown");
+  return uiText("git.pulls.conflict-help", {
+    base: pull.from_fork && target ? `${target.owner}/${target.name}:${pull.base}` : pull.base,
+    head: pull.from_fork ? `${pull.head_repository}:${pull.head}` : pull.head,
+  });
+}
+
 export const failing = (pull: PullDetail) => pull.check_rows.filter(check => check.state === "failed");
 const openThreads = (state: PullsState) => state.talk?.threads.filter(thread => !thread.resolved) ?? [];
 
@@ -107,6 +119,7 @@ function left(state: PullsState, pull: PullDetail): string[] {
   if (threads) rows.push(item(state, "talk", ring("answer"), uiText("git.pulls.state.threads", { count: threads }), talkSay(state, () => format.list([...new Set(openThreads(state).map(thread => thread.comments[0]?.author).filter(name => name !== undefined && name !== null))]))));
   const stray = strayFixes(state, pull);
   if (stray.length) rows.push(item(state, "fixes", ring("answer"), uiText("git.fix.stray", { count: stray.length }), format.list([...new Set(stray.flatMap(fix => fix.left.map(baseName)))])));
+  if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), pull.base ? uiText("git.pulls.state.conflict", { base: pull.base }) : uiText("git.change.conflict"), conflictHelp(state, pull)));
   if (pull.mergeable === "conflicting") rows.push(fact(ring("answer"), uiText("git.pulls.state.conflict", { base: pull.base }), uiText("git.pulls.conflict-help", { base: pull.base })));
   else if (pull.merge_state === "behind") rows.push(fact(ring("answer"), uiText("git.pulls.state.behind", { base: pull.base }), uiText("git.pulls.behind-help", { base: pull.base })));
   rows.push(...unsettled(pull, true));
@@ -130,12 +143,14 @@ function details(state: PullsState, pull: PullDetail, settled: PullDetail["check
 
 function body(state: PullsState): string {
   const pull = state.detail;
-  if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" })) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
+  if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), retry("again")) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
   const over = pull.standing.turn === "done", asked = !over && !pull.mine && pull.review_requested, rows = left(state, pull);
   const rules = pull.rules.length ? note(uiText("git.pulls.rules", { files: format.list.text(pull.rules), base: pull.base })) : "";
-  const stale = state.detailFailed || state.talkFailed
-    ? note(uiText(state.detailFailed ? "git.pulls.detail-failed" : "git.pulls.talk-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" })) : "";
-  if (state.items.has("files")) return `${stale}<p class="pr-diff-id" translate="no">#${pull.number} · ${esc(pull.title)}</p>${rules}${fileTools(state, pull)}<div class="pr-files">${fileList(state, pull)}</div>${asked ? reviewPart(state, pull.head_sha) : ""}`;
+  const cached = state.detailFailed && !state.failed ? stale(pull.read_at, "again")
+    : state.talkFailed ? note(uiText("git.pulls.talk-failed"), retry("again")) : "";
+  const writing = state.review.notes.length || state.review.jot || state.review.summary || state.review.verdict !== "comment" || reviewOut(state);
+  const review = asked || (!over && !pull.mine && writing) ? reviewPart(state, pull.head_sha) : "";
+  if (state.items.has("files")) return `${cached}<p class="pr-diff-id" translate="no">#${pull.number} · ${esc(pull.title)}</p>${rules}${fileTools(state, pull)}<div class="pr-files">${fileList(state, pull)}</div>${review}`;
   const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
   const signatures = !pull.commits.length ? "" : unsigned ? uiText("git.pulls.unsigned", { count: unsigned })
@@ -150,14 +165,15 @@ function body(state: PullsState): string {
     readerFacts(pull),
   ].join("");
   const passedAll = !pull.checks_unreadable && !!pull.checks?.passed && !pull.checks.failed && !pull.checks.running;
-  const ready = !over && !rows.length && state.talk && !state.talkFailed ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
+  const complete = !state.failed && !state.detailFailed && !state.talkFailed && state.talk?.head_sha === pull.head_sha && !state.talk.cut;
+  const ready = !over && !rows.length && complete ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
   const fold = (key: string, label: string) => `<button type="button" class="pr-fold" data-pull-do="fold" data-value="${key}" aria-expanded="${!state.items.has(key)}">${icon("chevron-down")}${label}</button>`;
-  return `${stale}<div class="pr-grid">
+  return `${cached}<div class="pr-grid">
     <aside class="pr-side" data-pull-anchor="side"${state.items.has("status") ? " data-shown" : ""}>${rail}</aside>
     <div class="pr-read">${readerTitle(state, pull)}${rules}
       ${fold("hide-description", uiText("git.pulls.description"))}${state.items.has("hide-description") ? "" : description(state, pull)}
       ${details(state, pull, settled)}
-      ${over || !pull.mine ? "" : mergePart(state, pull, ready)}
+      ${over || !pull.mine ? "" : mergePart(state, pull, ready)}${asked ? "" : review}
       <div class="pr-activity" data-pull-anchor="activity">${fold("hide-activity", uiText("git.pulls.activity"))}
         <button type="button" class="mw-toggle" data-pull-do="comments" aria-pressed="${state.items.has("comments")}">${uiText("git.pulls.only-talk")}</button>
       </div>${state.items.has("hide-activity") ? "" : talk(state)}
@@ -246,17 +262,19 @@ function verdict(review: PullTalk["reviews"][number]): string {
   return review.verdict === "approved" ? uiText("git.pulls.verdict.approved") : review.verdict === "changes_requested" ? uiText("git.pulls.verdict.changes") : review.verdict === "dismissed" ? uiText("git.pulls.verdict.dismissed") : "";
 }
 
+const shownReview = (review: PullTalk["reviews"][number]) => Boolean(review.body.trim() || verdict(review));
+
 function talk(state: PullsState): string {
   const said = state.talk;
   if (state.talkFailed && !said) return "";
   if (!said) return `<p class="pr-hint" role="status">${uiText("git.pulls.reading-talk")}</p>`;
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
-  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: (state.detail ? notePart(state, state.detail, message) : "") + commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
+  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: (state.detail ? notePart(state, state.detail, message) : "") + commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(shownReview).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
   const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state, state.detail.viewer) : ""}`;
   const events = state.items.has("comments") || !state.detail ? "" : `<div class="pr-events">${state.detail.merged_at ? `<p>${icon("git-branch")}${uiText("git.pulls.state.merged")} ${time(state.detail.merged_at)}</p>` : ""}${commits(state.detail)}</div>`;
   const handled = said.comments.filter(comment => comment.handled);
-  if (!open.length && !done.length && !rest.length && !handled.length) return state.talkFailed ? comment + events : `${comment}<p class="pr-hint">${uiText("git.pulls.nobody-said")}</p>${events}`;
+  if (!open.length && !done.length && !rest.length && !handled.length) return state.talkFailed ? comment + events : `${comment}<p class="pr-hint">${uiText(said.more ? "git.pulls.talk-more" : "git.pulls.nobody-said")}</p>${events}`;
   return `${comment}<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${state.detail && (open.length || rest.length) ? fixNote(state, state.detail) : ""}${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
     done.map(thread => threadHtml(state, thread)).join("")}${handled.map(comment => `<article class="pr-talk" data-done>${heading(comment)}${words(state, comment)}<p class="pr-hint">${uiText("git.pulls.handled-here")}</p>${commentActs(state, comment)}</article>`).join("")}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${events}`;
 }
@@ -312,20 +330,22 @@ function blocked(answer: Exclude<PullsAnswer, { state: "ready" }>): string {
 
 export function sectionHtml(state: PullsState): string {
   const { answer } = state;
-  if (!answer) return state.failed ? `<h2>${uiText("git.pulls.title")}</h2>${note(uiText("git.pulls.failed"), action("list", uiText("git.pulls.try-again"), { look: "secondary" }))}` : "";
+  if (state.failed && (answer?.state !== "ready" || !answer.open.length && !answer.merged.length)) return `<h2>${uiText("git.pulls.title")}</h2>${note(uiText("git.pulls.failed"), retry("list"))}`;
+  if (!answer) return "";
   if (answer.state === "none") return "";
   if (answer.state !== "ready") return `<h2>${uiText("git.pulls.title")}</h2>${blocked(answer)}`;
   const all = [...answer.open, ...answer.merged], opened = all.find(pull => pull.number === state.open);
-  const stale = state.failed ? note(uiText("git.pulls.stale", { time: format.date(answer.read_at, "time") }), action("list", uiText("git.pulls.try-again"), { look: "secondary" })) : "";
+  const cached = state.failed ? stale(answer.read_at, "list") : "";
   if (opened) {
     const pull = state.detail ?? opened, link = outside(pull.url, uiText("git.pulls.on-github"), "mw-btn mw-btn--ghost", "external");
-    return `${stale}<article class="pr-open" data-pull-anchor="open">${readerHead(state, pull, standing(pull).words, link)}${body(state)}</article>`;
+    return `${cached}<article class="pr-open" data-pull-anchor="open">${readerHead(state, pull, standing(pull).words, link)}${body(state)}</article>`;
   }
   const yours = all.filter(pull => pull.standing.turn === "you"), others = all.filter(pull => pull.standing.turn !== "you");
   if (!all.length) return `<h2>${uiText("git.pulls.title")}</h2><p class="pr-hint">${uiText("git.pulls.empty")}</p>`;
   const waiting = others.filter(pull => pull.standing.turn === "wait").length, merged = others.length - waiting, unlisted = answer.open_total - answer.open.length;
   const rest = [waiting ? uiText("git.pulls.waiting", { count: waiting }) : "", merged ? uiText("git.pulls.merged", { count: merged }) : ""].filter(Boolean).join(" · ");
   return `<h2>${uiText("git.pulls.title")}<span>${all.length}</span></h2>${
-    stale}${yours.map(row).join("")}${others.length <= 2 && !unlisted ? others.map(row).join("") :
-    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(row).join("") + (unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.unlisted", { count: unlisted })}</p>` : "") : ""}` : ""}`;
+    cached}${yours.map(row).join("")}${others.length <= 2 && !unlisted ? others.map(row).join("") :
+    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(row).join("") : ""}` : ""}${
+    unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.unlisted", { count: unlisted })}</p>` : ""}`;
 }

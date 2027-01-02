@@ -1,4 +1,3 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,13 +29,12 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const stop = async () => { await web?.close(); await host?.close(); web = undefined; host = undefined; };
   t.after(async () => { await stop(); await rm(home, { recursive: true, force: true }); });
   await start();
-  const a = await web!.createProject("MCP Dataset a", [builtinPluginUuid("dataset")]), b = await web!.createProject("MCP Dataset b", [builtinPluginUuid("dataset")]);
+  const a = await web!.createProject("MCP Dataset a", [DATASET_PLUGIN_ID]), b = await web!.createProject("MCP Dataset b", [DATASET_PLUGIN_ID]);
 
   // What each tool may do is what the person granted it: the writers every Dataset action, the reader the ones that only read.
   const datasetViews = async (clientId: string, projectId: string) => (await web!.inspect(clientId, projectId)).filter(view => view.capability_id.startsWith("dataset."));
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "dataset:read");
   await web!.grant("writer", a.project_id, await datasetViews("writer", a.project_id));
-  await web!.grant("second-writer", a.project_id, await datasetViews("second-writer", a.project_id));
   const readerViews = await datasetViews("reader", a.project_id);
   await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
   await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
@@ -74,11 +72,28 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   // A project named in the arguments is dropped before the handler (W1-b): the table is made in the writer's own project, never in B.
   const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
   assert.ok((await call(reader, "list")).items.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).items, []);
+  const raw = "=Total,'=Total\n@team,'@team", guarded = "'=Total,''=Total\n'@team,''@team";
+  const imported = (await call(writer, "import", { id: scoped.id, csv: raw })).dataset;
+  assert.deepEqual(imported.columns.map((column: { name: string }) => column.name), ["=Total", "'=Total"]);
+  assert.deepEqual(Object.values(imported.rows[0].cells), ["@team", "'@team"]);
+  const check = { id: scoped.id, query: "absent", check_ids: [imported.rows[0].id] };
+  const checked = await call(reader, "rows.list", check);
+  assert.deepEqual([checked.items, checked.row_count, checked.outside], [[], 0, imported.rows]);
+  assert.deepEqual((await call(reader, "rows.list", { ...check, id: dataset.id })).outside, []);
+  assert.equal((await answer(other(), "rows.list", check)).isError, true);
+  const download = (await call(reader, "export", { id: scoped.id })).csv;
+  assert.equal(download, guarded);
+  const restore = { id: scoped.id, csv: download, restore_export_quotes: true };
+  assert.equal((await answer(reader, "import", restore)).isError, true);
+  assert.equal((await call(reader, "get", { id: scoped.id })).dataset.version, imported.version);
+  const restored = (await call(writer, "import", restore)).dataset;
+  assert.deepEqual(restored.columns.map((column: { name: string }) => column.name), ["=Total", "'=Total"]);
+  assert.deepEqual(restored.rows[0].cells, imported.rows[0].cells);
   await call(writer, "delete", { id: scoped.id });
-  const imported = await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' });
-  dataset = imported.dataset;
+  const csvImport = await call(writer, "import", { id: dataset.id, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' });
+  dataset = csvImport.dataset;
   const beforeImport = (await call(reader, "versions", { id: dataset.id })).items[0];
-  assert.equal(beforeImport.id, imported.replaced_version_id);
+  assert.equal(beforeImport.id, csvImport.replaced_version_id);
   assert.deepEqual([beforeImport.snapshot.title, beforeImport.snapshot.columns], ["外部数据表", []]);
   const csv = (await call(reader, "export", { id: dataset.id })).csv;
   assert.deepEqual(parseCsv(csv).rows.map(row => row.cells), dataset.rows.map((row: { cells: Record<string, string> }) => row.cells));
@@ -93,7 +108,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const names = (table: { columns: Array<{ name: string }> }) => table.columns.map(column => column.name), changed = names(dataset), back = await call(writer, "rollback", { id: dataset.id, version_id: version.id });
   dataset = back.dataset;
   assert.deepEqual(dataset.columns, original.columns); assert.deepEqual(dataset.rows, original.rows);
-  assert.deepEqual((await call(reader, "versions", { id: dataset.id })).items.map((item: { id: string }) => item.id), [back.replaced_version_id, version.id, imported.replaced_version_id], "both the rollback and the initial import keep what they replaced");
+  assert.deepEqual((await call(reader, "versions", { id: dataset.id })).items.map((item: { id: string }) => item.id), [back.replaced_version_id, version.id, csvImport.replaced_version_id], "both the rollback and the initial import keep what they replaced");
   assert.deepEqual(names((await call(writer, "rollback", { id: dataset.id, version_id: back.replaced_version_id })).dataset), changed, "and can be put back");
   dataset = (await call(writer, "rollback", { id: dataset.id, version_id: version.id })).dataset;
   const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);

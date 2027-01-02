@@ -7,24 +7,27 @@ import { itemName, matterThings, placeName, subjectId } from "./model.js";
 import type { MattersHost } from "./ports.js";
 
 /** Only this write's receipt can say whether the link was new. */
-export async function changeMatterContents(host: MattersHost, subject: ActionSubject, to: { item_id: string; remove?: boolean } | { name: string }) {
+export async function changeMatterContents(host: MattersHost, subject: ActionSubject, to: { item_id: string; remove?: boolean } | { name: string; request_id: string }): Promise<boolean> {
+  const made = "name" in to, remove = !made && to.remove;
+  const fail = (error: unknown) => host.toast(error, true);
+  let result: PlacementRelationResult & Pick<MainlineResult, "undo">;
   try {
-    const made = "name" in to, remove = !made && to.remove;
-    const result = await host.call<PlacementRelationResult & Pick<MainlineResult, "undo">>(
+    result = await host.call<typeof result>(
       made ? "/api/mainline/holds/create" : remove ? "/api/mainline/holds/release" : "/api/mainline/holds/bind",
-      made ? { subject, name: to.name } : { subject, target: { kind: "work_item", id: to.item_id } });
-    const target = made ? result.targets[0]! : { kind: "work_item", id: to.item_id };
-    await host.view.refresh();
-    const name = itemName(host.view.read(), target.id);
-    if (!result.undo?.length) {
-      if (!remove) host.toast(t.text("workbench.discussion.in-matter", { name }));
-      return;
-    }
+      made ? { subject, ...to } : { subject, target: { kind: "work_item", id: to.item_id } });
+  } catch (error) { fail(error); return false; }
+  const target = made ? result.targets[0]! : { kind: "work_item", id: to.item_id };
+  const refresh = () => host.view.refresh().catch(fail);
+  if (made) void refresh();
+  else await refresh();
+  const name = made ? to.name : itemName(host.view.read(), target.id);
+  if (result.undo?.length) {
     host.undoable(remove ? t.text("workbench.mainline.taken-out-toast") : t.text("workbench.discussion.put-in-named", { name }), () => {
       void host.call(made ? "/api/mainline/items/remove" : remove ? "/api/mainline/holds/bind" : "/api/mainline/holds/release",
-        made ? { item_id: target.id } : { subject, target }).then(() => host.view.refresh(), error => host.toast(error, true));
+        made ? { item_id: target.id } : { subject, target }).then(refresh, fail);
     });
-  } catch (error) { host.toast(error, true); }
+  } else if (!remove) host.toast(t.text("workbench.discussion.in-matter", { name }));
+  return true;
 }
 
 type Suggestion = MainlineContentEntryView & { readonly reason: "material" | "updated" };

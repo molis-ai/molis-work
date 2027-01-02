@@ -1,4 +1,6 @@
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { createHash } from "node:crypto";
 import { codeStyleKey } from "@molis-ai/molis-work-app-local-host/testing";
 import { releasePage } from "./fixtures/release-pages.js";
@@ -710,7 +712,7 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(escAfterBusy.defaultPrevented, false, "dialog Esc restored after settle");
 
   // The announcer keeps a timer of its own after a failure (4 s, `announce.ts`); only the toast's countdown is counted here.
-  const countdowns = () => [...timers.values()].filter(timer => timer.ms !== 4_000).length;
+  const countdowns = () => [...timers.values()].filter(timer => timer.ms !== 4_000);
 
   // 2. molisToast: never changes its role (U-S); its words are said by the page's announcer, a failure urgently. Localized Undo, preserves pause when hovered
   let undone = false;
@@ -725,19 +727,33 @@ test("91-0b feedback runtime covers molisBusy Esc/icon swap, molisToast alert/un
   assert.equal(body.querySelector('[data-mw-announce="polite"]')?.textContent, "已删除");
   assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.textContent, "保存失败");
   assert.equal(body.querySelector('[data-mw-announce="assertive"]')?.getAttribute("role"), "alert");
-  assert.equal(countdowns(), 0, "interactive replacement toast keeps paused state while pointer is inside");
+  assert.equal(countdowns().length, 0, "interactive replacement toast keeps paused state while pointer is inside");
   toastNode.dispatchEvent({ type: "pointerleave" });
-  assert.equal(countdowns(), 1, "leaving hovered interactive toast resumes countdown");
+  assert.equal(countdowns().length, 1, "leaving hovered interactive toast resumes countdown");
   // Replacing a keyboard-focused interactive toast with another interactive toast must clear stale focus pause
   // (replaceChildren() removes the focused button without firing focusout) and auto-dismiss when pointer is outside.
   toastNode.dispatchEvent({ type: "focusin" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("操作失败", { tone: "error", action: { label: "重试", onClick: () => {} } });
-  assert.equal(countdowns(), 1, "interactive replacement toast clears torn-down focus pause and schedules auto-dismiss");
+  assert.equal(countdowns().length, 1, "interactive replacement toast clears torn-down focus pause and schedules auto-dismiss");
   // Replacing a hovered/focused interactive toast with a passive (pointer-events: none) toast must reset pause flags and schedule auto-dismiss.
   toastNode.dispatchEvent({ type: "pointerenter" });
   toastNode.dispatchEvent({ type: "focusin" });
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已同步", { tone: "success" });
-  assert.equal(countdowns(), 1, "passive replacement toast clears stale hover/focus pause flags and auto-dismisses");
+  assert.equal(countdowns().length, 1, "passive replacement toast clears stale hover/focus pause flags and auto-dismisses");
+  // An expired or replaced undo must neither stay in the tab order nor fire from a late click.
+  const showUndo = () => (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("已记录", { undo: () => { undone = true; } });
+  showUndo();
+  const expired = toastNode.querySelector("[data-toast-action]")!;
+  countdowns()[0]!.fn();
+  assert.equal(toastNode.querySelector("[data-toast-action]"), null);
+  expired.dispatchEvent({ type: "click" });
+  assert.equal(undone, false);
+  showUndo();
+  const replaced = toastNode.querySelector("[data-toast-action]")!;
+  showUndo();
+  replaced.dispatchEvent({ type: "click" });
+  assert.equal(undone, false);
+  assert.ok(toastNode.classList.contains("is-visible"));
   // Verify undo click triggers callback
   (win.molisToast as (m: string, o?: Record<string, unknown>) => void)("可撤销", { undo: () => { undone = true; } });
   toastNode.querySelector("[data-toast-action]")!.dispatchEvent({ type: "click" });
@@ -912,7 +928,7 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
   const dialogsEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/dialogs.ts", import.meta.url));
   const bundled = buildSync({
     stdin: {
-      contents: `export { pageDialogs } from ${JSON.stringify(dialogsEntry)}; export { installUiText } from "@molis-ai/molis-work-plugin-sdk/ui";`,
+      contents: `export { pageDialogs } from ${JSON.stringify(dialogsEntry)}; export { installUiText, t } from "@molis-ai/molis-work-plugin-sdk/ui";`,
       resolveDir: fileURLToPath(new URL("../apps/workbench", import.meta.url)),
       loader: "ts",
     },
@@ -921,7 +937,8 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
   const { document, body } = createMiniDom();
   const ctx: Record<string, unknown> = { document, crypto: { randomUUID: () => "id-1" }, HTMLElement: class {} };
   runInNewContext(bundled, ctx);
-  const { pageDialogs, installUiText } = ctx.frameDialogsMod as {
+  const { pageDialogs, installUiText, t } = ctx.frameDialogsMod as {
+    t: typeof globalThis.t;
     installUiText(config: Record<string, unknown>): void;
     pageDialogs(scope: { alive: boolean; visible: boolean; own(fn: () => void): () => void; whenVisible(fn: () => () => void): () => void }, L: (k: string) => string): {
       confirm(msg: unknown): Promise<boolean>;
@@ -936,6 +953,8 @@ test("91-0b pageDialogs sanitizes malformed UiConfirmOptions without poisoning t
     message: (_o: string, key: string) => ({ "common.control.cancel": "取消", "common.control.confirm": "确定" }[key] ?? null),
   });
   const scope = { alive: true, visible: true, own: () => () => {}, whenVisible: () => () => {} };
+  // Match installLanguageText: the frame gets the SDK reader after the dialog module loads.
+  ctx.t = t;
   const dialogs = pageDialogs(scope, (k) => k);
   // Malformed inputs must return false without rejecting or wedging subsequent confirms
   assert.equal(await dialogs.confirm(null), false);
@@ -2143,7 +2162,44 @@ test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and de
   sub.close();
 });
 
-test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async () => {
+test("Frame asset list distinguishes an interrupted read from an empty project and keeps other sources", async () => {
+  const source = (plugin: string) => ({
+    isConnected: true, dataset: { pluginClient: plugin, pluginProducer: plugin, pluginSlot: "workbench.main" },
+    querySelector: () => ({ textContent: JSON.stringify({ assets: {} }) }),
+  });
+  const sources = [source("notes")], reads: string[] = [];
+  let offline = false;
+  const request = createUiRequest({
+    origin: "https://example.invalid", token: () => "", newKey: () => "test", readText: key => key,
+    fetch: async input => {
+      const path = new URL(input).pathname;
+      if (path === "/api/host/plugin-pages") return Response.json({ page_id: "test-page" });
+      if (!path.startsWith("/api/stage/")) return Response.json({});
+      const producer = path.split("/").at(-1)!;
+      reads.push(producer);
+      if (producer === "notes" && offline) throw new TypeError("offline");
+      const items = producer === "notes" ? [] : [{ kind: producer, id: "one", title: "A", reference: { kind: "message", id: "one" } }];
+      return Response.json({ producer, frame_assets: { items } }, { headers: { "content-language": "zh" } });
+    },
+  }, UI_HOST_CLIENT_CODES);
+  const assets: { list(signal: undefined, page: string): Promise<{ title: string }[]> } =
+    runInNewContext(browserExport("plugin-frame/frame-assets", "frameAssets"), {
+      document: { body: { dataset: {} }, documentElement: { lang: "zh" }, querySelectorAll: () => sources },
+      URLSearchParams, molisWorkRequest: request,
+    });
+  const list = () => assets.list(undefined, "picker");
+  assert.equal((await list()).length, 0);
+  offline = true;
+  await assert.rejects(list(), { code: UI_HOST_CLIENT_CODES.unreachable, status: 0 });
+  offline = false;
+  assert.equal((await list()).length, 0);
+  offline = true;
+  sources.push(source("feed"));
+  assert.deepEqual(Array.from(await list(), item => item.title), ["A"]);
+  assert.deepEqual(reads, ["notes", "notes", "notes", "notes", "feed"]);
+});
+
+test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async t => {
   const parentScript = buildSync({
     entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker",
@@ -2165,6 +2221,7 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     },
   };
   let failPick = false;
+  const delays: Promise<void>[] = [];
   const zhText = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
   const parentGlobal: Record<string, unknown> = {
     window: { innerWidth: 1280, innerHeight: 800 },
@@ -2173,11 +2230,12 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     setTimeout, clearTimeout,
     AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
     molisWorkRequest: async (url: string) => {
+      if (delays.length) await delays.shift();
       if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
       if (url.endsWith("/api/composer/sources")) return { sources: [{ capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" }] };
       if (url.endsWith("/api/composer/pick")) {
         if (failPick) throw new Error("offline");
-        return { items: [{ title: "Alpha", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } }] };
+        return { items: ["Alpha", "Beta"].map((title, index) => ({ title, ref: { subject: { kind: "todo", id: String(index + 1) }, pin: { mode: "current" } } })) };
       }
       throw new Error("unexpected " + url);
     },
@@ -2260,6 +2318,47 @@ test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus acros
     fakeDoc.dispatch("pointerdown", { target: body });
     await tick();
     assert.equal(frameFocused, focusBeforeOutside, "outside click does not steal focus back to frame");
+
+    const settled = () => new Promise<void>(resolve => setImmediate(resolve));
+    for (const [index, next] of ["choose again", "second reply first", "back", "search", "cancel", "close", "single choice"].entries()) {
+      await t.test("a pending selection followed by " + next, async () => {
+        const call = index + 3, start = posted.length;
+        handler({ type: "composer-picker-open", call, mode: "sources", layer: "ai", credential: "g" + call });
+        await settled();
+        const picker = body.querySelector("[data-composer-frame-picker]")!;
+        picker.querySelector("[data-composer-picker-source]")!.dispatchEvent({ type: "click" });
+        await settled();
+        const [first, second] = picker.querySelectorAll("[data-composer-picker-item]");
+        const original = Promise.withResolvers<void>(), latest = Promise.withResolvers<void>();
+        delays.push(original.promise);
+        first!.dispatchEvent({ type: "click" });
+        if (next === "choose again" || next === "second reply first") {
+          delays.push(latest.promise);
+          second!.dispatchEvent({ type: "click" });
+          if (next === "second reply first") { latest.resolve(); await settled(); }
+        } else if (next === "back") picker.querySelector("[data-composer-picker-back]")!.dispatchEvent({ type: "click" });
+        else if (next === "search") {
+          const field = picker.querySelector("[data-composer-picker-query]")!;
+          field.value = "后续输入";
+          field.dispatchEvent({ type: "input" });
+        } else if (next === "cancel") fakeDoc.dispatch("keydown", { key: "Escape" });
+        else if (next === "close") handler({ type: "composer-picker-close", call });
+        original.resolve();
+        await settled();
+        const result = () => (posted.slice(start) as Array<{ picked: { title: string } | null }>).map(reply => reply.picked?.title ?? null);
+        if (next === "cancel" || next === "close") return assert.deepEqual(result(), [null]);
+        if (next === "second reply first") return assert.deepEqual(result(), ["Beta"]);
+        if (next === "single choice") return assert.deepEqual(result(), ["Alpha"]);
+        assert.deepEqual(result(), []);
+        if (next === "back") assert.ok(picker.querySelector("[data-composer-picker-source]"));
+        if (next === "search") assert.equal(picker.querySelector("[data-composer-picker-query]")?.value, "后续输入");
+        if (next === "choose again") latest.resolve();
+        else if (next === "search") picker.querySelectorAll("[data-composer-picker-item]")[1]!.dispatchEvent({ type: "click" });
+        else fakeDoc.dispatch("keydown", { key: "Escape" });
+        await settled();
+        assert.deepEqual(result(), next === "back" ? [null] : ["Beta"]);
+      });
+    }
   } finally {
     for (const fn of disposers) fn();
   }

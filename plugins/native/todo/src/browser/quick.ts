@@ -31,7 +31,7 @@ export function installQuick(page: TodoPage): void {
     const text = el.quickInput.value.trim();
     if (!showsText(text)) return null;
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
-    return { ...read, title: text, parts: (read?.parts ?? []).filter(part => !state.dropped.has(part.phrase)) };
+    return { ...read, title: text, parts: (read?.parts ?? []).filter(part => !state.dropped.has(part.field)) };
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
@@ -65,7 +65,7 @@ export function installQuick(page: TodoPage): void {
       chip.title = uiText.text("todo.quick.original", { phrase: part.phrase }) + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";
-      remove.dataset.todoQuickDrop = part.phrase;
+      remove.dataset.todoQuickDrop = part.field;
       remove.setAttribute("aria-label", uiText.text("todo.quick.drop-date"));
       remove.innerHTML = iconSvg("x");
       chip.append(remove);
@@ -73,6 +73,8 @@ export function installQuick(page: TodoPage): void {
     }
     if (current.parts.some(part => part.field === "remind_at")) el.quickParts.append(make("span", "todo-quick-hint", uiText.text("todo.quick.remind-hint")));
   };
+  // Each unconfirmed add keeps its own request id, even if another line is submitted in between.
+  const pending = new Map<string, string>();
   const submitQuick = async () => {
     const current = quickState();
     if (!current || state.busy) return;
@@ -82,25 +84,26 @@ export function installQuick(page: TodoPage): void {
       if (part.field === "planned_date") input.planned_date = part.date;
       if (part.field === "remind_at") input.remind_at = new Date(`${part.date}T${part.time}:00`).toISOString();
     }
-    const fingerprint = JSON.stringify(input);
-    if (!state.quickAttempt || state.quickAttempt.fingerprint !== fingerprint) state.quickAttempt = { fingerprint, request_id: crypto.randomUUID() };
     stopReading();
     page.setBusy(true);
     try {
       try { await page.flush(); } catch { return; }
+      const key = JSON.stringify(input, Object.keys(input).sort());
+      const request_id = pending.get(key) ?? crypto.randomUUID();
+      pending.set(key, request_id);
       let payload: ItemPayload;
-      try { payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id }); }
+      try { payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id }); }
       catch (error) { page.showFailure(error, uiText.text("todo.note.not-added")); return; }
-      state.quickAttempt = null;
+      pending.delete(key);
       if (submitted === edit) { el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; page.renderQuick(); }
-      const { title, id } = payload.item, undo = undoOf(payload), added = uiText.text("todo.note.added", { title });
+      const { title, id } = payload.item, viewKey = viewKeyFor(page, payload.item), undo = undoOf(payload), added = uiText.text("todo.note.added", { title });
       try { await page.load(); }
       catch (error) {
-        if (page.host.scope.alive && !isAbort(error)) page.showNote(uiText.text("todo.note.changed-refresh-failed", { result: added }), { undo, refresh: true });
+        if (page.host.scope.alive && !isAbort(error)) page.showNote(uiText.text("todo.note.changed-refresh-failed", { result: added }), { undo, refresh: true, view: { key: viewKey, id } });
         return;
       }
       if (!page.host.scope.alive) return;
-      const shown = state.items.some(entry => entry.id === id), viewKey = viewKeyFor(page, payload.item);
+      const shown = state.items.some(entry => entry.id === id);
       const viewName = page.$(`[data-todo-view="${viewKey}"]`).dataset.todoViewLabel ?? "";
       page.showNote(shown ? added : uiText.text("todo.note.added-in-view", { title, view: viewName }),
         { undo, ...(shown ? {} : { view: { key: viewKey, id } }) });

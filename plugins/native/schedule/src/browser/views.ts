@@ -1,5 +1,5 @@
 import type { AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
-import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderDirectoryViews, renderEmpty, renderMenuItem, renderInput, renderPageHead, renderSkeleton, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, escapeHtml as esc, icon, listArg, localDate, recurrenceTimingText, renderAlert, renderButton, renderDirectoryViews, renderEmpty, renderMenuItem, renderInput, renderPageHead, renderSkeleton, renderStateRing, renderTextarea, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RecurrenceDraft } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
 import type { ScheduleItem, ScheduleRunView, ScheduleTaker } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
@@ -10,6 +10,7 @@ const uiText = globalThis.t;
 export interface Draft {
   readonly source: ScheduleItem | null; title: string; instructions: string; mode: "once" | "repeat"; date: string; time: string; repeat: RecurrenceDraft;
   hand: { plugin_id: string; folder: string };
+  initialRepeat?: { readonly original: RecurrenceDraft; readonly shown: RecurrenceDraft };
   error: unknown; invalid?: string; recovered?: boolean; checking?: Partial<Draft["opened"]>;
   /** What the form held when it opened, to tell whether leaving it loses anything. */ opened: { title: string; instructions: string; timing: string; hand: string };
 }
@@ -31,11 +32,13 @@ export interface ScheduleState {
 
 export const takerOf = ({ takers }: Pick<ScheduleState, "takers">, plugin_id: string | undefined): ScheduleTaker | undefined => takers?.find(one => one.plugin_id === plugin_id);
 const date = (at: string, style: Parameters<typeof dateArg>[1]): string => uiText.text("common.generated.formatted", { value: dateArg(at, style) });
+const thisYear = (at: string): boolean => new Date(at).getFullYear() === new Date().getFullYear();
+const calendarTime = (at: string): string => date(at, thisYear(at) ? "month-day-time" : "datetime");
 const daysAway = (at: string): number => Math.round((Date.parse(`${localDate(new Date(at))}T12:00:00Z`) - Date.parse(`${localDate()}T12:00:00Z`)) / 86_400_000);
 /** A time to come or gone by, as short as it can be said: today's by the clock alone. */
 export function whenLabel(at: string): string {
   const away = daysAway(at), time = date(at, "time");
-  return away === 0 ? uiText.text("schedule.when.today", { time }) : away === 1 ? uiText.text("schedule.when.tomorrow", { time }) : away === -1 ? uiText.text("schedule.when.yesterday", { time }) : date(at, "month-day-time");
+  return away === 0 ? uiText.text("schedule.when.today", { time }) : away === 1 ? uiText.text("schedule.when.tomorrow", { time }) : away === -1 ? uiText.text("schedule.when.yesterday", { time }) : calendarTime(at);
 }
 /** Its rule or its one time, in words. */
 export function timingLabel(item: Pick<ScheduleItem, "run_at" | "repeat">): string {
@@ -112,7 +115,7 @@ export function nextMorning(): string {
 }
 export function renderHead(state: ScheduleState): string {
   const total = count(state), some = Boolean(total || state.unread || state.heldUntil);
-  const hold = !some || state.heldUntil ? "" : renderMenuItem({ label: uiText.text("schedule.hold.until", { time: date(nextMorning(), "time") }), iconName: "pause", attrs: { "data-schedule-act": "hold" } });
+  const hold = !some || state.heldUntil ? "" : renderMenuItem({ label: uiText.text("schedule.hold.until", { time: whenLabel(nextMorning()) }), iconName: "pause", attrs: { "data-schedule-act": "hold" } });
   const manual = some && state.modelReady ? renderMenuItem({ label: uiText.text("schedule.sentence.by-hand"), iconName: "edit", attrs: { "data-schedule-act": "manual" } }) : "";
   const search = total ? renderButton({ label: uiText.text("schedule.list.search"), icon: "search", iconOnly: true, variant: "ghost", attrs: { "data-schedule-act": "search" } }) : "";
   const labels = { all: uiText.text("schedule.filter.all"), assistant: uiText.text("schedule.detail.assistant"), other: uiText.text("schedule.filter.other"), off: uiText.text("schedule.state.paused") };
@@ -190,10 +193,11 @@ export function renderForm(draft: Draft, state: ScheduleState): string {
   const review = draft.source?.needs_review ? uiText("schedule.setup.review") : "";
   const notice = draft.recovered && draft.source ? uiText(draft.source.state === "paused" && !review ? "schedule.new.paused" : "schedule.new.review", { when: timingLabel(draft.source) }) : "";
   return `${notice || review ? `<p role="status" class="sch-muted">${notice} ${review}</p>` : ""}<form class="sch-form" data-schedule-form novalidate>
-    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
+    <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderTextarea({ rows: /[\r\n]/u.test(draft.title) ? 2 : 1, value: draft.title, attrs: { name: "title", autocomplete: "off" } })}</label>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">\n${esc(draft.instructions)}</textarea></label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>
     ${when}
+    ${draft.source && !draft.source.needs_review && draft.source.state !== "on" ? `<p class="sch-muted">${uiText("schedule.form.restart")}</p>` : ""}
     ${renderHandField(draft, state)}
     </form>${problemSlot}<div class="sch-acts">${act("save", uiText.text(draft.recovered ? "schedule.new.confirm" : draft.source ? "schedule.form.save" : "schedule.sentence.yes"), "primary")}${act("back", uiText.text("schedule.action.cancel"), "ghost")}</div>`;
 }

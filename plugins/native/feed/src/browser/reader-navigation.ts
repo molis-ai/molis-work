@@ -19,6 +19,7 @@ function fitActions(bar: HTMLElement) {
       more.parentElement!.prepend(inbox);
       inbox.className = "mw-btn mw-btn--secondary";
       inbox.removeAttribute("role");
+      inbox.removeAttribute("tabindex");
     }
     if (focused) (compact && !more.open ? more.querySelector("summary") : inbox)?.focus({ preventScroll: true });
   };

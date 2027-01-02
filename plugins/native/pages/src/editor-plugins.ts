@@ -1,10 +1,10 @@
 import { Fragment, Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "prosemirror-state";
-import type { PluginView } from "prosemirror-state";
+import type { PluginView, Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 import { dropSelectedBlock, hoverKey, hoveredGroup } from "./editor-block-menu.js";
-import { blockPos, commitGap, deleteSpan, replaceSpanWithNodes } from "./commands.js";
+import { blockPos, commitGap, cutSpan, insertSlashBelow, replaceSpanWithNodes } from "./commands.js";
 import { overlayRoot, readPagesImage, t } from "./editor-ui.js";
 import type { Translate } from "./editor-ui.js";
 import { picturesFor } from "./editor-pictures.js";
@@ -60,7 +60,12 @@ function leafFromDom(node: globalThis.Node): PasteLeaf | string | null {
   };
 }
 
-export function handlePaste(current: EditorView, event: ClipboardEvent): boolean {
+// Keep the same input origin as ProseMirror's default paste path.
+function asPaste(tr: Transaction) {
+  return tr.setMeta("paste", true).setMeta("uiEvent", "paste");
+}
+
+export function handlePaste(current: EditorView, event: ClipboardEvent, slice: Slice): boolean {
   const file = clipboardImage(event.clipboardData);
   if (file) {
     event.preventDefault();
@@ -70,12 +75,18 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
   const text = event.clipboardData?.getData("text/plain") ?? "";
   const plainPaste = "shiftKey" in event && Boolean((event as { shiftKey?: boolean }).shiftKey);
   const group = hoveredGroup(current);
-  if (group && text) {
-    const nodes = nodesForSpanPaste(text, plainPaste);
+  const html = plainPaste ? "" : event.clipboardData?.getData("text/html") ?? "";
+  const body = html && typeof DOMParser !== "undefined" ? new DOMParser().parseFromString(html, "text/html").body : null;
+  if (body) noteLeftBehind(current, body);
+  // The editor's own slice already has the schema-checked attributes. Markdown and general HTML lose block notes.
+  const own = body?.querySelector("[data-pm-slice]") && body.querySelector("[data-pages-note],[data-pages-tasks]");
+  if (own && !group) return false;
+  if (group && (own || text)) {
+    const nodes = own ? slice.content.content : nodesForSpanPaste(text, plainPaste);
     const replaced = nodes ? replaceSpanWithNodes(current.state, group.anchor, group.head, nodes) : null;
     if (replaced) {
       event.preventDefault();
-      current.dispatch(replaced.setMeta(hoverKey, { span: null, pos: -1 }));
+      current.dispatch(asPaste(replaced).setMeta(hoverKey, { span: null, pos: -1 }));
       return true;
     }
   }
@@ -83,31 +94,29 @@ export function handlePaste(current: EditorView, event: ClipboardEvent): boolean
     const plain = pastePlain(current.state, text);
     if (!plain) return false;
     event.preventDefault();
-    current.dispatch(plain.scrollIntoView());
+    current.dispatch(asPaste(plain).scrollIntoView());
     return true;
   }
   const linked = pasteUrl(current.state, text);
   if (linked) {
     event.preventDefault();
-    current.dispatch(linked.scrollIntoView());
+    current.dispatch(asPaste(linked).scrollIntoView());
     return true;
   }
-  const html = event.clipboardData?.getData("text/html") ?? "", body = html && typeof DOMParser !== "undefined" ? new DOMParser().parseFromString(html, "text/html").body : null;
-  if (body) noteLeftBehind(current, body);
   const marks = /data-pages-ink|data-pages-wash|data-pages-image|<\s*u[\s>]|<\s*mark[\s>]/i.test(html);
   if (body && (!markdownLooksStructured(text) || marks)) {
     const nodes = leavesFromDom(body);
     const rich = nodes.length ? pasteHtml(current.state, nodes) : null;
     if (rich) {
       event.preventDefault();
-      current.dispatch(rich.scrollIntoView());
+      current.dispatch(asPaste(rich).scrollIntoView());
       return true;
     }
   }
   const pasted = pasteMarkdown(current.state, text);
   if (!pasted) return false;
   event.preventDefault();
-  current.dispatch(pasted.scrollIntoView());
+  current.dispatch(asPaste(pasted).scrollIntoView());
   return true;
 }
 
@@ -158,8 +167,12 @@ export function writeSpanClipboard(view: EditorView, event: ClipboardEvent, cut:
   event.clipboardData.setData("text/plain", nodesToMarkdown(nodes));
   event.preventDefault();
   if (!cut) return true;
-  if (spanned && hover) {
-    deleteSpan(hover.anchor, hover.head)(view.state, (tr) => {
+  const { $from, from } = view.state.selection;
+  const lastItem = single && $from.parent.childCount === 1 && $from.parent.attrs.note &&
+    (single.type === pagesSchema.nodes.list_item || single.type === pagesSchema.nodes.task_item);
+  const rows = spanned && hover ? hover : lastItem ? { anchor: from, head: from } : null;
+  if (rows) {
+    cutSpan(rows.anchor, rows.head)(view.state, (tr) => {
       view.dispatch(tr.setMeta(hoverKey, { span: null, pos: -1 }));
     });
     return true;
@@ -175,6 +188,9 @@ function leavesFromDom(parent: globalThis.Node): Array<PasteLeaf | string> {
 const chromeKey = new PluginKey<{ after: number }>("pages-chrome");
 
 export function chromePlugin(translate: Translate | undefined, renderOnly = false) {
+  let provisionalView: EditorView | null = null;
+  let provisional: HTMLElement | undefined;
+  const field = () => provisional ??= provisionalField(translate, () => provisionalView);
   return new Plugin({
     key: chromeKey,
     state: {
@@ -211,7 +227,7 @@ export function chromePlugin(translate: Translate | undefined, renderOnly = fals
           if (index < state.doc.childCount - 1) {
             widgets.push(Decoration.widget(offset + node.nodeSize, () => gapWidget(index, translate), {
               side: -1,
-              key: "gap-" + (offset + node.nodeSize),
+              key: "gap-" + index + "-" + (offset + node.nodeSize),
               ignoreSelection: true,
             }));
           }
@@ -219,11 +235,11 @@ export function chromePlugin(translate: Translate | undefined, renderOnly = fals
             widgets.push(Decoration.widget(offset + node.nodeSize, () => {
               const wrapper = document.createElement("div");
               wrapper.contentEditable = "false";
-              wrapper.append(provisionalField(translate));
+              wrapper.append(field());
               return wrapper;
             }, {
               side: 1,
-              key: "pages-provisional",
+              key: "pages-provisional-" + index,
               ignoreSelection: true,
               stopEvent: () => true,
             }));
@@ -251,26 +267,21 @@ export function chromePlugin(translate: Translate | undefined, renderOnly = fals
           provisionalView = view;
           const after = chromeKey.getState(view.state)?.after ?? -1;
           if (after >= 0 && after !== shown) {
-            provisionalField(translate).replaceChildren();
-            requestAnimationFrame(() => provisionalField(translate).focus());
+            field().replaceChildren();
+            requestAnimationFrame(() => { if (provisionalView === view && shown === after) field().focus(); });
           }
           shown = after;
         },
         destroy() {
           provisionalView = null;
-          provisionalField(translate).remove();
+          provisional?.remove();
         },
       };
     },
   });
 }
 
-let provisional: HTMLElement | null = null;
-
-let provisionalView: EditorView | null = null;
-
-function provisionalField(translate: Translate | undefined): HTMLElement {
-  if (provisional) return provisional;
+function provisionalField(translate: Translate | undefined, viewOf: () => EditorView | null): HTMLElement {
   const field = document.createElement("div");
   field.className = "pages-provisional";
   field.contentEditable = "true";
@@ -279,7 +290,6 @@ function provisionalField(translate: Translate | undefined): HTMLElement {
   field.dataset.placeholder = t(translate, "pages.editor.type-to-insert-a-block-or-just-write");
   field.setAttribute("aria-label", t(translate, "pages.editor.type-here"));
   let composing = false;
-  const viewOf = (): EditorView | null => provisionalView;
   const clear = () => {
     const view = viewOf();
     if (!view || (chromeKey.getState(view.state)?.after ?? -1) < 0) return;
@@ -287,16 +297,18 @@ function provisionalField(translate: Translate | undefined): HTMLElement {
     view.dispatch(view.state.tr.setMeta(chromeKey, { after: -1 }));
     view.focus();
   };
-  const commit = () => {
+  const commit = (paste = false) => {
     const view = viewOf();
     const value = field.textContent ?? "";
     if (!view || !value.trim()) return;
     const after = chromeKey.getState(view.state)?.after ?? -1;
     if (after < 0) return;
-    const tr = commitGap(view.state, after, value);
+    const tr = !paste && value === "/"
+      ? insertSlashBelow(view.state, blockPos(view.state.doc, after), "after")
+      : commitGap(view.state, after, value);
     if (!tr) return;
     field.replaceChildren();
-    view.dispatch(tr.setMeta(chromeKey, { after: -1 }).scrollIntoView());
+    view.dispatch((paste ? asPaste(tr) : tr).setMeta(chromeKey, { after: -1 }).scrollIntoView());
     view.focus();
   };
   field.addEventListener("compositionstart", () => { composing = true; });
@@ -327,9 +339,10 @@ function provisionalField(translate: Translate | undefined): HTMLElement {
     const text = event.clipboardData?.getData("text/plain") ?? "";
     if (!text.trim()) return;
     field.textContent = text;
-    commit();
+    commit(true);
   });
   field.addEventListener("keydown", (event) => {
+    if (composing || event.isComposing) return;
     if (event.key === "Escape" || (event.key === "Enter" && !(field.textContent ?? "").trim())) {
       event.preventDefault();
       event.stopPropagation();
@@ -352,7 +365,6 @@ function provisionalField(translate: Translate | undefined): HTMLElement {
       else clear();
     }, 0);
   });
-  provisional = field;
   return field;
 }
 
@@ -400,37 +412,36 @@ export function findPlugin(translate: Translate | undefined) {
         return marks.length ? DecorationSet.create(state.doc, marks) : null;
       },
     },
-    view: () => createFindView(translate),
+    view: (view) => createFindView(view, translate),
   });
 }
 
-let findView: EditorView | null = null;
+const findInputs = new WeakMap<EditorView, HTMLInputElement>();
 
 export function openFind(view: EditorView): void {
   const { from, to, empty } = view.state.selection;
   const current = findKey.getState(view.state);
-  let query = current?.query ?? "";
-  if (!empty && to - from <= 40) {
-    const selected = view.state.doc.textBetween(from, to, "\n");
-    if (selected && !selected.includes("\n")) query = selected;
-  }
-  const hits = findHits(view.state.doc, query);
-  const index = Math.max(0, hits.findIndex((hit) => hit.from >= from));
+  const selected = !empty && to - from <= 40 ? view.state.doc.textBetween(from, to, "\n", "\n") : "";
+  const query = empty ? current?.query ?? "" : selected.includes("\n") ? "" : selected;
+  // A selection that the search cannot match in place must never seed a replacement elsewhere.
+  const index = findHits(view.state.doc, query).findIndex(hit => empty ? hit.from >= from : hit.from === from && hit.to === to);
   const tr = view.state.tr.setMeta(findKey, {
     open: true,
-    query,
+    query: empty || index >= 0 ? query : "",
     replacement: current?.replacement ?? "",
-    index: hits.length ? index : 0,
+    index: Math.max(0, index),
   });
   view.dispatch(tr);
   requestAnimationFrame(() => {
-    const input = document.querySelector<HTMLInputElement>(".pages-find input");
+    const input = findInputs.get(view);
+    if (view.isDestroyed || !findKey.getState(view.state)?.open) return;
     input?.focus();
     input?.select();
   });
 }
 
-function createFindView(translate: Translate | undefined): PluginView {
+function createFindView(owner: EditorView, translate: Translate | undefined): PluginView {
+  let findView: EditorView | null = owner;
   const bar = document.createElement("div");
   bar.className = "pages-find";
   bar.hidden = true;
@@ -438,6 +449,7 @@ function createFindView(translate: Translate | undefined): PluginView {
   input.className = "mw-input";
   input.type = "search";
   input.dataset.pagesFindQuery = "";
+  findInputs.set(owner, input);
   input.placeholder = t(translate, "pages.editor.find-in-the-text");
   input.setAttribute("aria-label", input.placeholder);
   // Its width is the widest two-digit position ("88/88" ghost), so typing a query never pushes the replace field.
@@ -578,6 +590,7 @@ function createFindView(translate: Translate | undefined): PluginView {
     },
     destroy() {
       findView = null;
+      findInputs.delete(owner);
       bar.remove();
     },
   };

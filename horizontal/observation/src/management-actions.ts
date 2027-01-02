@@ -473,6 +473,8 @@ export async function handleCleanupApply(
   assertPersonCaller(caller);
   if (typeof input.project_id === "string") assertProjectReadable(await resolveLiveReadableProjects(deps.env), input.project_id);
   await caller.beforeEffect?.();
+  // A project can close while the host revalidates this destructive operation.
+  if (typeof input.project_id === "string") assertProjectReadable(await resolveLiveReadableProjects(deps.env), input.project_id);
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   const flowOwners = resolveOption(deps.flowOwners);
@@ -492,9 +494,12 @@ export async function handleHoldsPut(
   assertPersonCaller(caller);
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
+  const initial = await resolveLiveReadableProjects(deps.env);
+  if (typeof input.project_id === "string") assertProjectReadable(initial, input.project_id);
+  await caller.beforeEffect?.();
+  // A hold can span projects even when the caller did not name one.
   const readable = await resolveLiveReadableProjects(deps.env);
   if (typeof input.project_id === "string") assertProjectReadable(readable, input.project_id);
-  await caller.beforeEffect?.();
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
 

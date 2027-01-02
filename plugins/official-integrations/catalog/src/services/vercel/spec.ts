@@ -1,6 +1,6 @@
 import { asRecord, bearer, nestedText, text, type CatalogAuthContext } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, spec, withParam } from "../../catalog-entry.js";
+import { item, mapList, get, spec, unixTime, withParam } from "../../catalog-entry.js";
 
 function vercelUrl(path: string, ctx: CatalogAuthContext): string {
   const url = new URL(path, "https://api.vercel.com");
@@ -21,12 +21,11 @@ export default spec("vercel", "Vercel", "code", { key: "vercel.connection.summar
   feed: {
     request: (ctx, { page }) => get(vercelUrl(withParam("/v6/deployments?limit=50", "until", page), ctx), bearer(ctx)),
     next: json => nestedText(asRecord(json), ["pagination", "next"]),
-    read: (json, ctx) => mapList(asRecord(json)?.deployments, "vercel", (row) => item({
-      externalId: `vercel-${text(row.uid, row.id)}`,
+    read: (json, ctx) => mapList(asRecord(json)?.deployments, "vercel", (row) => item("vercel", text(row.uid, row.id), {
       title: text(row.name, row.url) || catalogFallback("catalog.fallback.vercel-deployment", undefined, ctx.locale),
       summary: text(row.state, row.readyState),
       url: text(row.url) ? `https://${text(row.url)}` : undefined,
-      occurredAt: typeof row.created === "number" && Number.isFinite(row.created) ? new Date(row.created).toISOString() : text(row.createdAt),
+      occurredAt: unixTime(row.created, 1) ?? text(row.createdAt),
     })),
   },
 });

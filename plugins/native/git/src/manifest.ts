@@ -9,14 +9,15 @@ import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT, GIT_RESULT_SCHEMA_
 
 /**
  * What the person is sending to GitHub from here, one row for each place it goes (a thread, a line, a review, the merge). A row says what the
- * page asked for (`asked`), what goes out with the person's own changes to it (`input`), and what is known of it; GitHub's own record is read
+ * page asked for (`asked`), what goes out with the person's own changes to it (`input`), the originating fork for creation (`source_repository`)
+ * and what is known of it; GitHub's own record is read
  * from GitHub. The plain comments the person is done with. And what they had another plugin fix, one row for each check, thread or comment: the request it
  * was handed over by, and the files that held changes before it began (`before`); how it goes is read from the one who does it. Whether the person's own
  * notes on GitHub are gone by without a press here (`git_note_watch`), and each one that was, so that none is gone by twice.
  */
 const GIT_DATABASE_SCHEMA = `
   CREATE TABLE git_pull_sends (
-    send_id TEXT PRIMARY KEY, version INTEGER NOT NULL, repository TEXT NOT NULL, number INTEGER, kind TEXT NOT NULL, target TEXT NOT NULL,
+    send_id TEXT PRIMARY KEY, version INTEGER NOT NULL, repository TEXT NOT NULL, source_repository TEXT, number INTEGER, kind TEXT NOT NULL, target TEXT NOT NULL,
     action TEXT NOT NULL, asked TEXT NOT NULL, input TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'unknown', 'sent')),
     problem TEXT, result TEXT, attempted_at TEXT, lost_at TEXT, moved_at TEXT NOT NULL
   );
@@ -87,11 +88,11 @@ export const gitManifest: PluginManifest = {
   permissions: [
     { permission: "artifact:read", reason: "读取项目文件夹引用、已保存的 Git 差异与待确认的改动", reason_text: { key: "git.permission.artifact-read.reason" } },
     { permission: "artifact:write", reason: "保存工作区差异副本与已确定的 Git 操作固定版本", reason_text: { key: "git.permission.artifact-write.reason" } },
-    { permission: "storage:private", reason: "在本地保存当前选中的差异、提交说明草稿和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
+    { permission: "storage:private", reason: "在本机保存选中的差异、提交与冲突处理草稿、签名设置，以及 PR 草稿、发送记录、修复和评论处理记录", reason_text: { key: "git.permission.storage-private.reason" } },
     { permission: "workspace:read", reason: "只读查看项目关联文件夹的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
     // Starting a review only: whether the stage or the Git operation happens is a person's to approve, every time (PG-009).
     { permission: "review:git-index", reason: "暂存或取消暂存：在 Git 页面点击时立即执行；由 AI 或其他插件发起时会先征求你的批准", reason_text: { key: "git.permission.review-git-index.reason" } },
-    { permission: "review:git-operation", reason: "本地提交：在 Git 页面点击时立即执行且可撤回；分支、推送、合并、拉取、解决冲突，以及由 AI 发起的操作会先征求你的批准", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    { permission: "review:git-operation", reason: "本地提交与撤回：你在 Git 页面点击后会立即执行；分支、推送、合并、拉取、解决冲突及 AI 发起的操作均需先征求你的批准", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
     { permission: "review:git-commit-push", reason: "逐一列出所选文件供你核对，经你批准后才提交并推送", reason_text: { key: "git.permission.review-git-commit-push.reason" } },
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审批，经你批准后才删除文件夹", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
@@ -99,18 +100,18 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-integration", reason: "发起将独立工作树对话的文件改动应用回主工作区的审批，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git only through it, never a process of its own (S-git-plugin-command-scope).
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
-    { permission: "connections:use", reason: "使用你选择的 GitHub 账号读取此仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
-    { permission: "actions:invoke", reason: "调用 GitHub 插件读取 PR、检查状态和评论", reason_text: { key: "git.permission.actions-invoke.reason" } },
+    { permission: "connections:use", reason: "用你选择的 GitHub 账号读取 PR、检查结果和评论，并核对该账号的签名公钥", reason_text: { key: "git.permission.connections-use.reason" } },
+    { permission: "actions:invoke", reason: "通过 GitHub 插件读取 PR、检查结果、评论和账号的签名公钥", reason_text: { key: "git.permission.actions-invoke.reason" } },
     // What the person approved on the platform's card goes out as their own act, through the action directory (S-plugin-send-card).
     { permission: "actions:delegate", reason: "仅发送你在确认卡片上批准的内容，或将你点击「去修复」的事项委派给其他插件", reason_text: { key: "git.permission.actions-delegate.reason" } },
     { permission: "agent:run", reason: "当你点击「去修复」或启用「自动执行我的 PR 评论」时，委托可修改项目文件的插件在新对话中进行修复", reason_text: { key: "git.permission.agent-run.reason" } },
     { permission: "notifications:write", reason: "在已批准的推送失败或结果未确认，以及 PR 评论触发的任务完成或未完成时通知你", reason_text: { key: "git.permission.notifications-write.reason" } },
-    { permission: "vcs:run", reason: "仅在关联的项目文件夹内按平台安全边界调用 git（Git 可能会执行仓库配置的 Git hooks）", reason_text: { key: "git.permission.vcs-run.reason" } },
+    { permission: "vcs:run", reason: "仅在关联的项目文件夹中按平台允许的范围调用 Git。Git 可能运行仓库配置的钩子和文件过滤器。", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
   databases: { partition: GIT_DATABASE },
   notifications: { channels: [
     { channel_id: PUSH_FAILED_CHANNEL, name: "推送异常", name_text: { key: "git.notification.kind-push-failed" }, description: "你批准的推送失败或结果未确认时通知", description_text: { key: "git.notification.kind-push-failed-about" }, recommended: "gentle" },
-    { channel_id: "note-done", name: "PR 评论任务已完成", name_text: { key: "git.notes.channel.done" }, description: "PR 评论触发的修改已完成，等待你核对后提交并推送", description_text: { key: "git.notes.channel.done-about" }, recommended: "gentle" },
+    { channel_id: "note-done", name: "PR 评论任务已完成", name_text: { key: "git.notes.channel.done" }, description: "由 PR 评论发起的任务完成后通知你核对结果", description_text: { key: "git.notes.channel.done-about" }, recommended: "gentle" },
     { channel_id: "note-stopped", name: "PR 评论任务未完成", name_text: { key: "git.notes.channel.stopped" }, description: "PR 评论任务未启动、未完成，或自动执行已停用", description_text: { key: "git.notes.channel.stopped-about" }, recommended: "gentle" },
   ] },
   background: { jobs: [
@@ -119,7 +120,7 @@ export const gitManifest: PluginManifest = {
     { job_id: GIT_NOTES_JOB, reason: "启动时检查是否有新的 /molis PR 评论", permissions: ["storage:private"] },
   ] },
   vcs: { programs: ["git"] },
-  connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Read this repository's pull requests, checks and comments", reason_text: { key: "git.permission.connections-use.reason" } }] },
+  connections: { slots: [{ slot_id: GITHUB_SLOT, service_id: "github", reason: "Use your selected GitHub account to read pull requests, checks, and comments and to check its public signing keys", reason_text: { key: "git.permission.connections-use.reason" } }] },
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,

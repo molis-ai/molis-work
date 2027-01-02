@@ -1,5 +1,5 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { NOTION_VERSION } from "./document.js";
+import { normalizeNotionId, NOTION_VERSION } from "./document.js";
 import type { ServiceActions } from "../../service-actions.js";
 import { cursor, idReceiptSchema as receipt, jsonContentTypeHeader as headers, requestFailures, segment, str, stringSchema as text } from "../action-helpers.js";
 
@@ -52,16 +52,17 @@ const query = serviceAction("notion.data-source.query", {
 const page = objectSchema({ id: str, markdown: { type: "string" }, truncated: { type: "boolean" }, unknown_block_ids: arraySchema(str) });
 
 const read = serviceAction("notion.page.read", {
-  title: "Read a Notion page", description: "Read Notion page content as Markdown. Use returned block IDs to read omitted sections.",
+  title: "Read a Notion page", description: "Read Notion page content as Markdown. Check truncated and unknown_block_ids for omitted content.",
   title_text: { key: "notion.page.read" }, description_text: { key: "notion.page.read.description" },
   // Notion grants Read content on the integration and shares individual pages, without OAuth scopes.
   account, effect: "read",
   input: objectSchema({ page_id: segment }), output: page,
-}, async ({ page_id }, { request }) => {
+}, async ({ page_id }, { request, refuse }) => {
   const { data } = await request(`/v1/pages/${encodeURIComponent(page_id)}/markdown`, {
     response: page,
   });
   const { id, markdown, truncated, unknown_block_ids } = data;
+  if (normalizeNotionId(id) !== normalizeNotionId(page_id)) return refuse("upstream");
   return { id, markdown, truncated, unknown_block_ids };
 });
 
@@ -99,7 +100,6 @@ const append = serviceAction("notion.page.append", {
   return { block_ids: data.results.map(block => block.id) };
 });
 
-const normalizeNotionId = (id: string) => id.replaceAll("-", "").toLowerCase();
 const edit = { method: "PATCH", path: "/v1/pages/{page_id}", definite_failures } as const;
 const update = serviceAction("notion.page.update", {
   title: "Update Notion properties", description: "Set page properties by name using Notion property values.",

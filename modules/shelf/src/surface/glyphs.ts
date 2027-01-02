@@ -1,4 +1,9 @@
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export function clockLabel(stamp: string | undefined): string {
+  const when = new Date(stamp || "");
+  return Number.isNaN(when.getTime()) ? "" : format.date(when.toISOString(), "time");
+}
 
 export const SHELF_GLYPH = {
   pdf: icon("file"),

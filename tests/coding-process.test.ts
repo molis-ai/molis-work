@@ -80,6 +80,27 @@ test("28 steps are one line: what is happening now beside what already did not p
   assert.deepEqual(rows(over).results, ["pnpm lint · 未通过 · 退出码 2", "pnpm publish-docs · 未通过 · 收到信号后终止", "pnpm test · 通过"]);
 });
 
+test("subtask results distinguish tool replies from success, declined actions and missing receipts in each page language", () => {
+  for (const locale of ["zh", "en", "ja"]) {
+    const read = pageTextForPacks(locale, ["workbench", "coding"].map(owner => shippedPagePack(owner, locale)));
+    const { subtaskActivity } = codingTimelineWords(read);
+    const call = { name: "surface-act", surface: "desktop" as const };
+    const label = read("coding.call.computer-act");
+    const status = (key: string) => label + " · " + read(key);
+    assert.equal(subtaskActivity({ ...call, state: "started" }, true), status("common.run-state.running"));
+    assert.equal(subtaskActivity({ ...call, state: "started" }, false), status("coding.timeline.no-result"));
+    assert.equal(subtaskActivity({ ...call, state: "completed" }, false), status("coding.sub.activity-returned"));
+    assert.equal(subtaskActivity({ ...call, state: "failed" }, false), status("coding.timeline.failed"));
+    assert.equal(subtaskActivity({ ...call, state: "failed", ended_by: "person-declined" }, false), status("common.reading.step-declined"));
+    assert.equal(subtaskActivity({ ...call, state: "failed", ended_by: "round-ended" }, false), status("common.reading.step-not-run"));
+    assert.equal(subtaskActivity({ ...call, state: "unknown" }, false), status("coding.timeline.no-result"));
+    const settled = { outcome: "failed" as const, at: "2026-12-17T10:00:00.000Z" };
+    assert.equal(subtaskActivity({ ...call, state: "unknown", settled }, false), read("coding.reading.checked-failed", { what: label }));
+    assert.equal(subtaskActivity({ name: "coding.find-symbol-private", state: "completed" }, false),
+      read("coding.call.find-symbol") + " · " + read("coding.sub.activity-returned"));
+  }
+});
+
 test("a checked helper write reads like the same failed round, while an unchecked Host failure still needs attention", () => {
   const words = codingTimelineWords(pageTextForPacks("zh", packs));
   const failed = { stop_category: "outcome-unknown" as const, error_code: "EFFECT_RECONCILE_REQUIRED" };

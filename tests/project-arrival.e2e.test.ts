@@ -858,6 +858,8 @@ test("a project list that could not be read still opens on the personal space, a
       assert.deepEqual(await evaluate(`[${selected}, ${tag}, ${input}.value]`), ["personal", "我的工作台", words]);
       await aimAt(chooser, chooser.others[0]!);
       await waitFor(`(${tag}) === 'Coding 开发沙盒' && ${input}.value === ${JSON.stringify(words)}`);
+      await chooser.open();
+      assert.deepEqual([await evaluate(selected), await evaluate(shown)], [chooser.projectId, chooser.projectId]);
     }
   }
   await navigate(() => click("#row-personal"));

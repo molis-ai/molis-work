@@ -245,7 +245,7 @@ fn show_host_stopped(app: &tauri::AppHandle) {
 }
 
 /// The tray's 「打开」 while the Host is stopped: the Host is started again on a thread of its own, then the windows load it.
-pub(crate) fn reopen_host(app: tauri::AppHandle) {
+fn reopen_host(app: tauri::AppHandle, request: u64) {
     let _ = thread::Builder::new()
         .name("molis-work-web-reopen".into())
         .spawn(move || {
@@ -257,25 +257,86 @@ pub(crate) fn reopen_host(app: tauri::AppHandle) {
                     let shown = app.clone();
                     let _ = app.run_on_main_thread(move || {
                         host_running_again(&shown);
-                        show_main_window(&shown);
+                        shown
+                            .state::<runtime::RuntimeState>()
+                            .finish_window_visibility(request, || show_main_window(&shown));
                     });
                 }
                 Err(error) => {
                     let home = web_service::molis_work_home();
-                    let script =
-                        apply_startup_result(service_state.inner(), &home, &Err(error.clone()));
+                    host_log::record_startup_failure(&home, &error);
                     eprintln!("{error}");
-                    if let Some(script) = script {
-                        let shown = app.clone();
-                        let _ = app.run_on_main_thread(move || {
-                            if let Some(window) = shown.get_webview_window("main") {
-                                let _ = window.eval(script);
-                            }
+                    let shown = app.clone();
+                    let _ = app.run_on_main_thread(move || {
+                        let runtime = shown.state::<runtime::RuntimeState>();
+                        finish_failed_reopen(runtime.inner(), request, || {
+                            show_failed_reopen(&shown, home);
                         });
-                    }
+                    });
                 }
             }
         });
+}
+
+fn finish_failed_reopen(runtime: &runtime::RuntimeState, request: u64, show: impl FnOnce()) {
+    if runtime.host_stopped.load(Ordering::Acquire)
+        && !runtime.quit_confirmed.load(Ordering::Acquire)
+    {
+        runtime.finish_window_visibility(request, show);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn reopen_failure_card(
+    locale: &NativeLanguage,
+    visible: bool,
+    url: Option<&Url>,
+    open_logs: impl FnOnce() + 'static,
+) -> Option<native_card_macos::Card> {
+    // The startup page already has a place for this failure. Never replace the workbench with it.
+    if visible
+        && url.is_some_and(|url| {
+            matches!(
+                (url.scheme(), url.host_str()),
+                ("tauri", Some("localhost")) | ("http", Some("tauri.localhost"))
+            )
+        })
+    {
+        return None;
+    }
+    Some(native_card_macos::Card {
+        title: locale.stopped_status().1.to_owned(),
+        body: String::new(),
+        buttons: vec![native_card_macos::Button {
+            title: locale.open_logs_label().to_owned(),
+            press: Box::new(open_logs),
+        }],
+        passing: true,
+    })
+}
+
+fn show_failed_reopen(app: &tauri::AppHandle, home: PathBuf) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let locale = current_tray_locale(app.state::<TrayState>().inner()).unwrap_or_default();
+    #[cfg(target_os = "macos")]
+    if let Some(card) = reopen_failure_card(
+        &locale,
+        window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false),
+        window.url().ok().as_ref(),
+        {
+            let app = app.clone();
+            move || open_log_folder(&app)
+        },
+    ) {
+        native_card_macos::show(card);
+        return;
+    }
+    let message = locale.stopped_status().1;
+    app.state::<WebServiceState>()
+        .record_startup_failure(Some(message.into()));
+    let _ = window.eval(bootstrap_view_for_home(Some(message), &home));
 }
 
 fn host_running_again(app: &tauri::AppHandle) {
@@ -733,6 +794,8 @@ fn retry_log_folder(app: &tauri::AppHandle, reason: host_log::RevealError) -> bo
 }
 
 fn show_appearance_recovery(app: &tauri::AppHandle) {
+    app.state::<runtime::RuntimeState>()
+        .request_window_visibility();
     show_main_window(app);
     if let Some(main) = app.get_webview_window("main") {
         if main.url().is_ok_and(|url| is_molis_work_web_url(&url)) {
@@ -767,10 +830,9 @@ fn open_action(host_stopped: bool, main_visible: bool, main_minimized: bool) -> 
 }
 
 fn open_molis_work(app: &tauri::AppHandle) {
-    let host_stopped = app
-        .state::<runtime::RuntimeState>()
-        .host_stopped
-        .load(Ordering::Acquire);
+    let runtime = app.state::<runtime::RuntimeState>();
+    let request = runtime.request_window_visibility();
+    let host_stopped = runtime.host_stopped.load(Ordering::Acquire);
     let main = app.get_webview_window("main");
     let visible = main
         .as_ref()
@@ -781,7 +843,7 @@ fn open_molis_work(app: &tauri::AppHandle) {
         .and_then(|window| window.is_minimized().ok())
         .unwrap_or(false);
     match open_action(host_stopped, visible, minimized) {
-        OpenAction::StartHost => reopen_host(app.clone()),
+        OpenAction::StartHost => reopen_host(app.clone(), request),
         OpenAction::Show => show_main_window(app),
         OpenAction::Nothing => {
             if let Some(window) = main {
@@ -795,6 +857,9 @@ fn open_molis_work(app: &tauri::AppHandle) {
 /// there would leave an empty black Space behind (BLIND-06). A thread watches for the system to
 /// finish the transition, then hides the window.
 fn hide_main_window(window: &tauri::Window) {
+    let request = window
+        .state::<runtime::RuntimeState>()
+        .request_window_visibility();
     if !window.is_fullscreen().unwrap_or(false) {
         let _ = window.hide();
         return;
@@ -812,7 +877,11 @@ fn hide_main_window(window: &tauri::Window) {
             }
             let hidden = window.clone();
             let _ = window.run_on_main_thread(move || {
-                let _ = hidden.hide();
+                hidden
+                    .state::<runtime::RuntimeState>()
+                    .finish_window_visibility(request, || {
+                        let _ = hidden.hide();
+                    });
             });
         });
 }
@@ -2336,6 +2405,56 @@ mod tests {
         );
         assert!(stop_owned_web_service(&state));
         assert!(!desktop_owns_web_service(&state));
+    }
+
+    #[test]
+    fn a_reopen_failure_is_only_reported_for_the_current_attempt_while_still_stopped() {
+        use std::sync::atomic::Ordering;
+        let runtime = crate::runtime::RuntimeState::default();
+        runtime.host_stopped.store(true, Ordering::Release);
+        let old = runtime.request_window_visibility();
+        let current = runtime.request_window_visibility();
+        let mut reports = 0;
+        super::finish_failed_reopen(&runtime, old, || reports += 1);
+        assert_eq!(reports, 0);
+        super::finish_failed_reopen(&runtime, current, || reports += 1);
+        assert_eq!(reports, 1);
+        runtime.host_stopped.store(false, Ordering::Release);
+        super::finish_failed_reopen(&runtime, current, || reports += 1);
+        runtime.host_stopped.store(true, Ordering::Release);
+        runtime.quit_confirmed.store(true, Ordering::Release);
+        super::finish_failed_reopen(&runtime, current, || reports += 1);
+        assert_eq!(reports, 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_reopen_uses_the_visible_placeholder_or_one_card_with_an_optional_log_action() {
+        let startup = Url::parse("tauri://localhost/").unwrap();
+        let page = Url::parse("http://127.0.0.1:4173/projects/p/").unwrap();
+        for tag in ["zh", "en", "ja"] {
+            let language = builtin_language(tag).unwrap();
+            assert!(
+                super::reopen_failure_card(&language, true, Some(&startup), || panic!()).is_none()
+            );
+            for (visible, url) in [(false, &startup), (false, &page), (true, &page)] {
+                let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+                let pressed = opened.clone();
+                let mut card =
+                    super::reopen_failure_card(&language, visible, Some(url), move || {
+                        pressed.set(true)
+                    })
+                    .unwrap();
+                assert!(card.passing && card.body.is_empty());
+                assert_eq!(card.title, language.stopped_status().1);
+                assert_eq!(card.buttons.len(), 1);
+                let button = card.buttons.pop().unwrap();
+                assert_eq!(button.title, language.open_logs_label());
+                assert!(!opened.get());
+                (button.press)();
+                assert!(opened.get());
+            }
+        }
     }
 
     #[test]

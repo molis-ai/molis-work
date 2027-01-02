@@ -24,7 +24,11 @@ import {
   todoActions as actions,
   todoNudgeActions,
   todoOrganizeActions,
+  type TodoCreateInput,
+  type TodoFields,
+  type TodoItem,
 } from "@molis-ai/molis-work-plugin-todo";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
@@ -59,111 +63,93 @@ test("RAC-131 the shell defers Todo to its own browser module", { timeout: 60_00
   assert.doesNotMatch(client, /window\.confirm|window\.alert|window\.prompt/);
 });
 
-test("Todo status history and notifications use the actor, title and status in the reader's language", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { installDetail } from "./detail.ts"; export { renderHistory } from "./detail-panels.ts";',
-      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
-  }).outputFiles[0]!.text;
-  for (const locale of ["zh", "en", "ja"]) {
-    const word = pageText(locale, "todo"), title = "Plan <A> {status}", status = word("todo.status.doing");
-    const node = () => ({ textContent: "", append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null });
-    const summary = node(), notes: string[] = [];
-    const page = {
-      host: { scope: { alive: true } }, el: { workspace: node(), rowsEl: node() }, field: node, $: (selector: string) => selector === "[data-todo-history-summary]" ? summary : node(),
-      setStatus: async (_id: string, _status: string) => assert.fail("detail handler was not installed"),
-      state: { history: { items: [{ kind: "status", actor: "user", after: { status: "doing" }, at: "now" }] } },
-      request: async () => ({ item: { title } }), load: async () => {}, showNote: (text: string) => notes.push(text),
-      statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
+test("Todo status history and notifications keep the reader's language and Undo if linked work fails to load", async t => {
+  const { store, access } = todoLibrary(t);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const { page, el, host, word, todoBrowser } = todoBrowserPage(locale);
+    const title = "Plan <A> {status}", status = word("todo.status.doing"), { item } = store.create({ title }, access);
+    const path = "/items/" + item.id, writes: string[] = [];
+    page.timeLabel = () => "now";
+    page.request = async (method: string, route: string, body: unknown) => {
+      if (method === "GET" && route === path) return { item: store.get(item.id, access), history: store.history(item.id, access), related: [], backlinks: [] };
+      writes.push(method + " " + route);
+      if (route === "/revert") return store.revert(body as Parameters<typeof store.revert>[0], access);
+      assert.equal(route, path + "/status");
+      assert.deepEqual(structuredClone(body), { status: "doing" });
+      return store.setStatus(item.id, "doing", access);
     };
-    const detail = runInNewContext(script + "\ndetail", {
-      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, CSS: { escape: (v: string) => v }, clearTimeout,
-    });
-    detail.installDetail(page);
-    await page.setStatus("a", "doing");
-    assert.deepEqual(notes, [word("todo.note.status-now", { title, status })]);
-    detail.renderHistory(page);
-    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
-    assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text }));
-    page.state.history.items[0]!.kind = "create";
-    detail.renderHistory(page);
+    await page.openDetail(item.id);
+    const summary = el.bench.querySelector("[data-todo-history-summary]");
     const created = word("todo.history.created", { actor: word("todo.actor.you") });
     assert.equal(summary.textContent, word("todo.history.summary", { count: 1, when: "now", text: created }));
+    let reads = 0;
+    host.invokeAction = async (action, input) => {
+      assert.deepEqual(structuredClone([action, input]), [{ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true }]);
+      if (++reads === 1) throw Object.assign(new Error("offline"), { recovery: "retry" });
+      return { works: [] };
+    };
+    await page.setStatus(item.id, "doing");
+    const text = word("todo.history.set-to", { actor: word("todo.actor.you"), status });
+    assert.equal(summary.textContent, word("todo.history.summary", { count: 2, when: "now", text }));
+    const note = word("todo.note.status-now", { title, status }), undo = el.bench.querySelector("[data-todo-toast] [data-todo-undo]");
+    assert.deepEqual([el.noteText.textContent, el.bench.querySelector("[data-todo-toast-text]").textContent, el.undoButton.hidden, undo.hidden], [note, note, false, false]);
+    const error = el.bench.querySelector("[data-todo-works-alert]"), section = el.bench.querySelector("[data-todo-works-section]");
+    assert.deepEqual([section.hidden, error.hidden], [false, false]);
+    assert.equal(el.bench.querySelector("[data-todo-works-alert-text]").textContent, word("todo.work.refresh-failed"));
+    const retry = el.bench.querySelector("[data-todo-works-retry]");
+    retry.dataset.todoWorksRetry = "";
+    await todoBrowser.runCommand(page, retry);
+    assert.deepEqual([reads, section.hidden, error.hidden], [2, true, true]);
+    undo.dataset.todoUndo = "";
+    await todoBrowser.runCommand(page, undo);
+    assert.deepEqual(writes, ["POST " + path + "/status", "POST /revert"]);
+    assert.equal(store.get(item.id, access).status, "open");
+    assert.equal(el.noteText.textContent, word("todo.note.undone"));
   }
 });
 
-test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when post-save readItem fails", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { installDetail } from "./detail.ts";', resolveDir: join(process.cwd(), "plugins/native/todo/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "detail", write: false,
-  }).outputFiles[0]!.text;
-  const word = pageText("zh", "todo");
-  const node = (value = "") => {
-    const el = {
-      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false, validity: { valid: true },
-      dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
-      ownerDocument: { createElement: () => node() },
-      setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
-      classList: { toggle() {}, add() {}, remove() {} },
-      append() {}, replaceChildren() {}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
-    };
-    return el;
-  };
-  const titleEl = node("新标题"), notesEl = node("详细说明"), headingEl = node("旧标题");
-  const fields: Record<string, ReturnType<typeof node>> = { title: titleEl, notes: notesEl };
-  const savedItem = {
-    id: "t1", title: "新标题", notes: "详细说明", status: "todo", revision: 2,
-    important: false, planned_date: null, due_date: null, remind_at: null,
-    waiting_for: null, reminder_acknowledged_at: null, sources: [], links: [], notes_marks: [],
-  };
+test("Wave 2C Todo keeps a confirmed save when history fails and an earlier detail arrives late", async t => {
+  const { page, state, el } = todoBrowserPage(), { store, access } = todoLibrary(t);
+  const who = "采购\r\n王总", what = "回电时间\r\n\r\n再确认  文件";
+  const { item } = store.create({ title: "旧标题", status: "waiting", waiting: {
+    who, what, contact: { channel: "email", address: "wang@example.org" }, follow_up_on: null,
+  } }, access);
+  const detail = { item, history: { items: [], next_cursor: null }, related: [], backlinks: [] };
+  page.request = async () => detail;
+  await page.openDetail(item.id);
+  const stale = Promise.withResolvers<typeof detail>();
+  page.request = () => stale.promise;
+  const opening = page.openDetail(item.id);
   let posts = 0;
-  let hints: Array<[string, boolean | undefined]> = [];
-  const page = {
-    el: { workspace: node(), rowsEl: node(), heading: headingEl, bench: node(), saveStatus: { ...node(), dataset: {} as Record<string, string> } },
-    field: (name: string) => fields[name] ?? node(),
-    $: () => node(),
-    state: {
-      selected: { ...savedItem, title: "旧标题", revision: 1 },
-      read: { revision: 1, title: "旧标题", notes: "" },
-      dirtyKeys: new Set(["title", "notes"]),
-      saveTimer: 0,
-      saving: null as Promise<void> | null,
-      history: { items: [], next_cursor: null },
-      backlinks: [],
-      works: [],
-      detailTicket: 1,
-    },
-    post: async () => { posts += 1; return { item: savedItem }; },
-    request: async () => { throw new Error("Transient GET detail failure"); },
-    load: async () => {},
-    paintDraft() {},
-    paintSave() {},
-    detailHint(text: string, isError?: boolean) { hints.push([text, isError]); },
-    closePop() {},
-    publishContext() {},
-    statusName: (v: string) => v,
-    timeLabel: (v: string) => v,
-    flush: async () => assert.fail("flush not installed"),
+  page.post = async (target: TodoItem, _tail: string, patch: TodoFields) => {
+    posts++;
+    return store.update(target.id, patch, access);
   };
-  const detail = runInNewContext(script + "\ndetail", {
-    t: { text: word },
-    window: { addEventListener() {}, setTimeout() {} },
-    document: { createElement: () => node() },
-    clearTimeout,
-  });
-  detail.installDetail(page);
-
+  page.request = async () => { throw new Error("Transient GET detail failure"); };
+  page.detailHint("Previous failure");
+  page.field("title").value = "新标题";
+  page.field("notes").value = "详细说明";
+  // Textareas expose CRLF as LF. Only the follow-up day was changed.
+  page.field("waiting.who").value = "采购\n王总";
+  page.field("waiting.what").value = "回电时间\n\n再确认  文件";
+  page.field("waiting.follow_up_on").value = "2026-12-24";
+  for (const key of ["title", "notes", "waiting.follow_up_on"]) page.queueSave(key);
   await page.flush();
   assert.equal(posts, 1);
-  assert.equal(page.state.dirtyKeys.size, 0, "confirmed save must not re-add sent keys to dirtyKeys when post-save readItem fails");
-  assert.equal(page.state.selected.revision, 2);
-  assert.equal(page.state.read.revision, 2);
-  assert.equal(page.state.read.title, "新标题");
-  assert.equal(headingEl.textContent, "新标题");
-  assert.deepEqual(hints.at(-1), ["", undefined], "detailHint clears error instead of reporting save failure");
-  // A subsequent flush must be a no-op (no duplicate resend).
+  assert.equal((state.dirtyKeys as Set<string>).size, 0);
+  assert.equal(el.detailNote.hidden, true, "a failed reread must not report the save as failed");
+  assert.equal((state.selected as TodoItem).revision, 2);
+  stale.resolve(detail);
+  await opening;
+  assert.equal((state.selected as TodoItem).revision, 2);
+  const read = state.read as TodoItem;
+  assert.deepEqual([read.revision, read.title, read.notes], [2, "新标题", "详细说明"]);
+  assert.equal(el.heading.textContent, "新标题");
+  assert.equal(page.field("title").value, "新标题");
+  const saved = store.get(item.id, access);
+  assert.deepEqual(saved.waiting, { ...item.waiting, follow_up_on: "2026-12-24" });
   await page.flush();
-  assert.equal(posts, 1);
+  assert.equal(posts, 1, "the confirmed edit must not be resent");
 });
 
 test("RAC-134 Todo renders its own words even when the global dictionary overrides them", () => {
@@ -225,6 +211,47 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(undone.status, 200, JSON.stringify(undone.body));
   assert.equal(((await call("project", "GET", `/items/${ours.item.id}`)).body as { item: { status: string } }).item.status, "open");
 
+  // Closing the editor after archiving the last two rows must not strand them.
+  const ids = [ours.item.id, second.item.id];
+  await call("project", "POST", `/items/${ids[0]}/status`, { status: "done" });
+  await call("project", "POST", `/items/${ids[1]}/status`, { status: "cancelled" });
+  await call("project", "POST", `/items/${ids[1]}`, { notes: "核对  A+B" });
+  assert.equal((await call("project", "POST", "/batch", { ids, change: { archive: true } })).status, 200);
+  const bundle = buildSync({ entryPoints: ["plugins/native/todo/src/browser/list-rows.ts"],
+    bundle: true, platform: "browser", format: "iife", globalName: "list", write: false }).outputFiles[0]!.text;
+  const list = runInNewContext(bundle + "\nlist", { t: { text: pageText("zh", "todo") }, URLSearchParams });
+  const state = { view: "closed", query: "", listSeq: 0, items: [] as { id: string; status: string }[] };
+  const page = {
+    state, el: { reviewEl: {}, rowsEl: {} }, settled() {},
+    request: async (method: "GET", path: string) => {
+      const answer = await call("project", method, path);
+      assert.equal(answer.status, 200, path);
+      return answer.body;
+    },
+    loadList: async () => assert.fail("list handler was not installed"),
+  };
+  list.installList(page);
+  const matches = async (view: string, query = "") => {
+    Object.assign(state, { view, query });
+    await page.loadList();
+    return Array.from(state.items, item => [item.id, item.status]).sort();
+  };
+  // TDF-03 The same list reader finds the archived items and their original states after undo.
+  const closed = [[ids[0], "done"], [ids[1], "cancelled"]].sort();
+  assert.deepEqual(await matches("closed"), []);
+  assert.deepEqual(await matches("all", "项目"), []);
+  assert.deepEqual(await matches("archived", "项目"), closed);
+  assert.deepEqual(await matches("archived", "核对  A+B"), [[ids[1], "cancelled"]]);
+  const restored = await call("project", "POST", "/batch", { ids, change: { archive: false } });
+  assert.equal(restored.status, 200);
+  assert.deepEqual(await matches("archived"), []);
+  assert.deepEqual(await matches("closed"), closed);
+  assert.equal((await call("project", "POST", "/revert", { batch_id: (restored.body as { batch_id: string }).batch_id })).status, 200);
+  assert.deepEqual(await matches("archived"), closed);
+  const again = (await call("project", "GET", `/items/${ids[1]}`)).body as { item: { notes: string }; history: { items: { kind: string }[] } };
+  assert.equal(again.item.notes, "核对  A+B");
+  assert.deepEqual(again.history.items.slice(0, 3).map(entry => entry.kind), ["revert", "unarchive", "archive"]);
+
   const current = await call("personal", "POST", `/items/${mine.item.id}`, { title: "改过一次" });
   assert.equal(current.status, 200, "a write lands on the todo as it is now");
   const invalid = await call("personal", "POST", "/items", { title: "" });
@@ -239,6 +266,68 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal((await call("personal", "POST", "/items", { title: "\u200b周报" })).status, 200, "a title that shows something is kept as typed");
   const gone = await call("personal", "POST", `/items/${mine.item.id}/delete`, {});
   assert.equal(gone.status, 200, JSON.stringify(gone.body));
+});
+
+test("TDF-08 confirmed links and reminder dismissals stay confirmed if their view cannot refresh", async t => {
+  const { request, project } = await serveHomeRuntime(t);
+  const here = await project("Todo", [builtinPluginUuid("todo")]);
+  const base = `/projects/${here.project_id}/api/plugins/${todoManifest.plugin_uuid}`;
+  const post = async (path: string, body: Record<string, unknown>) => {
+    const response = await request(base + path, { method: "POST", body });
+    const result = await response.json();
+    if (!response.ok) throw result;
+    return result as { item: { id: string; title: string; remind_at: string | null } };
+  };
+  const { item } = await post("/items", { title: "Call", remind_at: "2026-01-02T03:00:00Z" });
+  const other = (await post("/items", { title: "Invoice" })).item;
+  const read = async () => (await request(base + "/items/" + item.id)).json() as Promise<{
+    item: { links: { link_id: string; subject: { id: string } }[]; reminder_acknowledged_at: string | null };
+    history: { items: { change_id: string }[] };
+  }>;
+  const script = buildSync({ entryPoints: ["plugins/native/todo/src/browser/commands.ts"], bundle: true,
+    platform: "browser", format: "iife", globalName: "commands", write: false }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+  const { runCommand } = runInNewContext(script + "\ncommands", { t: { text: word } });
+  const writes: string[] = [], messages: { text: string; undo?: { change_id: string } | null }[] = [], errors: unknown[] = [];
+  const refreshFailure = new Error("read failed");
+  let fail = true;
+  const refresh = async () => { if (fail) throw refreshFailure; };
+  const write = (path: string, body: Record<string, unknown>) => { writes.push(path); return post(path, body); };
+  const page = {
+    host: { scope: { alive: true } }, state: { selected: item, linkPool: [other], linkRelation: "related", reminders: [{ item }] },
+    flush: async () => {}, closePop() {}, openDetail: refresh, loadList: refresh, loadReminders: refresh, load: refresh,
+    post: (row: typeof item, tail: string, body: Record<string, unknown>) => write("/items/" + row.id + tail, body),
+    request: (method: string, path: string, body: Record<string, unknown>) => { assert.equal(method, "POST"); return write(path, body); },
+    showNote: (text: string, options: { undo?: { change_id: string } | null }) => messages.push({ text, undo: options?.undo }),
+    showFailure: (error: unknown) => errors.push(error), detailFailure: (error: unknown) => errors.push(error),
+  };
+  const click = (attr: string, dataset: object) => runCommand(page, { dataset, matches: (s: string) => s === attr, closest: () => null });
+  const link = () => click("[data-todo-link-pick]", { todoLinkPick: other.id });
+  const unlink = (id: string) => click("[data-todo-unlink]", { todoUnlink: id });
+  const acknowledge = () => click("[data-todo-reminder-ack]", { todoReminderAck: item.id });
+  await link();
+  const linked = await read();
+  assert.deepEqual(linked.item.links.map(one => one.subject.id), [other.id]);
+  await unlink(linked.item.links[0]!.link_id);
+  const unlinked = await read();
+  assert.deepEqual(unlinked.item.links, []);
+  await acknowledge();
+  assert.ok((await read()).item.reminder_acknowledged_at);
+  assert.deepEqual(writes, ["link", "link", "acknowledge"].map(action => "/items/" + item.id + "/" + action));
+  assert.deepEqual(errors, []);
+  const said = (key: string) => word("todo.note.changed-refresh-failed", { result: word(key, { title: item.title }) });
+  assert.deepEqual(messages.map(note => note.text), [said("todo.note.linked"), said("todo.note.unlinked"), said("todo.note.remind-ack")]);
+  assert.deepEqual(messages.map(note => note.undo?.change_id), [linked.history.items[0]!.change_id, unlinked.history.items[0]!.change_id, undefined]);
+  await post("/revert", { ...messages[1]!.undo });
+  assert.deepEqual((await read()).item.links, linked.item.links);
+  await post("/items/" + item.id, { remind_at: "2026-01-03T03:00:00Z" });
+  await acknowledge();
+  assert.equal((errors[0] as { code: string }).code, "todo.conflict");
+  assert.equal((await read()).item.reminder_acknowledged_at, null);
+  fail = false;
+  await unlink(linked.item.links[0]!.link_id);
+  assert.deepEqual((await read()).item.links, []);
+  assert.deepEqual([messages.length, errors.length], [3, 1], "successful refresh stays quiet");
 });
 
 test("118-3 a to-do's row on the project home and on the personal home shows it and leads to it, and an empty Todo puts nothing there", { timeout: 60_000 }, async t => {
@@ -333,7 +422,7 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
   });
 }
 
-test("publishing a todo leaves its local links, reminder, history and private follow-up details behind", async t => {
+test("TDF-04 publishing a todo leaves its local links, reminder, history and private follow-up details behind", async t => {
   const { home, personal, project, publish } = await publishingProject(t, todoManifest);
   const { item } = await personal.invoke(actions.create, { title: "Check proofs", notes: "Keep spacing  here", important: true,
     due_date: "2030-03-06", remind_at: "2030-03-05T09:00:00Z" });
@@ -359,6 +448,9 @@ test("publishing a todo leaves its local links, reminder, history and private fo
   const address = "casey@example.org", { items: [nudged] } = await recordNudge(address);
   assert.ok(nudged?.waiting?.nudged_at);
   assert.equal(nudged.waiting.contact?.address, address);
+  const { people } = await personal.invoke(actions.list, { view: "waiting" });
+  const waitChange = (await personal.invoke(actions.list, { person: people[0]!.key })).items[0]!.wait_change_id;
+  assert.ok(waitChange);
   const published = await publish("todo_item", request.id);
   const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(published.version_uuid)));
   const saved = (await project.invoke(actions.get, { id: await published.save() })).item;
@@ -366,13 +458,22 @@ test("publishing a todo leaves its local links, reminder, history and private fo
   assert.deepEqual([snapshot.waiting, saved.waiting], [waiting, { ...waiting, contact: null, nudged_at: null }]);
   for (const content of [snapshot, saved]) assert.deepEqual([content.title, content.notes, content.status], [title, notes, "waiting"]);
   for (const text of [title, notes, waiting.who, waiting.what, waiting.follow_up_on]) assert.ok(published.file.data.includes(text), text);
-  assert.ok(!published.file.data.includes(address) && !published.file.data.includes(nudged.waiting.nudged_at));
+  for (const content of [published.file.data, JSON.stringify(snapshot), JSON.stringify(saved)]) {
+    assert.ok(!content.includes(address) && !content.includes(nudged.waiting.nudged_at) && !content.includes(waitChange));
+  }
   assert.equal((await recordNudge("another@example.org")).items[0]?.waiting?.contact?.address, "another@example.org");
   assert.equal((await publish("todo_item", request.id)).version_uuid, published.version_uuid);
 });
 
-test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {
-  const script = buildSync({
+function todoLibrary(t: test.TestContext) {
+  const home = mkdtempSync(join(tmpdir(), "todo-editor-")), store = openTodoStore(home);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  return { store, access: { actor: "user", actorId: "test" } as const };
+}
+
+let todoBrowserScript: string | undefined;
+function todoBrowserPage(locale: "zh" | "en" | "ja" = "zh") {
+  todoBrowserScript ??= buildSync({
     stdin: {
       resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
       contents: `
@@ -387,7 +488,7 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
     bundle: true, platform: "browser", format: "iife", globalName: "todoBrowser", write: false,
   }).outputFiles[0]!.text;
 
-  const word = pageText("zh", "todo");
+  const word = pageText(locale, "todo");
   const queried: string[] = [];
   const winListeners: Array<{ type: string; signal?: AbortSignal }> = [];
   const timers = new Map<number, () => void>();
@@ -396,37 +497,20 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
   const shownFailures: unknown[] = [];
 
-  class NodeStub {
-    value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
-    dataset: Record<string, string> = {};
-    attrs: Record<string, string> = {};
-    style: Record<string, string> = {};
-    readonly classes = new Set<string>();
-    readonly classList = {
-      add: (c: string) => this.classes.add(c),
-      remove: (c: string) => this.classes.delete(c),
-      toggle: (c: string, force?: boolean) => { const on = force ?? !this.classes.has(c); if (on) this.classes.add(c); else this.classes.delete(c); return on; },
-    };
-    readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+  class NodeStub extends MiniElement {
+    constructor(tag?: string) { super(tag ?? "div"); this.hidden = !tag; }
+    prepend(text: string) { this.textContent = text + this.textContent; }
+    readonly validity = { valid: true };
+    readonly ownerDocument = { createElement: (tag: string): NodeStub => new NodeStub(tag) };
+    setSelectionRange() {}
+    blur() {}
     readonly nodes = new Map<string, NodeStub>();
-    firstElementChild: NodeStub | null = null;
-    setAttribute(k: string, v: string) { this.attrs[k] = v; }
-    removeAttribute(k: string) { delete this.attrs[k]; }
-    toggleAttribute() {}
-    append() {} replaceChildren() {} focus() {} blur() {} scrollIntoView() {}
-    getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
-    matches(sel: string) { return sel.split(",").some((part) => this.matchedSelectors.has(part.trim())); }
-    closest() { return null; }
-    contains() { return false; }
-    matchedSelectors = new Set<string>();
-    querySelector(sel: string): NodeStub {
+    override querySelector(sel: string): NodeStub {
       queried.push(sel);
+      const child = super.querySelector(sel);
+      if (child) return child as NodeStub;
       if (!this.nodes.has(sel)) this.nodes.set(sel, new NodeStub());
       return this.nodes.get(sel)!;
-    }
-    querySelectorAll() { return []; }
-    addEventListener(type: string, fn: (event: unknown) => void) {
-      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
     }
   }
 
@@ -434,13 +518,13 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   const controller = new AbortController();
   const cleanups: Array<() => void> = [];
   const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
-  const todoBrowser = runInNewContext(script + "\ntodoBrowser", {
+  const todoBrowser = runInNewContext(todoBrowserScript + "\ntodoBrowser", {
     t: { text: word },
     format: { list: { text: (parts: string[]) => parts.join(", ") } },
-    CSS: { escape: cssEscape },
+    CSS: { escape: cssEscape }, HTMLTextAreaElement: NodeStub, Element: NodeStub,
     AbortController, CustomEvent, Event, crypto, URLSearchParams,
     clearTimeout: fakeClearTimeout,
-    document: { createElement: () => new NodeStub() },
+    document: bench.ownerDocument,
     window: {
       setTimeout: fakeSetTimeout,
       clearTimeout: fakeClearTimeout,
@@ -450,22 +534,25 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
       },
     },
     molisWorkRequest: {
-      show(_el: unknown, error: unknown) { shownFailures.push(error); },
+      show(_el: NodeStub, error: unknown) { shownFailures.push(error); },
       toast(_el: unknown, error: unknown) { shownFailures.push(error); },
     },
   }) as {
-    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown>;
+    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown> & {
+      field(name: string): NodeStub; flush(): Promise<void>; queueSave(name: string): void;
+      openDetail(id: string): Promise<void>; detailHint(text: string): void; setStatus(id: string, status: string): Promise<void>;
+    };
     listen: (page: Record<string, unknown>) => void;
     installDetail: (page: Record<string, unknown>) => void;
     installQuick: (page: Record<string, unknown>) => void;
     installReview: (page: Record<string, unknown>) => void;
-    runCommand: (page: Record<string, unknown>, button: NodeStub) => Promise<void>;
+    runCommand: (page: Record<string, unknown>, button: MiniElement) => Promise<void>;
   };
 
   const host = {
     root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
     route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
-    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
+    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async (_action: unknown, _input: unknown) => ({ works: [] }),
     scope: { get alive() { return !controller.signal.aborted; }, signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
     onRefresh: () => () => {}, onOpenRecord: () => () => {},
   };
@@ -477,28 +564,92 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   page.renderBatch = () => {};
   page.renderReminders = () => {};
   page.loadReminders = async () => {};
-  page.loadWorks = async () => {};
   todoBrowser.installReview(page);
   todoBrowser.installDetail(page);
   todoBrowser.installQuick(page);
   todoBrowser.listen(page);
 
-  // 1. AbortError must never reveal note / detailNote or add .is-error.
   const el = page.el as Record<string, NodeStub>;
+  const readBack = (message: string) => {
+    const [retry] = el.noteText.querySelectorAll("[data-todo-read-back]");
+    assert.ok(retry);
+    assert.equal(el.noteText.textContent, message + word("common.directory-list.refresh"));
+    return retry;
+  };
+  return { page, el, readBack, state: page.state as Record<string, unknown>,
+    todoBrowser, NodeStub, host, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads: () => loads };
+}
+
+test("Todo keeps the submitted title on refusal and removes dismissed suggestions even if reloading fails", async () => {
+  const { page, el, state, todoBrowser, shownFailures, word, readBack } = todoBrowserPage();
+  const candidate = { candidate_id: "a", title: "Estimate", selected: true, kind: "request", owner: {}, evidence: [], uncertain: [] };
+  state.view = "review";
+  const batch = { batch_id: "batch", title: "Plan", revision: 1, candidates: [candidate], materials: [], notes: [], reference_only: [], created_at: "2026-12-01" };
+  state.batches = [batch];
+  (page.renderReview as () => void)();
+  const get = (selector: string) => { const node = el.reviewEl.querySelectorAll(selector)[0]; assert.ok(node, selector); return node; };
+  const edit = () => todoBrowser.runCommand(page, get("[data-todo-candidate-edit-toggle]"));
+  const title = () => get("[data-todo-candidate-field=title]");
+  await edit();
+  title().value = "   ";
+  title().dispatchEvent({ type: "input" });
+  await edit();
+  const preview = get(".todo-candidate-head strong").textContent;
+  await edit();
+  assert.equal(title().value, "   ");
+  const posted = Promise.withResolvers<unknown>(), result = Promise.withResolvers<void>(), refusal = new Error("refused");
+  page.request = (_method: string, _path: string, body: unknown) => { posted.resolve(body); return result.promise; };
+  const submit = todoBrowser.runCommand(page, get("[data-todo-apply]"));
+  assert.deepEqual(structuredClone(await posted.promise), { decisions: [{ candidate_id: "a", action: "add" }] });
+  const waiting = [title().disabled, get("[data-todo-apply]").disabled];
+  result.reject(refusal);
+  await submit;
+  assert.deepEqual([preview, ...waiting, title().disabled, title().value], ["Estimate", true, true, false, "   "]);
+  assert.deepEqual(shownFailures, [refusal]);
+
+  for (const raw of [false, true]) {
+    const item = raw ? { ...batch, candidates: [], raw_replies: [{ text: "Unsorted", materials: [] }] } : batch;
+    if (raw) { state.batches = [item]; (page.renderReview as () => void)(); }
+    const close = () => get("[data-todo-close-batch]");
+    const commands: string[] = [];
+    const send = () => todoBrowser.runCommand(page, close());
+    if (raw) {
+      page.request = async () => { throw refusal; };
+      await send();
+      assert.deepEqual(shownFailures, [refusal, refusal]);
+      assert.equal(close().disabled, false);
+    }
+    const closed = Promise.withResolvers<unknown>();
+    page.request = (_method: string, path: string) => { commands.push(path); return closed.promise; };
+    page.load = async () => { throw new Error("offline"); };
+    const pending = [send(), send()];
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const locked = close().disabled && (raw || (title().disabled && get("[data-todo-apply]").disabled));
+    closed.resolve({ batch: { ...item, revision: 2, status: "done" } });
+    await Promise.all(pending);
+    assert.deepEqual([commands, locked, el.reviewEl.querySelectorAll("[data-todo-close-batch],[data-todo-apply]").length],
+      [["/organize/batch/close"], true, 0]);
+    readBack(word("todo.note.changed-refresh-failed", { result: word("todo.note.put-away", { title: batch.title }) }));
+  }
+});
+
+test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async t => {
+  const { page, state, el, todoBrowser, NodeStub, readBack, word, shownFailures, queried, cssEscape, winListeners, controller, timers, cleanups, loads } = todoBrowserPage();
+  // 1. AbortError must never reveal note / detailNote or add .is-error.
   const abortError = new DOMException("aborted", "AbortError");
   (page.showFailure as (err: unknown) => void)(abortError);
   (page.detailFailure as (err: unknown) => void)(abortError);
   assert.equal(el.note.hidden, true, "AbortError must leave note bar hidden");
-  assert.equal(el.note.classes.has("is-error"), false, "AbortError must not add .is-error to note bar");
+  assert.equal(el.note.classList.contains("is-error"), false, "AbortError must not add .is-error to note bar");
   assert.equal(el.detailNote.hidden, true, "AbortError must leave detailNote hidden");
-  assert.equal(el.detailNote.classes.has("is-error"), false, "AbortError must not add .is-error to detailNote");
+  assert.equal(el.detailNote.classList.contains("is-error"), false, "AbortError must not add .is-error to detailNote");
   assert.equal(shownFailures.length, 0, "AbortError must not invoke molisWorkRequest.show");
 
   // Non-abort error DOES show failure and adds .is-error.
   const realError = new Error("network failed");
   (page.showFailure as (err: unknown) => void)(realError);
   assert.equal(el.note.hidden, false);
-  assert.equal(el.note.classes.has("is-error"), true);
+  assert.equal(el.note.classList.contains("is-error"), true);
   assert.equal(shownFailures.length, 1);
 
   // 2. Quick-add IME composition guard: Enter while composing (isComposing or WebKit keyCode 229) calls preventDefault; normal Enter does not.
@@ -516,7 +667,6 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   // 3. CSS.escape on dynamic selectors in commands.ts, detail.ts, quick.ts and review.ts.
   const trickyId = 'item"1]';
   const trickyBatch = 'batch"9]';
-  const state = page.state as Record<string, unknown>;
   state.focusBatch = trickyBatch;
   state.batches = [{ batch_id: trickyBatch, title: "Batch", notes: [], materials: [], candidates: [], created_at: "2026-01-01T00:00:00Z", status: "pending", reference_only: [] }];
   queried.length = 0;
@@ -525,25 +675,16 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
 
   queried.length = 0;
   page.request = async () => ({ item: { id: trickyId, title: "T", status: "done" }, change_id: null });
-  await (page.setStatus as (id: string, status: string) => Promise<void>)(trickyId, "done");
+  await page.setStatus(trickyId, "done");
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "detail.ts must CSS.escape row id");
 
   queried.length = 0;
   state.noteView = { key: "today", id: trickyId };
   state.items = [{ id: trickyId }];
   const viewBtn = new NodeStub();
-  viewBtn.matchedSelectors.add("[data-todo-note-view]");
+  viewBtn.dataset.todoNoteView = "";
   await todoBrowser.runCommand(page, viewBtn);
   assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
-
-  const readBack = new NodeStub();
-  readBack.matchedSelectors.add("[data-todo-read-back]");
-  let flushes = 0;
-  page.flush = async () => { flushes++; };
-  const beforeRead = loads;
-  await todoBrowser.runCommand(page, readBack);
-  assert.equal(flushes, 0, "a refresh must not submit the draft");
-  assert.equal(loads, beforeRead + 1);
 
   // 4. Lifecycle cleanup: window resize (events + detail-pops) and beforeunload bind with scope.signal; scope.own clears noteTimer and searchTimer.
   const resizeBound = winListeners.filter((l) => l.type === "resize");
@@ -552,16 +693,134 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(winListeners.some((l) => l.type === "beforeunload" && l.signal === controller.signal), true,
     "window beforeunload listener must bind with host.scope.signal");
 
+  // The first add committed but lost its receipt. Another failed add must not make a retry create it twice.
+  const { store, access } = todoLibrary(t);
+  const lost = Object.assign(new Error("Interrupted"), { recovery: "check_result" }), refused = new Error("Refused");
+  let first: ReturnType<typeof store.create> | undefined;
+  const readList = page.load, failRead = async () => { throw realError; };
+  page.load = failRead;
+  page.request = async (method: string, path: string, input: TodoCreateInput) => {
+    assert.equal(method + " " + path, "POST /items");
+    if (input.title === "Other") throw refused;
+    const result = store.create(input, access);
+    if (!first) { first = result; throw lost; }
+    return result;
+  };
+  const add = async (title: string) => {
+    el.quickInput.value = title;
+    for (const fn of el.quick.listeners.get("submit") ?? []) fn({ preventDefault() {} });
+    await new Promise<void>(resolve => setImmediate(resolve));
+  };
+  await add("Check");
+  assert.equal(el.quickInput.value, "Check");
+  await add("Other");
+  assert.deepEqual(shownFailures.splice(1), [lost, refused]);
+  await add("Check");
+  assert.ok(first);
+  assert.deepEqual(store.list(access).map(item => item.id), [first.item.id]);
+  // The write succeeded. A later read failure must neither encourage a duplicate submission nor take Undo away.
+  assert.equal(el.quickInput.value, "");
+  const retry = readBack(word("todo.note.changed-refresh-failed", { result: word("todo.note.added", { title: "Check" }) }));
+  assert.equal((state.undo as { change_id: string }).change_id, first.change_id);
+  assert.equal((state.noteView as { id: string }).id, first.item.id);
+  let flushes = 0;
+  page.flush = async () => { flushes++; };
+  page.load = readList;
+  const beforeRead = loads();
+  await todoBrowser.runCommand(page, retry);
+  assert.equal(flushes, 0, "a refresh must not submit the draft");
+  assert.equal(loads(), beforeRead + 1);
+  page.load = failRead;
+  await add("Check");
+  assert.equal(store.list(access).length, 2, "a new add after confirmation creates another to-do");
+  assert.equal(shownFailures.length, 1);
+
+  // TDF-02 Single-item success survives read failures, including an Undo whose own refresh fails.
+  const writes: string[] = [];
+  page.request = async (method: string, path: string, body: { change_id?: string }) => {
+    writes.push([method, path, body.change_id].join(" "));
+    return path === "/revert" ? { items: [{ id: "new" }], removed_ids: [] }
+      : { item: { id: "new", title: "Check", status: "done" }, change_id: "finish" };
+  };
+  const finish = new NodeStub();
+  finish.dataset.todoReminderDone = "new";
+  state.reminders = [{ item: { id: "new" } }];
+  await todoBrowser.runCommand(page, finish);
+  const completed = word("todo.note.completed", { title: "Check" });
+  readBack(word("todo.note.changed-refresh-failed", { result: completed }));
+  assert.equal(el.undoButton.hidden, false);
+  assert.equal((state.undo as { change_id: string }).change_id, "finish");
+  const undo = new NodeStub();
+  undo.dataset.todoUndo = "";
+  await todoBrowser.runCommand(page, undo);
+  await todoBrowser.runCommand(page, undo);
+  assert.deepEqual(writes, ["POST /items/new/status ", "POST /revert finish"]);
+  readBack(word("todo.note.undo-refresh-failed"));
+  assert.equal(el.undoButton.hidden, true);
+  assert.equal(state.undo, null);
+  assert.equal(shownFailures.length, 1);
+
+  // An earlier archive's refresh must not replace a newer note or return to its editor.
+  const archive = new NodeStub();
+  archive.dataset.todoArchive = "";
+  const reading = Promise.withResolvers<void>(), refresh = Promise.withResolvers<void>();
+  state.selected = { id: "a", title: "A" };
+  page.post = async () => ({ item: { id: "a", archived_at: "2026-01-01" }, change_id: "archive" });
+  page.load = () => { reading.resolve(); return refresh.promise; };
+  const archiving = todoBrowser.runCommand(page, archive);
+  await reading.promise;
+  state.selected = { id: "b", title: "B" };
+  const newer = { change_id: "newer" };
+  (page.showNote as (text: string, options: unknown) => void)("Newer", { undo: newer });
+  refresh.reject(realError);
+  await archiving;
+  assert.equal((state.selected as { id: string }).id, "b");
+  assert.equal(el.noteText.textContent, "Newer");
+  assert.equal(state.undo, newer);
+  assert.equal(shownFailures.length, 1);
+  state.selected = null;
+
+  // Opening a different item during confirmation cannot make that item the target of the deletion.
+  let deleted = "";
+  const remove = new NodeStub();
+  remove.dataset.todoDelete = "";
+  state.selected = { id: "initial", title: "First" };
+  page.post = async (target: { id: string }) => { deleted = target.id; };
+  page.ask = async (_message: string, _label: string, run: () => Promise<void>) => {
+    state.selected = { id: "second", title: "Next" };
+    await run();
+    return true;
+  };
+  await todoBrowser.runCommand(page, remove);
+  assert.equal(deleted, "");
+  assert.equal((state.selected as { id: string }).id, "second");
+  state.selected = null;
+
   // Trigger noteTimer + searchTimer, then abort & run scope.own cleanups.
   (page.showNote as (text: string) => void)("saved");
   el.search.value = "find-me";
   for (const fn of el.search.listeners.get("input") ?? []) fn({});
   assert.ok(timers.size >= 2, "noteTimer and searchTimer were scheduled");
-  const loadsBefore = loads;
+  // TDF-02 The archive has already succeeded when the person leaves. A failed read must not open or notify on the closed page.
+  const leaving = Promise.withResolvers<void>(), late = Promise.withResolvers<void>();
+  state.selected = { id: "a", title: "A" };
+  let reopened = 0;
+  page.refreshDetail = async () => { reopened++; };
+  page.post = async () => ({ item: { id: "a", archived_at: "2026-01-01" }, change_id: "left" });
+  page.load = () => { leaving.resolve(); return late.promise; };
+  const closing = todoBrowser.runCommand(page, archive);
+  await leaving.promise;
+  const loadsBefore = loads();
+  page.load = readList;
   controller.abort();
   for (const fn of cleanups) fn();
+  late.reject(realError);
+  await closing;
+  assert.equal(reopened, 0);
+  assert.equal(el.noteText.textContent, "saved");
+  assert.equal(state.undo, null);
   assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
-  assert.equal(loads, loadsBefore);
+  assert.equal(loads(), loadsBefore);
 });
 
 test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForMotion/load and selection bar clears with focus return", async t => {
@@ -579,7 +838,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   }).outputFiles[0]!.text;
   const word = pageText("zh", "todo");
 
-  class MiniEl extends MiniElement {
+  class MotionElement extends MiniElement {
     focused = 0;
     animations: Array<{ finished: Promise<void> }> = [];
     override focus() { this.focused++; }
@@ -589,19 +848,19 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   const setup = (opts: { still?: boolean; onLoad?: () => Promise<void> } = {}) => {
     let alive = true;
     const controller = new AbortController();
-    const bench = new MiniEl("body"), rowsEl = new MiniEl("div");
+    const rowsEl = new MotionElement("div");
     rowsEl.setAttribute("role", "listbox");
-    const row = (id: string) => {
-      const entry = new MiniEl("div"), done = new MiniEl("button");
-      entry.setAttribute("role", "option");
-      entry.dataset.todoRow = done.dataset.todoDone = id;
-      entry.dataset.todoStatus = "open";
-      entry.append(done);
-      rowsEl.append(entry);
-      return entry;
+    const addRow = (id: string) => {
+      const row = new MotionElement("div"), done = new MotionElement("button");
+      row.setAttribute("role", "option");
+      row.dataset.todoRow = done.dataset.todoDone = id;
+      row.dataset.todoStatus = "open";
+      row.append(done);
+      rowsEl.append(row);
+      return row;
     };
-    const row1 = row("t1"), row2 = row("t2");
-    const batchBar = new MiniEl("div"), clearBtn = new MiniEl("button");
+    const row1 = addRow("t1"), row2 = addRow("t2");
+    const batchBar = new MotionElement("div"), clearBtn = new MotionElement("button"), bench = new MotionElement("body");
     batchBar.hidden = true;
     clearBtn.dataset.todoBatchAction = "clear";
     batchBar.append(clearBtn);
@@ -649,9 +908,9 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
 
     const mod = runInNewContext(script + "\ntodoComplete", {
       t: { text: word },
-      Element: MiniEl,
-      HTMLElement: MiniEl,
-      HTMLButtonElement: MiniEl,
+      Element: MotionElement,
+      HTMLElement: MotionElement,
+      HTMLButtonElement: MotionElement,
       window: {
         molisReflow: (box: unknown, change: () => void) => { reflowCalls.push(box); change(); },
       },
@@ -677,6 +936,32 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   };
 
   const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
+
+  const expectCompletedAfterReadFailure = (s: ReturnType<typeof setup>) => {
+    assert.deepEqual(s.failures, []);
+    assert.equal(s.loads(), 1);
+    assert.deepEqual(structuredClone(s.notes), [{
+      text: word("todo.note.changed-refresh-failed", { result: word("todo.note.completed", { title: "Task 1" }) }),
+      options: { undo: { change_id: "c1" }, refresh: true },
+    }]);
+  };
+  {
+    const s = setup({ still: true });
+    s.page.refreshDetail = async () => { throw new Error("Cannot read detail"); };
+    await (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    expectCompletedAfterReadFailure(s);
+  }
+
+  for (const status of ["waiting", "doing", "cancelled"]) {
+    const s = setup({ still: true });
+    s.page.rowOf = () => ({ id: "t1", title: "Task 1", status, archived_at: null });
+    s.row1.dataset.todoStatus = status;
+    s.page.request = async () => { throw new Error("Write failed"); };
+    await (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    assert.equal(s.row1.dataset.todoStatus, status);
+    assert.equal(s.failures.length, 1);
+    s.unmount();
+  }
 
   // 1. Aborting during stepOut's 320ms pause causes zero reflow, zero load, zero openDetail, and zero toast/note.
   {
@@ -752,10 +1037,7 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
     const saving = tick();
     state.items = structuredClone(state.items); // Same rows reloaded before the write answered.
     await saving;
-    assert.equal(s.failures.length, 0);
-    assert.equal(s.notes.length, 1);
-    assert.ok(s.notes[0]!.text.includes(word("todo.note.completed", { title: "Task 1" })));
-    assert.deepEqual(structuredClone(s.notes[0]!.options), { undo: { change_id: "c1" }, refresh: true });
+    expectCompletedAfterReadFailure(s);
     await tick();
     assert.deepEqual(s.statuses, ["done", "open"], "the same row in search reopens the completed to-do");
   }

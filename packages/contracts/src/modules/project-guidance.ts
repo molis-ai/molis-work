@@ -99,6 +99,8 @@ export interface AddProjectGuidanceInput extends ProjectGuidanceWrite {
 
 export interface AddProjectGuidanceResult {
   entry: ProjectGuidanceEntryRecord;
+  /** Identifies the exact revision this write made, when it made one. */
+  revision_id?: string;
   /** False when an entry of the same kind and text was there already: that one is returned, back in force if it was switched off. */
   created: boolean;
   /** False when that entry was in force already, so nothing was written. */
@@ -110,7 +112,9 @@ export interface AddProjectGuidanceResult {
 export interface UpdateProjectGuidanceInput extends ProjectGuidanceWrite {
   guidance_id: string;
   /** `edit` needs `kind` and `content`, and puts a switched-off entry back in force. */
-  action: "edit" | "deactivate" | "restore";
+  action: "edit" | "deactivate" | "restore" | "undo";
+  /** Required for undo. Restore the preceding state only while this is the person's latest revision of this entry. */
+  undo_revision_id?: string;
   kind?: ProjectGuidanceKind;
   content?: string;
   source_refs?: string[];
@@ -159,6 +163,8 @@ export interface DecideProjectGuidanceProposalResult {
   entry: ProjectGuidanceEntryRecord | null;
   /** What the accepted change did to the entry, for the page's undo; null when dismissed or when the entry was already as proposed. */
   applied: ProjectGuidanceProposalAction | null;
+  /** The revision made by accepting this proposal, if anything changed. */
+  revision_id?: string;
 }
 
 /** The provider the Host registers the guidance actions under. */
@@ -186,6 +192,8 @@ export const projectGuidanceErrors = /* @__PURE__ */ defineErrorCodes("projects.
   kind_invalid: "invalid",
   not_found: "not_found",
   proposal_not_found: "not_found",
+  undo_changed: "conflict",
+  undo_unavailable: "conflict",
   idempotency_key_reused: "invalid",
 });
 
@@ -222,7 +230,7 @@ const link = {
 export const projectGuidanceActions = {
   read: {
     capability_id: "projects.guidance.read", operation: "query",
-    action: { title: "Read project guidance", description: "Read active and disabled project guidance, full revisions, pending proposals awaiting the person and the current runtime prompt prefix.", kind: "query", scope: "project", effect: "read",
+    action: { title: "Read project guidance", description: "Read active and disabled project guidance, its revision history, and proposals awaiting the person’s decision.", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"], result_items: { list: "entries", id: "guidance_id" },
       input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
@@ -230,19 +238,20 @@ export const projectGuidanceActions = {
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
     capability_id: "projects.guidance.add", operation: "command",
-    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. An existing entry of the same kind and text is returned, back in force if it was disabled. Keep the same idempotency_key on retries.",
+    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. Reuse an active entry of the same kind and text. If all matches are disabled, restore one. Keep the same idempotency_key on retries.",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<AddProjectGuidanceInput>()(object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"])),
-      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, changed: boolean, observed_event_cursor: count, replayed: boolean }),
+      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision_id: identifier, created: boolean, changed: boolean, observed_event_cursor: count, replayed: boolean },
+        ["entry", "created", "changed", "observed_event_cursor", "replayed"]),
       result_view: { summary: "Project guidance saved", summary_text: { owner: "workbench", key: "workbench.action-result.guidance-saved" }, text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
   update: {
     capability_id: "projects.guidance.update", operation: "command",
-    action: { title: "Update project guidance", description: "Let the person edit, disable or restore an entry with revision history. Editing requires kind and content and puts a disabled entry back in force. A write that changes nothing succeeds without a new revision. Keep the original idempotency key on retries.",
+    action: { title: "Update project guidance", description: "Let the person edit, disable or restore an entry with revision history. Editing requires kind and content and puts a disabled entry back in force. Undo requires the exact undo_revision_id of the person's change while it is still current. A write that changes nothing succeeds without a new revision. Keep the original idempotency key on retries.",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
-      input_schema: inputSchemaFor<UpdateProjectGuidanceInput>()(object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
+      input_schema: inputSchemaFor<UpdateProjectGuidanceInput>()(object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore", "undo"] }, undo_revision_id: identifier, kind, content: text, source_refs: strings },
         [...writeRequired, "guidance_id", "action"])),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, changed: boolean, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "Project guidance changes saved", summary_text: { owner: "workbench", key: "workbench.action-result.guidance-updated" }, text_pointer: "/entry/content", link } },
@@ -273,6 +282,7 @@ export const projectGuidanceActions = {
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<DecideProjectGuidanceProposalInput>()(object({ proposal_id: identifier, decision: { enum: ["accept", "dismiss"] } })),
-      output_schema: object({ decision: { enum: ["accept", "dismiss"] }, entry: nullable(PROJECT_GUIDANCE_ENTRY_SCHEMA), applied: nullable(proposalAction) }) },
+      output_schema: object({ decision: { enum: ["accept", "dismiss"] }, entry: nullable(PROJECT_GUIDANCE_ENTRY_SCHEMA), applied: nullable(proposalAction), revision_id: identifier },
+        ["decision", "entry", "applied"]) },
   } as ActionDefinition<DecideProjectGuidanceProposalInput, DecideProjectGuidanceProposalResult>,
 } as const;

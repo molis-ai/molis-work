@@ -4,7 +4,8 @@ import {dirname, join} from 'node:path';
 import test, {type TestContext} from 'node:test';
 import {readWorkbenchText} from '@molis-ai/molis-work-host-base';
 import {LocalActionGatewayClient} from '@molis-ai/molis-work-app-local-host';
-import {changeMcpClientCredential, cliAccountUncertain, connectResidentAccount, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
+import {say} from '@molis-ai/molis-work-plugin-sdk/ui';
+import {changeMcpClientCredential, connectResidentAccount, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {forwardMcpContext} from '../apps/local-host/dist/mcp-context-gateway.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
 import {ensureStorageSpace, personalStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
@@ -98,11 +99,13 @@ test('The device space opens only to someone signed in, does not start sync, and
   assert.ok(local);
   const sync = await json('/api/sync');
   assert.equal(sync.available, false);
-  assert.ok(sync.reason);
+  assert.equal(sync.reason, say.text({owner:'workbench',key:'workbench.settings-sync.local-space'}));
   for (const path of ['/api/sync/purge-trash', '/api/sync/history/purge']) {
     const refused = await call(path, 'POST', {namespace:'any', key:'original', revision:1, confirm:true});
     assert.equal(refused.status, 409);
-    assert.match((await refused.json()).error, /永久清理暂未开放/, 'PTR-01 S-124: the device space has nothing in the cloud to clean up');
+    const text_key = 'workbench.settings-sync.local-space-purge';
+    assert.deepEqual(await refused.json(), {code:'actions.conflict',text_key,error:say.text({owner:'workbench',key:text_key})},
+      'PTR-01 S-124: the device space has nothing in the cloud to clean up');
   }
   assert.equal((await json('/api/sync?view=indicator')).available, false);
   assert.deepEqual((await json('/api/spaces')).spaces.map((s: {kind: string}) => s.kind), ['local', 'personal']);
@@ -335,7 +338,7 @@ test('S-07 In the device space an outside tool and the command line reach the sp
   mkdirSync(join(f.home, 'config'), {recursive:true});
   writeFileSync(join(f.home, 'config/web-control-token'), f.rootToken, {mode:0o600});
   const attach = async () => {
-    const at = await connectResidentAccount(f.home, f.origin, cliAccountUncertain);
+    const at = await connectResidentAccount(f.home, f.origin);
     const gateway = new LocalActionGatewayClient({url:f.origin, homeDirectory:at.homeDirectory, controlToken:at.controlToken, credentialHomeDirectory:f.home, clientId:client, projectId:null});
     return {at, discover: () => gateway.discover({actor_id:client, project_id:null, audience:'mcp', principal:{kind:'mcp_client', client_id:client}, permissions:[]}),
       projects: async () => (JSON.parse((await forwardMcpContext({url:f.origin, controlToken:at.controlToken, credentialHomeDirectory:f.home, operation:'tool',

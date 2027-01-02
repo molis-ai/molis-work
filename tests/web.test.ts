@@ -4,11 +4,12 @@ import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -356,6 +357,28 @@ test("Web update onboarding is shown once per installed version", async () => {
   }
 });
 
+test("Web refuses a missing or repeated Home or invalid port before listening or creating a Home", t => {
+  const area = mkdtempSync(join(tmpdir(), "web-launch-options-"));
+  t.after(() => rmSync(area, { recursive: true, force: true }));
+  const home = join(area, "home");
+  const words = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  for (const [args, key] of [
+    [["--port", "0", "--home"], "workbench.web-launcher.invalid-home"],
+    [["--home", "--port", "0"], "workbench.web-launcher.invalid-home"],
+    [["--home", home, "--home=" + home], "workbench.web-launcher.invalid-home"],
+    [["--home", home, "--port"], "workbench.web-launcher.invalid-port"],
+    [["--home", home, "--port=65536"], "workbench.web-launcher.invalid-port"],
+  ] as const) {
+    const result = spawnSync(process.execPath,
+      ["--import", "tsx", "apps/desktop/launchers/web/server.ts", ...args],
+      { encoding: "utf8", timeout: 30_000, env: { ...process.env, MOLIS_WORK_HOME: home } });
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stderr.trim(), words(key));
+    assert.equal(result.stdout, "");
+    assert.equal(existsSync(home), false);
+  }
+});
+
 test("Web command only starts from the project catalog", () => {
   const result = spawnSync(
     process.execPath,
@@ -363,8 +386,8 @@ test("Web command only starts from the project catalog", () => {
     { cwd: process.cwd(), encoding: "utf8" },
   );
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /只按项目启动/);
-  assert.match(result.stderr, /--db 已不支持/);
+  const words = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(result.stderr.trim(), words("workbench.web-launcher.unsupported-flag", { flag: "--db" }));
 });
 
 test("Web command still starts when its entrypoint is reached through a symlink", () => {
@@ -373,12 +396,12 @@ test("Web command still starts when its entrypoint is reached through a symlink"
   symlinkSync(join(process.cwd(), "apps/desktop/launchers/web/server.ts"), entrypoint);
   const result = spawnSync(
     process.execPath,
-    ["--import", "tsx", entrypoint, "--db", "/tmp/legacy-molis-work.db"],
+    ["--import", "tsx", entrypoint, "--db=/tmp/legacy-molis-work.db"],
     { cwd: process.cwd(), encoding: "utf8" },
   );
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /只按项目启动/);
-  assert.match(result.stderr, /--db 已不支持/);
+  const words = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(result.stderr.trim(), words("workbench.web-launcher.unsupported-flag", { flag: "--db" }));
 });
 
 test("Web no longer exposes the old-DB migrate HTTP API", async () => {

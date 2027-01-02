@@ -3,7 +3,7 @@ import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjec
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { arraySchema as array, compareCodeUnits, createActionDefinition, madeOnce, nextRecurrenceDates, mergeLine, nullableSchema as nullable, objectSchema as object, pageCaller, pageCursor, recurrenceRuleSchema as rule, subjectContextPage, type ActionShape, type InferActionInput, withResultItems, sha256CanonicalJson } from "@molis-ai/molis-work-plugin-sdk";
 import { CATEGORY_COLORS } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDaysBetween, jellyErrors, occurrenceOf, pickOccurrence } from "./calendar.js";
+import { changeJellySeries, isJellyFailure, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyDate, jellyDaysBetween, jellyErrors, jellyOccurs, occurrenceOf, pickOccurrence } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyOccurrence, type JellyRestoreReceipt, type JellyRestoreRows, type JellySeries, type JellyUndoReceipt } from "./contract.js";
 import { createJellyPresentationHandlers, jellyPresentationActions } from "./presentation.js";
 import type { JellyRowKind, JellyRows, JellyStore, JellyStores } from "./store.js";
@@ -36,7 +36,9 @@ const itemSchema = object({ ...entryFields, completed_at: nullable(text) });
 const seriesSchema = object({ ...entryFields, rule,
   exceptions: { type: "object", additionalProperties: object({ deleted: { const: true }, patch: object(occurrenceFields, []) }, []) },
   completions: { type: "object", additionalProperties: text } });
-const occurrenceSchema = object({ ...entryFields, completed_at: nullable(text), series_id: nullable(id), original_date: nullable(date) });
+// Only a calendar reference can carry @YYYY-MM-DD after a full-length stored ID.
+const occurrenceId = { ...id, maxLength: id.maxLength + "@YYYY-MM-DD".length, pattern: `^[^@]{1,${id.maxLength}}(@\\d{4}-\\d{2}-\\d{2})?$` } as const;
+const occurrenceSchema = object({ ...entryFields, id: occurrenceId, completed_at: nullable(text), series_id: nullable(id), original_date: nullable(date) });
 const rowGroups = { categories: array(categorySchema), items: array(itemSchema), series: array(seriesSchema) };
 const rowsSchema = object(rowGroups, []);
 const digest = { type: "string", pattern: "^[0-9a-f]{64}$" } as const;
@@ -56,8 +58,11 @@ interface StopUndo { request_id: string; id: string; creation_token: string; ser
 interface Stopped { id: string; before: string; after: string | null }
 const seriesPatch = object({ ...occurrencePatch, rule: repeats, time_zone: timeZone, completed: boolean }, []);
 export type JellySeriesPatch = InferActionInput<typeof seriesPatch>;
-const changeEntriesInput = object({ entries: { type: "array", items: id, minItems: 1, uniqueItems: true }, change: { enum: ["complete", "reopen", "delete", "move"] }, start_date: date, scope: { enum: ["onlyThis", "thisAndFuture"] } }, ["entries", "change"]);
-type ChangeEntriesInput = InferActionInput<typeof changeEntriesInput>;
+const entries = { type: "array", items: occurrenceId, minItems: 1, uniqueItems: true } as const;
+const changeEntriesInput = object({ entries, change: { enum: ["complete", "reopen", "move"] }, start_date: date }, ["entries", "change"]);
+const deleteEntriesInput = object({ entries, scope: { enum: ["onlyThis", "thisAndFuture"] } }, ["entries"]);
+type ChangeEntriesInput = InferActionInput<typeof changeEntriesInput> | (InferActionInput<typeof deleteEntriesInput> & { change: "delete" });
+
 /** Jelly's part in the system search: calendar entries and repeating series. */
 const searchKinds = [{ kind: JELLY_ITEM_SUBJECT_KIND, title: "Calendar entry", title_text: { key: "jelly.intake.entry.title" }, surface: JELLY_PLUGIN_ID, watchable: true } as const];
 const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_ITEM_SUBJECT_KIND, "Jelly calendar entry", ["jelly:read"]);
@@ -101,7 +106,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
 export const JELLY_READ = ["jelly:read"];
 /** A command returns what it changed, so write permission alone would disclose rows: every command needs read too. */
 export const JELLY_WRITE = ["jelly:read", "jelly:write"];
-type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "undo" | "effect" | "invalidates" | "intake" | "audiences">>;
+type Extra = Partial<Pick<ActionMetadata, "result_subject" | "input_subject" | "removes_subject" | "undo" | "effect" | "invalidates" | "intake" | "audiences">>;
 /** `define<Output>()("name", …)`: the input type comes from the schema. Curried because TypeScript cannot infer `S` while `Output` is written. */
 const define = <O>() => <const S extends ActionSchema>(name: string, actionTitle: string, description: string, operation: ActionShape, subject: string, input: S, output: ActionSchema, extra: Extra = {}) =>
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title: actionTitle, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
@@ -110,7 +115,12 @@ const restoreUndo = { capability_id: "jelly.restore", input: { rows: "restore" }
 const revertUndo = { capability_id: "jelly.revert", input: { changes: "undo" } } as const;
 const readRev = { read_revision: revision } as const;
 const readSubject = { input_subject: { id: "id", expected_revision: "read_revision" } } as const;
-const changed = (key: "item" | "series") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
+// Jelly exposes edits to workflows. Only undoing a new entry with its token may remove it.
+const deletion = { audiences: ["user", "agent", "mcp"] } as const;
+
+// The request still names the removed object. Its undo receipt is not a result to open.
+const removed = { input_subject: { id: "id" }, removes_subject: true, result_subject: false } as const;
+const changed = (key: "item" | "series" | "category") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
 /** A modified row may be deleted and recreated at the same revision. Keep its precise after-image compact in the undo receipt. */
 const rowDigest = (row: JellyRows[JellyRowKind]) => sha256CanonicalJson(row);
 const undoGuard = (rowKind: "item" | "series", row: JellyItem | JellySeries) => ({ kind: rowKind, id: row.id, digest: rowDigest(row) });
@@ -137,17 +147,17 @@ export const jellyActions = {
     object({ start: date, end: date, ...pageRequest }, ["start", "end"]), object({ ...pageFields(occurrenceSchema), categories: array(categorySchema) })), { list: "items", id: "id", title: "title" }),
   item: define<{ item?: JellyItem; series?: JellySeries }>()("item.get", "读取一条日程",
     "Read an item or a recurring series with its rule by ID. An occurrence ID returns the series it belongs to.", "query", JELLY_ITEM_SUBJECT_KIND,
-    object({ id }), object({ item: itemSchema, series: seriesSchema }, [])),
+    object({ id: occurrenceId }), object({ item: itemSchema, series: seriesSchema }, [])),
   // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
   createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "Create a one-off event or task. Omit both times for an all-day item. A start_time alone makes it an hour long. The time zone defaults to the device's. Keep the single-use creation_token to undo creation while the item is unchanged.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ item: itemInput }), object({ item: itemSchema, creation_token: creationToken }),
     { ...changed("item"), intake: JELLY_ENTRY_INTAKE, invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
   discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "Undo creation of an unchanged one-off item using its ID and the single-use creation_token from jelly.item.create. Changed items and requests with invalid or spent tokens are refused.", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id, creation_token: creationToken }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
+    object({ id, creation_token: creationToken }), object({ ok: { const: true } }), { ...removed, invalidates: calendarTopics }),
   updateItem: define<{ item: JellyItem; undo: JellyUndoReceipt }>()("item.update", "修改日程", "Patch the current one-off item or mark it completed. Changing only start_date moves the entire date range. Give start_time and end_time together.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, patch: itemPatch }), object({ item: itemSchema, undo: undoReceipt }), { ...changed("item"), undo: revertUndo, invalidates: calendarTopics }),
   deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "Delete one nonrecurring item. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id }), object({ restore: rowsSchema }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
+    object({ id }), object({ restore: rowsSchema }), { ...removed, ...deletion, undo: restoreUndo, invalidates: calendarTopics }),
   repeatItem: define<{ series: JellySeries }>()("item.repeat", "设为重复日程", "Make a one-off entry repeat. Apply only the edited fields and reuse request_id on retry.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ ...conversion, rule: repeats, time_zone: timeZone }, ["request_id", "id", "patch", "rule"]), object({ series: seriesSchema }),
     { ...changed("series"), audiences: ["user"], invalidates: calendarTopics }),
@@ -163,19 +173,23 @@ export const jellyActions = {
     object({ id, original_date: date, scope, patch: seriesPatch }), object({ series: seriesSchema, ended: nullable(seriesSchema), undo: undoReceipt }), { ...changed("series"), undo: revertUndo, invalidates: [] }),
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", "删除重复日程",
     "Delete one occurrence, this and following occurrences, or the entire series. Returns the remaining series or null if none remains. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id, original_date: date, scope }), object({ series: nullable(seriesSchema), restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
+    object({ id, original_date: date, scope }), object({ series: nullable(seriesSchema), restore: restoreInput }), { ...changed("series"), ...deletion, undo: restoreUndo, invalidates: calendarTopics }),
   changeEntries: define<{ changed: number; restore: JellyRestoreReceipt }>()("entries.change", "批量处理日程",
-    "Complete, reopen, delete or move several entries together, all or none. Name a one-off item by its ID and a recurring occurrence as series_id@original_date. scope applies to deleting recurring occurrences: onlyThis (the default) or thisAndFuture. move puts each entry on start_date and keeps its times and length. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    "Complete, reopen or move several entries together, all or none. Name a one-off item by its ID and a recurring occurrence as series_id@original_date. move puts each entry on start_date and keeps its times and length. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     changeEntriesInput,
     object({ changed: { type: "integer", minimum: 0 }, restore: restoreInput }), { effect: "local_write", result_subject: false, undo: restoreUndo, invalidates: calendarTopics }),
+  deleteEntries: define<{ changed: number; restore: JellyRestoreReceipt }>()("entries.delete", "批量删除日程",
+    "Delete selected entries together, all or none. Use an ID for a one-off entry or series_id@original_date for a recurring occurrence. For each series, delete only the selected occurrences (onlyThis, the default) or every occurrence from the first selected date onward (thisAndFuture). Keep the restore receipt for jelly.restore.",
+    "local_write", JELLY_ITEM_SUBJECT_KIND, deleteEntriesInput, object({ changed: { type: "integer", minimum: 0 }, restore: restoreInput }),
+    { ...deletion, result_subject: false, undo: restoreUndo, invalidates: calendarTopics }),
   saveCategory: define<{ category: JellyCategory; undo: JellyUndoReceipt }>()("category.save", "新建或修改分类",
     "Create a named category if the ID is missing or new. To update name, color (#RRGGBB) or order, supply read_revision and read_name from the read. Conflicting renames keep the submitted name and preserve the other in other_name until the next rename. Without read_revision, supplied fields replace existing values without merging. With it, a deleted category returns jelly.not_found. Only change the color of Uncategorized.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id, name: title, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: revision, ...readRev, read_name: text }, []), object({ category: categorySchema, undo: undoReceipt }), { ...readSubject, undo: revertUndo, invalidates: calendarTopics }),
+    object({ id, name: title, color: { type: "string", pattern: "^#[0-9A-Fa-f]{6}$" }, sort_index: revision, ...readRev, read_name: text }, []), object({ category: categorySchema, undo: undoReceipt }), { ...changed("category"), ...readSubject, undo: revertUndo, invalidates: calendarTopics }),
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", "删除分类",
     "Delete the category and move its events to Uncategorized. Keep the restore receipt for jelly.restore.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
-    object({ id }), object({ restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),
-  restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除",
-    "Pass the deletion's restore receipt unchanged. Restore only rows still absent or unchanged since deletion or reassignment. Later changes are preserved and their IDs returned in skipped. Uncategorized remains untouched.", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id }), object({ restore: restoreInput }), { ...removed, ...deletion, undo: restoreUndo, invalidates: [] }),
+  restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除或批量修改",
+    "Pass the restore receipt from a deletion or batch change unchanged. Restore only rows still absent or unchanged since that operation. Later changes are preserved and their IDs returned in skipped. Uncategorized remains untouched.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ rows: restoreInput }), object({ rows: rowsSchema, skipped: array(id) }), { effect: "local_write", result_subject: false, invalidates: [] }),
   revert: define<{ rows: JellyRestoreRows }>()("revert", "撤销改动",
     "Take back one creation or edit, given its undo receipt unchanged: all of it, or nothing when any of it changed since.", "local_write", JELLY_ITEM_SUBJECT_KIND,
@@ -219,14 +233,19 @@ function applySeriesChange(store: JellyStore, input: { id: string; original_date
 
 /** Several entries in one transaction: each row is written once, so one undo receipt puts every one of them back. */
 function changeEntries(store: JellyStore, input: ChangeEntriesInput, now: string): { changed: number; restore: JellyRestoreReceipt } {
-  const { change, start_date: day } = input;
+  const { change } = input, day = input.change === "move" ? input.start_date : undefined;
   jellyAssert(change !== "move" || day !== undefined, "jelly.error.move-day-missing");
   const items: JellyItem[] = [], series: JellySeries[] = [], modified: NonNullable<JellyRestoreReceipt["modified"]> = [];
   const occurrences = new Map<string, string[]>();
   let changed = 0;
   for (const entry of input.entries) {
-    const [seriesId, date] = entry.split("@") as [string, string | undefined];
-    if (date !== undefined) { occurrences.set(seriesId, [...(occurrences.get(seriesId) ?? []), date]); continue; }
+    const at = entry.indexOf("@");
+    if (at !== -1) {
+      const seriesId = entry.slice(0, at), date = jellyDate(entry.slice(at + 1));
+      const days = occurrences.get(seriesId);
+      if (days) days.push(date); else occurrences.set(seriesId, [date]);
+      continue;
+    }
     const before = store.require("item", entry);
     if (change === "delete") store.delete("item", before.id, before.revision);
     else {
@@ -240,6 +259,8 @@ function changeEntries(store: JellyStore, input: ChangeEntriesInput, now: string
   }
   for (const [seriesId, dates] of occurrences) {
     const before = store.require("series", seriesId);
+    // A no-op or an earlier deletion must not mask a stale selection in this all-or-none command.
+    for (const date of dates) jellyAssert(jellyOccurs(before, date), "jelly.error.occurrence-missing");
     let next: JellySeries | null = before, skipped = 0;
     // Deleting from the earliest on takes the later ones picked with it.
     const from = change === "delete" && input.scope === "thisAndFuture" ? dates.sort().slice(0, 1) : dates;
@@ -263,8 +284,9 @@ function createReadHandlers(stores: JellyStores): ActionHandlerBinding[] {
       ...store.calendarPage(input.start, input.end, input), categories: input.cursor == null ? store.categories() : [],
     }))),
     bindActionHandler(jellyActions.item, input => stores.read(store => {
-      const targetId = input.id.split("@")[0]!;
-      const entry = store.get("item", targetId); if (entry) return { item: entry };
+      const [targetId, day] = input.id.split("@") as [string, string?];
+      if (day) jellyDate(day);
+      const entry = day ? undefined : store.get("item", targetId); if (entry) return { item: entry };
       const series = store.get("series", targetId); if (series) return { series };
       throw jellyErrors.not_found("jelly.error.item-missing", { key: "jelly.error.item-missing" });
     })),
@@ -348,10 +370,14 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       if (caller.signal?.aborted) return result;
       const subjects = [{ kind: JELLY_ITEM_SUBJECT_KIND, id: input.id }];
       if (result.series.id !== input.id) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: result.series.id });
-      ui.invalidate({ topics: calendarTopics, subjects });
+      // Splitting at the first remaining occurrence drops the old ID. The store already
+      // reported that removal and the new ID, so a page refresh must not announce both as changed.
+      const replaced = result.series.id !== input.id && !result.ended;
+      ui.invalidate({ topics: calendarTopics, subjects, ...(replaced ? { objects: "same" } : {}) });
       return result;
     })),
     bindActionHandler(jellyActions.changeEntries, (input) => write((store, now) => changeEntries(store, input, now))),
+    bindActionHandler(jellyActions.deleteEntries, (input) => write((store, now) => changeEntries(store, { ...input, change: "delete" }, now))),
     bindActionHandler(jellyActions.deleteSeries, (input) => write((store, now) => {
       const { before, change } = applySeriesChange(store, input, null, now);
       return { series: change.series, restore: { series: [before], ...(change.series ? { modified: [undoGuard("series", change.series)] } : {}) } };
@@ -391,15 +417,22 @@ function createCategoryHandlers(ui: JellyRefreshUi, write: WriteRunner): ActionH
       store.delete("category", before.id, before.revision);
       return { restore: { categories: [before], items, series, modified } };
     }).then(result => {
-      if (!caller.signal?.aborted) invalidateRows(ui, result.restore);
+      if (!caller.signal?.aborted) invalidateRows(ui, result.restore, "category-deleted");
       return result;
     })),
     bindActionHandler(jellyActions.restore, ({ rows }, caller) => write(store => {
       // Each row goes back only if it is gone or still exactly as the removing command left it (one revision on); any other row stays as it is now and is named in `skipped`.
       const skipped: string[] = [];
+      const missingCategories = new Set(rows.categories?.map(row => row.id));
       const guards = new Map(rows.modified?.map(guard => [guard.kind + "/" + guard.id, guard.digest]));
       const put = <K extends JellyRowKind>(rowKind: K, row: JellyRows[K], updated = false): JellyRows[K][] => {
         if (rowKind === "category" && (row.id === JELLY_UNCATEGORIZED_ID || ("name" in row && nameTaken(store, row.id, row.name)))) {
+          skipped.push(row.id);
+          return [];
+        }
+        // A recreated category can reuse an ID. It must not inherit the old category's entries.
+        if (updated && "category_id" in row && (missingCategories.has(row.category_id) || ("exceptions" in row && Object.values(row.exceptions).some(
+          change => change.patch?.category_id !== undefined && missingCategories.has(change.patch.category_id))))) {
           skipped.push(row.id);
           return [];
         }
@@ -418,6 +451,7 @@ function createCategoryHandlers(ui: JellyRefreshUi, write: WriteRunner): ActionH
         }
       };
       const categories = (rows.categories ?? []).flatMap(row => put("category", row));
+      for (const row of categories) missingCategories.delete(row.id);
       const reclassified = Boolean(rows.categories?.length);
       return { rows: { categories, items: (rows.items ?? []).flatMap(row => put("item", row, reclassified)),
         series: (rows.series ?? []).flatMap(row => put("series", row, reclassified)) }, skipped };

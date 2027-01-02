@@ -1,7 +1,7 @@
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderSettingRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { KeyKnown, SigningView } from "../schemas.js";
-import { begin, inFolder, request, type GitPage } from "./page.js";
+import { begin, inFolder, placePopover, request, type GitPage } from "./page.js";
 import { installNotes, leaveNotes, placeNotes } from "./notes.js";
 import { ask, refreshPrepared } from "./source.js";
 
@@ -21,7 +21,7 @@ function signedNow({ view, known }: Shown): string {
   if (view.how === "none") return "";
   if (view.how === "git") return view.configured.signs_with ? seal(true, uiText("git.signing.git-signs", { key: view.configured.signs_with })) : seal(false, uiText("git.signing.git-unsigned"));
   if (!view.key!.held) return seal(false, uiText("git.signing.key-gone"));
-  return known === undefined ? `<span class="git-seal">${uiText("git.signing.asking")}</span>` : known === null ? "" : known ? seal(true, uiText("git.signing.known")) : seal(false, uiText("git.signing.unknown"));
+  return known === undefined ? `<span class="git-seal">${uiText("git.signing.asking")}</span>` : known === null ? seal(false, uiText("git.signing.unread")) : known ? seal(true, uiText("git.signing.known")) : seal(false, uiText("git.signing.unknown"));
 }
 
 /** Two keys may carry one name; the start of the fingerprint is what `ssh-add -l` and GitHub show beside it. */
@@ -77,7 +77,7 @@ function draw(page: GitPage, only?: "key"): void {
   } else into.querySelector<HTMLElement>("[data-git-signing-how]")!.focus({ preventScroll: true });
 }
 
-/** Asked only for a key chosen here: whether GitHub will show its commits as verified. */
+/** Asked only for a key chosen here. The account's key list cannot predict a commit's verification status. */
 async function askGithub(page: GitPage): Promise<void> {
   const state = shown.get(page);
   if (!state || state.view.how !== "ssh" || !state.view.key!.held) return;
@@ -93,9 +93,8 @@ async function open(page: GitPage, by: HTMLElement): Promise<void> {
   element.toggleAttribute("data-inline", inFlow !== null);
   element.hidden = false;
   element.innerHTML = `<p class="git-say" role="status">${uiText("git.signing.reading")}</p>`;
-  const frame = page.host.root.getBoundingClientRect(), at = by.getBoundingClientRect();
-  element.style.top = inFlow ? "" : Math.max(8, at.bottom - frame.top + 4) + "px";
-  element.style.left = inFlow ? "" : Math.max(8, Math.min(at.left - frame.left, frame.width - element.offsetWidth - 8)) + "px";
+  if (inFlow) { element.style.left = ""; element.style.removeProperty("--git-pop-top"); }
+  else placePopover(page, element, by);
   try {
     const typed = shown.get(page)?.typed;
     shown.set(page, { view: await request<SigningView>(page, inFolder("/signing", page.workspace)), known: undefined, ...(typed ? { typed } : {}) });
@@ -158,6 +157,7 @@ export function installSigning(page: GitPage): void {
   const ime = createImeGuard();
   ime.bind(element, lifetime.signal);
   lifetime.listen(q("[data-git-signing-open]"), "click", () => void open(page, more));
+  lifetime.listen(window, "resize", () => { if (!element.hidden && !inline()) placePopover(page, element, more); });
   lifetime.listen(change, "click", () => { if (inline() && !element.hidden) close(); else void open(page, change); });
   lifetime.listen(element, "keydown", event => {
     const key = event as KeyboardEvent;

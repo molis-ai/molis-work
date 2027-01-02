@@ -1,4 +1,4 @@
-// scripts/machine-slot.mjs: machine-wide slots (one unless configured), with real child processes controlling when it is released.
+// scripts/machine-slot.mjs: machine-wide slots (sized from the host unless configured), with real child processes controlling when it is released.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -414,6 +414,34 @@ test("slotLimit: the sized default drops to 2 under memory pressure; MOLIS_WORK_
   } finally {
     restore("MOLIS_WORK_SLOTS", saved.slots);
     restore("MOLIS_WORK_SLOT_PRESSURE", saved.pressure);
+  }
+});
+
+test("a lower capacity still counts busy slots above gaps and preserves checkout isolation", () => {
+  const slots = directory();
+  writeFileSync(path.join(slots, "capacity"), "2\n");
+  const holdSlot = (index: number, checkout: string) => {
+    const held = path.join(slots, "heavy.held." + index);
+    mkdirSync(held);
+    writeFileSync(path.join(held, "owner.json"), JSON.stringify({ checkout, pid: process.pid }));
+  };
+  holdSlot(4, "/building");
+  const waiting = [
+    { pid: 1, checkout: "/building", slots: true },
+    { pid: 2, checkout: "/other", slots: true },
+  ];
+  const saved = process.env.MOLIS_WORK_SLOTS;
+  delete process.env.MOLIS_WORK_SLOTS;
+  try {
+    const state = slotState(slots);
+    assert.deepEqual(state.holders.map((holder: { checkout: string }) => holder.checkout), ["/building"]);
+    assert.deepEqual([...assignSlots({ ...state, waiting }).keys()], [2]);
+    holdSlot(1, "/running");
+    const busy = slotState(slots);
+    assert.equal(busy.holders.length, 2);
+    assert.equal(assignSlots({ ...busy, waiting }).size, 0);
+  } finally {
+    if (saved !== undefined) process.env.MOLIS_WORK_SLOTS = saved;
   }
 });
 

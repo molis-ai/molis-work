@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult, type ObservationCleanupScopeInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
@@ -42,7 +42,7 @@ function memorySecrets() {
 
 function createFixture(
   t: test.TestContext,
-  options: { flushDelayMs?: number; now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]> } = {},
+  options: { flushDelayMs?: number; now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]>; resolveSubject?: ObservationEnvironment["resolveSubject"] } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), "observation-mgmt-"));
   const secrets = memorySecrets();
@@ -55,6 +55,7 @@ function createFixture(
     now: () => currentNow(),
     projectClass: id => (demoProjects.has(id) || projects.has(id) ? "user" : undefined),
     readableProjects: options.readableProjects ?? (async () => [...projects, ...demoProjects]),
+    ...(options.resolveSubject ? { resolveSubject: options.resolveSubject } : {}),
   } as ObservationEnvironment;
 
   let layer: ObservationLayer | undefined;
@@ -755,6 +756,145 @@ test("OCL-03 EC-09: interleaved concurrent tasks stay separated by work_ref, cal
   ]);
 });
 
+for (const input of [
+  { time_range: "before_30d", since: "2026-11-01" },
+  { time_range: "before_7d", before: "2026-10-01" },
+  { time_range: "custom", before: "2026-10-01", until: "2026-11-01" },
+  { time_range: "custom", before: "2027-02-29T12:00:00+08:00" },
+  { time_range: "custom", before: "2027" },
+  { time_range: "custom", since: "2026-09", until: "2026-11-01" },
+  { time_range: "custom", until: "2026-11-31T15:00:00Z" },
+  { time_range: "before_90d", until: "2026-11-01" },
+] as const) {
+  test(`manual cleanup never ignores or normalizes invalid dates: ${JSON.stringify(input)}`, async t => {
+    const f = createFixture(t), at = Date.parse("2026-10-10T12:00:00Z");
+    f.layer.observed(agent(), writeAction, exitDone(at, at, { text: "keep" }, { ok: true }));
+    f.layer.flush();
+    const initial = readRecords(f.db());
+    assert.equal(initial.length, 1);
+    const args = { ...input, project_id: "p1" };
+    const snapshot = () => f.service.invoke(person(), observationActions.evidenceGet, { record_id: initial[0]!.record_id });
+    const original = await snapshot();
+    assert.ok(original.items.some(item => item.status === "available" && item.text === JSON.stringify({ text: "keep" })));
+    const invalid = { code: "observation.invalid_query" };
+    await assert.rejects(f.service.invoke(person(), observationActions.cleanupPreview, args), invalid);
+    await assert.rejects(f.service.invoke(person(), observationActions.cleanupApply, args), invalid);
+    assert.deepEqual(readRecords(f.db()), initial);
+    assert.deepEqual(await snapshot(), original);
+    assert.equal(readStoredSettings(f.db()).last_cleanup, undefined);
+  });
+}
+
+for (const mode of ["query", "all", "get", "list"] as const) {
+  test(`OCL-12: a pending ${mode} rechecks live projects after the subject owner responds`, async t => {
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let closing = false, hold = false;
+    const f = createFixture(t, {
+      readableProjects: async () => closing ? ["p2"] : ["p1", "p2"],
+      resolveSubject: async () => {
+        if (hold) { entered.resolve(); await resume.promise; }
+        return "resolved" as const;
+      },
+    });
+    const caller = person({ project_id: null });
+    const sink = (project_id: string) => f.layer.sink("assistant").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id });
+    for (const project of ["p1", "p2"]) sink(project).record({
+      fact: "assistant.todo_linked", outcome: "succeeded", subjects: [{ kind: "todo_item", id: project }],
+      evidence: [
+        { role: "target", ref: { kind: "owner", owner: "todo_item", id: project, version: 1 } },
+        { role: "body", ref: { kind: "content", media_type: "text/plain", text: project } },
+      ],
+    });
+    f.layer.flush();
+    const [a, b] = readRecords(f.db());
+    assert.ok(a && b);
+    const read = () => mode === "query" || mode === "all"
+      ? f.service.invoke(caller, observationActions.recordsQuery, {
+        ...(mode === "all" ? { all_projects: true } : { project_id: "p1" }), resolve_subjects: true,
+      })
+      : mode === "list" ? f.service.invoke(caller, observationActions.evidenceList, { record_ids: [a.record_id, b.record_id] })
+        : f.service.invoke(caller, observationActions.evidenceGet, { record_id: a.record_id });
+    await read();
+    hold = true;
+    const pending = read();
+    await entered.promise;
+    closing = true;
+    resume.resolve();
+    await assert.rejects(pending, { code: "observation.forbidden" });
+    assert.deepEqual(readRecords(f.db()), [a, b], "the project is closing but its records have not been removed");
+    const fresh = await f.service.invoke(caller, observationActions.recordsQuery, { all_projects: true, resolve_subjects: true });
+    assert.deepEqual(fresh.records.map(record => record.project_id), ["p2"]);
+    const other = await f.service.invoke(caller, observationActions.evidenceGet, { record_id: b.record_id });
+    assert.ok(other.items.some(item => item.status === "available" && item.text === "p2"));
+  });
+}
+
+for (const mode of ["get", "list", "query"] as const) {
+  test(`OCL-12: a pending ${mode} cannot use a removed record's shared snapshot after cleanup`, async t => {
+    const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    let wait = false;
+    const pause = async () => { if (wait) { wait = false; entered.resolve(); await resume.promise; } };
+    const f = createFixture(t, {
+      readableProjects: async () => { if (mode !== "query") await pause(); return ["p1", "p2"]; },
+      resolveSubject: async () => { await pause(); return "resolved" as const; },
+    });
+    const at = Date.parse("2026-10-10T12:00:00Z"), input = { text: "same material" };
+    for (const project_id of ["p1", "p2"]) {
+      f.layer.observed(agent({ project_id }), writeAction, exitDone(at, at + 1, input, { id: "n1" }, { noted_objects: [{ kind: "note", id: "n1" }] }));
+    }
+    f.layer.flush();
+    const [a, b] = readRecords(f.db());
+    assert.ok(a && b);
+    const read = () => mode === "query"
+      ? f.service.invoke(agent(), observationActions.recordsQuery, { record_ids: [a.record_id], resolve_subjects: true })
+      : mode === "list" ? f.service.invoke(agent(), observationActions.evidenceList, { record_ids: [a.record_id] })
+        : f.service.invoke(agent(), observationActions.evidenceGet, { record_id: a.record_id });
+    await read();
+    wait = true;
+    const pending = read();
+    await entered.promise;
+    try {
+      if (mode === "list") {
+        const result = await f.service.invoke(person(), observationActions.cleanupApply, { project_id: "p1", time_range: "before_30d" });
+        assert.equal(result.deleted_records, 1);
+      } else {
+        f.layer.purgePlugin({ plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"], project_id: "p1" });
+      }
+    } finally { resume.resolve(); }
+    await assert.rejects(pending, { code: mode === "list" ? "observation.not_found" : "observation.forbidden" });
+    const other = await f.service.invoke(agent({ project_id: "p2" }), observationActions.evidenceGet, { record_id: b.record_id });
+    assert.ok(other.items.some(item => item.status === "available" && item.text === JSON.stringify(input)));
+    if (mode !== "list") {
+      const cleared = await f.service.invoke(agent(), observationActions.evidenceGet, { record_id: a.record_id });
+      assert.ok(cleared.items.length > 0 && cleared.items.every(item => item.status === "missing" && item.reason === "purged"));
+      const current = await f.service.invoke(agent(), observationActions.recordsQuery, { record_ids: [a.record_id], resolve_subjects: true });
+      assert.deepEqual(current.records[0]?.subjects, [{ kind: "action", id: "notes.save" }]);
+    }
+  });
+}
+
+test("manual cleanup honors an ISO cutoff and its offset without deleting the cutoff itself", async t => {
+  const f = createFixture(t), at = Date.parse("2026-11-01T10:00:00Z");
+  for (const offset of [-1, 0, 1]) f.layer.observed(agent(), writeAction, exitDone(at + offset, at + offset, { offset }, { ok: true }));
+  f.layer.flush();
+  const kept = at - 2;
+  f.layer.observed(agent(), writeAction, exitDone(kept, kept, { text: "held" }, { ok: true }));
+  f.layer.flush();
+  const record_id = readRecords(f.db()).find(row => row.occurred_at === new Date(kept).toISOString())!.record_id;
+  await f.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "kept", sample_id: "kept", project_id: "p1", record_ids: [record_id], expires_at: null,
+  });
+  const args: ObservationCleanupScopeInput = { time_range: "custom", before: "2026-11-01T05:00:00-05:00", project_id: "p1" };
+  const preview = await f.service.invoke(person(), observationActions.cleanupPreview, args);
+  assert.deepEqual([preview.scope.resolved_until, preview.matching_records], [new Date(at).toISOString(), 1]);
+  const result = await f.service.invoke(person(), observationActions.cleanupApply, args);
+  assert.equal(result.deleted_records, 1);
+  assert.equal(preview.preserved.evaluation_samples_count, 1);
+  assert.deepEqual(readRecords(f.db()).map(row => row.occurred_at), [at, at + 1, kept].map(time => new Date(time).toISOString()));
+  const snapshot = await f.service.invoke(person(), observationActions.evidenceGet, { record_id });
+  assert.ok(snapshot.items.some(item => item.status === "available" && item.text === JSON.stringify({ text: "held" })));
+});
+
 test("F-horiz-runtime-21: manual cleanup invalidates read fold cache so an immediate identical read is recorded", async t => {
   const f = createFixture(t);
   f.layer.observed(agent(), readAction, exitDone(10, 20, { q: "fold-cleanup" }, { items: ["a"] }));
@@ -772,6 +912,22 @@ test("F-horiz-runtime-21: manual cleanup invalidates read fold cache so an immed
   f.layer.observed(agent(), readAction, exitDone(30, 40, { q: "fold-cleanup" }, { items: ["a"] }));
   f.layer.flush();
   assert.equal(readRecords(f.db()).length, 1);
+});
+
+test("manual cleanup cannot remove records when the project closes during final authorization", async t => {
+  let seen = false, open = true;
+  const f = createFixture(t, { readableProjects: async () => { seen = true; return open ? ["p1"] : []; } });
+  const at = Date.parse("2026-10-10T12:00:00Z");
+  f.layer.observed(agent(), writeAction, exitDone(at, at, {}, { ok: true }));
+  f.layer.flush();
+  const initial = readRecords(f.db());
+  assert.equal(initial.length, 1);
+  seen = false;
+  const caller = person({ validate_authority: () => { if (seen) open = false; } });
+  await assert.rejects(f.service.invoke(caller, observationActions.cleanupApply, {
+    time_range: "before_30d", project_id: "p1",
+  }), { code: "observation.forbidden" });
+  assert.deepEqual(readRecords(f.db()), initial);
 });
 
 test("F-horiz-runtime-22: cleanup.apply re-checks beforeEffect and cancellation after awaiting readableProjects", async t => {

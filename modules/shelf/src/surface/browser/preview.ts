@@ -6,7 +6,7 @@ import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText } from "./dom.js";
 import { showSlide, type DocumentView } from "./slides.js";
 import { usePane } from "./material-use.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, showHintFailure, stageBusy, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { beginSelection, cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, showHintFailure, syncShelfLayout, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -121,16 +121,14 @@ export const reading: Reading = {
       return url ? '<p><a class="shelf-source-link" href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">' + escText(text) + "</a></p>" : '<pre class="shelf-plain">' + escText(text) + "</pre>";
     }
     if (item.kind === "markdown" || item.kind === "website" || ["md", "markdown"].includes(ext)) return markdown(text);
-    if (ext === "json") {
-      try { return '<pre class="shelf-code"><code>' + escText(JSON.stringify(JSON.parse(text), null, 2)) + "</code></pre>"; }
-      catch { /* fall through to raw */ }
-    }
+    // Parsing JSON to lay it out again would round large integers and remove repeated keys.
+    if (ext === "json") return '<pre class="shelf-code"><code>' + escText(text) + "</code></pre>";
     return '<pre class="' + (item.kind === "text" ? "shelf-plain" : "shelf-code") + '">' + escText(text) + "</pre>";
   },
 };
 
-function failedPane(item: Item): string {
-  const back = (item.source_item_ids || []).length
+function failedPane(page: ShelfPage, item: Item): string {
+  const back = item.source_item_ids.some(id => itemById(page, id))
     ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
     : "";
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
@@ -158,11 +156,11 @@ function folderPane(page: ShelfPage, item: Item): string {
   }
   const rows = (item.children || []).map((entry) => "<p>" + escText(entry.relative) + "</p>").join("");
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(uiText.text("shelf.composer.folder")) + '</p><h1 class="shelf-title">' + escText(item.name) + '</h1><p class="muted">'
-    + escText(item.reference_only ? uiText.text("shelf.panes.folder-name-only") : uiText.text("shelf.panes.count-expand-on-the-left", { count: (item.children || []).length })) + "</p>" + rows + "</div>";
+    + escText(item.reference_only ? uiText.text("shelf.panes.folder-name-only") : uiText.text("shelf.panes.open-folder", { count: (item.children || []).length })) + "</p>" + rows + "</div>";
 }
 
 function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: string): string {
-  if (item && isFailed(item) && !hasFile(item)) return failedPane(item);
+  if (item && isFailed(item) && !hasFile(item)) return failedPane(page, item);
   if (item && item.kind === "folder") return folderPane(page, item);
   if (!item) return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(kicker || uiText.text("shelf.panes.source")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-source-material-is-no")) + "</p></div>";
   const label = kicker || item.name;
@@ -373,21 +371,24 @@ function syncButtons(page: ShelfPage): void {
     selected.kind === "folder" || Boolean(selClip || editing || page.selectedChild);
   const copyBtn = on("[data-shelf-copy-file]");
   if (copyBtn) {
-    copyBtn.hidden = !hasFile(selected) || Boolean(selClip || editing);
+    copyBtn.hidden = !hasFile(selected) || Boolean(selClip || editing) || isChildPreview(page) || (!host.nativeFiles && selected.kind === "folder");
     copyBtn.title = host.nativeFiles ? uiText.text("shelf.preview.copy-file") : uiText.text("shelf.preview.download-file");
     copyBtn.setAttribute("aria-label", copyBtn.title);
+    copyBtn.innerHTML = host.nativeFiles ? icon("copy") : icon("download");
   }
   const deletion = on("[data-shelf-file-action=delete]")!;
   deletion.hidden = Boolean(editing || page.selectedChild || !(selected || selClip));
-  deletion.textContent = selClip ? uiText.text("shelf.rows.delete-entry") : uiText.text("shelf.rows.delete-copy");
+  deletion.textContent = !hasFile(selected) ? uiText.text("shelf.rows.delete-entry") : uiText.text("shelf.rows.delete-copy");
   on("[data-shelf-file-action=copy]")!.hidden = !selClip;
-  on("[data-shelf-file-action=hide]")!.hidden = deletion.hidden || !selected;
-  on("[data-shelf-arrange]")!.hidden = selected?.group !== "material";
+  const hide = on("[data-shelf-file-action=hide]")!;
+  hide.hidden = deletion.hidden || !selected;
+  hide.textContent = hasFile(selected) ? uiText.text("shelf.rows.hide-from-list-keep-the") : uiText.text("shelf.rows.hide-record");
+  on("[data-shelf-arrange]")!.hidden = selected?.group !== "material" || isChildPreview(page);
   const putBtn = on("[data-shelf-put='']");
-  if (putBtn) putBtn.hidden = !selected || Boolean(selClip);
+  if (putBtn) putBtn.hidden = !hasFile(selected) || Boolean(selClip || selected.sensitive) || isChildPreview(page);
   const materialBtn = on("[data-shelf-project-material]");
   if (materialBtn) {
-    materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
+    materialBtn.hidden = !projectPrefix || Boolean(selClip) || !hasFile(selected) || Boolean(selected.sensitive) || selected.kind === "folder";
     (materialBtn as HTMLButtonElement).disabled = busy;
   }
   const original = on("[data-shelf-original-artifact]"), gone = on("[data-shelf-origin-gone]");
@@ -411,7 +412,7 @@ function syncButtons(page: ShelfPage): void {
 }
 
 function syncStage(page: ShelfPage): void {
-  const { stage, bench, host, selected, selClip, compare } = page;
+  const { stage, bench, selected, selClip, compare } = page;
   const comparing = Boolean(compare && selected?.group === "result");
   stage.classList.toggle("is-result", Boolean(selected?.group === "result"));
   stage.classList.toggle("is-compare", comparing);
@@ -423,8 +424,16 @@ function syncStage(page: ShelfPage): void {
   }
   syncChrome(page);
   syncButtons(page);
+  syncShelfContext(page);
+}
+
+export function syncShelfContext(page: ShelfPage): void {
+  const { bench, host, selected, selClip } = page;
   const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("shelf.directory.name") };
-  if (selected && !selClip) context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + (selected.preview_text || "").length, title: selected.name };
+  if (selected && !selClip && !selected.sensitive && !page.selectedChild) {
+    const revision = itemById(page, selected.item_id)?.edited_hash ?? selected.origin_hash;
+    context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + revision, title: selected.name };
+  }
   bench.setAttribute("data-assistant-context", JSON.stringify(context));
 }
 
@@ -454,6 +463,10 @@ export function paintPreview(page: ShelfPage): void {
   bench.querySelector<HTMLElement>("[data-shelf-pager]")!.hidden = true;
   preview.scrollTop = 0;
   page.documentReads = new AbortController();
+  if (stage.classList.contains("is-run")) {
+    page.pending = null;
+    releaseRun(page);
+  }
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");
   if (line) line.hidden = true;
@@ -491,21 +504,31 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
   const base = page.editBase;
   const next = page.editWrites.catch(() => undefined).then(async () => {
     if (base?.id === id && base.text === text) return;
+    const before = page.snapshot;
     const payload = await post<SnapshotAnswer & { content_hash: string }>(page, "/items/" + encodeURIComponent(id) + "/edit", editBody(text, base?.id === id ? base.hash : ""));
     if (base?.id === id) { base.hash = payload.content_hash; base.text = text; }
-    return payload;
+    return { before, payload };
   });
   page.editWrites = next;
   try {
-    const payload = await next;
-    if (!payload) return;
-    page.snapshot = payload.snapshot;
+    const saved = await next;
+    if (!saved || !page.lifetime.alive) return;
+    const { before, payload } = saved;
+    // A save acknowledges one copy. A later drop or another window may already have changed the list.
+    const moved = page.snapshot !== before;
+    if (!moved) page.snapshot = payload.snapshot;
     page.loadVersion++;
     page.textVersion++;
     page.textCache.clear();
-    page.textCache.set(id, text);
+    const current = itemById(page, id);
+    const matches = current && (current.edited_hash ?? current.origin_hash) === payload.content_hash;
+    if (base?.id === id) base.checkList = moved && !!current && !matches;
+    if (matches) page.textCache.set(id, text);
     if (page.selected?.item_id !== id) return;
-    page.selected = itemById(page, id) || payload.item || page.selected;
+    if (matches) {
+      page.selected = current;
+      syncStage(page);
+    }
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
     if (status) status.hidden = true;
   } catch (error) {
@@ -523,21 +546,22 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
 }
 
 export async function flushEdit(page: ShelfPage): Promise<void> {
-  if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
-  if (!page.editing || !page.editBase) return;
-  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (editor) await saveCopy(page, page.editBase.id, editor.value);
-}
-
-export async function stopEdit(page: ShelfPage): Promise<void> {
-  await flushEdit(page);
-  page.editing = false;
-  paintPreview(page);
+  const base = page.editBase;
+  while (page.editing && base && page.editBase === base && page.lifetime.alive) {
+    if (page.editTimer) { page.lifetime.clearTimeout(page.editTimer); page.editTimer = 0; }
+    const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
+    if (!editor) return;
+    const text = editor.value;
+    await saveCopy(page, base.id, text);
+    // The person can keep typing before the save answers. Drain that edit before leaving.
+    if (editor.value === text && !page.editTimer) return;
+  }
 }
 
 export async function startEdit(page: ShelfPage): Promise<void> {
   const item = page.selected;
   if (!item || !isEditable(item) || stageBusy(page) || page.editLoading) return;
+  beginSelection(page);
   page.editLoading = true;
   const button = page.bench.querySelector<HTMLButtonElement>("[data-shelf-edit]");
   if (button) button.disabled = true;

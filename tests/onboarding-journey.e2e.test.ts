@@ -452,8 +452,24 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await click("[data-pack]");
   await waitFor(on("plan"));
   assert.equal(page.model.requests.length, 2, "one round for the sentence, nothing for the scene");
-  // Where it goes is one press: the person's own space or a project of its own.
-  await click("[data-where]"); await waitFor(whereIs(workbenchTitle));
+  // ONB-50 A failed preview for the new destination leaves no way to apply the previous one.
+  const before = await page.projects();
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = async (at, ...rest) => {
+      if (String(at?.url ?? at).includes("/api/blueprints/preview")) {
+        window.fetch = send;
+        throw new TypeError("preview unavailable");
+      }
+      return send(at, ...rest);
+    };
+  })()`);
+  await click("[data-where]");
+  await waitFor("!!document.querySelector('[data-action=plan-again]')");
+  assert.equal(await evaluate("!!document.querySelector('[data-action=adopt]')"), false);
+  await click("[data-action=plan-again]");
+  await waitFor(whereIs(workbenchTitle));
+  assert.deepEqual(await page.projects(), before);
   await click("[data-where]"); await waitFor(whereIs(newProject));
   await press("Enter"); await enter(page);
   assert.ok((await page.projects()).some(project => project.name === "文档、待办与日程"));
@@ -668,6 +684,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   const arrived = () => evaluate<boolean>("location.pathname.startsWith('/projects/')").catch(error => { if (pressReadLost(error)) return false; throw error; });
   for (const until = Date.now() + 20_000; !await arrived();) { assert.ok(Date.now() < until, "it stayed on the setup page"); await new Promise(resolve => setTimeout(resolve, 25)); }
   await waitFor(inTakersBox("读一遍代码"), 20_000);
+  assert.equal(await evaluate("location.pathname"), `/projects/${PERSONAL_SPACE_PROJECT_ID}/`);
   assert.equal(await defaultFolder(page), await realpath(dir));
 });
 
@@ -948,10 +965,13 @@ test("118-2 losing both project creation and final adoption replies still opens 
   await applyAndWaitForRetry();
   const completed = page.round(id);
   assert.equal(completed.phase, "complete");
-  assert.ok(created.some(project => project.id === completed.project_id));
+  const added = created.find(project => !before.some(old => old.id === project.id));
+  assert.ok(added);
+  assert.equal(completed.project_id, added.id);
   await click("[data-action=adopt]");
   await enter(page);
-  assert.equal(await evaluate("location.pathname"), `/projects/${completed.project_id}/`);
+  assert.equal(page.round(id).project_id, added.id);
+  assert.equal(await evaluate("location.pathname"), `/projects/${added.id}/`);
   assert.deepEqual(await page.projects(), created);
 });
 

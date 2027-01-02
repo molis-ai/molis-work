@@ -1,4 +1,4 @@
-import type { GitSelected } from "../action-definitions.js";
+import type { GitOperationRecord, GitSelected } from "../action-definitions.js";
 import type { GitListKind } from "../changes.js";
 import { conflictBlocks } from "../conflict-blocks.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -41,7 +41,7 @@ declare global {
   var molisWorkOpenExternalUrl: ((url: string) => Promise<void>) | undefined;
 }
 
-export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
+export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number; readonly gone?: true }
 export interface ListItem { readonly kind: GitListKind; readonly path: readonly string[]; readonly label: string; readonly code?: string }
 export interface View {
   readonly phase: string;
@@ -61,6 +61,7 @@ export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspac
 
 export interface OperationRecord {
   readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly requested_at: string;
+  readonly committed?: GitOperationRecord["committed"];
   readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef;
   readonly paths?: readonly string[]; readonly saved_version?: number;
 }
@@ -69,6 +70,7 @@ export interface SourceSummary {
   readonly branch: string | null;
   readonly head_commit?: string | null;
   readonly upstream?: string | null;
+  readonly upstream_gone?: true;
   readonly ahead: number;
   readonly behind: number;
   readonly remotes: readonly Remote[];
@@ -96,17 +98,22 @@ export interface ConflictDraft {
   readonly text: string;
   readonly from?: string;
   readonly picks?: readonly (Choice | null)[];
+  /** Manual edits still awaiting a choice, indexed only within this exact split of the file. */
+  readonly writing?: Readonly<Record<number, string>>;
+  /** Re-splitting a file can change every index. These edits remain available only to copy. */
+  readonly earlier?: readonly { place: number; text: string }[];
   readonly fields?: Readonly<Record<string, string>>;
   readonly original?: Readonly<Record<string, string>>;
 }
 export interface PreparedEdit {
   readonly operation_id: string;
   readonly action: string;
-  readonly fields: { readonly message?: string };
+  readonly message?: { readonly text: string; readonly version: number };
   readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: { readonly base: string; readonly text: string } };
 }
 export interface WorkspaceForm {
   message: string;
+  messageVersion: number;
   prTitle: string;
   prBody: string;
   prBase: string;
@@ -115,7 +122,7 @@ export interface WorkspaceForm {
   readonly fields?: Readonly<Record<string, string>>;
   readonly original?: Readonly<Record<string, string>>;
 }
-export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
+export const emptyForm = (): WorkspaceForm => ({ message: "", messageVersion: 0, prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
 /** A conflict's draft, or the file as read from disk while the person has not changed it. */
 export const conflictValue = (draft: { readonly entry: { readonly value: ConflictDraft | null }; readonly disk: string }): ConflictDraft =>
   draft.entry.value ?? { base: draft.disk, text: draft.disk };

@@ -1,5 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
+import { goalRoutePart, savedReadFailed } from "./dom.js";
 import { codeOf, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createTrashDialogController, drawnAnew, forgetWritten, textField, type DialogsHost } from "./dialogs-trash.js";
 
@@ -70,6 +71,9 @@ async function submitGoalCreateForm(
 ): Promise<void> {
   const { dialog, route, drafts, refreshBoard, clearCurrentGoalUiState } = host;
   const submit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+  if (form.inert) return;
+  form.inert = true;
+  form.setAttribute("aria-busy", "true");
   if (submit) submit.disabled = true;
   if (formError) formError.hidden = true;
   const values = new FormData(form);
@@ -97,10 +101,14 @@ async function submitGoalCreateForm(
     emptyCreate();
     dialog?.close();
     const createdId = result?.goal?.goal_id
-      || (typeof result?.goal_path === "string" ? decodeURIComponent(result.goal_path.replace(/^\/goals\//, "")) : "");
+      || (typeof result?.goal_path === "string" ? goalRoutePart(result.goal_path.replace(/^\/goals\//, "")) : "");
     // Refresh and select in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
-    await refreshBoard(true);
-    if (createdId) await host.selectGoal(createdId);
+    try {
+      await refreshBoard(true);
+      if (createdId) await host.selectGoal(createdId);
+    } catch (readError) {
+      savedReadFailed(host.showError, readError);
+    }
   } catch (error) {
     // What this key made is an earlier sending: what the form says now is still to be sent, as another Goal.
     if (codeOf(error) === "goals.request.idempotency_key_reused") {
@@ -112,6 +120,8 @@ async function submitGoalCreateForm(
       formError.hidden = false;
     }
   } finally {
+    form.inert = false;
+    form.removeAttribute("aria-busy");
     if (submit) submit.disabled = false;
   }
 }
@@ -129,6 +139,7 @@ export function dialogsClient(host: DialogsHost) {
     if (composeExample) composeExample.hidden = Boolean(titleField()?.value.trim());
   };
   const prepareCompose = () => {
+    updateRelationPreviews();
     if (composeOutcome) {
       composeOutcome.style.height = "";
       (window as Window & { molisFit?: (node: HTMLElement) => void }).molisFit?.(composeOutcome);
@@ -147,15 +158,14 @@ export function dialogsClient(host: DialogsHost) {
     applyCreateFormDraft(form, draft as CreateDraft | null, updateRelationPreviews);
   };
   const openCreate = () => {
-    if (!dialog || !form || dialog.open) return;
+    if (!dialog || !form || dialog.open || form.getAttribute("aria-busy") === "true") return;
     if (formError) formError.hidden = true;
     // Its choices may have been drawn again since it was closed, without the ones made: the draft puts them back.
     drawnAnew(form);
     dialog.showModal();
-    void drafts.restore(form).then(() => {
-      updateRelationPreviews();
+    void drafts.restore(form, undefined, prepareCompose).then(() => {
       prepareCompose();
-      requestAnimationFrame(() => titleField()?.focus());
+      requestAnimationFrame(() => { if (dialog.open) titleField()?.focus(); });
     });
   };
   /** The create form as the page drew it, for the next Goal. */
@@ -164,7 +174,6 @@ export function dialogsClient(host: DialogsHost) {
     forgetWritten(form, drafts);
     delete form.dataset.idempotencyKey;
     form.reset();
-    updateRelationPreviews();
     prepareCompose();
   };
   const handleGoalDialogClick = (target: Element) => {
@@ -207,6 +216,7 @@ export function dialogsClient(host: DialogsHost) {
     return submitGoalTrashForm();
   };
   const bindGoalCreateEvents = () => {
+    dialog?.addEventListener("cancel", event => { if (form?.getAttribute("aria-busy") === "true") event.preventDefault(); });
     form?.addEventListener("change", updateRelationPreviews);
     form?.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -215,7 +225,7 @@ export function dialogsClient(host: DialogsHost) {
   };
   const handleGoalDialogEscape = (event: KeyboardEvent) => {
     if (composing(event)) return;
-    if (event.key === "Escape" && dialog?.open) {
+    if (event.key === "Escape" && dialog?.open && form?.getAttribute("aria-busy") !== "true") {
       dialog.close();
       void refreshBoard();
     }

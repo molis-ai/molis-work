@@ -199,8 +199,8 @@ function runIdempotentWrite<T>(
   requestPayload: unknown,
   execute: (at: string) => T,
 ): { outcome: T; replayed: boolean } {
-  const { db, journal, requestHash } = ctx.ports;
-  const hash = requestHash(requestPayload);
+  const { db, journal } = ctx.ports;
+  const hash = ctx.ports.requestHash(requestPayload);
   return withTransaction(db, () => {
     const existing = journal.getIdempotency(projectId, actorId, operation, key);
     if (existing) {
@@ -239,7 +239,7 @@ function writeGuidanceRevision(
     eventId: randomUUID(), projectId, actorId, type: eventType,
     objectType: PROJECT_GUIDANCE_OBJECT_TYPE, objectId: entry.guidance_id, reason: entry.reason, payload, at,
   });
-  return cursor;
+  return { cursor, revisionId };
 }
 
 /** The entry as this write leaves it, or as it already was: `changed` says which. */
@@ -272,7 +272,7 @@ function changeGuidance(
   db.prepare(`UPDATE guidance_entries SET revision = ?, active = ?, kind = ?, content = ?, content_hash = ?, source_refs_json = ?,
     confirmation_summary = ?, reason = ?, updated_by = ?, updated_at = ? WHERE guidance_id = ? AND project_id = ?`)
     .run(revision, active ? 1 : 0, kind, content, contentHash, sourcesJson, confirmation_summary, reason, actorId, at, guidance_id, projectId);
-  const cursor = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id, revision, kind, content, content_hash: contentHash, active, change_kind, confirmation_summary, reason },
+  const { cursor } = writeGuidanceRevision(ctx, projectId, actorId, { guidance_id, revision, kind, content, content_hash: contentHash, active, change_kind, confirmation_summary, reason },
     sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}${change_kind}`,
     { revision, kind, content_hash: contentHash, active, source_refs: sourcesChanged ? next.source_refs : current.source_refs });
   return written(cursor, true);
@@ -290,24 +290,44 @@ function addGuidance(ctx: GuidanceContext, projectId: string, actorId: string, i
     { project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
     (at) => {
       const all = listEntries(db, projectId);
-      const existing = all.find(entry => entry.kind === kind && entry.content_hash === contentHash);
+      // Two devices can add the same text independently. A disabled twin stays disabled while one is still active.
+      const matches = all.filter(entry => entry.kind === kind && entry.content_hash === contentHash);
+      const existing = matches.find(entry => entry.active) ?? matches[0];
       if (existing) {
         if (existing.active) return { entry: existing, created: false, changed: false, observed_event_cursor: journal.eventCursor(projectId) };
-        const { entry, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
+        const { entry, revision, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
           { kind, content, source_refs: null, active: true, reason, confirmation_summary });
-        return { entry, created: false, changed, observed_event_cursor };
+        return { entry, revision_id: revision.revision_id, created: false, changed, observed_event_cursor };
       }
       const guidanceId = randomUUID(), position = all.reduce((max, entry) => Math.max(max, entry.position), 0) + 1, sourcesJson = JSON.stringify(sourceRefs);
       db.prepare(insertValuesSql("guidance_entries", ENTRY_COLUMNS))
         .run(guidanceId, projectId, position, 1, 1, kind, content, contentHash, sourcesJson, actorId, confirmation_summary, reason, at, actorId, at);
-      const cursor = writeGuidanceRevision(ctx, projectId, actorId, {
+      const { cursor, revisionId } = writeGuidanceRevision(ctx, projectId, actorId, {
         guidance_id: guidanceId, revision: 1, kind, content, content_hash: contentHash,
         active: true, change_kind: "created", confirmation_summary, reason,
       }, sourcesJson, at, `${PROJECT_GUIDANCE_EVENT_PREFIX}added`, { kind, content_hash: contentHash, position, revision: 1, source_refs: sourceRefs });
-      return { entry: guidanceEntry(listEntries(db, projectId), guidanceId), created: true, changed: true, observed_event_cursor: cursor };
+      return { entry: guidanceEntry(listEntries(db, projectId), guidanceId), revision_id: revisionId, created: true, changed: true, observed_event_cursor: cursor };
     },
   );
   return { ...outcome, replayed };
+}
+
+/** Read both sides of the person's change under the same write lock that will append its undo. */
+function beforeRevision(db: ProjectsSqliteDatabase, current: ProjectGuidanceEntryRecord, actorId: string, revisionId: string) {
+  const [latest, previous] = db.prepare(`SELECT * FROM guidance_revisions WHERE project_id = ? AND guidance_id = ?
+    AND revision BETWEEN ? AND ? ORDER BY revision DESC`).all(current.project_id, current.guidance_id, current.revision - 1, current.revision) as Row[];
+  const unavailable = () => errors.undo_unavailable("Cannot read the previous guidance state", { key: "workbench.project-guidance.error.undo-unavailable" });
+  if (!latest || latest.revision !== current.revision) throw unavailable();
+  if (latest.revision_id !== revisionId || latest.changed_by !== actorId) {
+    throw errors.undo_changed("This guidance revision is no longer the person's current change", { key: "workbench.project-guidance.error.undo-changed" });
+  }
+  if (current.revision === 1) return { kind: current.kind, content: current.content, source_refs: null, active: false };
+  if (!previous) throw unavailable();
+  const before = revisionOf(previous);
+  // A write that left unreadable sources untouched can still be undone without replacing them with an empty list.
+  const sameSources = previous.source_refs_json === latest.source_refs_json;
+  if (!sameSources && before.sources_unreadable) throw unavailable();
+  return { kind: before.kind, content: before.content, source_refs: sameSources ? null : before.source_refs, active: before.active };
 }
 
 function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string, input: UpdateProjectGuidanceInput): UpdateProjectGuidanceResult {
@@ -317,7 +337,8 @@ function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string
   const kind = input.kind == null ? null : String(input.kind).trim();
   const content = input.content == null ? null : asWritten(input.content);
   const sourceRefs = input.source_refs == null ? null : normalizeSourceRefs(input.source_refs);
-  if (!(["edit", "deactivate", "restore"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
+  if (!(["edit", "deactivate", "restore", "undo"] as const).includes(action)) throw errors.action_invalid("Invalid project guidance action", { key: "common.error.invalid" });
+  if (action === "undo" && !input.undo_revision_id) throw errors.invalid("Missing guidance revision to undo", { key: "common.error.invalid" });
   const guidanceId = input.guidance_id.trim();
   if (!guidanceId) throw errors.invalid("Missing project guidance ID", { key: "common.error.invalid" });
   if (action === "edit") {
@@ -326,9 +347,14 @@ function updateGuidance(ctx: GuidanceContext, projectId: string, actorId: string
   }
   const { outcome, replayed } = runIdempotentWrite<WriteOutcome<UpdateProjectGuidanceResult>>(
     ctx, projectId, actorId, PROJECT_GUIDANCE_RECEIPTS.update, input.idempotency_key,
-    { project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
+    { project_id: projectId, guidance_id: guidanceId, action, kind, content, source_refs: sourceRefs, reason, confirmation_summary,
+      ...(action === "undo" && { undo_revision_id: input.undo_revision_id }) },
     (at) => {
       const current = guidanceEntry(listEntries(db, projectId), guidanceId), notes = { reason, confirmation_summary };
+      if (action === "undo") {
+        const before = beforeRevision(db, current, actorId, input.undo_revision_id!);
+        return changeGuidance(ctx, projectId, actorId, current, at, { ...notes, ...before });
+      }
       return changeGuidance(ctx, projectId, actorId, current, at, action === "edit"
         ? { ...notes, kind: kind as ProjectGuidanceKind, content: content!, source_refs: sourceRefs, active: true }
         : { ...notes, kind: current.kind, content: current.content, source_refs: null, active: action === "restore" });
@@ -380,14 +406,16 @@ function decideGuidance(ctx: GuidanceContext, projectId: string, actorId: string
     const key = `guidance-proposal:${proposalId}`, reason = proposal.reason;
     // Sources that cannot be read back are not passed on: an edit then keeps the entry's own.
     const sources = proposal.sources_unreadable ? {} : { source_refs: proposal.source_refs };
-    const { entry, changed } = proposal.action === "add"
+    const result = proposal.action === "add"
       ? addGuidance(ctx, projectId, actorId, { kind: proposal.kind!, content: proposal.content!, ...sources, reason, idempotency_key: key })
       : updateGuidance(ctx, projectId, actorId, {
         guidance_id: proposal.guidance_id!, action: proposal.action, reason, idempotency_key: key,
         ...(proposal.action === "edit" ? { kind: proposal.kind!, content: proposal.content!, ...sources } : {}),
       });
     drop();
-    return { decision: "accept", entry, applied: changed ? proposal.action : null };
+    const { entry, changed } = result;
+    const revisionId = "revision" in result ? result.revision.revision_id : result.revision_id;
+    return { decision: "accept", entry, applied: changed ? proposal.action : null, ...(changed && { revision_id: revisionId }) };
   });
 }
 
@@ -465,6 +493,27 @@ function parseReplicaRows(
   return { rows: parsed, extras };
 }
 
+// A sync value carries the entire project's history. Check it before a merge or replacement:
+// a missing revision cannot be reconstructed from a different device's local copy.
+function requireCompleteHistory(entries: readonly GuidanceRow[], revisions: readonly GuidanceRow[]): void {
+  const byId = new Map(entries.map(entry => [entry.guidance_id, { entry, seen: new Set<number>() }]));
+  for (const revision of revisions) {
+    const rule = byId.get(revision.guidance_id);
+    const number = Number(revision.revision);
+    if (!rule || rule.seen.has(number) || number > Number(rule.entry.revision)) throw invalidReplica();
+    rule.seen.add(number);
+    const { entry } = rule;
+    if (number === 1 && (entry.created_by !== revision.changed_by || entry.created_at !== revision.created_at)) throw invalidReplica();
+    if (number !== entry.revision) continue;
+    if (entry.updated_by !== revision.changed_by || entry.updated_at !== revision.created_at
+      || entry.content !== revision.content || entry.kind !== revision.kind || entry.active !== revision.active
+      || entry.source_refs_json !== revision.source_refs_json || entry.reason !== revision.reason
+      || entry.confirmation_summary !== revision.confirmation_summary) throw invalidReplica();
+  }
+  // Positive, distinct numbers bounded by the final revision cover 1..N exactly when there are N of them.
+  for (const { entry, seen } of byId.values()) if (entry.revision !== seen.size) throw invalidReplica();
+}
+
 /**
  * Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. Rules each device added
  * by itself all stay, even at one position or with the same words; only one rule changed on both devices is a conflict.
@@ -520,6 +569,7 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       nonEmptyText(row.revision_id) && nonEmptyText(row.guidance_id) && nonEmptyText(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && nonEmptyText(row.created_at));
     if (new Set(parsedEntries.rows.map(row => row.guidance_id)).size !== parsedEntries.rows.length
       || new Set(parsedRevisions.rows.map(row => row.revision_id)).size !== parsedRevisions.rows.length) throw invalidReplica();
+    requireCompleteHistory(parsedEntries.rows, parsedRevisions.rows);
     if (replace) {
       db.prepare("DELETE FROM guidance_revisions WHERE project_id=?").run(projectId);
       db.prepare("DELETE FROM guidance_entries WHERE project_id=?").run(projectId);

@@ -5,6 +5,7 @@ import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo";
 import { openWork, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -29,6 +30,44 @@ export async function say(page: SendBrowser, text: string, work_id?: string, mat
   return { work: sent.work.work_id, run: sent.run_id };
 }
 
+test("CUI-27: a result in a personal conversation viewed from a project opens the personal to-do", { timeout: 120_000 }, async t => {
+  const title = "核对我的报名资料";
+  const page = await sendBrowser(t, true, ["todo"], { script: [
+    change("todo.items.create", TODO_PLUGIN_ID, { title }), { text: "已记下。" },
+  ] });
+  if (!page) return;
+  await enablePersonalPlugin(page.web, TODO_PLUGIN_ID);
+  const { work } = await page.web.post<{ work: { work_id: string } }>("/api/assistant/send",
+    { text: "帮我记一条个人待办，核对我的报名资料", request_id: "personal-result-open", scope: "personal" });
+  const id = work.work_id;
+  const pending = await waitWork(page, id, view => !!view.reviews.length || view.work.state === "completed");
+  for (const review of pending.reviews) {
+    await page.web.post(`/api/assistant/works/${id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
+  }
+  const view = await waitWork(page, id, current => current.work.state === "completed");
+  const result = view.rounds[0]!.made?.find(item => item.subject.kind === "todo_item");
+  assert.ok(result);
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  await page.waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  await openWork(page, id);
+  const trigger = `[data-round="${view.rounds[0]!.run_id}"] [data-made-open]`;
+  await page.waitFor(`document.querySelector('${trigger}')?.checkVisibility()`);
+  assert.equal(await page.evaluate("document.body.dataset.projectId"), page.projectId);
+  const child = await pluginFrameBrowser(t, page, TODO_PLUGIN_ID);
+  const opened: string[] = [];
+  await page.command("Network.enable", {}, page.sessionId);
+  const off = page.on("Network.requestWillBeSent", event => {
+    const request = event.request as { url: string; postData?: string };
+    if (request.url.endsWith("/api/mainline/open") && request.postData && JSON.parse(request.postData).subject?.id === result.subject.id)
+      opened.push(new URL(request.url).pathname);
+  });
+  try {
+    await page.navigate(() => page.click(trigger));
+    await child.waitFor(`document.querySelector('[data-todo-field=title]')?.value === ${JSON.stringify(title)}`, 20_000);
+    assert.deepEqual(opened, ["/projects/personal/api/mainline/open"]);
+  } finally { off(); }
+});
+
 test("134-4 what a round made stays under its own answer, a refusal is no failure, and nothing follows a round that did nothing", { timeout: 120_000 }, async t => {
   let document_id = "";
   const behavior: IssueModelBehavior = { script: [
@@ -42,6 +81,24 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   const { evaluate, waitFor, click, navigate, command, sessionId } = page;
   await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, sessionId));
   await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const key = async (name: string, number: number) => {
+    const key = { key: name, code: name, windowsVirtualKeyCode: number };
+    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
+  };
+  // Opening a directory filter installs the shared keyboard handler for the rest of this document.
+  await click('[data-bar-menu="plugins"]');
+  await click(`[data-bar-panel="plugins"] [data-plugin-id="${TODO_PLUGIN_ID}"]`);
+  await waitFor(`document.querySelector('[data-tab-panes] [data-work-surface="${TODO_PLUGIN_ID}"]')?.checkVisibility()`);
+  await click("[data-directory-toggle]");
+  const filter = `[data-dir-owner="${TODO_PLUGIN_ID}"] [data-dir-menu]`;
+  await waitFor(`document.querySelector('${filter}')?.checkVisibility()`);
+  await click(filter);
+  await waitFor(`document.querySelector('${filter}').getAttribute("aria-expanded") === "true"`);
+  await key("Escape", 27);
+  await waitFor(`document.activeElement === document.querySelector('${filter}') && document.activeElement.getAttribute("aria-expanded") === "false"`);
+  await click('[data-directory-list] [data-directory-place="home"]');
+  await click("[data-directory-toggle]");
   const decide = async (id: string, run: string, action: "approve" | "reject") => {
     await waitWork(page, id, view => view.reviews.some(review => review.run_id === run));
     await openWork(page, id);
@@ -78,6 +135,19 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
   await shot(page, "float-menu");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].map(item => item.innerText.trim())"), ["快速预览", "在其他项目中使用", "交给", "撤销这次修改"]);
+  const focusedItem = () => evaluate<number>("[...document.querySelectorAll('.assistant-made-menu [role=menuitem]')].indexOf(document.activeElement)");
+  assert.equal(await focusedItem(), 0);
+  await key("ArrowDown", 40);
+  assert.equal(await focusedItem(), 1);
+  await key("ArrowUp", 38);
+  assert.equal(await focusedItem(), 0);
+  await key("ArrowUp", 38);
+  assert.equal(await focusedItem(), 3);
+  await key("Escape", 27);
+  const more = `[data-round="${r2}"] [data-made-more]`;
+  await waitFor(`document.activeElement === document.querySelector('${more}') && document.activeElement.getAttribute("aria-expanded") === "false"`);
+  await click(more);
+  await waitFor("document.querySelector('.assistant-made-menu').matches(':popover-open')");
   await click(".assistant-made-menu [data-act='0']");
   await waitFor("document.querySelector('dialog[data-position-dialog][open]')");
   await shot(page, "float-peek");
@@ -99,11 +169,6 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   const topOf = (run: string) => evaluate<number>(`Math.round(document.querySelector('[data-round="${run}"]').getBoundingClientRect().top - document.querySelector('[data-assistant-thread]').getBoundingClientRect().top)`);
   await page.setViewport(1440, 560);
   const outline = "[data-assistant-panel] nav[aria-label='对话目录']", marks = outline + " button";
-  const key = async (name: string, number: number) => {
-    const key = { key: name, code: name, windowsVirtualKeyCode: number };
-    await command("Input.dispatchKeyEvent", { type: "keyDown", ...key, ...(name === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}) }, sessionId);
-    await command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, sessionId);
-  };
   await waitFor(`document.querySelectorAll("${marks}").length === 3`);
   await evaluate(`document.querySelector("${marks}").focus()`);
   await key("ArrowDown", 40);

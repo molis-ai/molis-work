@@ -3,9 +3,9 @@ import { admitFiles, copySelection, shelveClipboard } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
-import { isConcealed, matchesPanelKey, renderBar, showHintFailure, stageBusy, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
-import { stopEdit, turnSlide } from "./preview.js";
-import { applySnapshot, followElsewhere, load } from "./rows.js";
+import { beginSelection, isChildPreview, isConcealed, matchesPanelKey, renderBar, showHintFailure, stageBusy, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
+import { flushEdit, focusEditor, turnSlide } from "./preview.js";
+import { applySnapshot, stopEdit, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -23,7 +23,7 @@ function dropFiles(page: ShelfPage, event: Event): Promise<void> {
 
 async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
   const data = (event as ClipboardEvent).clipboardData;
-  if (closest(event, INPUTS) || !data) return;
+  if (closest(event, INPUTS + ",dialog") || !data) return;
   const types = [...data.types];
   if (isConcealed(types)) return;
   event.preventDefault();
@@ -59,7 +59,7 @@ async function walkList(page: ShelfPage, event: KeyboardEvent): Promise<void> {
   if (next) { event.preventDefault(); await selectItem(page, next.item_id); }
 }
 
-async function deleteSelection(page: ShelfPage): Promise<void> {
+async function deleteSelection(page: ShelfPage, editor?: HTMLTextAreaElement): Promise<void> {
   try {
     if (page.clipSelection.size) {
       const ids = [...page.clipSelection];
@@ -70,9 +70,10 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
       try { for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot; }
       finally { if (next) applySnapshot(page, next); }
     } else if (page.selected) {
-      if (stageBusy(page)) return;
       page.stickyHint = "";
-      applySnapshot(page, (await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/hide")).snapshot);
+      const hidden = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/hide");
+      if (editor?.isConnected) page.editing = false;
+      applySnapshot(page, hidden.snapshot);
     }
   } catch (error) {
     showHintFailure(page, error);
@@ -80,14 +81,29 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
 }
 
 async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
-  if (page.bench.hidden || event.defaultPrevented || event.isComposing) return;
+  if (page.bench.hidden || event.defaultPrevented || event.isComposing || closest(event, "dialog")) return;
   if (page.bench.querySelector("[data-shelf-more-menu]:popover-open")) return;
   if (matchesPanelKey(page, event, "hide") && page.editing) {
     event.preventDefault();
-    await stopEdit(page);
+    try { await stopEdit(page); } catch { focusEditor(page); }
     return;
   }
   if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
+  if (page.editing) {
+    if (!matchesPanelKey(page, event, "delete")) return;
+    event.preventDefault();
+    const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
+    if (!editor || editor.readOnly) return;
+    const id = page.selected?.item_id;
+    // Save before hiding, but keep the editor until the hide itself succeeds.
+    editor.readOnly = true;
+    try {
+      await flushEdit(page);
+      if (id && page.selected?.item_id === id && page.lifetime.alive && editor.isConnected) await deleteSelection(page, editor);
+    } catch { editor.focus(); }
+    finally { editor.readOnly = false; }
+    return;
+  }
   if (stageBusy(page)) return;
   if (page.bench.dataset.expanded === "true" && event.key === "Escape") {
     event.preventDefault();
@@ -101,6 +117,7 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     return;
   }
   if (page.bench.dataset.expanded === "true" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { await walkList(page, event); return; }
+  if (isChildPreview(page)) return;
   if (matchesPanelKey(page, event, "copy")) {
     event.preventDefault();
     try {
@@ -162,17 +179,18 @@ export function installPageEvents(page: ShelfPage): void {
     const { itemId: id, page: position } = (event as CustomEvent<{ itemId?: string; page?: number }>).detail ?? {};
     if (!id) return;
     event.preventDefault();
+    const request = beginSelection(page);
     const same = page.bench.dataset.expanded === "true" && (page.selected?.item_id === id || page.selClip?.clip_id === id);
     if (same && (!position || page.editing || page.slideNumbers.get(id) === position)) return;
     try {
       if (page.editing) await stopEdit(page);
-      if (!lifetime.alive || stageBusy(page)) return;
+      if (request !== page.selectionRequest || !lifetime.alive || stageBusy(page)) return;
       if (position) page.slideNumbers.set(id, position);
       page.wantedId = id;
-      await load(page, id);
-      if (lifetime.alive) renderBar(page, page.lastBarKind);
+      await load(page);
+      if (lifetime.alive && request === page.selectionRequest) renderBar(page, page.lastBarKind);
     } catch (error) {
-      showHintFailure(page, error);
+      if (request === page.selectionRequest) showHintFailure(page, error);
     }
   });
   lifetime.listen(window, "molis:shelf-notice", (event) => {
@@ -194,9 +212,9 @@ export function installPageEvents(page: ShelfPage): void {
   lifetime.listen(window, "molis:shelf-refresh", async (event) => {
     if (page.editing || page.editLoading || stageBusy(page)) return;
     const landed = (event as CustomEvent<{ item_ids?: string[] } | null>).detail?.item_ids?.at(-1);
-    if (landed) page.wantedId = landed;
+    if (landed) { beginSelection(page); page.wantedId = landed; }
     try {
-      await load(page, landed);
+      await load(page);
     } catch (error) {
       showHintFailure(page, error);
     }

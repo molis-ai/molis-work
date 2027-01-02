@@ -644,9 +644,13 @@ function createPlacementMetadataState(host: PlacementHost) {
       fallback: readText("workbench.placement.couldn-t-do-that-right-now-try-again"),
     });
   let spaces: PlacementSpaceView[] | null = null;
+  let spacesRead = 0;
   const loadSpaces = async () => {
-    if (!spaces) spaces = (await api<{ spaces: PlacementSpaceView[] }>("spaces")).spaces || [];
-    return spaces;
+    if (spaces) return spaces;
+    const read = ++spacesRead;
+    const rows = (await api<{ spaces: PlacementSpaceView[] }>("spaces")).spaces || [];
+    if (read === spacesRead) spaces = rows;
+    return rows;
   };
   const cache = new Map<string, { at: number; value: PlacementDescription }>();
   const describe = async (object: PlacedObject, fresh: boolean, page?: string, current = () => true) => {
@@ -670,6 +674,7 @@ function createPlacementMetadataState(host: PlacementHost) {
     loadSpaces,
     clearSpaces: () => {
       spaces = null;
+      spacesRead++;
     },
     describe,
     clearCache: () => cache.clear(),

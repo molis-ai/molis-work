@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "notion.connection.auth-help": "Notion の個人アクセストークンまたは内部インテグレーショントークンを使います。内部インテグレーションの場合は、読みたいページをそのインテグレーションに共有してください。",
-    "notion.connection.inbound": "フィードでページとデータベースの更新を取得",
+    "notion.connection.inbound": "ページとデータベースの更新を購読",
     "notion.connection.summary": "ページとデータベース。",
     "notion.connection.token-label": "Notion アクセストークン",
     "notion.connection.token-placeholder": "ntn_… または secret_…",
@@ -19,7 +19,7 @@
     "notion.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "notion.permission.secret.reason": "安全に保存された Notion の接続認証情報を使用します",
     "notion.page.read": "Notion のページを読む",
-    "notion.page.read.description": "Notion ページを Markdown で取得し、本文の途中省略の有無と取得できなかったブロックの ID を返します。",
+    "notion.page.read.description": "Notion ページを Markdown で取得します。本文が途中で切れたかどうかと、取得できなかったブロックの ID を確認できます。",
     "notion.content.search": "Notion のタイトルを検索",
     "notion.content.search.help": "共有されたページとデータソースをタイトルで検索します。",
     "notion.page.create": "Notion ページを作成",

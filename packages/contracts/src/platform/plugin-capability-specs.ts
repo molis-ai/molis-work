@@ -348,6 +348,10 @@ export interface PluginDueClient {
   list(page?: PageRequest): Page<PluginDueEntry>;
   /** The times this instance's own entries missed in the last 30 days (the Host was off or asleep past the grace); none of them was run. Oldest first. */
   missed(page?: PageRequest & { readonly entry_key?: string }): Page<PluginDueEntry>;
+  /** Start once, before registering a new entry whose creation may be undone. Re-registering its times must not restart tracking. */
+  trackUntilMissed(entryKey: string): void;
+  /** On undo, revoke the mark for any missed time not yet scanned. Return whether it survives. A hold and a restart do not end it. */
+  confirmUnmissed(entryKey: string): boolean;
 }
 
 /** One entry handed to the plugin when it falls due. `late`: it was reached well after its time (the Host was off or asleep). `delivered_at`: the Host clock instant when delivery began (ISO 8601 UTC). */

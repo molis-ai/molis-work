@@ -1,14 +1,14 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { createStore, isExcerpt, isNote, type Draft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
+import { createStore, isExcerpt, isNote, type MessageDraft, type Drafts, type NoteDraft, type TopicDraft } from "./drafts.js";
 import { titleOf, type DiscussionState } from "./room-state.js";
 import { focusBox, inView } from "./steps.js";
 import type { DiscussionView } from "./view.js";
 
 /** What is asked of the service. A message of someone else is kept by identity only; words quoted from outside, and where from, are what is sent. */
 export type Ask =
-  | { kind: "message"; draft: Pick<Draft, "text" | "quote" | "subjects" | "excerpts"> }
+  | { kind: "message"; draft: MessageDraft }
   | { kind: "topic"; topic: Pick<TopicDraft, "title" | "text"> & { source: string } }
   | { kind: "share"; reply: string }
   | { kind: "conclusion"; note: Omit<NoteDraft, "sent"> };

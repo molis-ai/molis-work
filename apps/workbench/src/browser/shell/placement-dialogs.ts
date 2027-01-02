@@ -78,7 +78,7 @@ export async function useInProject(env: PlacementCtx, view?: PlacementDescriptio
     readText("workbench.placement.using-project-only-adds-link-project-home-lists-2"),
     "placement-dialog-note",
   );
-  openPlacementDialog(
+  const dialog = openPlacementDialog(
     env,
     readText("workbench.placement.use-title-project", { title: view!.title }),
     readText("workbench.placement.stays-place-project-only-gets-link", {
@@ -88,8 +88,9 @@ export async function useInProject(env: PlacementCtx, view?: PlacementDescriptio
     readText("workbench.placement.use-project-2"),
     async (data) => {
       const projectId = String(data.get("project") || "");
+      if (!projectId) throw new Error(readText("workbench.placement.choose-one-first"));
       await api("link", { object: view!.object, project_id: projectId }).catch((error) =>
-        dropGoneSpace(env, "project", error),
+        dropGoneSpace(env, dialog, "project", error),
       );
       invalidate();
       repaint();
@@ -170,7 +171,7 @@ export async function moveOrCopy(env: PlacementCtx, view: PlacementDescription, 
         "placement-dialog-note",
       ),
     );
-  openPlacementDialog(
+  const dialog = openPlacementDialog(
     env,
     mode === "move"
       ? readText("workbench.placement.move-title", { title: view.title })
@@ -180,12 +181,16 @@ export async function moveOrCopy(env: PlacementCtx, view: PlacementDescription, 
       : readText("workbench.placement.creates-new-separate-item-changing-one-later-won"),
     body,
     mode === "move" ? readText("workbench.placement.move-2") : readText("common.control.copy"),
-    (data) => carry(env, view, mode, String(data.get("to") || "")),
+    (data) => {
+      const to = String(data.get("to") || "");
+      if (!to) throw new Error(readText("workbench.placement.choose-one-first"));
+      return carry(env, view, mode, to, undefined, dialog);
+    },
   );
 }
 
 /** Moves or copies the object to a place already chosen, and says where it is now. `note` is what the asking plugin says instead of the usual line. */
-export async function carry(env: PlacementCtx, view: PlacementDescription, mode: "move" | "copy", to: string, note?: string) {
+export async function carry(env: PlacementCtx, view: PlacementDescription, mode: "move" | "copy", to: string, note?: string, dialog?: HTMLDialogElement) {
   const { t: readText, host, here, api, dirty: invalidate, draw: repaint, open: openObject, card } = env;
   if (mode === "move") {
     const flushing = { mode, object: view.object, settle: [] };
@@ -197,7 +202,7 @@ export async function carry(env: PlacementCtx, view: PlacementDescription, mode:
     mode === "move"
       ? { object: view.object, to_project_id: to }
       : { object: view.object, to_project_id: to, request_id: crypto.randomUUID() },
-  ).catch((error) => dropGoneSpace(env, "to", error));
+  ).catch((error) => dropGoneSpace(env, dialog, "to", error));
   invalidate();
   const where = result.location ? result.location.title : "";
   window.dispatchEvent(

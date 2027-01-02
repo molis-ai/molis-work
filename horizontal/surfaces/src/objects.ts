@@ -250,7 +250,9 @@ export function readAttention(read: ComposeRead) {
   read.current();
   if (!read.deadline.active) return { sources: [], unreadable: true };
   try {
-    return { sources: read.ports.attention().map(entry => ({ subject: entry.subject, kind: "attention", entry } satisfies ObjectSource)), unreadable: false };
+    let unreadable = false;
+    const entries = read.ports.attention(() => { unreadable = true; });
+    return { sources: entries.map(entry => ({ subject: entry.subject, kind: "attention", entry } satisfies ObjectSource)), unreadable };
   } catch (error) {
     read.current();
     if (actionErrorKind(error) === "forbidden") throw error;

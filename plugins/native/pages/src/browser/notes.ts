@@ -1,5 +1,6 @@
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { fieldText } from "../whole-characters.js";
+import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import type { PagesPage } from "./page.js";
 
@@ -50,17 +51,22 @@ export function askName(page: PagesPage, message: string, initial: string, save:
   return new Promise((resolve) => {
     const { nameDialog } = page;
     if (!nameDialog) { resolve(null); return; }
-    const input = required<HTMLInputElement>(nameDialog, "[data-name-input]"), ok = required<HTMLButtonElement>(nameDialog, "[data-name-ok]"), bad = required(nameDialog, "[data-name-error]");
+    const input = required<HTMLTextAreaElement>(nameDialog, "[data-name-input]"), ok = required<HTMLButtonElement>(nameDialog, "[data-name-ok]"), bad = required(nameDialog, "[data-name-error]");
     required(nameDialog, "[data-name-label]").textContent = message; input.value = initial || ""; bad.hidden = true; nameDialog.returnValue = "cancel"; let busy = false;
-    nameDialog.onclose = () => { nameDialog.onclose = nameDialog.oncancel = null; resolve(nameDialog.returnValue === "ok" ? input.value : null); };
+    input.onkeydown = event => {
+      if (event.key !== "Enter" || event.shiftKey || composing(event)) return;
+      event.preventDefault();
+      ok.click();
+    };
+    nameDialog.onclose = () => { nameDialog.onclose = nameDialog.oncancel = null; resolve(nameDialog.returnValue === "ok" ? fieldText(input.value, initial) : null); };
     nameDialog.oncancel = (event) => { if (busy) event.preventDefault(); };
     required(nameDialog, "[data-name-cancel]").onclick = () => { if (!busy) nameDialog.close("cancel"); };
     required<HTMLFormElement>(nameDialog, "form").onsubmit = async (event) => {
       event.preventDefault();
       if (busy) return;
-      busy = true; bad.hidden = true; ok.setAttribute("data-loading", ""); ok.insertAdjacentHTML("afterbegin", '<span class="mw-spinner" aria-hidden="true"></span>');
-      try { await save(input.value); nameDialog.close("ok"); } catch (error) { if (isAbort(error)) return; molisWorkRequest.show(bad, error, uiText.text("pages.error.save")); bad.hidden = false; input.focus(); }
-      finally { busy = false; ok.removeAttribute("data-loading"); ok.querySelector(".mw-spinner")?.remove(); }
+      busy = true; input.readOnly = true; bad.hidden = true; ok.setAttribute("data-loading", ""); ok.insertAdjacentHTML("afterbegin", '<span class="mw-spinner" aria-hidden="true"></span>');
+      try { await save(fieldText(input.value, initial)); nameDialog.close("ok"); } catch (error) { if (isAbort(error)) return; molisWorkRequest.show(bad, error, uiText.text("pages.error.save")); bad.hidden = false; input.focus(); }
+      finally { busy = false; input.readOnly = false; ok.removeAttribute("data-loading"); ok.querySelector(".mw-spinner")?.remove(); }
     };
     nameDialog.showModal(); input.focus(); input.select();
   });

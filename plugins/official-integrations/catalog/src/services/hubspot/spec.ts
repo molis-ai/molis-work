@@ -1,6 +1,6 @@
 import { asList, asRecord, bearer, CatalogLiveError, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, post, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
+import { item, mapList, pageToken, get, post, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
 
 const SEARCH = "https://api.hubapi.com/crm/v3/objects/contacts/search";
 /** HubSpot searches no further than this many results, so a longer absence goes on from the time of the last one read. */
@@ -37,7 +37,8 @@ export default spec("hubspot", "HubSpot", "crm", { key: "hubspot.connection.summ
         ...(until ? { filterGroups: [{ filters: [{ propertyName: "lastmodifieddate", operator: "LTE", value: until }] }] } : {}) });
     },
     next: (json, _headers, page) => {
-      const after = nestedText(asRecord(json), ["paging", "next", "after"]), [until = ""] = page.split(":");
+      const next = asRecord(asRecord(json)?.paging)?.next;
+      const after = pageToken(next != null, text(asRecord(next)?.after)), [until = ""] = page.split(":");
       if (!after || Number(after) + PAGE <= REACH) return after && `${until}:${after}`;
       const last = Date.parse(nestedText(asRecord(asList(asRecord(json)?.results).at(-1)), ["properties", "lastmodifieddate"]));
       if (!Number.isFinite(last)) throw new CatalogLiveError("provider", undefined, "HubSpot result has no time to go on from");
@@ -47,8 +48,7 @@ export default spec("hubspot", "HubSpot", "crm", { key: "hubspot.connection.summ
     read: (json, ctx) => mapList(asRecord(json)?.results, "hubspot", (row) => {
       const properties = asRecord(row.properties);
       const name = [text(properties?.firstname), text(properties?.lastname)].filter(Boolean).join(" ");
-      return item({
-        externalId: `hubspot-${text(row.id)}`,
+      return item("hubspot", text(row.id), {
         title: name || text(properties?.email) || catalogFallback("catalog.fallback.hubspot-contact", undefined, ctx.locale),
         summary: text(properties?.email),
         occurredAt: text(properties?.lastmodifieddate, row.updatedAt),

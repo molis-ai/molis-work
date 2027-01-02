@@ -4,6 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { askUnpressed, decide, edit, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { asPersonOf, signingAgent } from "./fixtures/signing-agent.js";
 
 const chrome = sharedGoalChrome();
@@ -61,6 +62,9 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   // A key's name is as long as its owner made it: the choice stays inside its box at any width.
   await frame.click("[data-git-signing-change]");
   await frame.waitFor("document.querySelector('[data-git-signing-how]') && document.querySelector('[data-git-signing-key]').checkVisibility()");
+  const unread = pageText("zh", "git")("git.signing.unread");
+  await frame.waitFor(`document.querySelector('[data-git-signing-key] .git-seal[data-no]')?.innerText.includes(${JSON.stringify(unread)})`);
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-key-copy]')"), null, "an account that was not read is not a known missing key");
   for (const width of [390, 1280]) {
     await browser.setViewport(width, 844);
     await frame.waitFor("(() => { const box = document.querySelector('[data-git-signing]').getBoundingClientRect(), picked = document.querySelector('.git-signing .mw-select-picker__trigger').getBoundingClientRect(); return picked.width > 0 && picked.right <= box.right; })()");
@@ -89,6 +93,15 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.click("[data-git-signing-open]");
   await frame.waitFor("document.querySelector('[data-git-identity=name]')?.value === 'Second Bot'", 30_000);
   await type("name", "Third Bot");
+  // The header menu opens on the right. Narrowing the window must keep the typed name and the close control in reach.
+  await browser.setViewport(390, 844);
+  await frame.waitFor(`(() => {
+    const box = document.querySelector('[data-git-signing]').getBoundingClientRect();
+    const close = document.querySelector('[data-git-signing-close]'), rect = close.getBoundingClientRect();
+    return innerWidth <= 390 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight
+      && close.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  })()`);
+  assert.deepEqual(await typed(), ["Third Bot", "second@example.test"]);
   await frame.click("[data-git-identity-save]");
   await frame.waitFor("document.querySelector('[data-git-signing-say]').innerText.includes('当前待审批的请求未变更')", 30_000);
   assert.equal(await frame.evaluate("document.activeElement.dataset.gitIdentity"), "email");

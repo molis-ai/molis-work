@@ -1,5 +1,5 @@
 import type { DatasetTaken } from "../actions.js";
-import type { DatasetColumn, DatasetEditedCell, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
+import type { DatasetColumn, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
 import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -10,6 +10,8 @@ export interface Dataset extends DatasetTable {
   readonly rows: readonly Row[];
   readonly at: Omit<DatasetRowsPage, "items">;
 }
+/** Rows that left the page during a save are checked by id, separately from the visible page. */
+type CheckedPage = Dataset & { readonly outside?: readonly Row[] };
 /** Which page of rows: the one after a cursor, the last one, or else the first; `size` when it holds more rows than a page usually does. */
 export interface Place { readonly cursor?: string | null; readonly last?: boolean; readonly size?: number }
 /** What the number columns add up to, over the whole table and for the rows gathered by one column. */
@@ -21,7 +23,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "bindDirectoryPage" | "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
+  "bindDirectoryPage" | "root" | "onRefresh" | "download" | "drafts" | "placeKey" | "pluginId" | "projectId" | "pluginRoute" | "invokeAction" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -58,6 +60,7 @@ export interface Elements {
   readonly rowsEmpty: HTMLElement;
   readonly aiPrompt: HTMLInputElement;
   readonly csvInput: HTMLTextAreaElement;
+  readonly restoreQuotes: readonly HTMLInputElement[];
   readonly note: HTMLElement | null;
   readonly versionsEl: HTMLElement;
   readonly versionNote: HTMLInputElement;
@@ -75,10 +78,10 @@ export interface Removal {
   /** The column as the page showed it, or the row with its cells. */
   readonly column?: Column;
   readonly row?: Row;
-  /** What the cells on the page said in the column removed, by row. */
+  /** Values at removal, keyed by row for a column and by column for a row. */
   readonly cells: Readonly<Record<string, string>>;
-  /** The cells typed in and not stored when it went; they go back over what the Host kept. */
-  readonly typed: readonly DatasetEditedCell[];
+  /** Only what a preceding save did not store goes back over what the Host kept. */
+  typed: Readonly<Record<string, string>>;
   /** What the Host took out, and the version it left. */
   kept?: { readonly taken: DatasetTaken; readonly version: number };
   /** The save that took it out got no answer, so what it held is not here. */
@@ -118,8 +121,8 @@ export interface DatasetState {
   /** The figures under the table, and the column its rows are gathered by while they are shown that way. */
   totals: Totals | null;
   grouped: boolean;
-  /** The save that failed got no answer: whether it was stored is looked up before anything is sent again. */
-  unconfirmed: boolean;
+  /** Check the attempted edits after a lost reply, or just the later edits after a confirmed concurrent save. */
+  pendingCheck: { sent: Draft; confirmed: boolean } | null;
   /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
   readonly columnAsks: Map<string, string>;
 }
@@ -171,20 +174,20 @@ export interface DatasetPage {
   // Installed by the rows part.
   readRows(id: string, place?: Place, query?: string, signal?: AbortSignal): Promise<Dataset>;
   /** The page on screen as the Host holds it now. */
-  readAgain(signal?: AbortSignal): Promise<Dataset>;
+  readAgain(signal?: AbortSignal, sent?: Pick<Draft, "rows">): Promise<CheckedPage>;
   /** Stores what is typed, then shows another page of rows; the page on screen stays when it cannot be stored. False when it did not come to that. */
   turnTo(place: Place, query?: string): Promise<boolean>;
   loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
   fillEditor(record: Dataset, createdVersion?: number): Promise<void>;
-  closeEditor(): void;
+  closeEditor(discardDrafts?: boolean): void;
+  /** Clear only the submitted text, even if the person has switched tables or typed more since. */
+  submitted(id: string, field: "aiPrompt" | "csvInput" | "versionNote", text: string): void;
   /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
-  bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
+  bringIn(record: CheckedPage, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
   unsaved(): boolean;
   save(): Promise<Dataset | null>;
   showSaveFailure(error: unknown): void;
-  /** Looks up whether a save that got no answer was stored, and sends it again only when it was not. */
-  checkSave(): Promise<void>;
   queueSave(): void;
   // Installed by the commands: opens the table the person chose, in place of one still being read.
   choose(id: string, quiet?: boolean): void;

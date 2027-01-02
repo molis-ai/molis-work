@@ -1,9 +1,10 @@
-import { pageRequest } from "./fixtures/page-request.js";
+import { holdPageRequest, pageRequest } from "./fixtures/page-request.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
@@ -13,9 +14,10 @@ interface Node {
   hidden: boolean; textContent: string; value: string; className: string; innerHTML: string; disabled: boolean; inert: boolean;
   type: string; checked: boolean; placeholder: string; title: string; id: string; htmlFor: string; maxLength: number;
   dataset: Record<string, string>; style: Record<string, string>; children: Node[];
-  listeners: Record<string, (event: unknown) => void>;
+  listeners: Record<string, (event: unknown) => void>; onchange?: () => void;
   classList: { toggle(): void; add(): void; remove(): void; contains(): boolean };
-  setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name?: string): boolean; removeAttribute(name?: string): void;
+  setAttribute(name?: string, value?: string): void; getAttribute(name?: string): string | null; hasAttribute(name: string): boolean; removeAttribute(name?: string): void;
+  isConnected: boolean; remove(): void;
   toggleAttribute(name: string, force?: boolean): boolean;
   append(...nodes: Node[]): void; replaceChildren(...nodes: Node[]): void;
   querySelector(selector?: string): Node | null; querySelectorAll(selector?: string): Node[];
@@ -25,7 +27,7 @@ interface Node {
   readonly offsetWidth: number;
   readonly lastElementChild: Node;
 }
-function element(): Node {
+function element(parts = new Map<string, Node>()): Node {
   const attrs = new Map<string, string>();
   const node = {
     hidden: false, textContent: "", value: "", className: "", innerHTML: "", disabled: false, inert: false,
@@ -34,15 +36,19 @@ function element(): Node {
     classList: { toggle() {}, add() {}, remove() {}, contains: () => false },
     setAttribute(name = "", value = "") { attrs.set(name, String(value)); },
     getAttribute(name = "") { return attrs.get(name) ?? null; },
-    hasAttribute(name = "") { return attrs.has(name); },
     removeAttribute(name = "") { attrs.delete(name); },
+    hasAttribute(name: string) { return attrs.has(name); },
     toggleAttribute(name: string, force = !attrs.has(name)) {
       if (force) attrs.set(name, ""); else attrs.delete(name);
       return force;
     },
+    isConnected: true, remove() { this.isConnected = false; },
     append(...nodes: Node[]) { node.children.push(...nodes); },
     replaceChildren(...nodes: Node[]) { node.children = nodes.flat(); },
-    querySelector(): Node | null { return element(); },
+    querySelector(selector = ""): Node | null {
+      if (!parts.has(selector)) parts.set(selector, element());
+      return parts.get(selector)!;
+    },
     querySelectorAll(): Node[] { return []; },
     closest(): Node | null { return null; },
     // The form client script asks `event.target.matches(selector)` on change events; like closest/contains, the fake node matches nothing.
@@ -51,27 +57,10 @@ function element(): Node {
     addEventListener(type: string, fn: (event: unknown) => void) { node.listeners[type] = fn; },
     removeEventListener() {}, showModal() {}, close() {},
     offsetWidth: 0,
+    get childElementCount() { return node.children.length; },
     get lastElementChild(): Node { return node.children.at(-1) ?? node; },
   };
   return node;
-}
-
-function formBench() {
-  const bench = element();
-  const parts = new Map<string, Node>();
-  bench.querySelector = (selector = "") => {
-    let found = parts.get(selector);
-    if (!found) {
-      found = element();
-      if (selector === "[data-form-table-automatic]") {
-        const label = element();
-        found.closest = () => label;
-      }
-      parts.set(selector, found);
-    }
-    return found;
-  };
-  return { bench, parts };
 }
 
 test("LOGIC-08 moving the open form stores its unsaved editor edits first", async t => {
@@ -85,7 +74,8 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
   let abortWhileReading: AbortController | undefined;
   const second = { ...form, id: "f0", title: "另一份" };
   const boundary = JSON.stringify([form.updated_at, form.id]);
-  const { bench, parts } = formBench();
+  const parts = new Map<string, Node>();
+  const bench = element(parts);
   const saved = { document: globalThis.document, window: (globalThis as { window?: unknown }).window, molisWorkRequest: (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest };
   const windowListeners = new Map<string, Array<(event: { type: string; detail?: unknown }) => void>>();
   try {
@@ -178,7 +168,8 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
   const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
-  const { bench, parts } = formBench();
+  const parts = new Map<string, Node>();
+  const bench = element(parts);
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
@@ -199,6 +190,10 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
   let version = 1;
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const confirmCalls: string[] = [];
+  let confirmAnswer = true;
+  const dialog = bench.querySelector("[data-form-confirm]")!;
+  const confirmText = element(), confirmButton = element();
+  dialog.querySelector = selector => selector === "[data-confirm-text]" ? confirmText : selector === "[data-confirm-ok]" ? confirmButton : null;
   class FakeHTMLElement {
     dataset: Record<string, string> = {};
   }
@@ -247,7 +242,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
         readText: pageTextForPacks("zh", packs),
-      }, element)),
+      }, () => element())),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -265,6 +260,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
       },
       confirmBox: async (dialog: Node, _ok: Node, run?: () => Promise<unknown>) => {
         confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
+        if (!confirmAnswer) return false;
         if (run) await run();
         return true;
       },
@@ -323,7 +319,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "back after confirm exits failed-save editor");
     assert.ok(confirmCalls.length >= 1, "back asked discard confirmation");
 
-    // 4. Delete while saveError is active calls /delete directly without calling save first.
+    // 4. A failed save neither forces deletion nor makes the user retry the save before deleting.
     await openRow("f1");
     failSave = true;
     title.value = "待删除失败稿";
@@ -331,12 +327,29 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     calls.length = 0;
+    confirmAnswer = false;
     const delBtn = element();
     delBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-delete]" ? delBtn : null;
     await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
+    const deletion = pageTextForPacks("zh", packs)("form.dialog.delete-confirm", { title: "待删除失败稿" });
+    assert.equal(confirmCalls.at(-1), deletion, "the dialog identifies the form and the impact of deletion");
+    assert.equal(confirmButton.textContent, pageTextForPacks("zh", packs)("form.action.delete"));
+    assert.equal(calls.some(c => c.method === "POST"), false, "cancelling neither saves nor deletes");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, false);
+    assert.equal(title.value, "待删除失败稿");
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
+    confirmAnswer = true;
+    await bench.listeners.click?.({ target: delBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.deepEqual(confirmCalls.slice(-2), [deletion, deletion], "each delete needs confirmation");
     assert.ok(calls.some(c => c.url.includes("/forms/f1/delete")), "delete succeeds despite saveError");
-    assert.equal(calls.some(c => c.method === "POST" && c.url.endsWith("/forms/f1")), false, "delete does not invoke save before deleting");
+    const writes = calls.filter(c => c.method === "POST").map(c => new URL(c.url, "http://localhost"));
+    assert.deepEqual(writes.map(url => url.pathname), ["/forms/f1/delete"]);
+    assert.equal(writes[0]?.searchParams.get("project_id"), "p");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "only a confirmed deletion closes the editor");
+    assert.equal(writes.some(url => url.pathname === "/forms/f1"), false, "delete does not invoke save before deleting");
 
     // 5. What is typed while the model drafts stays: the drafted questions come in beside it, after the save already out is answered.
     failSave = false;
@@ -381,7 +394,8 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
   const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const formC = { id: "f3", project_id: "p", title: "表单 C", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
   const lifetime = new AbortController();
-  const { bench, parts } = formBench();
+  const parts = new Map<string, Node>();
+  const bench = element(parts);
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const settleMicro = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -399,6 +413,15 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
   let confirmAnswer = false;
   let confirmCount = 0;
   const posts: string[] = [];
+  const created = { ...formC, id: "f-new", title: "新建表单" };
+  const afterWrite = Promise.withResolvers<void>();
+  const reads: string[] = [];
+  const receipts: unknown[] = [];
+  let createUnknown = false, createdOnce = false, listOffline = false;
+  const readText = pageTextForPacks("zh", packs);
+  const view = createUiFailureView({ createElement: () => element(), copy: async () => {}, readText, setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
+  let clickRecovery!: (event: { target: unknown }) => void;
+  view.install({ documentElement: { dataset: {} }, addEventListener(_type, listener) { clickRecovery = listener; } });
   class FakeHTMLElement {
     dataset: Record<string, string> = {};
   }
@@ -417,7 +440,7 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
       },
       window: {
         addEventListener() {},
-        dispatchEvent() {},
+        dispatchEvent(event: CustomEvent) { if (event.type === "molis:placement-result") receipts.push(event.detail); },
         molisAutosave: (_line: unknown, _save: () => Promise<unknown>) => ({
           markDirty() {},
           flush: async () => {},
@@ -429,7 +452,11 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
         const pathname = new URL(url, "http://localhost").pathname;
         if (method === "POST") {
           posts.push(url);
-          if (pathname === "/forms") return { form: { ...formC, id: "f-new", title: "新建表单" } };
+          if (pathname === "/forms") {
+            if (createUnknown) throw Object.assign(new Error(readText("form.error.request")), { recovery: "check_result" });
+            createdOnce = true;
+            return { form: created };
+          }
           if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "leave-save-err" });
           return { form: { ...formB, title: String(init?.body?.title ?? formB.title), version: formB.version + 1 } };
         }
@@ -440,11 +467,12 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
         if (pathname === "/forms/f3") {
           return await new Promise(resolve => { readsC.push({ resolve, signal: init?.signal }); });
         }
-        return { items: [formA, formB, formC], next_cursor: null, ai_available: false };
-      }, pageRequest({
-        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
-        readText: pageTextForPacks("zh", packs),
-      }, element)),
+        if (pathname === "/forms/f-new") return { form: created };
+        reads.push(pathname);
+        if (createdOnce) await afterWrite.promise;
+        if (listOffline) throw Object.assign(new Error(readText("form.list.failed-hint")), { recovery: "retry" });
+        return { items: createdOnce ? [created, formA, formB, formC] : [formA, formB, formC], next_cursor: null, ai_available: false };
+      }, view),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -522,13 +550,54 @@ test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row
     assert.equal(holdReadC.signal?.aborted, false);
     const newBtn = element();
     newBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-new]" ? newBtn : null;
+    const newPosts = () => posts.filter(url => new URL(url, "http://localhost").pathname === "/forms").length;
+    listOffline = true;
     await bench.listeners.click?.({ target: newBtn, preventDefault() {}, stopPropagation() {} });
     await settleMicro();
     assert.equal(holdReadC.signal?.aborted, true, "create calls unchoose() and cancels pending row read");
-    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单", "a confirmed form opens while its list is still loading");
+    assert.deepEqual(receipts, [{ verb: "created", title: created.title, object: { kind: "form", id: created.id } }]);
+    afterWrite.resolve();
+    await settleMicro();
+    assert.equal(newPosts(), 1);
+    assert.equal(note.hidden, false);
+    assert.ok(note.children.some(child => child.dataset.refreshList !== undefined), "retry the read in the open form");
     holdReadC.resolve({ form: formC });
     await settleMicro();
     assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+
+    // The error is visible on return. The shared recovery control repeats only the directory read.
+    await bench.listeners.click?.({ target: backBtn });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true);
+    const rows = parts.get("[data-form-rows]")!;
+    assert.equal(rows.children[0]?.getAttribute("role"), "alert");
+    assert.equal(parts.get("[data-form-empty]")!.hidden, true);
+    const useRecovery = async (button: Node, step: string) => {
+      assert.equal(button.getAttribute("data-molis-failure-step"), step);
+      button.closest = selector => selector === "[data-molis-failure-step]" ? button : null;
+      const start = reads.length;
+      clickRecovery({ target: button });
+      await settleMicro();
+      assert.deepEqual(reads.slice(start), ["/forms"]);
+    };
+    listOffline = false;
+    await useRecovery(rows.children[0]!.querySelector("p")!.children[0]!.children[0]!, "retry");
+    assert.equal(newPosts(), 1);
+    assert.equal(rows.children[0]!.children[0]!.dataset.formId, created.id);
+    createUnknown = true;
+    await bench.listeners.click?.({ target: newBtn });
+    await settleMicro();
+    const directoryError = parts.get("[data-form-directory-error]")!;
+    assert.equal(directoryError.hidden, false);
+    assert.equal(directoryError.textContent.trim(), readText("form.error.request"));
+    assert.equal(receipts.length, 1, "an unconfirmed write produces no success receipt");
+    await useRecovery(directoryError.children[0]!.children[0]!, "check_result");
+    assert.equal(newPosts(), 2, "checking an unknown result does not repeat the write");
+    assert.equal(directoryError.hidden, true);
+    await clickRow(created.id);
+    await settleMicro();
+    assert.equal(title.value, created.title);
 
     // 4. Unmount aborts lifetime -> clears queued saveTimer and disposes autosave controller.
     const disposedBefore = autosaveDisposed;
@@ -555,15 +624,17 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
     questions: [{ id: "q1", type: "text", title: "问题一", required: false, order: 1 }],
     version, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
   });
-  let listForms = [baseForm("f1", "已有表单", 1)];
-  let createdNext = baseForm("f-new", "", 1);
-  let freshAfterCreate = baseForm("f-new", "", 1);
-  let deleteMode: "ok" | "409" | "clear-in-flight" = "ok";
-  const holdSubmit = Promise.withResolvers<unknown>(), holdImport = Promise.withResolvers<unknown>();
-  const writes: Array<[string, unknown]> = [];
+  let listForms = [baseForm("f1", "已有表单")];
+  let fresh: ReturnType<typeof baseForm>;
+  const writes: string[] = [];
+  const submitted: unknown[] = [];
+  const submit = Promise.withResolvers<unknown>(), imported = Promise.withResolvers<unknown>();
+  let opening: ReturnType<typeof holdPageRequest> | undefined;
   const lifetime = new AbortController();
-  const { bench, parts } = formBench();
-  const settleMicro = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const parts = new Map<string, Node>();
+  const bench = element(parts), label = element();
+  bench.querySelector("[data-form-table-automatic]")!.closest = () => label;
+  const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const saved = {
     document: globalThis.document,
     window: (globalThis as { window?: unknown }).window,
@@ -587,13 +658,15 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
         const method = init?.method ?? "GET";
         const pathname = new URL(url, "http://localhost").pathname;
         if (pathname === "/forms" && method === "POST") {
-          listForms = [freshAfterCreate, ...listForms.filter(row => row.id !== freshAfterCreate.id)];
-          return { form: createdNext };
+          listForms.unshift(fresh);
+          return { form: baseForm(fresh.id, "") };
         }
         if (pathname === "/forms" && method === "GET") return { items: listForms, next_cursor: null, ai_available: false };
-        if (pathname.endsWith("/delete")) {
-          if (deleteMode === "409") throw Object.assign(new Error("discard changed"), { status: 409, code: "form.conflict" });
-          if (deleteMode === "clear-in-flight") bench.removeAttribute("data-stage-new");
+        if (method === "POST") writes.push(pathname);
+        if (pathname === "/forms/f-409/delete") throw Object.assign(new Error("discard changed"), { status: 409, code: "form.conflict" });
+        if (pathname === "/forms/f-del/delete") {
+          bench.removeAttribute("data-stage-new");
+          listForms = listForms.filter(row => row.id !== "f-del");
           return { deleted: true };
         }
         if (pathname.endsWith("/table") && method === "GET") {
@@ -605,18 +678,18 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
         if (pathname.endsWith("/results")) {
           return { items: [], next_cursor: null, analysis: { submission_count: 0, statistics: { sources: [], answers: [] } } };
         }
-        if (pathname.endsWith("/submit") || pathname.endsWith("/answers")) {
-          assert.equal(method, "POST");
-          writes.push([pathname, (init?.body?.answers as Record<string, string>)?.q1]);
-          return pathname.endsWith("/submit") ? holdSubmit.promise : holdImport.promise;
+        if (pathname.endsWith("/submit")) {
+          submitted.push((init?.body?.answers as { q1?: unknown } | undefined)?.q1);
+          return submit.promise;
         }
-        const id = pathname.split("/").pop()!;
-        const found = listForms.find(row => row.id === id) ?? baseForm(id, id);
-        return { form: found };
+        if (pathname.endsWith("/answers")) return imported.promise;
+        const form = listForms.find(row => pathname === "/forms/" + row.id);
+        if (form && method === "GET") { await opening?.wait(); return { form }; }
+        throw new Error("Unexpected request " + method + " " + pathname);
       }, pageRequest({
         origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
         readText: pageTextForPacks("zh", packs),
-      }, element)),
+      }, () => element())),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -637,95 +710,109 @@ test("P1-21 & P2-9 Form: data-stage-new checks fresh version on create, clears o
         return true;
       },
     });
-    await settleMicro();
-
-    const click = async (selector: string, data?: Record<string, string>) => {
-      const btn = element();
-      Object.assign(btn.dataset, data);
-      if (selector === "[data-form-delete]") btn.setAttribute("data-stage-discard-new", "");
-      btn.closest = sel => sel === "button" || sel === selector ? btn : null;
-      bench.listeners.click?.({ target: btn });
-      await settleMicro();
+    await settle();
+    const click = async (selector: string) => {
+      const button = element();
+      if (selector === "[data-form-delete]") button.setAttribute("data-stage-discard-new", "");
+      button.closest = sel => sel === "button" || sel === selector ? button : null;
+      bench.listeners.click!({ target: button, preventDefault() {}, stopPropagation() {} });
+      await settle();
     };
-    const clickNew = () => click("[data-form-new]");
-    const clickDiscard = () => click("[data-form-delete]");
-    const tab = (formTab: string) => click("[data-form-tab]", { formTab });
-    const openRow = (formId: string) => click("[data-form-id]", { formId });
-    // 1. Create whose version already advanced during loadList must NOT set data-stage-new.
-    createdNext = baseForm("f-stale", "", 1);
-    freshAfterCreate = baseForm("f-stale", "他人已改", 2);
-    await clickNew();
-    assert.equal(bench.hasAttribute("data-stage-new"), false, "stale version after loadList does not set data-stage-new");
-    assert.equal(parts.get("[data-form-title]")!.value, freshAfterCreate.title);
-
-    // 2. Fresh create sets data-stage-new; 409 discard-changed removes data-stage-new so discard button clears.
-    createdNext = baseForm("f-409", "", 1);
-    freshAfterCreate = baseForm("f-409", "", 1);
-    await clickNew();
-    assert.equal(bench.hasAttribute("data-stage-new"), true);
-    deleteMode = "409";
-    await clickDiscard();
+    const create = async (id: string, latest = baseForm(id, "")) => {
+      fresh = latest;
+      await click("[data-form-new]");
+      assert.equal(bench.hasAttribute("data-stage-new"), latest.version === 1);
+    };
+    const open = async (itemId: string, panel: string) => {
+      bench.listeners["molis-work:select-item"]!({ detail: { itemId, panel }, preventDefault() {} });
+      await settle();
+    };
+    const title = parts.get("[data-form-title]")!;
+    await create("f-stale", baseForm("f-stale", "他人已改", 2));
+    assert.equal(title.value, "他人已改");
+    await create("f-409");
+    await click("[data-form-delete]");
     assert.ok(confirmError);
-    assert.equal(bench.hasAttribute("data-stage-new"), false, "409 discard-changed removes data-stage-new");
+    assert.equal(bench.hasAttribute("data-stage-new"), false, "discard conflict clears the stale affordance");
+    await create("f-del");
+    await click("[data-form-delete]");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "deletion closes even if the mark changed in flight");
 
-    // 3. Delete success closes editor even if data-stage-new was cleared while /delete was in flight.
-    createdNext = baseForm("f-del", "", 1);
-    freshAfterCreate = baseForm("f-del", "", 1);
-    await clickNew();
-    assert.equal(bench.hasAttribute("data-stage-new"), true);
-    deleteMode = "clear-in-flight";
-    await clickDiscard();
-    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, true, "editor closes on delete success without requiring data-stage-new");
-
-    // 4. Linking a table via POST /table removes data-stage-new.
-    createdNext = baseForm("f-tbl", "", 1);
-    freshAfterCreate = baseForm("f-tbl", "", 1);
-    await clickNew();
-    assert.equal(bench.hasAttribute("data-stage-new"), true);
-    await tab("results");
+    await create("f-tbl");
+    await open("f-tbl", "results");
     const targetSelect = parts.get("[data-form-table-target]")!;
     targetSelect.value = JSON.stringify(["ds", "t1"]);
-    targetSelect.listeners.change?.({});
-    await settleMicro();
-    assert.equal(bench.hasAttribute("data-stage-new"), false, "POST /table link clears data-stage-new");
+    targetSelect.listeners.change!({});
+    await settle();
+    assert.equal(bench.hasAttribute("data-stage-new"), false, "linking a table changes the new form");
 
-    // A row click queues behind the write. Its receipt cannot become the next form's note.
+    // Selecting a form queues behind the write. Its receipt belongs to the previous form only.
+    const note = parts.get("[data-form-note]")!;
+    const trial = () => parts.get("[data-form-pane=preview]")!.listeners.submit!({ preventDefault() {} });
     const current = () => JSON.parse(bench.getAttribute("data-assistant-context")!).object.id;
-    const noteEl = parts.get("[data-form-note]")!;
-    const submit = () => parts.get("[data-form-pane=preview]")!.listeners.submit?.({ preventDefault() {} });
-    await openRow("f1");
-    await tab("preview");
+    await open("f1", "preview");
     const preview = parts.get("[data-form-preview]")!;
     preview.querySelectorAll = selector => selector === "[data-answer-id]"
       ? preview.children.flatMap(field => field.children).filter(input => input.dataset.answerId) : [];
     preview.querySelectorAll("[data-answer-id]")[0]!.value = "上午";
-    submit();
-    await openRow("f-tbl");
-    assert.deepEqual(writes, [["/forms/f1/submit", "上午"]]);
+    trial();
+    await settle();
+    assert.deepEqual(writes, ["/forms/f-409/delete", "/forms/f-del/delete", "/forms/f-tbl/table", "/forms/f1/submit"]);
+    await open("f-tbl", "results");
+    assert.equal(title.value, "已有表单");
     assert.equal(current(), "f1");
-    holdSubmit.resolve({ ok: true });
-    await settleMicro();
+    assert.deepEqual(submitted, ["上午"]);
+    submit.resolve({ ok: true });
+    await settle();
     assert.equal(current(), "f-tbl");
-    assert.equal(noteEl.textContent, "", "a completed trial stays on its original questionnaire");
+    assert.equal(title.value, "");
+    assert.equal(note.textContent, "");
 
-    await tab("results");
-    const importInput = parts.get("[data-form-import-files]")! as Node & { files?: Array<{ name: string; text(): Promise<string> }> };
-    importInput.files = [{ name: "a.json", text: async () => "{}" }];
-    importInput.listeners.change?.({});
-    await openRow("f1");
-    assert.deepEqual(writes, [["/forms/f1/submit", "上午"], ["/forms/f-tbl/answers", undefined]]);
-    assert.equal(current(), "f-tbl");
-    holdImport.resolve({ imported: 1, skipped: 0, rejected: [] });
-    await settleMicro();
-    assert.equal(current(), "f1");
-    assert.equal(noteEl.textContent, "", "late importAnswers completion from f-tbl does not overwrite f1 note");
+    const input = bench.querySelector("[data-form-import-files]")!;
+    let reads = 0, picks = 0;
+    input.click = () => { picks++; };
+    const chooseFile = async () => {
+      Object.assign(input, { files: [{ name: "a.json", text: async () => { reads++; return "{}"; } }] });
+      input.listeners.change?.({});
+      input.onchange?.();
+      await settle();
+    };
+    await click("[data-form-import]");
+    await chooseFile();
+    assert.equal(writes.at(-1), "/forms/f-tbl/answers");
+    await open("f1", "editor");
+    assert.equal(title.value, "");
+    imported.resolve({ imported: 1, skipped: 0, rejected: [] });
+    await settle();
+    assert.equal(title.value, "已有表单");
+    assert.equal(note.textContent, "");
 
-    await tab("preview");
-    const switching = openRow("f-tbl");
-    submit();
+    // Opening the next form is already in the queue when the file picker returns.
+    await open("f-tbl", "results");
+    await click("[data-form-import]");
+    opening = holdPageRequest(t);
+    await open("f1", "results");
+    assert.ok(opening.waiting());
+    await chooseFile();
+    opening.release();
+    await settle();
+    assert.equal(title.value, "已有表单");
+
+    // Even revisiting the same form is a new editor. A late file selection belongs to the old one.
+    await click("[data-form-import]");
+    await open("f-tbl", "results");
+    await open("f1", "results");
+    await chooseFile();
+    assert.deepEqual(writes.filter(path => path.endsWith("/answers")), ["/forms/f-tbl/answers"]);
+    assert.equal(picks, 3);
+    assert.equal(reads, 1, "stale file selections are not read");
+
+    await open("f1", "preview");
+    const switching = open("f-tbl", "editor");
+    trial();
     await switching;
     assert.equal(current(), "f-tbl");
-    assert.equal(writes.length, 2, "the old trial cannot submit to the newly opened form");
+    assert.deepEqual(submitted, ["上午"], "the old trial cannot submit to the newly opened form");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

@@ -2,7 +2,7 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import type { PptFixedDeck, PptFixedSlide, PptPictureType } from "./contract.js";
 import { chartWords } from "./words.js";
 import { CANVAS, chartColors, chartMarks, chartSentence, slideBoxes, type Box, type ChartMark, type ChartWords } from "./visuals.js";
-import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A real PowerPoint file (Office Open XML) from a saved deck: one 16:9 slide per page with its title, bullets and
@@ -99,7 +99,7 @@ function slideXml(deck: Deck, index: number, named: () => ChartWords): string {
 
 function notesXml(deck: Deck, index: number): string {
   const notes = deck.slides[index]!.notes;
-  const paragraphs = notes ? notes.split(/\r?\n/u).map(line => `<a:p>${line ? `<a:r><a:rPr${lang()} dirty="0"/><a:t>${esc(line)}</a:t></a:r>` : `<a:endParaRPr${lang()}/>`}</a:p>`).join("") : `<a:p><a:endParaRPr${lang()}/></a:p>`;
+  const paragraphs = notes ? notes.split(/\r\n?|\n/u).map(line => `<a:p>${line ? `<a:r><a:rPr${lang()} dirty="0"/><a:t>${esc(line)}</a:t></a:r>` : `<a:endParaRPr${lang()}/>`}</a:p>`).join("") : `<a:p><a:endParaRPr${lang()}/></a:p>`;
   return XML + `<p:notes xmlns:a="${NS.a}" xmlns:r="${NS.r}" xmlns:p="${NS.p}"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Slide Image"/><p:cNvSpPr><a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>`
     + `<p:sp><p:nvSpPr><p:cNvPr id="3" name="Notes"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>${paragraphs}</p:txBody></p:sp>`
@@ -219,5 +219,5 @@ export function buildPptx(deck: Deck, words?: ChartWords): Uint8Array {
 
 export function pptxFilename(title: string): string {
   // 80 whole characters, not UTF-16 units: unit 80 of a title with emoji can fall inside one and leave half of it in the file name.
-  return [...(clean(title).replace(/[\\/:*?"<>|]/gu, "_").trim() || "演示稿")].slice(0, 80).join("") + ".pptx";
+  return [...(clean(title).replace(/[\\/:*?"<>|]/gu, "_").trim() || t.text("ppt.create.kind-title"))].slice(0, 80).join("") + ".pptx";
 }

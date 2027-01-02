@@ -1,4 +1,6 @@
+import type { SettingsEmbed } from "../elements.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { SyncRecoveryRecord } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {
   bindProjects,
@@ -22,7 +24,9 @@ import { bindStorage, historyViews } from "./storage.js";
 interface ConflictGroup {
   signature: string;
   nodes: HTMLElement[];
-  displayedPartition?: string;
+  space: string;
+  partition?: string;
+  pending?: { generation: number; reload: () => Promise<void> };
 }
 const mounted = new WeakMap<HTMLElement, () => Promise<void>>();
 interface SyncCtx {
@@ -35,9 +39,11 @@ interface SyncCtx {
   retry: HTMLElement;
   state: State | null;
   busy: boolean;
+  disabled: Array<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>;
   dirty: boolean;
   listSnapshot: string | null;
   readGeneration: number;
+  actionGeneration: number;
   loading: boolean;
   retryAction?: () => void;
   structure: string | null;
@@ -50,6 +56,7 @@ interface SyncCtx {
   cloudHistory: ReturnType<typeof historyViews>["cloudHistory"];
   compare: ReturnType<typeof compareVersions>;
   resetQuota(): void;
+  runNow(): void;
   render(data: State): void;
   load(): Promise<void>;
 }
@@ -61,7 +68,7 @@ function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) 
   const readText = globalThis.t.text;
   const row = node("section", "settings-section");
   row.append(
-    node("h2", "", collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: String(item.key).slice(-24) }))),
+    node("h2", "", collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: cutTail(item.key, 24) }))),
     node("p", "", item.reason),
   );
   const details = node("details", "settings-data-disclosure");
@@ -70,11 +77,11 @@ function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) 
   if (item.waiting) {
     const b = node("button", "mw-btn mw-btn--secondary", readText("workbench.settings-sync.retry-sync"));
     b.type = "button";
-    b.addEventListener("click", () => ctx.page.act(() => ctx.request("/run", {}, "POST")));
+    b.addEventListener("click", () => ctx.runNow());
     row.append(b);
     return row;
   }
-  row.append(ctx.dialogViews.button("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item)));
+  row.append(ctx.dialogViews.button("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item, row)));
   return row;
 }
 
@@ -126,15 +133,15 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
   const ns = namespace(collection.selection);
   const rows = group.nodes;
   const partitions = collection.partitions || [], space = data.policy.spaceId;
-  let body: HTMLElement | undefined, partition = "", pageRead = 0;
+  let body: HTMLElement | undefined, pageRead = 0;
   const live = (token: number, generation: number) =>
     ctx.root.isConnected && ctx.conflictGroups.get(ns) === group && token === pageRead &&
-    ctx.readGeneration === generation && ctx.state?.policy?.spaceId === space;
-  const queryPage = (cursor?: Cursor | null) => {
+    ctx.actionGeneration === generation && ctx.state?.policy?.spaceId === space;
+  const queryPage = (current: () => boolean, cursor?: Cursor | null) => {
     const query = new URLSearchParams({ namespace: ns });
-    if (partition) query.set("partition", partition);
+    if (group.partition) query.set("partition", group.partition);
     if (cursor) { query.set("after", cursor.key); query.set("waiting", String(cursor.waiting)); query.set("snapshot", cursor.snapshot); }
-    return ctx.request<ConflictPage | Unavailable>("/conflicts?" + query);
+    return ctx.page.read<ConflictPage>("/conflicts?" + query, current);
   };
   const pageNodes = (page: ConflictPage): HTMLElement[] => {
     const nodes = page.conflicts.map((item) => buildConflictRow(ctx, collection, item));
@@ -142,14 +149,15 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     const more = ctx.dialogViews.button("workbench.settings-sync.load-more", async () => {
       if (more.disabled || ctx.busy) return;
       more.disabled = true;
-      const token = ++pageRead, generation = ctx.readGeneration;
+      const token = ++pageRead, generation = ctx.actionGeneration;
       try {
-        const next = await queryPage(page.nextConflict);
-        if (!live(token, generation) || !more.isConnected) return;
-        if (next.available === false) return ctx.render(next);
+        const current = () => live(token, generation) && more.isConnected;
+        const next = await queryPage(current, page.nextConflict);
+        if (!current()) return;
         if (next.restarted && !body) {
+          const read = ctx.readGeneration;
           const fresh = await ctx.request("");
-          if (live(token, generation)) ctx.render(fresh);
+          if (live(token, generation) && read === ctx.readGeneration) ctx.render(fresh);
           return;
         }
         const extra = pageNodes(next);
@@ -160,7 +168,11 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
           ctx.error.hidden = false;
           molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         }
-      } finally { more.disabled = ctx.busy; }
+      } finally {
+        // An action started during paging skipped this already disabled button.
+        if (ctx.busy) ctx.disabled.push(more);
+        else more.disabled = false;
+      }
     });
     nodes.push(more);
     return nodes;
@@ -176,31 +188,35 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     const partitionBody = (body = node("div", ""));
     label.append(filter);
     rows.push(label, body);
-    body.append(...pageNodes(collection));
-    filter.addEventListener("change", async () => {
-      const token = ++pageRead, generation = ++ctx.readGeneration;
-      partition = filter.value;
-      partitionBody.hidden = true;
+    const loadPartition = async () => {
+      if (ctx.conflictGroups.get(ns) !== group || !ctx.root.isConnected) return;
+      // Discard an older full-page read, but leave other collections independent.
+      ctx.readGeneration++;
+      const token = ++pageRead, generation = ctx.actionGeneration;
+      group.pending = { generation, reload: loadPartition };
+      group.partition = filter.value;
+      partitionBody.replaceChildren(node("p", "settings-muted mw-loading", readText("workbench.settings-sync.loading")));
       try {
-        const page = await queryPage();
+        const page = await queryPage(() => live(token, generation));
         if (!live(token, generation)) return;
-        if (page.available === false) return ctx.render(page);
         const items = pageNodes(page);
         partitionBody.replaceChildren(...(items.length ? items : [node("p", "settings-muted", readText("workbench.agent-question-card.no-matches"))]));
-        group.displayedPartition = partition;
       } catch (failure) {
         if (live(token, generation)) {
-          partition = filter.value = group.displayedPartition || "";
-          ctx.error.hidden = false;
-          molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
+          const error = node("p", "settings-form-error", null, { role: "alert" });
+          molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: loadPartition });
+          partitionBody.replaceChildren(error);
+          if (!stepOf(failure)) partitionBody.append(ctx.dialogViews.button("common.control.retry", loadPartition));
         }
       } finally {
-        if (pageRead === token) {
-          partitionBody.hidden = false;
-          if (!live(token, generation)) partition = filter.value = group.displayedPartition || "";
-        }
+        if (live(token, generation)) group.pending = undefined;
       }
-    });
+    };
+    filter.addEventListener("change", loadPartition);
+    if (group.partition) {
+      filter.value = group.partition;
+      void loadPartition();
+    } else body.append(...pageNodes(collection));
   } else rows.push(...pageNodes(collection));
   for (const item of collection.failures || []) {
     const row = node("section", "settings-section");
@@ -229,17 +245,22 @@ function renderRetainedHistory(ctx: SyncCtx, data: Available) {
       node("span", "", collection.title),
       ctx.dialogViews.button("workbench.settings-sync.cloud-history", () => ctx.cloudHistory(collection)),
       ctx.dialogViews.button("workbench.settings-sync.local-history", async () => {
+        const current = ctx.dialogViews.beginRead(entry);
         try {
-          const response = await ctx.request<{ items: SyncRecoveryRecord[] }>(
-            "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)),
+          const response = await ctx.page.read<{ items: SyncRecoveryRecord[] }>(
+            "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)), current,
           );
+          if (!current()) return;
           const body = node("div", "");
+          const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
+          body.append(problem);
           if (!response.items.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync.no-retained-versions")));
           for (const item of response.items) {
-            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, true)));
+            body.append(node("p", "", item.key), ctx.dialogViews.button("workbench.settings-sync.view-restore", () => ctx.compare(collection, item, body, true, problem)));
           }
           ctx.dialogViews.sheet("workbench.settings-sync.local-history", body, []);
         } catch (failure) {
+          if (!current()) return;
           ctx.error.hidden = false;
           molisWorkRequest.show(ctx.error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         }
@@ -254,10 +275,11 @@ function renderSyncLists(ctx: SyncCtx, data: Available, draft: Map<string, boole
   const rebuild = ctx.structure !== shape;
   ctx.structure = shape;
   const conflicts = ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!;
+  const previousGroups = ctx.conflictGroups;
   if (rebuild) {
     ctx.collectionInputs.length = 0;
     ctx.collectionCounts.length = 0;
-    ctx.conflictGroups.clear();
+    ctx.conflictGroups = new Map();
     conflicts.replaceChildren();
   }
   const selected = renderCollectionFields(ctx, data, draft, rebuild);
@@ -265,10 +287,13 @@ function renderSyncLists(ctx: SyncCtx, data: Available, draft: Map<string, boole
   for (const collection of data.collections) {
     const ns = namespace(collection.selection);
     const signature = JSON.stringify([collection.conflicts, collection.nextConflict, collection.partitions, collection.failures, selected.has(ns), data.policy.revision]);
-    const old = ctx.conflictGroups.get(ns);
-    if (old?.signature === signature) { previous = old.nodes.at(-1) || previous; continue; }
-    for (const element of old?.nodes || []) element.remove();
-    const group: ConflictGroup = { signature, nodes: [] };
+    const old = previousGroups.get(ns);
+    if (!rebuild && old?.signature === signature) { previous = old.nodes.at(-1) || previous; continue; }
+    if (!rebuild) for (const element of old?.nodes || []) element.remove();
+    const group: ConflictGroup = { signature, nodes: [], space: data.policy.spaceId };
+    const partitions = collection.partitions || [];
+    if (old?.space === group.space && old.partition && partitions.length > 1 && partitions.some(p => p.id === old.partition))
+      group.partition = old.partition;
     ctx.conflictGroups.set(ns, group);
     buildConflictGroup(ctx, data, collection, group);
     if (group.nodes.length) {
@@ -301,7 +326,8 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   identity.style.overflowWrap = "anywhere";
   identity.textContent = data.available
     ? readText("workbench.settings-sync.space-space-device-device", {
-        space: [document.querySelector<HTMLElement>("[data-personal-name]")?.textContent?.trim(), data.policy.spaceId].filter(Boolean).join(" · "),
+        space: [readText(data.space_kind === "team" ? "workbench.spaces.team" : "workbench.account-menu.personal-space"),
+          document.querySelector<HTMLElement>('[data-personal-name][translate="no"]')?.textContent?.trim()].filter(Boolean).join(" · "),
         device: data.device_label || readText("workbench.settings-sections.this-device"),
       })
     : "";
@@ -310,16 +336,19 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.form.hidden = !data.available;
   ctx.status.classList.remove("mw-loading");
   ctx.account.replaceChildren();
+  ctx.retryAction = undefined;
   ctx.retry.hidden = true;
   ctx.root.querySelector<HTMLElement>("[data-sync-tools]")!.hidden = !data.available;
   ctx.root.querySelector<HTMLElement>("[data-sync-projects]")!.hidden = !data.available;
   if (!data.available) {
     ctx.listSnapshot = null;
     ctx.structure = null;
+    ctx.dirty = false;
+    ctx.error.hidden = true;
+    ctx.error.textContent = "";
+    ctx.status.dataset.syncComplete = "false";
     ctx.conflictGroups.clear();
     ctx.fields.replaceChildren();
-    ctx.error.hidden = true;
-    ctx.status.dataset.syncComplete = "false";
     ctx.status.textContent = data.reason;
     if (data.localAction || data.expired) {
       const action = document.createElement("button");
@@ -339,6 +368,7 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     } else {
       // A service outage can follow a write. Retry only the status read.
       ctx.retryAction = () => void ctx.load();
+      ctx.retry.textContent = readText("common.control.retry");
       ctx.retry.hidden = false;
     }
     ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!.replaceChildren();
@@ -349,6 +379,8 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ? readText("workbench.settings-sync.cloud-storage", { used: syncMegabytes(data.quota.usedBytes, 2), limit: syncMegabytes(data.quota.limitBytes, 0) })
     : "";
   ctx.root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
+  ctx.root.querySelector<HTMLElement>("[data-sync-reload]")!.textContent = readText(ctx.dirty
+    ? "workbench.settings-sync.discard-draft" : "workbench.settings-sync.reload");
   const progress = data.progress, tx = data.transfer;
   ctx.status.dataset.syncComplete = String(progress.complete);
   ctx.status.textContent = data.running
@@ -380,9 +412,9 @@ function renderSyncState(ctx: SyncCtx, data: State) {
   ctx.error.textContent = data.error ? data.error : "";
 }
 
-function bindSyncStream(ctx: SyncCtx) {
+function bindSyncStream(ctx: SyncCtx, retain?: SettingsEmbed["retain"]) {
   const refreshIfIdle = () => {
-    if (!ctx.root.isConnected) return stopStream();
+    if (!ctx.root.isConnected) { if (!retain) stopStream(); return; }
     if (!document.hidden && ctx.root.getClientRects().length && !ctx.busy && !ctx.dirty && (ctx.retry.hidden || ctx.error.hidden) && !ctx.root.contains(document.activeElement))
       void ctx.load();
   };
@@ -391,15 +423,17 @@ function bindSyncStream(ctx: SyncCtx) {
     frame(frame) { if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "sync")) refreshIfIdle(); },
     status(state) { if (state === "lost") lost = true; else if (state === "open" && lost) { lost = false; refreshIfIdle(); } },
   });
-  const onVisible = () => { if (!ctx.root.isConnected) return stopStream(); if (!document.hidden) refreshIfIdle(); };
-  const stopStream = () => { stream?.close(); document.removeEventListener?.("visibilitychange", onVisible); };
-  document.addEventListener("visibilitychange", onVisible);
-  globalThis.addEventListener?.("pagehide", stopStream, { once: true });
+  const stopStream = () => { stream?.close(); document.removeEventListener?.("visibilitychange", refreshIfIdle); };
+  document.addEventListener("visibilitychange", refreshIfIdle);
+  if (retain) retain({ dispose() { mounted.delete(ctx.root); stopStream(); } });
+  else globalThis.addEventListener?.("pagehide", stopStream, { once: true });
 }
 
-export function mount(root: HTMLElement) {
+export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
   const refresh = mounted.get(root);
   if (refresh) { void refresh(); return; }
+  // A cached form still owns its receipts while another settings section is visible.
+  const currentPage = () => retain ? mounted.has(root) : root.isConnected;
   const readText = globalThis.t.text;
   const form = root.querySelector<HTMLFormElement>("[data-sync-form]")!,
     fields = root.querySelector<HTMLElement>("[data-sync-fields]")!;
@@ -407,49 +441,90 @@ export function mount(root: HTMLElement) {
     account = root.querySelector<HTMLElement>("[data-sync-account]")!,
     error = root.querySelector<HTMLElement>("[data-sync-error]")!,
     retry = root.querySelector<HTMLElement>("[data-sync-retry]")!;
-  const showUnavailable = () => {
+  const showUnavailable = (message = readText("workbench.settings-sync.sync-temporarily-unavailable")) => {
     account.replaceChildren();
     status.dataset.syncComplete = "false";
-    status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable");
+    status.textContent = message;
     status.classList.remove("mw-loading");
   };
-  const request: Request = (path, body, method, base = "/api/sync") =>
-    molisWorkRequest(base + path, {
+  const request = async <T = State>(path: string, body?: object, method?: Parameters<Request>[2], base = "/api/sync", current?: () => boolean) => {
+    const before = space();
+    const value = await molisWorkRequest<T | Unavailable>(base + path, {
       method: method || "GET",
-      headers: ctx.state?.policy?.spaceId ? { "x-molis-sync-space": ctx.state.policy.spaceId } : {},
+      headers: before ? { "x-molis-sync-space": before } : {},
       ...(body === undefined ? {} : { body }),
       fallback: readText("workbench.settings-sync.sync-temporarily-unavailable"),
     });
+    // The Host can report a paused service on every sync route, including a write.
+    if (path && base === "/api/sync" && value && typeof value === "object" && "available" in value && value.available === false) {
+      const paused = value as Unavailable;
+      if (currentPage() && space() === before && (!current || current())) ctx.render(paused);
+      throw new Error(paused.reason);
+    }
+    return value as T;
+  };
   const space = () => ctx.state?.policy?.spaceId;
-  const act: SyncPage["act"] = async (work, deviceOnly = false, propagate = false, onRetry = () => (ctx.dirty ? form.requestSubmit() : ctx.load())) => {
+  let retryReplacesDraft = false;
+  const act: SyncPage["act"] = async (work, { automatic, propagate, retry: onRetry, replaceDraft } = {}) => {
     if (ctx.busy) { if (propagate) throw new Error(readText("workbench.settings-sync.syncing")); return; }
-    ctx.busy = true; ctx.retryAction = onRetry; ctx.readGeneration++;
+    // Retrying one item, resolving a conflict or restoring a version also triggers
+    // a round for the saved scope. Do not run it under a different draft.
+    if (ctx.dirty && !replaceDraft && automatic === undefined) {
+      const message = readText("workbench.settings-sync.save-before-syncing");
+      if (propagate) throw new Error(message);
+      error.textContent = message;
+      error.hidden = false;
+      return;
+    }
+    const target = space();
+    ctx.busy = true; ctx.retryAction = undefined; ctx.readGeneration++; ctx.actionGeneration++;
+    retryReplacesDraft = Boolean(replaceDraft);
     error.hidden = true; retry.hidden = true;
-    const disabled: Array<HTMLInputElement | HTMLButtonElement> = [];
-    root.querySelectorAll<HTMLInputElement | HTMLButtonElement>("button,input").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
+    const disabled = ctx.disabled;
+    root.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("button,input,select").forEach((el) => { if (!el.disabled) { el.disabled = true; disabled.push(el); } });
     try {
       const data = await work();
-      if (!root.isConnected) return;
-      if (deviceOnly && ctx.state?.available && data.available) {
-        ctx.state.device = data.device;
-        root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
-      } else { if (ctx.dirty) ctx.listSnapshot = null; ctx.dirty = false; ctx.render(data); }
+      if (!currentPage()) return;
+      if (!data.available || target !== data.policy.spaceId || replaceDraft) {
+        if (ctx.dirty) ctx.listSnapshot = null;
+        ctx.dirty = false;
+      }
+      // A device setting never saves the shared selection. Even if another device
+      // changed it, keep this draft based on the revision the person actually saw.
+      if (ctx.dirty && ctx.state?.available && data.available && ctx.state.policy.revision !== data.policy.revision) {
+        ctx.render({ ...ctx.state, device: data.device });
+      } else ctx.render(data);
     } catch (failure) {
-      if (root.isConnected) {
-        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
-        error.hidden = false; retry.hidden = Boolean(stepOf(failure));
-        showUnavailable();
+      if (currentPage() && target === space()) {
+        const again = () => { if (ctx.retryAction === again && root.isConnected && target === space()) onRetry?.(); };
+        ctx.retryAction = onRetry ? again : undefined;
+        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"), onRetry ? { retry: again } : undefined);
+        error.hidden = false; retry.hidden = !onRetry || Boolean(stepOf(failure));
+        retry.textContent = automatic === undefined ? readText("common.control.retry")
+          : automatic ? readText("workbench.settings-sync.retry-enable") : readText("workbench.settings-sync.retry-disable");
+        showUnavailable(automatic === undefined ? undefined
+          : automatic ? readText("workbench.settings-sync.enable-unconfirmed") : readText("workbench.settings-sync.disable-unconfirmed"));
       }
       if (propagate) throw failure;
-    } finally { ctx.busy = false; for (const el of disabled) if (el.isConnected) el.disabled = false; }
+    } finally {
+      ctx.busy = false;
+      for (const el of disabled) el.disabled = false;
+      disabled.length = 0;
+      // A write invalidated an in-flight project filter. Only re-read if the group survived.
+      for (const { pending } of ctx.conflictGroups.values())
+        if (pending && pending.generation !== ctx.actionGeneration) void pending.reload();
+    }
   };
-  const page: SyncPage = { root, error, space, request, act };
+  const page: SyncPage = {
+    root, error, space, request, act,
+    read: <T>(path: string, current: () => boolean) => request<T>(path, undefined, "GET", "/api/sync", current),
+  };
   const dialogViews = dialogs(root, error, space);
-  const { cloudHistory, historyKey } = historyViews(page, dialogViews);
+  const { cloudHistory, openTrash } = historyViews(page, dialogViews);
   const ctx: SyncCtx = {
     root, form, fields, status, account, error, retry, state: null, busy: false, dirty: false, listSnapshot: null,
-    readGeneration: 0, loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
-    request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {},
+    readGeneration: 0, actionGeneration: 0, disabled: [], loading: false, structure: null, collectionInputs: [], collectionCounts: [], conflictGroups: new Map(),
+    request, page, dialogViews, cloudHistory, compare: compareVersions(page, dialogViews), resetQuota: () => {}, runNow,
     render: (data) => renderSyncState(ctx, data),
     async load() {
       if (ctx.loading || ctx.busy || ctx.dirty) return;
@@ -457,41 +532,62 @@ export function mount(root: HTMLElement) {
       const generation = ctx.readGeneration;
       try {
         const data = await request("");
-        if (!root.isConnected || generation !== ctx.readGeneration) return;
+        if (!currentPage() || generation !== ctx.readGeneration) return;
         ctx.render(data);
       } catch (failure) {
-        if (!root.isConnected || generation !== ctx.readGeneration) return;
+        if (!currentPage() || generation !== ctx.readGeneration) return;
         ctx.retryAction = () => void ctx.load();
+        retry.textContent = readText("common.control.retry");
         molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void ctx.load() });
         error.hidden = false; retry.hidden = Boolean(stepOf(failure));
         showUnavailable();
       } finally { ctx.loading = false; }
     },
   };
-  bindProjects(page, dialogViews);
-  ctx.resetQuota = bindStorage(page, dialogViews, historyKey, syncMegabytes, () => ctx.load());
-  mounted.set(root, () => ctx.load());
-  form.addEventListener("change", (event) => { if (!(event.target as Element).matches("[data-sync-automatic]")) { ctx.dirty = true; ctx.readGeneration++; } });
+  bindProjects(page, dialogViews, () => ctx.load());
+  ctx.resetQuota = bindStorage(page, dialogViews, openTrash, syncMegabytes, () => ctx.load());
+  mounted.set(root, async () => { if (!ctx.retryAction) await ctx.load(); });
+  form.addEventListener("change", (event) => {
+    if ((event.target as Element).matches("[data-sync-automatic]")) return;
+    ctx.dirty = true; ctx.readGeneration++;
+    root.querySelector<HTMLElement>("[data-sync-reload]")!.textContent = readText("workbench.settings-sync.discard-draft");
+    if (retryReplacesDraft && ctx.retryAction) {
+      ctx.retryAction = undefined;
+      retry.hidden = true;
+      error.textContent = readText("workbench.settings-sync.selection-changed");
+    }
+  });
   root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.addEventListener("change", (event) => {
-    const input = event.target as HTMLInputElement, automatic = input.checked, previous = (ctx.state as Available).device.automatic === true;
-    void act(async () => { try { return await request("/device", { automatic }, "PUT"); } catch (err) { input.checked = previous; throw err; } }, true);
+    const input = event.target as HTMLInputElement, automatic = input.checked, target = space();
+    const update = () => {
+      if (!ctx.state?.available || target !== space() || !root.isConnected) return;
+      const previous = ctx.state.device.automatic === true;
+      input.checked = automatic;
+      void act(async () => {
+        try { return await request("/device", { automatic }, "PUT"); }
+        catch (err) { input.checked = previous; throw err; }
+      }, { automatic, retry: update });
+    };
+    update();
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (!ctx.state?.available) return;
     const current = ctx.state;
     const selections = [...current.unavailable, ...[...fields.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => current.collections[Number(input.dataset.collection)].selection)];
-    void act(() => request("/policy", { ...current.policy, selections }, "PUT"), false, false, () => form.requestSubmit());
+    void act(() => request("/policy", { ...current.policy, selections }, "PUT"), { replaceDraft: true, retry: () => form.requestSubmit() });
   });
-  const runNow = () => {
-    if (ctx.dirty) { error.textContent = readText("workbench.settings-sync.save-before-syncing"); error.hidden = false; return; }
-    if (!ctx.busy) { status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.syncing"); }
-    void act(() => request("/run", {}, "POST"), false, false, runNow);
-  };
+  function runNow() {
+    void act(() => {
+      status.dataset.syncComplete = "false";
+      status.textContent = readText("workbench.settings-sync.syncing");
+      return request("/run", {}, "POST");
+    }, { retry: runNow });
+  }
   root.querySelector<HTMLElement>("[data-sync-run]")!.addEventListener("click", runNow);
-  const reload = (): Promise<void> => act(() => request(""), false, false, reload);
+  const reload = (): Promise<void> => act(() => request(""), { replaceDraft: true, retry: reload });
   root.querySelector<HTMLElement>("[data-sync-reload]")!.addEventListener("click", reload);
   retry.addEventListener("click", () => ctx.retryAction?.());
   void ctx.load();
-  bindSyncStream(ctx);
+  bindSyncStream(ctx, retain);
 }

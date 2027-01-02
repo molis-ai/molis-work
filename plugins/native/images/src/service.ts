@@ -91,7 +91,8 @@ function requirePartition(expected: string, value: unknown): string {
 function readAssetFile(files: PluginOwnerFilesClient, image: GeneratedImage) {
   const bytes = files.read(`${IMAGES_ASSETS}/${image.filename}`);
   if (!bytes) throw imagesErrors.not_found("Image file not found", { key: "images.error.file-missing" });
-  return { bytes: Buffer.from(bytes), mime: image.mime_type, filename: image.filename };
+  if (bytes.byteLength !== image.byte_length) throw imagesErrors.invalid_image("Stored image length does not match the record", { key: "images.error.image-read" });
+  return { ...checkedImage(Buffer.from(bytes), image.mime_type), filename: image.filename };
 }
 
 function withInterruption(interruptions: Map<string, { projectId: string; at: string }>, job: ImageJob): ImageJob {
@@ -271,7 +272,7 @@ export class ImagesService {
   }
 
   /** The files stay until the job can no longer be brought back: a later start reclaims them (`reclaimAssets`). */
-  async deleteJob(projectId: string, id: string, control: ImagesControl): Promise<{ job: ImageJob; deleted_at: number }> {
+  async deleteJob(projectId: string, id: string, control: ImagesControl, readRevision?: string): Promise<{ job: ImageJob; deleted_at: number }> {
     requirePartition(this.options.projectId, projectId);
     const stored = this.store.getJob(id);
     if (stored.status === "running" && this.interruptions.has(stored.id)) {
@@ -279,12 +280,12 @@ export class ImagesService {
     }
     const snapshot = this.getJob(projectId, id), sync = this.options.sync;
     const retained = sync ? {
-      spaceId: sync.spaceId, job: snapshot, authorize: () => sync.assertActive(),
+      spaceId: sync.spaceId, authorize: () => sync.assertActive(),
       images: snapshot.images.map(image => readPortableImage(this.options.files, image, {
         checkName: false, missingMessage: "Cannot retain original image for deletion", missingOriginal: true,
       })),
     } : undefined;
-    const deleted = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot.id, retained));
+    const deleted = await writeJobs(this.options, () => this.closed, control, store => store.deleteJob(snapshot, retained, readRevision));
     // With its time goes what that time told. The record is deleted also when that does not work.
     try { this.options.due?.cancel(dueKey(deleted.job.id)); } catch { /* What was told stays until it is seen. */ }
     return deleted;
@@ -377,21 +378,20 @@ export class ImagesService {
     const job = this.getJob(projectId, id.split("/", 1)[0]!);
     const image = job.images.find(item => pictureId(job, item) === id);
     if (!image) throw imagesErrors.not_found("Image subject not found in job", { key: "images.error.image-not-found" });
-    const file = readAssetFile(this.options.files, image);
-    if (file.bytes.length !== image.byte_length) throw imagesErrors.invalid_image("Stored image length does not match the record", { key: "common.error.upstream" });
-    return { ...checkedImage(file.bytes, file.mime), job, image };
+    const { bytes, mime } = readAssetFile(this.options.files, image);
+    return { bytes, mime, job, image };
   }
 
-  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl) {
-    return writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, recipe));
+  saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl, versionUuid?: string) {
+    return writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, recipe, versionUuid));
   }
 
-  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl) {
+  savePicture(id: string, picture: ReturnType<typeof checkedImage>, control: ImagesControl, versionUuid?: string) {
     // One file for the winning insert. The writer and the database both recheck the original caller.
     return this.options.files.write(async writer => {
       let created: string | undefined;
       try {
-        return await writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, { prompt: "", size: "", aspect_ratio: "" }, () => {
+        return await writeJobs(this.options, () => this.closed, control, store => store.saveCopy(id, { prompt: "", size: "", aspect_ratio: "" }, versionUuid, () => {
           const imageId = randomUUID(), filename = `${imageId}.${imageExtensions[picture.mime]}`;
           const path = `${IMAGES_ASSETS}/${filename}`;
           writer.writeFile(path, picture.bytes, "create");
@@ -405,8 +405,8 @@ export class ImagesService {
     });
   }
 
-  editCopy(id: string, prompt: string, control: ImagesControl) {
-    return writeJobs(this.options, () => this.closed, control, store => store.editCopy(id, textField(prompt, "description")));
+  editCopy(id: string, prompt: string, control: ImagesControl, readRevision?: string) {
+    return writeJobs(this.options, () => this.closed, control, store => store.editCopy(id, textField(prompt, "description"), readRevision));
   }
 
   restoreCopy(id: string, prompt: string, unchanged: (job: ImageJob) => boolean, control: ImagesControl) {

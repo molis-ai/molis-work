@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { csvRecords, inferColumnType } from "./csv.js";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems, fromSpreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -23,7 +23,7 @@ import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { DatasetAppend, DatasetCreate, DatasetEdit, DatasetEditedCell, DatasetTaken, DatasetUpdate } from "./actions.js";
 import { datasetSnapshot } from "./contract.js";
 import { datasetErrors } from "./errors.js";
-import { DatasetRows, gather, type NewRow, type RowDb } from "./rows.js";
+import { cellValue, DatasetRows, gather, type NewRow, type RowDb } from "./rows.js";
 
 export const pageFields = PAGE_REQUEST_PROPERTIES;
 
@@ -132,9 +132,12 @@ export class DatasetStore {
     return { ...recordBase(row, this.partition), columns: JSON.parse(row.columns_json) as DatasetColumn[], row_count: this.records.count(id) };
   }
 
-  rowPage(id: string, request: PageRequest & { readonly query?: string; readonly last?: boolean }): DatasetRowsPage & { dataset: DatasetTable } {
-    const dataset = this.table(id);
-    return { dataset, ...this.records.page(id, dataset.columns, request) };
+  rowPage(id: string, request: PageRequest & { readonly query?: string; readonly last?: boolean; readonly check_ids?: readonly string[] }): DatasetRowsPage & { dataset: DatasetTable; outside?: DatasetRow[] } {
+    const dataset = this.table(id), page = this.records.page(id, dataset.columns, request);
+    if (!request.check_ids) return { dataset, ...page };
+    const shown = new Set(page.items.map(row => row.id));
+    const outside = this.records.some(id, dataset.columns, request.check_ids.filter(key => !shown.has(key)));
+    return { dataset, ...page, outside };
   }
 
   /** What the number columns add up to, over the whole table and, with `group_by`, for the rows that say the same in that column. */
@@ -200,13 +203,21 @@ export class DatasetStore {
     // Columns taken out or put back reach every row.
     return this.undoable(id, patch.columns || patch.restore || patch.insert_after !== undefined ? undefined : [...ids, ...patch.removed_rows ?? []], () => {
       const current = this.table(id), version = current.version + 1;
-      const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version) : current.columns;
+      const merged = patch.columns !== undefined ? mergeColumns(current.columns, patch.columns, patch.read_version, patch.edited && new Set(patch.edited), version, patch.removed_columns) : current.columns;
       const columns = patch.restore?.columns.length ? columnsBack(current.columns, merged, patch.restore.columns, version) : merged;
-      if (new Set(ids).size !== ids.length) throw invalidInput("Two dataset rows share an id");
-      const rows = sent.length ? mergeRows(this.records.some(id, current.columns, ids), sent, columns, patch.read_version, new Set(ids), patch.edited_cells, version) : [];
+      const touched = new Set(ids);
+      if (touched.size !== ids.length) throw invalidInput("Two dataset rows share an id");
+      const stored = this.records.some(id, current.columns, ids);
+      // Check original targets before merging edits into them. A cell can also target a column added in this save.
+      if (patch.added) {
+        requireTargets(stored, suppliedIds(patch.rows), patch.added.rows);
+        requireTargets(current.columns, patch.edited ?? suppliedIds(patch.columns), patch.added.columns);
+      }
+      requireTargets(columns, patch.edited_cells?.map(cell => cell.column_id));
+      const rows = sent.length ? mergeRows(stored, sent, columns, patch.read_version, touched, patch.edited_cells, version) : [];
       this.write({ ...current, title: patch.title !== undefined ? patch.title.trim() : current.title, description: patch.description ?? current.description,
         status: columns.length > 0 ? "ready" : "draft", columns, updated_at: new Date().toISOString(), version }, false);
-      const leaving = (patch.removed_rows ?? []).filter(row => !ids.includes(row));
+      const leaving = (patch.removed_rows ?? []).filter(row => !touched.has(row));
       const removed = patch.keep_removed ? this.taken(current, columns, leaving) : undefined;
       this.records.remove(id, leaving);
       if (patch.insert_after === undefined) this.records.patch(id, columns, rows);
@@ -226,8 +237,13 @@ export class DatasetStore {
         const held = this.records.all(id, [...columns, ...current.columns.filter(column => !columns.some(kept => kept.id === column.id))]);
         this.records.replace(id, columns, stampItems(held, held.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, row.cells[column.id] ?? ""])) })), version, sameRow));
       }
-      if (patch.restore) this.putBack(id, columns, patch.restore, version);
-      return { dataset: this.table(id), rows: this.records.some(id, columns, ids), ...(removed ? { removed } : {}) };
+      if (patch.restore) {
+        // columnsBack validates every column. Only those actually reinserted here should bring back old cell values.
+        const kept = new Set(merged.map(column => column.id));
+        const back = patch.restore.columns.filter(column => !kept.has(column.id));
+        if (back.length || patch.restore.rows.length) this.putBack(id, columns, { columns: back, rows: patch.restore.rows }, version);
+      }
+      return { dataset: this.table(id), rows: this.records.some(id, columns, rows.map(row => row.id)), ...(removed ? { removed } : {}) };
     });
   }
 
@@ -245,7 +261,7 @@ export class DatasetStore {
   /** The rows of a removal go back to their places, and its columns' values into the rows that are still there. */
   private putBack(id: string, columns: readonly DatasetColumn[], { columns: back, rows: returning }: DatasetTaken, version: number): void {
     const stored = this.records.all(id, columns), here = new Set(stored.map(row => row.id));
-    const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
+    const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => Object.hasOwn(column.cells, row.id) ? [[column.id, column.cells[row.id]!]] : [])) } }));
     const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
     // From the last place to the first, so a place counted in the stored rows still holds.
     for (const { order, source_item_key: rawKey, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
@@ -349,7 +365,8 @@ export class DatasetStore {
       if (this.db.get("SELECT 1 FROM datasets WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         const written = { ...record, title: carried.title, description: carried.description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows) };
-        if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, written,
+          { json: ["columns_json", "rows_json"], rows: { versions: ["snapshot_json"] } })) return this.get(targetId);
         throw datasetErrors.conflict("The destination dataset or its snapshots differ", { key: "dataset.error.move-conflict" });
       }
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [targetId]);
@@ -496,10 +513,16 @@ export class DatasetStore {
     return this.update(id, { columns: [...current.columns, column] });
   }
 
-  importCsv(id: string, csv: string): DatasetRecord {
+  importCsv(id: string, csv: string, restoreExportQuotes = false): DatasetRecord {
     const parsed = parseCsv(csv);
     if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
-    return this.update(id, { columns: parsed.columns, rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, fromSpreadsheetCell(value)])) })) });
+    // A CSV from elsewhere can contain the very same apostrophes. Only undo a download guard on request.
+    if (!restoreExportQuotes) return this.update(id, parsed);
+    const restore = (text: string) => quotedFormula(text) ? text.slice(1) : text;
+    return this.update(id, {
+      columns: parsed.columns.map(column => ({ ...column, name: restore(column.name) })),
+      rows: parsed.rows.map(row => ({ ...row, cells: Object.fromEntries(Object.entries(row.cells).map(([column, value]) => [column, restore(value)])) })),
+    });
   }
 
   /**
@@ -554,10 +577,30 @@ export class DatasetStore {
     }));
   }
 
+  /** Undo applies to just the change that kept the snapshot. An explicit restore from history has no such condition. */
+  restoreVersion(id: string, versionId: string, undoOf?: number) {
+    return this.atomically(() => {
+      const target = this.snapshot(id, versionId);
+      if (undoOf !== undefined && (target.version + 1 !== undoOf || this.table(id).version !== undoOf)) {
+        return { dataset: this.get(id), undo_skipped: true as const };
+      }
+      const restored = this.replacing(id, () => this.applySnapshot(id, target));
+      return { ...restored, revision: restored.dataset.version };
+    });
+  }
+
   rollback(id: string, versionId: string): DatasetRecord {
+    return this.applySnapshot(id, this.snapshot(id, versionId));
+  }
+
+  private snapshot(id: string, versionId: string): DatasetRecord {
     const row = this.db.get("SELECT snapshot_json FROM dataset_versions WHERE dataset_id = ? AND id = ?", [id, versionId]);
     const target = row && JSON.parse(String(row.snapshot_json)) as DatasetRecord | undefined;
     if (!target) throw datasetErrors.not_found("Dataset snapshot not found", { key: "dataset.error.version-not-found" });
+    return target;
+  }
+
+  private applySnapshot(id: string, target: DatasetRecord): DatasetRecord {
     return this.update(id, {
       title: target.title,
       description: target.description,
@@ -701,9 +744,19 @@ export function readFixedDataset(value: unknown): FixedDataset {
   return { title: value.title, description: value.description, columns: value.columns, rows: value.rows };
 }
 
+/** A download must distinguish =x, '=x, ''=x, etc. Keep the SDK's C-05 test, including its numeric exception. */
+function quotedFormula(text: string): boolean {
+  let start = 0;
+  while (text[start] === "'") start++;
+  if (!start) return false;
+  const rest = text.slice(start);
+  return spreadsheetCell(rest) !== rest;
+}
+
 export function fixedDatasetCsv(content: FixedDataset, newline = "\r\n", spreadsheet = false): string {
   // C-05: only a downloaded spreadsheet can interpret data as a formula. Keep published data unmodified.
-  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet ? spreadsheetCell(cell) : cell);
+  const download = (cell: string) => quotedFormula(cell) ? "'" + cell : spreadsheetCell(cell);
+  const escape = (cell: string) => !cell && content.columns.length === 1 ? '""' : csvEscape(spreadsheet ? download(cell) : cell);
   const header = content.columns.map(column => escape(column.name)).join(",");
   return [header, ...content.rows.map(row => row.map(escape).join(","))].join(newline);
 }
@@ -739,13 +792,15 @@ const itemKey = (row: DatasetRowInput) => typeof row.source_item_key === "string
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
   if (!Array.isArray(value)) throw invalidInput("Dataset columns must be an array");
-  return value.map((column: DatasetColumnInput, index) => ({
+  const columns = value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
     type: column.type && COLUMN_TYPES.includes(column.type) ? column.type : "text",
     order: index + 1,
     ...stamps(column),
   }));
+  if (columns.some(column => !column.id.trim()) || new Set(columns.map(column => column.id)).size !== columns.length) throw invalidInput("Dataset column ids must be nonblank and unique");
+  return columns;
 }
 
 /** Whether two columns define the same thing: position and stamps are not content. */
@@ -755,22 +810,41 @@ function sameColumn(a: DatasetColumn, b: DatasetColumn): boolean {
 
 /** Whether two rows hold the same cells; a cell one leaves out is empty. */
 function sameRow(a: DatasetRow, b: DatasetRow): boolean {
-  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (a.cells[key] ?? "") === (b.cells[key] ?? ""));
+  return [...new Set([...Object.keys(a.cells), ...Object.keys(b.cells)])].every(key => (cellValue(a.cells, key) ?? "") === (cellValue(b.cells, key) ?? ""));
+}
+
+/** Sync advances this device's table version independently of incoming item stamps. For the merge alone, items in the current
+ * version have all been seen. With explicit removals, any other missing item is new to the page. Keep the stored stamps intact. */
+function forMerge<T extends { readonly id: string }>(items: readonly T[], read: number | undefined, version: number, removed?: readonly string[]): readonly T[] {
+  if (read === undefined || (!removed && read !== version - 1)) return items;
+  const gone = removed && new Set(removed);
+  return items.map(item => ({ ...item, added_at_version: gone && !gone.has(item.id) ? version : read }));
+}
+
+const suppliedIds = (items?: readonly { id?: string }[]) => items?.flatMap(item => item.id || []) ?? [];
+
+/** Updating a deleted item must not turn it into an addition or silently discard part of the edit. */
+function requireTargets(stored: readonly { id: string }[], edited?: readonly string[], added?: readonly string[]): void {
+  if (!edited?.length) return;
+  const present = new Set(added);
+  for (const item of stored) present.add(item.id);
+  if (edited.some(id => !present.has(id))) throw datasetErrors.conflict("An edited row or column no longer exists", { key: "dataset.error.changed-before-save" });
 }
 
 /**
  * A saved column list on the latest table (decision 70): columns added or changed elsewhere after the read stay, a column both
  * changed takes the person's definition (columns are never copied), and every column is stamped.
  */
-function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number): DatasetColumn[] {
+function mergeColumns(current: readonly DatasetColumn[], input: readonly DatasetColumnInput[], readVersion: number | undefined, edited: ReadonlySet<string> | undefined, version: number, removed?: readonly string[]): DatasetColumn[] {
   const body = normalizeColumns(input);
   const fresh = body.filter((_, index) => !input[index]?.id).map(column => column.id);
-  const merged = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
+  const merged = mergeUnseenItems({ server: forMerge(current, readVersion, version, removed), body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameColumn, bothChanged: "mine" }).items;
   return stampItems(current, merged.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
 }
 
 /** `columns` with the removed ones back at their places. One that is there already stays as it is. */
 function columnsBack(current: readonly DatasetColumn[], columns: readonly DatasetColumn[], back: DatasetTaken["columns"], version: number): DatasetColumn[] {
+  if (back.some(column => !column.id.trim() || !column.name.trim())) throw invalidInput("Restored columns need an id and name");
   const next = back.reduce<readonly DatasetColumn[]>((list, { id, name, type, before }) => withItemBack(list, { id, name, type, order: 0 }, before), columns);
   return stampItems(current, next.map((column, index) => ({ ...column, order: index + 1 })), version, sameColumn);
 }
@@ -784,20 +858,22 @@ function columnsBack(current: readonly DatasetColumn[], columns: readonly Datase
 function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInput[] | undefined, columns: readonly DatasetColumn[], readVersion: number | undefined,
   edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
   let rows: readonly DatasetRow[] = current;
+  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
   if (input !== undefined) {
     if (!Array.isArray(input)) throw invalidInput("Dataset rows must be an array");
-    const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row), ...itemKey(row) }));
-    const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = gather(editedCells ?? [], cell => cell.row_id);
-    const combine = (theirs: DatasetRow, mine: DatasetRow): DatasetRow => {
-      const changed = cellsOf.get(mine.id);
-      const own = changed ? Object.fromEntries(changed.filter(({ column_id }) => column_id in mine.cells).map(({ column_id }) => [column_id, mine.cells[column_id]!])) : mine.cells;
-      return { ...mine, cells: { ...theirs.cells, ...own } };
-    };
-    rows = mergeUnseenItems({ server: current, body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: combine }).items;
+    const body = input.map((row: DatasetRowInput) => {
+      const id = row.id || crypto.randomUUID(), cells = row.cells ?? {};
+      // Keep only the specified edits for an existing row. A stamp from another device cannot tell which cells changed.
+      const changed = stored?.has(id) && cellsOf.get(id);
+      const keys = changed ? changed.map(cell => cell.column_id).filter(key => Object.hasOwn(cells, key)) : Object.keys(cells);
+      return { id, cells: Object.fromEntries(keys.map(key => [key, String(cells[key] ?? "")])), ...stamps(row), ...itemKey(row) };
+    });
+    if (body.some(row => !row.id.trim())) throw invalidInput("Dataset row ids must be nonblank");
+    const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
+    rows = mergeUnseenItems({ server: forMerge(current, readVersion, version), body, readVersion, edited: edited && new Set([...edited, ...fresh]), same: sameRow, bothChanged: "mine" }).items;
   }
-  const stored = readVersion !== undefined || input === undefined ? new Map(current.map(row => [row.id, row])) : null;
-  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(column => [column.id, String(row.cells[column.id] ?? stored?.get(row.id)?.cells[column.id] ?? "")])) }));
+  const fitted = rows.map(row => ({ ...row, cells: Object.fromEntries(columns.map(({ id }) => [id, cellValue(row.cells, id) ?? cellValue(stored?.get(row.id)?.cells, id) ?? ""])) }));
   return stampItems(current, fitted, version, sameRow);
 }
 
@@ -813,7 +889,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
   if (!Array.isArray(rows)) throw invalidInput("Dataset rows must be an array");
   return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
-    cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
+    cells: Object.fromEntries(columns.map(({ id }) => [id, String(cellValue(row.cells, id) ?? "")])),
     added_at_version: 0, changed_at_version: 0, ...stamps(row), ...itemKey(row),
   }));
 }

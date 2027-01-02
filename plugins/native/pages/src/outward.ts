@@ -1,5 +1,6 @@
 import type { Node } from "prosemirror-model";
 import { pagesSchema } from "./schema.js";
+import { isPictureRef } from "./picture-refs.js";
 import { EMPTY_PAGES_BODY, safePagesHref } from "./schema-attrs.js";
 
 /** Attributes that only mean something inside Molis Work: a block's private note, its identity, and the document a card points at. */
@@ -10,8 +11,13 @@ function outward(json: unknown): unknown {
   if (!json || typeof json !== "object") return json;
   const { attrs, marks, content, ...rest } = json as { attrs?: Record<string, unknown>; marks?: { type: string; attrs?: Record<string, unknown> }[]; content?: unknown };
   const kept = marks?.filter(mark => mark.type !== "comment" && (mark.type !== "link" || webAddress(mark.attrs?.href)));
+  const visible = attrs && Object.fromEntries(Object.entries(attrs).filter(([name]) => !INTERNAL_ATTRIBUTES.has(name)));
+  if (visible && "type" in json) {
+    if (json.type === "bookmark") visible.href = webAddress(visible.href);
+    if (json.type === "image" && isPictureRef(visible.src)) visible.src = "";
+  }
   return { ...rest,
-    ...(attrs ? { attrs: Object.fromEntries(Object.entries(attrs).filter(([name]) => !INTERNAL_ATTRIBUTES.has(name))) } : {}),
+    ...(visible ? { attrs: visible } : {}),
     ...(kept?.length ? { marks: kept } : {}),
     ...(content === undefined ? {} : { content: outward(content) }) };
 }

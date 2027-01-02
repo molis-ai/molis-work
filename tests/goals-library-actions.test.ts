@@ -24,7 +24,7 @@ async function fixture(projectId: string, plugin?: CallerPlugin) {
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("PLIB-15 board initialization (version 1, no name) keeps original receipts and requires trusted management through the registered action", async () => {
+test("PLIB-15 board initialization without a name keeps original receipts and requires trusted management through the registered action", async () => {
   // A plugin that holds the Goals permissions, started by the Host.
   const initializer = callerPlugin("boardinitializer", { "goals:read": true, "goals:write": true });
   const f = await fixture("initial", initializer); const { host, ref, caller, client, block } = f;
@@ -58,7 +58,7 @@ test("PLIB-15 board initialization (version 1, no name) keeps original receipts 
   } finally { await f.close(); }
 });
 
-test("PLIB-15 the four actions whose contracts carried the board's name each have only version 1 in the project directory", async () => {
+test("PLIB-15 the four actions that used to expose the board name each appear once in the project directory", async () => {
   const f = await fixture("versions");
   try {
     const entries = await f.client.discover(f.caller);

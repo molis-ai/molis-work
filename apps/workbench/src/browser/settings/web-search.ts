@@ -1,3 +1,6 @@
+import type { WebSearchSettingsView } from "@molis-ai/molis-work-contracts/services/web-search";
+import { webSearchSourceLabel } from "../../scripts/settings-helpers.js";
+
 interface SearchEngines {
   engines: { name: string; id: string }[];
   selected: string;
@@ -49,18 +52,31 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     said.hidden = !message;
     said.textContent = message;
   };
-  const use = async (id: string, name: string) => {
-    const view = await molisWorkRequest<{ default_source: string }>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
-    saved = view.default_source;
-    root.dataset.webSearchDefault = saved;
-    root.querySelector(".connection-say.is-needed")?.remove();
-    // The Host forgets that the built-in search ran out once another source is chosen.
-    for (const left of pick.querySelectorAll<HTMLOptionElement>('option[data-state="quota_exhausted"]')) {
-      if (left.value === saved) continue;
-      left.dataset.state = "ready";
-      left.textContent = globalThis.t.text("workbench.connection-lines.builtin-search");
+  const use = async (id: string) => {
+    const view = await molisWorkRequest<WebSearchSettingsView>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
+    // The Host reads the current choice after saving. A newer choice may already have reached it.
+    const current = view.sources.find(source => source.is_default);
+    saved = current?.source_id ?? "";
+    root.dataset.webSearchDefault = view.default_source;
+    const name = current ? webSearchSourceLabel(current, globalThis.t.text) : globalThis.t.text("workbench.connection-lines.source-gone");
+    // A service with no account becomes one or more accounts, and can go back again in another window.
+    const options = view.sources.map(source => {
+      const option = new Option(webSearchSourceLabel(source, globalThis.t.text), source.source_id);
+      option.dataset.state = source.state;
+      if (source.service_id) option.dataset.service = source.service_id;
+      option.disabled = source.kind === "service" && !forms.some(form => form.dataset.webSearchKey === source.service_id);
+      return option;
+    });
+    if (!current) {
+      const gone = new Option(name, "");
+      gone.disabled = true;
+      options.unshift(gone);
     }
-    const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
+    pick.replaceChildren(...options);
+    root.querySelector(".connection-say.is-needed")?.remove();
+    const message = !current || view.default_unusable
+      ? globalThis.t.text("workbench.connection-lines.search-stopped")
+      : globalThis.t.text("workbench.connection-lines.search-now", { source: name });
     say(message);
     return message;
   };
@@ -79,10 +95,11 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
     }
   };
   pick.addEventListener("change", () => {
+    if (pick.disabled) return;
     const option = pick.selectedOptions[0]!;
     const form = option.dataset.state === "not_connected" ? forms.find((entry) => entry.dataset.webSearchKey === option.dataset.service) : undefined;
     for (const entry of forms) entry.hidden = entry !== form;
-    if (!form) return void attempt(() => use(option.value, option.textContent!));
+    if (!form) return void attempt(() => use(option.value));
     // Searches keep the source they have until this one has a key that works.
     error.hidden = true;
     say("");
@@ -91,7 +108,14 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
   for (const form of forms)
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      if (pick.disabled || form.hidden) return;
       const key = form.querySelector("input")!, service = form.dataset.webSearchKey!, name = form.dataset.serviceTitle!;
+      const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected");
+      if (!option) return;
+      // Saving this key creates an account. Another submit must not create a second one.
+      const submit = form.querySelector("button")!;
+      submit.disabled = true;
+      key.readOnly = true;
       void attempt(async () => {
         const made = await molisWorkRequest<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", {
           method: "POST",
@@ -99,12 +123,20 @@ export function mount(root: HTMLElement | null, connected: (id: string, service:
         });
         key.value = "";
         form.hidden = true;
-        const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected")!;
         option.value = made.connection.connection_id;
         option.dataset.state = "ready";
-        const message = await use(option.value, name);
+        let message;
+        try { message = await use(option.value); }
+        catch (failure) {
+          // The account already exists. A missing reply cannot tell us which source was selected.
+          say(globalThis.t.text("workbench.connection-lines.search-key-saved", { source: name }));
+          throw failure;
+        }
         // The key made a new account: the page is read again so that it has its line.
         await connected(option.value, service, message);
+      }).finally(() => {
+        key.readOnly = false;
+        submit.disabled = false;
       });
     });
 }

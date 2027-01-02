@@ -116,7 +116,7 @@ export interface Selection {
   /** What counts as done in it, as the person typed it. */
   readonly nextDoneWhen: ReturnType<typeof import("./done-when.js").createNextDoneWhen>;
 }
-export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
+export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string; metered?: boolean }
 export interface RecordElement extends HTMLElement {
   ix?: InteractionClient; ixBase?: string; ixKey?: string; ixBound?: ChildNode | null;
 }

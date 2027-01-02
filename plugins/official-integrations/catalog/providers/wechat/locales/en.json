@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "wechat.connection.auth-help": "Enter your organization’s CorpID and the custom WeCom app’s secret in separate fields. Personal WeChat accounts aren’t supported here.",
-    "wechat.connection.inbound": "Look up a WeCom member by user ID",
+    "wechat.connection.inbound": "Look up a WeCom member by ID within the app’s access scope",
     "wechat.connection.summary": "Look up WeCom members and send app messages.",
     "wechat.connection.title": "WeCom",
     "wechat.connection.token-label": "WeCom CorpID and Secret",
@@ -18,9 +18,9 @@
     "wechat.permission.connections.reason": "Use the account you choose to run actions you request",
     "wechat.permission.secret.reason": "Use your securely stored WeCom app credentials",
     "wechat.member.read": "Look up a WeCom member",
-    "wechat.member.read.help": "Look up a member by user ID within the WeCom application’s visibility range.",
+    "wechat.member.read.help": "Use a member ID to look up someone the WeCom app can access.",
     "wechat.message.send": "Send a WeCom app message",
-    "wechat.message.send.help": "Send text to WeCom users by ID. Check invaliduser and unlicenseduser for recipients who were skipped.",
+    "wechat.message.send.help": "Specify the app ID and member IDs to send a text message. Check invaliduser and unlicenseduser in the receipt for skipped recipients.",
     "wechat.does.things": "member profiles",
     "wechat.does.writes": "sending app messages"
   }

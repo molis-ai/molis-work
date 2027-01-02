@@ -1,4 +1,3 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
@@ -24,6 +23,8 @@ import {
   applyUnknownCommandOutcomes,
   computeWeightedStepBoardProgress,
   mergeStepFacts,
+  type ReportChange,
+  type StepMessage,
   type StepFact,
   type StepFactLog,
 } from "./prologue-plan-progress.js";
@@ -209,25 +210,57 @@ function claimOf(runtime: Runtime, node: TaskNode, session: string, alive?: (ses
   };
 }
 
+/** The Host hands a step to its own holder to stop a continuation. No one changed hands. */
+function sameHolder(report: Report): boolean {
+  const move = report.handover;
+  return !!move && move.from?.kind === move.to?.kind && move.from?.id === move.to?.id;
+}
+
 function reportBy(runtime: Runtime, report: Report, session: string): ReportAuthor | undefined {
-  if (report.handover) return { kind: "handover", label: "Reassigned" };
+  if (report.handover && !sameHolder(report)) return { kind: "handover", label: "Reassigned" };
   if (report.human) return { kind: "person", label: userLabel() };
   if (!report.session) return undefined;
   const { kind, label, title: authorTitle } = ownerOf(runtime, report.session, session);
   return { kind: kind === "session" || kind === "subtask" ? kind : "other", label, ...(authorTitle ? { title: authorTitle } : {}) };
 }
 
-function reportNote(runtime: Runtime, report: Report, session: string): string {
-  if (!report.handover) return report.note;
-  const from = ownerOf(runtime, report.handover.from, session).label;
-  const to = ownerOf(runtime, report.handover.to, session).label;
-  // R8 third-party format fallback: Prologue supplies an unstructured handover note. Translate known SDK labels for display only.
-  const why = /^taken on by subagent /.test(report.note)
-    ? tryUiText("workbench.agent-host.plan.handover-to-subtask") ?? "handed off to delegated task"
-    : /ended \((\w+)\) without finishing/.test(report.note)
-      ? tryUiText("workbench.agent-host.plan.handover-returned") ?? "returned unfinished when delegated task ended"
-      : report.note;
-  return tryUiText("workbench.agent-host.plan.handover-note", { from, to, why }) ?? `${from} → ${to} (${why})`;
+/** Preserve the locale-independent note, alongside the parties and reason that the page displays. */
+function reportWords(runtime: Runtime, report: Report, session: string, change?: StepMessage["change"]): { note: string; change?: ReportChange } {
+  if (!report.handover) return { note: report.note, ...(change ? { change } : {}) };
+  if (sameHolder(report)) return report.human ? { note: report.note } : { note: report.note, change: { kind: "followup" } };
+  const from = ownerOf(runtime, report.handover.from, session), to = ownerOf(runtime, report.handover.to, session);
+  const party = ({ kind, title }: AgentStepOwner) => ({ kind, ...(title ? { title } : {}) });
+  const handover = { kind: "handover" as const, from: party(from), to: party(to) };
+  const note = (why: string) => `${from.label} → ${to.label} (${why})`;
+  if (report.human) return { note: note(report.note), change: { ...handover, cause: to.kind === "person" ? "taken" : "given-back" } };
+  // R8 third-party format fallback: the SDK gives no structured reason for a subagent's handover.
+  if (/^taken on by subagent /.test(report.note)) return { note: note("handed off to delegated task"), change: { ...handover, cause: "delegated" } };
+  if (/ended \((\w+)\) without finishing/.test(report.note)) return { note: note("returned unfinished when delegated task ended"), change: { ...handover, cause: "returned" } };
+  return { note: note(report.note), change: { ...handover, cause: "other", note: report.note } };
+}
+
+/** The SDK retains the most recent reports. Match backwards within each cell, actor and instant, so a
+ * single amendment's final note and any intermediate reports are distinct even when older items have left. */
+function reportChanges(log: StepFactLog | undefined) {
+  const key = (cell: string, actor: string, at: number) => JSON.stringify([cell, actor, at]);
+  const messages = new Map<string, StepMessage[]>();
+  for (const facts of Object.values(log ?? {})) for (const fact of facts) for (const message of fact.messages ?? []) {
+    const id = key(message.cell, message.actor, message.at_ms);
+    const group = messages.get(id) ?? [];
+    group.push(message);
+    messages.set(id, group);
+  }
+  for (const group of messages.values()) group.sort((a, b) => a.version - b.version);
+  return (chain: readonly TaskNode[]) => {
+    const changes = new Map<Report, StepMessage["change"]>();
+    for (const cell of chain) for (let at = cell.reports.length - 1; at >= 0; at--) {
+      const report = cell.reports[at]!;
+      if (!report.human || report.handover) continue;
+      const message = messages.get(key(cell.id, report.human.id, report.atMs))?.pop();
+      if (message) changes.set(report, message.change);
+    }
+    return changes;
+  };
 }
 
 function modelReportNote(runtime: Runtime, report: Report, session: string): string {
@@ -348,6 +381,7 @@ export function shape(
 ): AgentStepBoard {
   const missing = place.plan.steps.find(step => !board.nodes.some(node => node.id === fullId(place, step.id)));
   if (missing) throw new Error("Stored step graph does not match the confirmed plan");
+  const changesFor = reportChanges(stepFacts);
   const shapedNodes = executionOrder(board, place).map(activeNode => {
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
@@ -356,6 +390,7 @@ export function shape(
     const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion;
     const facts = stepLog.filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
+    const changes = changesFor(chain);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
     const decided = new Map<number, Decided["kind"]>();
     for (const one of facts) {
@@ -368,16 +403,17 @@ export function shape(
       ...chainReports.map((report, at) => {
         const by = reportBy(runtime, report, session), decision = decided.get(at);
         return {
-          note: reportNote(runtime, report, session),
+          ...reportWords(runtime, report, session, changes.get(report)),
           at_ms: report.atMs,
           ...(by ? { by } : {}),
-          ...(report.handover ? { handover: true as const } : {}),
+          ...(report.handover && !sameHolder(report) ? { handover: true as const } : {}),
           ...(decision ? { decision } : {}),
         };
       }),
       // A decision that changed nothing on the board (confirming a step already done) still shows, and still counts.
       ...facts.filter(isDecision).filter(one => !one.reported).map(one => ({
         note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: userLabel() }, decision: one.kind,
+        change: { kind: one.kind === "confirm-done" ? "confirmed" as const : "rerun" as const, ...(one.note ? { note: one.note } : {}) },
       })),
     ].sort((a, b) => a.at_ms - b.at_ms);
     return {

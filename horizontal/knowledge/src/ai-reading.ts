@@ -22,7 +22,7 @@ interface KeptSet {
   refuse(): never;
 }
 
-const refuseExcluded = (): never => { throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" }); };
+const refuseExcluded = (): never => { throw excludedFromAi(); };
 const EMPTY_KEPT: KeptSet = { pieces: [], matches: () => false, matchesId: () => false, matchesVersion: () => false, refuse: refuseExcluded };
 
 function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined, goneWithout?: (versionUuid: string) => boolean): KeptSet {
@@ -52,6 +52,8 @@ function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSub
     },
   };
 }
+
+export const excludedFromAi = () => knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
 
 /** The one refusal of a piece the person keeps from AI (`knowledge.card.exclude`), whichever way it is read. */
 export function assertGivenToAi(card: { readonly excluded: boolean } | null): void {

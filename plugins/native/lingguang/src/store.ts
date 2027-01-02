@@ -1,6 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, ObjectChanges, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { firstSparkLine } from "./first-line.js";
 import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -113,6 +114,8 @@ export interface LingguangCreateInput {
 export interface LingguangUpdateInput {
   id: string;
   title?: string;
+  /** A merge undo removes this particular title. A later title stays. */
+  undo_title_from?: string;
   body?: string;
   /** The text the writer started from: what was saved since is merged in instead of overwritten (D6). */
   read?: { readonly body: string };
@@ -131,6 +134,9 @@ interface LingguangSql {
   run(sql: string, parameters?: readonly LingguangSqlValue[]): { changes: number | bigint };
 }
 type LingguangSqlValue = string | number | null;
+
+// SQLite's default ltrim handles only U+0020. Skip the same leading whitespace as String.trimStart before taking the bounded preview.
+const LEADING_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
 
 export interface LingguangStores {
   read<T>(run: (store: LingguangStore) => T): T;
@@ -157,9 +163,9 @@ export class LingguangStore {
       if (reason === "cursor") throw lingguangErrors.invalid("Spark page cursor is not valid", { key: "common.error.invalid" });
       throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
     });
-    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, source_json, status, created_at, updated_at
+    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(ltrim(body, ?), 1, ${LINGGUANG_SUMMARY_CHARS}) AS body, source_kind, source_json, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
-      ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
+      ORDER BY created_at DESC, rowid DESC LIMIT ?`, [LEADING_SPACE, ...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
     return finishMappedPage(rows, size, row => [row.created_at, row.position], row => {
       const { body, ...spark } = fromSparkRow(row, this.partition);
       return { ...spark, summary: sparkSummaryText(body) };
@@ -174,8 +180,7 @@ export class LingguangStore {
 
   /**
    * A request id names one save. Repeating it with the same input (a retried workflow delivery) returns the spark it
-   * created the first time, wherever that spark lives now; another input under the same id is refused, so a save is
-   * never silently dropped in favour of someone else's spark.
+   * created in this partition, or reports it missing after a move. Another input under the same id is refused.
    */
   create(input: LingguangCreateInput): LingguangSpark {
     const body = input.body ?? "";
@@ -206,7 +211,7 @@ export class LingguangStore {
   /**
    * Run `make` once for a request id in this partition. The stored key is the id plus a fingerprint of the input: the table
    * has no column for one, and its schema version is not raised for it (an existing store would be refused). A repeat with
-   * the same fingerprint returns the earlier spark by its id alone, because the person may have moved it since.
+   * the same fingerprint looks up the earlier spark in this partition even when a move left only the receipt here.
    */
   private once(requestId: string, inputFingerprint: string, make: () => LingguangSpark): LingguangSpark {
     return this.transaction(() => {
@@ -227,7 +232,9 @@ export class LingguangStore {
       const current = this.get(id);
       if (current.status !== "inbox") throw lingguangErrors.invalid("A discarded spark cannot be edited", { key: "lingguang.error.discarded-edit" });
       const body = patch.body === undefined ? current.body : patch.read ? mergeWritten({ base: patch.read.body, mine: patch.body, theirs: current.body }) : patch.body;
-      const title = patch.title !== undefined ? normalizeTitle(patch.title, body) : current.title;
+      const renamed = patch.undo_title_from !== undefined && patch.undo_title_from !== current.title;
+      const title = patch.title !== undefined && !renamed ? normalizeTitle(patch.title, body) : current.title;
+      if (patch.undo_title_from !== undefined && title === current.title && body === current.body) return current;
       const next: LingguangSpark = { ...current, title, body, updated_at: nextTimestamp(current.updated_at) };
       this.db.run("UPDATE sparks SET title = ?, body = ?, updated_at = ? WHERE id = ?", [next.title, next.body, next.updated_at, id]);
       return next;
@@ -268,7 +275,8 @@ export class LingguangStore {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM sparks WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, body: carried.body })) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, body: carried.body },
+          { json: ["source_json"], rows: { conversations: [] } })) return this.get(targetId);
         throw lingguangErrors.conflict("The destination has a different version of this spark or its conversation", { key: "lingguang.error.move-target-conflict" });
       }
       // Only a conversation an earlier attempt left for this spark goes; one of another spark's is never touched (its insert below refuses).
@@ -488,7 +496,7 @@ function uniqueSparkIds(value: readonly string[]): string[] {
 
 function normalizeTitle(value: string, body: string): string {
   // A title left empty becomes the body's whole first line (decision 91); the page shortens it only in display.
-  return value.trim() || (body.trim().split(/\r?\n/u)[0]?.trim() ?? "");
+  return value.trim() || firstSparkLine(body);
 }
 
 /** A carried spark's record, as `exportRecord` wrote it; anything else is refused before a row is written. */

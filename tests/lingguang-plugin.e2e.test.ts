@@ -1,10 +1,54 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test from "node:test";
+import { createServer } from "node:http";
 import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang";
 import type { LingguangSparkDetail } from "@molis-ai/molis-work-plugin-lingguang/contract";
 import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
+import { openSideTool } from "./fixtures/workbench-bar.js";
+
+test("pasting notes with a link preserves the line break and reads nothing until a single address is confirmed", { timeout: 90_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? "");
+    response.writeHead(200, { "content-type": "text/plain" });
+    response.end("The first gate leads to the station.");
+  });
+  await new Promise<void>((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const address = server.address(); assert.ok(address && typeof address === "object");
+  const link = `http://127.0.0.1:${address.port}/guide`;
+  const paste = async (text: string) => {
+    await stage.click("#lingguang-page-more-button");
+    await stage.click("[data-lingguang-read-link]");
+    const field = "[data-page-dialog=prompt] textarea";
+    await browser.waitFor(`document.querySelector('${field}') === document.activeElement`);
+    await browser.click(field);
+    await command("Input.insertText", { text }, sessionId);
+    assert.equal(await browser.evaluate(`document.querySelector('${field}').value`), text);
+    await browser.click("[data-page-dialog=prompt] button[type=submit]");
+  };
+  for (const lang of ["zh", "en", "ja"] as const) {
+    await navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`) }, sessionId));
+    await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
+    await paste(link + "\nEditorial notes");
+    await stage.waitFor("document.querySelector('[data-lingguang-note].is-error')?.checkVisibility()");
+    const note = await stage.evaluate<string>("document.querySelector('[data-lingguang-note]').textContent");
+    assert.ok(note.includes(pageText(lang)("workbench.material.error.single-url")), note);
+    assert.deepEqual(paths, []);
+    assert.equal(await stage.evaluate("document.querySelectorAll('[data-lingguang-id]').length"), 0);
+  }
+  await paste(link);
+  await stage.waitFor("document.querySelector('[data-lingguang-body]')?.value.includes('The first gate leads to the station.')");
+  assert.deepEqual(paths, ["/guide"]);
+});
 
 test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved text in the right panel", { timeout: 90_000 }, async t => {
   const browser = await openProject(t, null, { projectPlugins: ["lingguang", "todo"], requireChrome: true });
@@ -17,7 +61,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const open = (locale: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(url) }, sessionId));
   await open("zh");
   await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有想法记录");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), pageText("zh", "lingguang")("lingguang.empty.title"));
   assert.ok(await stage.evaluate("!!document.querySelector('.mw-empty__mark use[href*=idea]')"));
   assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-dispatch]').textContent"), "复制内容");
   assert.ok(await stage.evaluate("!!document.querySelector('dialog[data-lingguang-confirm]') && !!document.querySelector('[data-lingguang-brainstorm]')"));
@@ -99,6 +143,110 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   assert.ok(latest.includes(edited));
   await side.click("[data-lingguang-other-pane]");
   await stage.waitFor(`document.querySelector('[data-lingguang-body]').checkVisibility() && document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(latest)}`);
+});
+
+test("Lingguang attaches only the current idea after a brainstorm on another idea", { timeout: 90_000 }, async t => {
+  const answer = "Private reply for the first idea";
+  const browser = await openProject(t, async () => answer, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { web, projectId, navigate, command, origin, sessionId } = browser;
+  const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, id);
+  const create = async (title: string, body: string) => {
+    const { spark } = await web.post<LingguangSparkDetail>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title, body });
+    return `[data-lingguang-id="${spark.id}"]`;
+  };
+  const first = await create("Window", "South-facing"), second = await create("Lamp", "At sunset");
+  const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${url}` }, sessionId));
+  await browser.surfaceReady(id);
+  const visible = (selector: string) => waitFor(`document.querySelector('${selector}')?.checkVisibility()`);
+  await visible(first);
+  await click(first);
+  await visible("[data-lingguang-brainstorm-current]");
+  await click("[data-lingguang-brainstorm-current]");
+  await visible("[data-lingguang-chat-input]");
+  await frameCommand("Input.insertText", { text: "Private question for the first idea" });
+  await click("[data-lingguang-chat] [type=submit]");
+  await waitFor(`document.querySelector('[data-lingguang-messages] [data-role=assistant] p')?.textContent === ${JSON.stringify(answer)}`);
+  await visible("[data-lingguang-chat] .lingguang-hint");
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-chat] .lingguang-hint').textContent"), pageText("en", "lingguang")("lingguang.chat.scope"));
+  assert.equal(await evaluate("document.querySelector('.lingguang-talk-start').checkVisibility()"), false);
+  await click("[data-lingguang-text]");
+  await visible("[data-lingguang-body]");
+  await click("[data-lingguang-back]");
+  await visible(second);
+  await click(second);
+  await visible("[data-lingguang-ask-toggle]");
+  await click("[data-lingguang-ask-toggle]");
+  await evaluate(`window.addEventListener("molis:assistant-message", event => { window.handedOff = event.detail; event.stopImmediatePropagation(); }, { capture: true, once: true })`);
+  await click("[data-lingguang-ask-bring]");
+  await waitFor("!!window.handedOff");
+  assert.deepEqual(await evaluate("window.handedOff.materials.map(item => item.text)"), ["Lamp\nAt sunset"]);
+});
+
+test("Lingguang edits one field at a time and keeps multiline instructions when attaching an idea", { timeout: 100_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { web, projectId, navigate, command, origin, sessionId } = browser;
+  const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, id);
+  const path = `/projects/${projectId}/api/plugins/${id}/sparks`;
+  const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const [locale, width] of [["zh", 1440], ["en", 1024], ["ja", 390]] as const) {
+    const title = "Window light\r\n  窓辺の光", body = "星期四\r\n  15:30";
+    const { spark } = await web.post<LingguangSparkDetail>(path, { title, body });
+    const read = async () => (await web.get<LingguangSparkDetail>(path + "/" + spark.id)).spark;
+    await browser.setViewport(width, 900);
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${url}` }, sessionId));
+    await browser.surfaceReady(id);
+    const row = `[data-lingguang-id="${spark.id}"]`;
+    await waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+    await click(row);
+    const field = (name: string) => `document.querySelector('[data-lingguang-${name}]')`;
+    await waitFor(`${field("body")}.checkVisibility()`);
+    assert.equal(await evaluate(field("title") + ".value"), title.replace("\r\n", "\n"));
+    const edit = locale === "en" ? "title" : "body";
+    await click(`[data-lingguang-${edit}]`);
+    await evaluate(`${field(edit)}.select()`);
+    const next = edit === "title" ? "Compare two photos\n  朝と夕方" : "Compare two photos.\n  朝と夕方";
+    await frameCommand("Input.insertText", { text: next });
+    await waitFor(field("save-status") + ".dataset.mwState === 'saved'");
+    const saved = await read();
+    assert.deepEqual([saved.title, saved.body], edit === "title" ? [next, body] : [title, next]);
+    await click("[data-lingguang-ask-toggle]");
+    const request = "Which light is warmer?\n  比较颜色";
+    await frameCommand("Input.insertText", { text: request });
+    assert.equal(await evaluate(field("ask-input") + ".value"), request);
+    const form = field("ask");
+    assert.equal(await evaluate(form + ".querySelector('[data-lingguang-ask-note]').textContent"), pageText(locale, "lingguang")("lingguang.assistant.note"));
+    for (const theme of ["light", "dark"]) {
+      await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+      await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      assert.ok(await evaluate(`[...${form}.elements].every(el => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+      })`));
+      if (process.env.BL_SCREENSHOT_DIR) {
+        await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+        const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+        await writeFile(join(process.env.BL_SCREENSHOT_DIR, `lingguang-${locale}-${theme}.png`), Buffer.from(shot.data, "base64"));
+      }
+    }
+    await evaluate(`window.addEventListener("molis:assistant-message", event => { window.handedOff = event.detail; event.stopImmediatePropagation(); }, { capture: true, once: true })`);
+    await click("[data-lingguang-ask-bring]");
+    await waitFor("!!window.handedOff");
+    assert.deepEqual(await evaluate("[window.handedOff.text, window.handedOff.materials.map(item => item.text)]"), ["", [saved.title + "\n" + saved.body]]);
+    assert.equal(await evaluate(field("ask-input") + ".value"), request);
+    await click("[data-lingguang-brainstorm-current]");
+    await waitFor(field("chat-input") + ".checkVisibility()");
+    const notice = await evaluate(`(() => {
+      const input = ${field("chat-input")}, description = document.getElementById(input.getAttribute("aria-describedby"));
+      const r = description.getBoundingClientRect(), send = input.form.querySelector('[type=submit]').getBoundingClientRect();
+      return [description.textContent, description.checkVisibility(), r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= send.top, send.bottom <= innerHeight];
+    })()`);
+    assert.deepEqual(notice, [pageText(locale, "lingguang")("lingguang.chat.scope"), true, true, true]);
+    await click("[data-lingguang-back]");
+    await waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  }
 });
 
 test("91B-3 Lingguang: several sparks are picked in the list, a failed save is retried in place, and text and brainstorm are two views of one spark with nothing over what is being written", { timeout: 100_000 }, async t => {
@@ -251,12 +399,31 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
 
   // The text and the talk stand on one edge, and what is half written survives looking at the other.
   const edge = await left("[data-lingguang-title]") + 12;
+  await evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await request(url, init);
+      if (init?.method === "POST" && String(url).endsWith("/sparks/conversations")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseTalk = resolve);
+      }
+      return reply;
+    }, request);
+  }`);
   await click("[data-lingguang-brainstorm-current]");
+  await waitFor("typeof window.releaseTalk === 'function'");
+  await click("[data-lingguang-body]");
+  await evaluate("(body => body.setSelectionRange(body.value.length, body.value.length))(document.querySelector('[data-lingguang-body]'))");
+  const later = "\n  At the window.";
+  await frameCommand("Input.insertText", { text: later });
+  await evaluate("window.releaseTalk()");
   await waitFor(seen("[data-lingguang-chat-input]"));
+  assert.equal((await api("/sparks/" + lamp.id)).spark.body, written + later);
   assert.ok(Math.abs(await left("[data-lingguang-chat-input]") - edge) <= 1.5);
   await frameCommand("Input.insertText", { text: "Which moment to keep?" });
   await click("[data-lingguang-text]");
   await waitFor(seen("[data-lingguang-body]"));
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-body]').value"), written + later);
   await click("[data-lingguang-brainstorm-current]");
   await waitFor(seen("[data-lingguang-chat-input]"));
   const input = "document.querySelector('[data-lingguang-chat-input]').value";
@@ -290,4 +457,41 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   assert.deepEqual(await evaluate(clear), [true, true, true, true]);
   await browser.setViewport(390, 844);
   assert.deepEqual(await evaluate(clear), [true, true, true, true]);
+});
+
+test("Lingguang keeps both menus readable and clickable when the side bar wraps", { timeout: 90_000 }, async t => {
+  const browser = await openProject(t, null, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { web, projectId, command, sessionId, navigate, origin } = browser;
+  const { spark } = await web.post<LingguangSparkDetail>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title: "Dawn", body: "Light on the sill" });
+  const side = await pluginFrameBrowser(t, browser, id, `[data-side-body="plugin:${id}/side"] iframe`);
+  await browser.setViewport(1440, 900);
+  const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const locale of ["en", "zh", "ja"]) {
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${url}` }, sessionId));
+    await openSideTool(browser, `plugin:${id}/side`);
+    const row = `[data-lingguang-id="${spark.id}"]`;
+    await side.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+    await side.click(row);
+    for (const [menu, action] of [
+      ["[data-lingguang-keep-group]", "[data-lingguang-to-other]"],
+      [".plugin-stage-more:not([data-lingguang-keep-group])", "[data-lingguang-discard-current]"],
+    ]) {
+      const summary = ".plugin-stage-detail-bar > " + menu + " > summary";
+      await side.waitFor(`document.querySelector('${summary}')?.checkVisibility()`);
+      await side.click(summary);
+      await side.waitFor(`document.querySelector('${action}')?.checkVisibility()`);
+      const clipped = await side.evaluate(`[...document.querySelectorAll('.plugin-stage-detail-bar details[open] button')]
+        .filter(button => button.checkVisibility())
+        .filter(button => {
+          const r = button.getBoundingClientRect();
+          return r.left < 0 || r.right > innerWidth || button.scrollWidth > button.clientWidth ||
+            !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }).map(button => button.textContent)`);
+      assert.deepEqual(clipped, [], locale + " " + menu);
+      await side.click(summary);
+    }
+    await side.click("[data-lingguang-back]");
+    await side.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  }
 });

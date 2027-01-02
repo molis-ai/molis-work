@@ -27,7 +27,7 @@ function unique<T>(values: T[], identity: (v: T) => string) {
 function validateMaterial(value: unknown): Material {
   const m = syncObject(value);
   exact(m, ["id", "source_id", "path", "domain_id", "role", "revision", "hash", "bytes", "updated_at", "mime", "body", "title", "tags", "aliases", "frontmatter", ...(m.edited === undefined ? [] : ["edited"])]);
-  requireCognia(id(m.id) && id(m.source_id) && (m.domain_id === null || id(m.domain_id)) && ["material", "wiki", "index", "log", "attachment"].includes(String(m.role)) && Number.isSafeInteger(m.revision) && Number(m.revision) > 0 && Number.isSafeInteger(m.bytes) && Number(m.bytes) >= 0 && text(m.hash, 64) && /^[a-f0-9]{64}$/.test(String(m.hash)) && stamp(m.updated_at) && text(m.title, 10_000) && strings(m.tags) && strings(m.aliases) && text(m.frontmatter, 2_000_000) && text(m.mime, 200) && text(m.body, 2_000_000) && (m.edited === undefined || m.edited === true), "Invalid synced material fields", { key: "common.error.invalid" });
+  requireCognia(id(m.id) && id(m.source_id) && (m.domain_id === null || id(m.domain_id)) && ["material", "wiki", "index", "log", "attachment"].includes(String(m.role)) && Number.isSafeInteger(m.revision) && Number(m.revision) > 0 && Number.isSafeInteger(m.bytes) && Number(m.bytes) >= 0 && text(m.hash, 64) && /^[a-f0-9]{64}$/.test(String(m.hash)) && stamp(m.updated_at) && typeof m.title === "string" && strings(m.tags) && strings(m.aliases) && text(m.frontmatter, 2_000_000) && text(m.mime, 200) && text(m.body, 2_000_000) && (m.edited === undefined || m.edited === true), "Invalid synced material fields", { key: "common.error.invalid" });
   safeRelativePath(m.path);
   return value as Material;
 }

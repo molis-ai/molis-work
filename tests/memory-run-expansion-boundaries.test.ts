@@ -14,7 +14,7 @@ import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-me
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { answeredByTool, OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
+import { answeredByTool, OPENS_UNFILED, recalledMemories as canonical } from "./fixtures/memory-card-opening.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -29,12 +29,6 @@ function asideResponse(request: Request): Response | undefined {
   return isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? cogniaScriptedResponse(undefined, CODING_SESSION_TITLE_ANSWER) : undefined;
 }
 const toolResults = (request: Request) => request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []);
-function canonical(request: Request): Array<{ memory?: { id: string; scope: string }; text: string }> {
-  return request.messages.flatMap(message => {
-    const texts = typeof message.content === "string" ? [message.content] : message.content.filter(block => block.type === "text").map(block => block.text ?? "");
-    return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
-  });
-}
 /** What list-memories answered in this request's tool results, each with the words the runtime brought under its id. */
 function listed(request: Request): Array<{ memory_id: string; used_in: string; text: string }> {
   const texts = toolResults(request).flatMap(block => {

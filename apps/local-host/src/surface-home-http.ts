@@ -356,7 +356,7 @@ type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_
   | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
 
 /** What is to be done, by the drawn block that asks or by its place on a card the person kept. */
-type HomeActionAsk = { reference: Required<ActionReference>; input: unknown } | { piece_id: string; place: number };
+type HomeActionAsk = { reference: Required<ActionReference>; input: unknown } | { piece_id: string; place: number; preview?: unknown };
 type HomeCardAction = Extract<HomeCardItem, { kind: "action" }>;
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
@@ -377,7 +377,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "layout")) {
     const layout = body.layout;
     if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalidHome();
-    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces") && isRecord(layout.layout)) {
+    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces" || key === "replacing" || key === "reviewed_layout") && isRecord(layout.layout)) {
       return { kind: "layout", change: "save", ...(layout as unknown as HomeLayoutSave) };
     }
     if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
@@ -386,6 +386,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "arrange") || Object.hasOwn(body, "draw")) {
     const ask = body.arrange ?? body.draw;
     if (Object.keys(body).length !== 1 || !isRecord(ask) || typeof ask.request !== "string" || !ask.request.trim()) throw invalidHome();
+    if (ask.previous_requests !== undefined && (!Array.isArray(ask.previous_requests) || !ask.previous_requests.every(message => typeof message === "string" && message.trim()))) throw invalidHome();
     if (body.draw) {
       const page = ask.page_data;
       if (page !== undefined && !(isRecord(page) && Array.isArray(page.items) && page.items.every(item => isRecord(item) && typeof item.kind === "string" && typeof item.id === "string"))) throw invalidHome();
@@ -398,7 +399,7 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
     const ask = body.prepare ?? body.run;
     if (Object.keys(body).length !== 1 || !isRecord(ask)) throw invalidHome();
     let asked: HomeActionAsk;
-    if (typeof ask.piece_id === "string" && Number.isSafeInteger(ask.place)) asked = { piece_id: ask.piece_id, place: Number(ask.place) };
+    if (typeof ask.piece_id === "string" && Number.isSafeInteger(ask.place)) asked = { piece_id: ask.piece_id, place: Number(ask.place), preview: ask.preview };
     else if (isRecord(ask.reference) && typeof ask.reference.provider_id === "string" && typeof ask.reference.capability_id === "string") asked = { reference: { provider_id: ask.reference.provider_id, capability_id: ask.reference.capability_id }, input: ask.input };
     else throw invalidHome();
     return { kind: body.prepare ? "prepare" : "run", ask: asked };
@@ -618,10 +619,14 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
       };
       if (intent.kind === "layout") {
         // The page steps back by itself; which change an undo names is for whoever made it elsewhere.
-        const { change_id: _change, ...state } = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<{ change_id?: string }>(homeLayoutActions[intent.change], {}));
+        const { change_id: _change, ...state } = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, {
+          layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}),
+          ...(intent.replacing !== undefined ? { replacing: intent.replacing } : {}),
+          ...(intent.reviewed_layout !== undefined ? { reviewed_layout: intent.reviewed_layout } : {}),
+        }) : layoutCall<{ change_id?: string }>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
-        deliver({ ...state, ...shownPieces(state, intent.change !== "save") } satisfies HomeLayoutAnswer);
+        deliver({ ...state, ...shownPieces(state, intent.change !== "save" || Boolean(intent.replacing)) } satisfies HomeLayoutAnswer);
         return true;
       }
       const ownPiece = (id: string) => createHomeLayouts(runtime.store.db, caller).piece(id);
@@ -632,7 +637,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         // A card is on the page once, whichever window it is kept from.
         if (read.layout?.blocks.some(block => block.id === block_id)) { deliver({ block_id }); return true; }
         const held = homeBlocks(read.layout, [...context.catalog.plugins].sort((one, other) => one.home.order - other.home.order).map(({ plugin_id }) => plugin_id));
-        await layoutCall(homeLayoutActions.save, { layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
+        await layoutCall(homeLayoutActions.save, { reviewed_layout: read.layout, layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
         deliver({ block_id });
         return true;
       }
@@ -655,6 +660,7 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         };
         assertCurrent();
         if (intent.kind === "prepare") { deliver(card); return true; }
+        if ("piece_id" in ask && (!card.preview || ask.preview !== card.preview)) throw homeCardChanged();
         const output = await exactClickClient(client, caller, view).invoke({ ...asked.reference, operation: view.operation, action: view.action }, input, {
           ...transport, signal, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
         });

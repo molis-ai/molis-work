@@ -8,6 +8,7 @@ import {
   clamp,
   finite,
   homeFrameFrom,
+  panelFrameActive,
   paneMessages,
   release as closeBitmap,
   reportedRecord,
@@ -20,15 +21,6 @@ const TOUCH_WAIT_MS = 250;
 const MAX_SIDE_FRAMES = 8;
 const MAX_PENDING = 32;
 
-const sideVisible = (frame: HTMLIFrameElement | null): frame is HTMLIFrameElement =>
-  Boolean(
-    frame &&
-      frame.isConnected &&
-      (typeof frame.getClientRects !== "function" || frame.getClientRects().length > 0) &&
-      (typeof frame.checkVisibility !== "function" || frame.checkVisibility({ visibilityProperty: true })) &&
-      !(frame as { inert?: boolean }).inert &&
-      !frame.closest("[inert]"),
-  );
 const occludedByDialog = (frame: Element) => {
   if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return false;
   for (const dialog of document.querySelectorAll("dialog[open]")) {
@@ -90,7 +82,7 @@ function handleSideTransferMessage(
   } else if (type === "molis:side-transfer-touched") {
     const shell = globalThis.molisSpatialTransfer;
     const entry = frame ? state.entryFor(frame, source, data.frameId) : null;
-    if (!frame || !entry || !shell || !sideVisible(frame) || occludedByDialog(frame)) return;
+    if (!frame || !entry || !shell || !panelFrameActive(frame) || occludedByDialog(frame)) return;
     const recentlyFocused =
       state.recentFocus !== null &&
       state.recentFocus.frame === frame &&
@@ -126,7 +118,7 @@ function handleSideTransferMessage(
   } else if (type === "molis:side-transfer-send") {
     const shell = globalThis.molisSpatialTransfer;
     const entry = frame ? state.entryFor(frame, source, data.frameId) : null;
-    if (!frame || !entry || !shell || !sideVisible(frame) || occludedByDialog(frame)) {
+    if (!frame || !entry || !shell || !panelFrameActive(frame) || occludedByDialog(frame)) {
       closeBitmap(data.snapshot);
       return;
     }
@@ -148,7 +140,7 @@ function handleSideTransferMessage(
       !frame ||
       !entry ||
       !shell ||
-      !sideVisible(frame) ||
+      !panelFrameActive(frame) ||
       occludedByDialog(frame) ||
       !Number.isSafeInteger(data.id)
     ) {
@@ -215,7 +207,7 @@ function createSideTransferRelay() {
     );
   }
   const askChild = (frame: HTMLIFrameElement, sourceWindow: Window, message: Record<string, unknown>) => {
-    if (pending.size >= MAX_PENDING || !sideVisible(frame) || frame.contentWindow !== sourceWindow)
+    if (pending.size >= MAX_PENDING || !panelFrameActive(frame) || frame.contentWindow !== sourceWindow)
       return Promise.resolve(null);
     const requestId = ++nextRequestId;
     return new Promise<unknown>((resolve) => {
@@ -272,7 +264,7 @@ function createSideTransferRelay() {
     const proxy: TransferFrame = {
       frame,
       pluginId,
-      visible: () => sideVisible(frame) && frame.contentWindow === sourceWindow,
+      visible: () => panelFrameActive(frame) && frame.contentWindow === sourceWindow,
       source: () =>
         proxy.visible()
           ? askChild(frame, sourceWindow, { type: "molis:side-transfer-source", frameId })
@@ -352,8 +344,8 @@ export function bindSideMessages(side: {
       const made = (frame || home) && sideForward.event(data.name, data.detail);
       if (made) window.dispatchEvent(made);
     } else if (type === "molis:side-open") {
-      // Only a visible, active side frame may open a side block, and never with `close` (S-30).
-      if (!sideVisible(frame) && !home) return;
+      // Only a visible, active side or home frame may open a side block, and never with `close` (S-30).
+      if (!panelFrameActive(frame) && !home) return;
       const { tab, view, target, focus, follow } = data;
       side.request({
         ...(typeof tab === "string" || tab === null ? { tab } : {}),
@@ -368,8 +360,8 @@ export function bindSideMessages(side: {
     else if (type === "molis:side-status" && frame)
       side.status(sideKeyOf(frame), (data.status as "running" | "attention" | null | undefined) ?? null);
     else if (type === "molis:side-key") {
-      // Shortcuts from a side view count only while the view is visible and active (S-30).
-      if (!sideVisible(frame) && !home) return;
+      // Shortcuts from a side view or home block count only while the view is visible and active (S-30).
+      if (!panelFrameActive(frame) && !home) return;
       const { keys } = data;
       if (keys === "Mod+Backslash") side.toggleAll();
       else if (keys === "Mod+K" || keys === "Mod+F")

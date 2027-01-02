@@ -71,6 +71,8 @@ function renderReadFailure(target: HTMLElement, error: unknown, retry: () => voi
 
 interface ListedFiles extends FilePage {
   extraPages?: number;
+  // A refresh must honor a click even if the requested page has not arrived yet.
+  pendingDepth?: number;
   // A transient refresh error can leave fewer pages on screen than the person opened.
   retryDepth?: number;
 }
@@ -152,12 +154,16 @@ async function openSideFile(
   rt.paint();
   rt.show(true);
   rt.closePreview();
-  if (source?.plugin_id)
-    rt.body.dataset.assistantContext = JSON.stringify({
+  const projectFile = source?.plugin_id === "system.materials";
+  const onPreview = (shown: boolean) => {
+    if (rt.current !== request) return;
+    if (!shown || !source?.plugin_id) delete rt.body.dataset.assistantContext;
+    else rt.body.dataset.assistantContext = JSON.stringify({
       plugin_id: source.plugin_id,
       object: { kind, id, title: item?.title || "" },
     });
-  else delete rt.body.dataset.assistantContext;
+  };
+  onPreview(!projectFile);
   rt.title.textContent = item?.title || globalThis.t.text("workbench.side-panel-files.files");
   rt.title.title = rt.title.textContent;
   const mark = rt.preview.querySelector<HTMLElement>("[data-file-mark]");
@@ -212,8 +218,8 @@ async function openSideFile(
     }
     rt.paintHandlers(fileTargetOf(item, file));
     if (
-      source?.plugin_id === "system.materials" &&
-      (await rt.reader.open({ item, file, isCurrent: () => rt.current === request }))
+      projectFile &&
+      (await rt.reader.open({ item, file, isCurrent: () => rt.current === request, onPreview }))
     )
       return;
     if (rt.current !== request) return;
@@ -229,6 +235,7 @@ async function openSideFile(
           )
         : "";
     rt.paintPreview({ ...file, url: "", raw });
+    if (projectFile) onPreview(true);
   } catch (error) {
     if (rt.current === request) {
       delete rt.body.dataset.assistantContext;
@@ -473,7 +480,8 @@ async function loadCardStates(
   rt: FilesRuntime,
   items: FileEntry[],
   into: Map<string, CardStatus>,
-): Promise<Map<string, CardStatus>> {
+): Promise<boolean | undefined> {
+  let modelReady: boolean | undefined;
   const subjects = items.map((item) => item.subject).filter(Boolean);
   for (let at = 0; at < subjects.length; at += 500) {
     const result = await rt
@@ -481,10 +489,10 @@ async function loadCardStates(
         subjects: subjects.slice(at, at + 500),
       })
       .catch(() => null);
-    if (result) rt.modelReady = result.model_ready !== false;
+    if (result) modelReady = result.model_ready !== false;
     for (const item of result?.states || []) into.set(item.kind + "\u0000" + item.id, item);
   }
-  return into;
+  return modelReady;
 }
 
 function paintFilesList(rt: FilesRuntime): void {
@@ -514,7 +522,7 @@ async function refreshListedFiles(rt: FilesRuntime) {
   // An import can move every boundary. Replay only the pages the person opened, following the new cursors.
   for (const [id, previous] of rt.entries) {
     const listing: ListedFiles | undefined = read.pages.get(id);
-    const depth = previous.retryDepth ?? previous.extraPages;
+    const depth = Math.max(previous.retryDepth ?? previous.extraPages ?? 0, previous.pendingDepth ?? 0);
     if (!listing || !depth) continue;
     try {
       for (let i = 0; i < depth && listing.next; i++) {
@@ -537,11 +545,10 @@ function loadFilesSources(rt: FilesRuntime): Promise<void> {
     rt.list.setAttribute("aria-busy", "true");
     try {
       const read = await refreshListedFiles(rt);
-      rt.states = await loadCardStates(
-        rt,
-        [...read.pages.values()].flatMap((held) => held.items),
-        new Map(),
-      );
+      const states = new Map<string, CardStatus>();
+      const ready = await loadCardStates(rt, [...read.pages.values()].flatMap((held) => held.items), states);
+      rt.states = states;
+      if (ready !== undefined) rt.modelReady = ready;
       rt.sources = read.sources;
       rt.entries = read.pages;
       rt.sourcesFailed = false;
@@ -562,13 +569,27 @@ function loadFilesSources(rt: FilesRuntime): Promise<void> {
 
 async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> {
   const held = rt.entries.get(sourceId);
-  if (!held?.next) return;
+  if (!held?.next || held.pendingDepth !== undefined) return;
+  const extraPages = (held.extraPages ?? 0) + 1;
+  if (rt.loading) {
+    // The displayed cursor belongs to the previous list. Wait for the fresh page before asking for its successor.
+    await rt.loading;
+    const fresh = rt.entries.get(sourceId);
+    if (!fresh) return;
+    if (rt.sourcesFailed || fresh.error) {
+      fresh.retryDepth = Math.max(fresh.retryDepth ?? 0, extraPages);
+    } else if (fresh.next && (fresh.extraPages ?? 0) < extraPages) {
+      return loadMoreFiles(rt, sourceId);
+    }
+    return;
+  }
+  held.pendingDepth = extraPages;
   try {
     const page = await readFilePage(rt, sourceId, held.next);
     if (rt.entries.get(sourceId) !== held) return;
-    await loadCardStates(rt, page.entries, rt.states);
+    const ready = await loadCardStates(rt, page.entries, rt.states);
     if (rt.entries.get(sourceId) !== held) return;
-    const extraPages = (held.extraPages ?? 0) + 1;
+    if (ready !== undefined) rt.modelReady = ready;
     rt.entries.set(sourceId, {
       items: [...held.items, ...page.entries], next: page.next_cursor, error: null,
       extraPages,
@@ -577,6 +598,7 @@ async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> 
     rt.paint();
   } catch (error) {
     if (rt.entries.get(sourceId) !== held) return;
+    delete held.pendingDepth;
     rt.entries.set(sourceId, { ...held, error: { cause: error } });
     rt.paint();
   }

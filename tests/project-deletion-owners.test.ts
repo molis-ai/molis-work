@@ -1,6 +1,7 @@
 import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -162,7 +163,16 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const scope = (locale: "zh" | "en") => runWithLocale(locale, () => owners.map(owner => ownerLabel(owner)));
     const chinese = scope("zh");
     // A library in each partition says what goes with it (`deletion`).
-    for (const label of ["文档与文件夹", "问卷及收到的全部回答", "本空间的待办事项与修改记录", "灵光中的想法与对话", "当前空间的风险、关联内容与变更记录"]) assert.ok(chinese.includes(label), label);
+    for (const [plugin, key] of [
+      ["pages", "pages.project-deletion.data"], ["form", "form.project-deletion.data"], ["todo", "todo.project-deletion.data"],
+      ["lingguang", "lingguang.project-deletion.data"], ["risk", "risk.project-deletion.data"],
+    ] as const) {
+      const index = owners.findIndex(owner => owner.id === builtinPluginUuid(plugin));
+      assert.notEqual(index, -1, plugin);
+      const label = shippedPagePack(plugin, "zh").messages[key];
+      assert.ok(typeof label === "string" && label.length > 0, key);
+      assert.equal(chinese[index], label, key);
+    }
     const english = scope("en");
     assert.equal(english.length, owners.length);
     assert.ok(english.every((label, index) => label && label !== chinese[index]), "all shipped labels have their English");

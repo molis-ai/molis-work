@@ -5,8 +5,9 @@ import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services
 import { createSyncJsonContent, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, setOwnProperty, splitFields, type SyncDocumentStorage } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from "./contract.js";
 import { sha256, shelfFolderDigest } from "./copy-tree.js";
+import { SHELF_FOLDER_MAX_ENTRIES } from "./action-schema.js";
 import { shelfErrors } from "./errors.js";
-import { diskName } from "./item-names.js";
+import { diskName, validFolderPaths } from "./item-names.js";
 import { validMaterialUse, type StoredMaterialUse } from "./material-use.js";
 
 export type ShelfPortableRecord = Omit<ShelfItemRecord, "relative_path" | "artifact_source" | "failure_reason" | "material_use"> & {
@@ -43,6 +44,8 @@ const LOCAL_JOB_FIELDS = ["runtime", "isolation", "execution", "error"];
 
 const kinds = ["pdf", "image", "text", "markdown", "url", "website", "file", "folder"];
 const recipes = ["extract_text", "summarize", "extract_structure", "translate", "to_markdown", "redact", "combine", "shortcut"];
+export const isShelfKind = (value: unknown) => typeof value === "string" && kinds.includes(value);
+export const isShelfRecipe = (value: unknown) => typeof value === "string" && recipes.includes(value);
 const invalid = (): never => { throw shelfErrors.invalid_file("Invalid Shelf sync data", { key: "common.error.invalid" }); };
 
 /** Every field of `keys` must be there and none of `local`; any other field belongs to a newer version and stays where it is (`shelfExtras`). */
@@ -66,36 +69,38 @@ export function shelfSyncKey(key: string): { kind: "item" | "job"; id: string } 
   return { kind: value[0] as "item" | "job", id: value[1] };
 }
 
+/** Validate the entire storage path. The 1,000-character limit is for a child's
+ * relative path, before the store adds its own item, version and folder prefix. */
 function shelfSyncRelative(value: unknown): value is string {
-  return text(value, 1000) && !!value && !/[\\\0]/.test(value) && !/^[A-Za-z]:/.test(value)
+  return typeof value === "string" && !!value && !/[\\\0]/.test(value) && !/^[A-Za-z]:/.test(value)
     && value.split("/").every(part => !!part && part !== "." && part !== "..");
 }
 
-/** A folder child's name is its path's last segment; an item's own name is shown in full and only its disk copy is renamed (`diskName`). */
-const filename = (value: unknown): boolean => shelfSyncRelative(value) && !value.includes("/") && value.length <= 255;
+/** Only the children recorded at admission belong to the folder. The same check applies on disk and on sync. */
+export function validShelfChildren(children: unknown, folder: boolean, bytes: number): boolean {
+  if (!Array.isArray(children)) return false;
+  if (!folder) return children.length === 0;
+  if (!children.length || children.length > SHELF_FOLDER_MAX_ENTRIES) return false;
+  let total = 0;
+  for (const child of children) {
+    if (!isRecord(child) || typeof child.relative !== "string" || child.name !== child.relative.split("/").at(-1)
+      || !isShelfKind(child.kind) || child.kind === "folder" || !size(child.size_bytes)) return false;
+    total += child.size_bytes;
+  }
+  return total === bytes && size(total) && validFolderPaths(children);
+}
 
 function validatePortableRecord(input: unknown): ShelfPortableRecord {
   const row = shelfSyncObject(input, SHELF_PORTABLE_ITEM_FIELDS, LOCAL_ITEM_FIELDS);
-  if (!id(row.item_id) || !["material", "result"].includes(String(row.group)) || !kinds.includes(String(row.kind))
-    || !text(row.name, 1000) || !row.name || !text(row.mime, 200) || !size(row.size_bytes) || typeof row.hidden !== "boolean"
+  if (!id(row.item_id) || (row.group !== "material" && row.group !== "result") || !isShelfKind(row.kind)
+    || typeof row.name !== "string" || !row.name || !text(row.mime, 200) || !size(row.size_bytes) || typeof row.hidden !== "boolean"
     || !stamp(row.created_at) || !nullableId(row.source_item_id) || !ids(row.source_item_ids) || !nullableId(row.job_id)
-    || !(row.preview_text === null || text(row.preview_text, MATERIAL_FILE_MAX_BYTES)) || !["done", "failed"].includes(String(row.status))
+    || !(row.preview_text === null || text(row.preview_text, MATERIAL_FILE_MAX_BYTES)) || (row.status !== "done" && row.status !== "failed")
     || !validMaterialUse(row.material_use) || !(row.output_truncated === undefined || row.output_truncated === true)
-    || !Array.isArray(row.children) || row.children.length > 10000) return invalid();
-  const empty = row.status === "failed" && row.size_bytes === 0;
-  if (!(isDigest(row.origin_hash) || (empty && row.origin_hash === "")) || !(isDigest(row.copy_hash) || (empty && row.copy_hash === ""))) return invalid();
-  if (row.kind !== "folder" && row.children.length) return invalid();
-  const paths = new Set<string>();
-  let total = 0;
-  for (const value of row.children) {
-    const child = shelfSyncObject(value, SHELF_PORTABLE_CHILD_FIELDS);
-    if (!shelfSyncRelative(child.relative) || !filename(child.name) || child.name !== child.relative.split("/").at(-1)
-      || !kinds.includes(String(child.kind)) || child.kind === "folder" || !size(child.size_bytes) || paths.has(child.relative)) return invalid();
-    paths.add(child.relative);
-    total += child.size_bytes;
-  }
-  if (row.kind === "folder" && (!row.children.length || total !== row.size_bytes)) return invalid();
-  if (row.kind !== "folder" && Number(row.size_bytes) > MATERIAL_FILE_MAX_BYTES) return invalid();
+    || !validShelfChildren(row.children, row.kind === "folder", row.size_bytes)) return invalid();
+  if (row.status === "failed") {
+    if (row.size_bytes !== 0 || row.origin_hash !== "" || row.copy_hash !== "" || row.kind === "folder") return invalid();
+  } else if (!isDigest(row.origin_hash) || !isDigest(row.copy_hash)) return invalid();
   if (row.artifact_source !== undefined) {
     const source = shelfSyncObject(row.artifact_source, SOURCE_FIELDS, ["project_path"]);
     const reference = shelfSyncObject(source.reference, REFERENCE_FIELDS);
@@ -107,7 +112,7 @@ function validatePortableRecord(input: unknown): ShelfPortableRecord {
 
 function validateJob(input: unknown): ShelfPortableJob {
   const row = shelfSyncObject(input, SHELF_PORTABLE_JOB_FIELDS, LOCAL_JOB_FIELDS);
-  if (!id(row.job_id) || !recipes.includes(String(row.recipe)) || !["succeeded", "failed", "cancelled"].includes(String(row.status))
+  if (!id(row.job_id) || !isShelfRecipe(row.recipe) || (row.status !== "succeeded" && row.status !== "failed" && row.status !== "cancelled")
     || !id(row.item_id) || !ids(row.item_ids) || !row.item_ids.includes(row.item_id)
     || !(row.option_id === null || text(row.option_id, 500)) || !nullableId(row.result_item_id)
     || !stamp(row.created_at) || !stamp(row.finished_at)) return invalid();
@@ -127,7 +132,7 @@ export function validateShelfPortable(input: unknown, spaceId: string, key: stri
   for (const entry of value.items) {
     const item = shelfSyncObject(entry, ENTRY_FIELDS), record = validatePortableRecord(item.record);
     if (record.item_id !== identity.id) return invalid();
-    if (seen.has(record.item_id) || !Array.isArray(item.files) || item.files.length > 10000) return invalid();
+    if (seen.has(record.item_id) || !Array.isArray(item.files) || item.files.length > SHELF_FOLDER_MAX_ENTRIES) return invalid();
     seen.add(record.item_id);
     const expected = record.kind === "folder" ? record.children.map(child => [child.relative, child.size_bytes] as const)
       : record.copy_hash === "" ? [] : [[record.name, record.size_bytes] as const];

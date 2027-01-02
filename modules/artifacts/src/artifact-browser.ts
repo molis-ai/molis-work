@@ -11,7 +11,7 @@ import { ActionError, subjectContext, type ActionCallContext, type ActionSubject
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { DOCUMENT_ARTIFACT_TYPE, linkKindOf, type ArtifactLinkKinds } from "./artifact-provider.js";
+import { DOCUMENT_ARTIFACT_TYPE, linkKindOf, projectArtifactLink, type ArtifactLinkKinds } from "./artifact-provider.js";
 import { artifactsErrors } from "./errors.js";
 import { contentAssetOf } from "./registration.js";
 
@@ -71,7 +71,7 @@ export function readSubjectArtifactEmbeds(input: {
       .filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === kind.plugin_id && edge.source.id === input.subjectId));
   return edges.flatMap((edge): SubjectArtifactEmbed[] => {
     const kind = linkKindOf(input.linkKinds, edge);
-    if (!kind || edge.target.module !== "artifacts" || (edge.target.project_id != null && edge.target.project_id !== input.projectId)) return [];
+    if (!kind || !projectArtifactLink(edge, input.projectId)) return [];
     return [{ relationship: kind.role, proposal: kind.proposal, view: { versions: [], ...readArtifactSelection(input.artifacts, input.projectId, { version_uuid: edge.target.id }, input.supportedTypes) } }];
   });
 }

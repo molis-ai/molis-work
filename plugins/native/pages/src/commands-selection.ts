@@ -50,13 +50,7 @@ export function caretAt(tr: { doc: Node }, pos: number, bias: 1 | -1 = 1) {
 }
 
 export function rowUnderSelection(state: EditorState): number {
-  const pos = state.selection.from;
-  let hit = -1;
-  for (const row of dragRows(state.doc)) {
-    const node = state.doc.nodeAt(row.pos);
-    if (node && pos >= row.pos && pos < row.pos + node.nodeSize) hit = row.pos;
-  }
-  return hit;
+  return blockMenuTarget(state.doc, state.selection.from) ?? -1;
 }
 
 export const LIST_PARENT = new Set(["bullet_list", "ordered_list", "task_list"]);
@@ -127,12 +121,7 @@ export function blockMenuShortcut(key: string, mod: boolean, alt: boolean, shift
 
 /** The drag row that holds `pos`, so a keyboard block menu opens on the caret's block. */
 export function blockMenuTarget(doc: Node, pos: number): number | null {
-  let hit: number | null = null;
-  for (const row of dragRows(doc)) {
-    const node = doc.nodeAt(row.pos);
-    if (node && pos >= row.pos && pos < row.pos + node.nodeSize) hit = row.pos;
-  }
-  return hit;
+  return rowContaining(doc, pos, false);
 }
 
 /** The slash or mention token to remove when the menu closes because the caret left it. Typing stays. */
@@ -189,8 +178,7 @@ export function blockSpanFromSelection(
   if (from === to) return null;
   let covered: number | null = null;
   for (const row of dragRows(doc)) {
-    const node = doc.nodeAt(row.pos);
-    if (!node) continue;
+    const node = row.node;
     const start = node.isTextblock ? row.pos + 1 : row.pos;
     const end = node.isTextblock ? row.pos + node.nodeSize - 1 : row.pos + node.nodeSize;
     if (from === start && to === end) covered = row.pos;
@@ -203,24 +191,25 @@ export function blockSpanFromSelection(
 export function blockSpanFromRange(doc: Node, from: number, to: number): { anchor: number; head: number } | null {
   if (from >= to) return null;
   const rows = dragRows(doc);
-  const covered: Array<{ pos: number; size: number }> = [];
-  for (const row of rows) {
-    const node = doc.nodeAt(row.pos);
-    if (!node) continue;
-    const hasChild = rows.some((other) => other.pos > row.pos && other.pos < row.pos + node.nodeSize);
+  const outer: number[] = [];
+  let end = -1;
+  for (const [index, row] of rows.entries()) {
+    if (row.pos < end) continue;
+    const node = row.node;
+    const hasChild = index + 1 < rows.length && rows[index + 1].pos < row.pos + node.nodeSize;
     const range = node.isTextblock || (!node.isAtom && !hasChild)
       ? textRange(node, row.pos)
       : { start: row.pos, end: row.pos + node.nodeSize };
     if (to <= range.start || from >= range.end) continue;
     if (from <= range.start && to >= range.end) {
-      covered.push({ pos: row.pos, size: node.nodeSize });
+      outer.push(row.pos);
+      end = row.pos + node.nodeSize;
       continue;
     }
     if (node.isTextblock || node.isAtom || !hasChild) return null;
   }
-  const outer = covered.filter((row) => !covered.some((other) => row.pos > other.pos && row.pos < other.pos + other.size));
   if (outer.length < 2) return null;
-  return { anchor: outer[0].pos, head: outer[outer.length - 1].pos };
+  return { anchor: outer[0], head: outer[outer.length - 1] };
 }
 
 /** Shift-click moves the span head to the row under `pos`, among the anchor's siblings.
@@ -230,22 +219,9 @@ export function blockSpanToRow(doc: Node, anchor: number, pos: number): { anchor
   const rows = dragRows(doc);
   const origin = rows.find((row) => row.pos === anchor);
   if (!origin) return null;
-  let target = blockMenuTarget(doc, pos);
-  const seen = new Set<number>();
-  while (target != null && !seen.has(target)) {
-    seen.add(target);
-    const row = rows.find((item) => item.pos === target);
-    if (!row) return null;
-    if (row.parentPos === origin.parentPos && row.indent === origin.indent) return { anchor, head: target };
-    let parent: number | null = null;
-    for (const item of rows) {
-      if (item.pos === target) break;
-      const node = doc.nodeAt(item.pos);
-      if (node && target > item.pos && target < item.pos + node.nodeSize) parent = item.pos;
-    }
-    target = parent;
-  }
-  return null;
+  const sibling = rows.find(row => row.parentPos === origin.parentPos && row.indent === origin.indent
+    && row.pos <= pos && pos < row.pos + row.node.nodeSize);
+  return sibling ? { anchor, head: sibling.pos } : null;
 }
 
 function textRange(node: Node, pos: number): { start: number; end: number } {
@@ -275,10 +251,10 @@ export function slashSession(state: EditorState): SlashSession | null {
   const { $from, empty } = state.selection;
   if (!empty) return null;
   const parent = $from.parent;
-  if (!parent.isTextblock || parent.type.spec.code || insideTable($from)) return null;
+  if (!parent.isTextblock || parent.type.spec.code || $from.marks().some(mark => mark.type.spec.code) || insideTable($from)) return null;
   const before = parent.textBetween(0, $from.parentOffset, "\n", "\ufffc");
   const matched = /\/([^\s/]*)$/u.exec(before);
-  if (!matched || (matched.index > 0 && !/\s/u.test(before.charAt(matched.index - 1)))) return null;
+  if (!matched || matched[0].includes("\ufffc") || (matched.index > 0 && !/\s/u.test(before.charAt(matched.index - 1)))) return null;
   const query = matched[1] ?? "";
   let fromOffset = matched.index;
   if (fromOffset > 0 && /\s/u.test(before.charAt(fromOffset - 1))) fromOffset -= 1;
@@ -292,7 +268,7 @@ export function slashSession(state: EditorState): SlashSession | null {
     to,
     query,
     rowPos,
-    replacesRow: from === $from.start() && to === $from.end() && row.textContent === parent.textContent,
+    replacesRow: from === $from.start() && to === $from.end() && (row === parent || (row.childCount === 1 && row.firstChild === parent)),
   };
 }
 
@@ -303,15 +279,13 @@ export function coveredRows(state: EditorState) {
   const rows = dragRows(state.doc);
   if (state.selection instanceof NodeSelection) return rows.filter((row) => row.pos === from);
   const covered = new Set<number>();
+  const positions = new Set(rows.map(row => row.pos));
+  const open: Array<{ pos: number; end: number }> = [];
   state.doc.nodesBetween(from, to, (node, pos) => {
+    while (open.length && open[open.length - 1].end <= pos) open.pop();
+    if (positions.has(pos)) open.push({ pos, end: pos + node.nodeSize });
     if (!node.isTextblock && !(node.isBlock && node.isAtom)) return;
-    const at = node.isTextblock ? pos + 1 : pos;
-    let deepest: number | null = null;
-    for (const row of rows) {
-      const block = state.doc.nodeAt(row.pos);
-      if (block && at >= row.pos && at < row.pos + block.nodeSize) deepest = row.pos;
-    }
-    if (deepest != null) covered.add(deepest);
+    if (open.length) covered.add(open[open.length - 1].pos);
     return false;
   });
   return rows.filter((row) => covered.has(row.pos));
@@ -321,9 +295,8 @@ export function coveredRows(state: EditorState) {
 function rowContaining(doc: Node, pos: number, strict: boolean): number | null {
   let hit: number | null = null;
   for (const row of dragRows(doc)) {
-    const node = doc.nodeAt(row.pos);
-    if (!node) continue;
-    const end = row.pos + node.nodeSize;
+    if (row.pos > pos) break;
+    const end = row.pos + row.node.nodeSize;
     const contains = strict ? row.pos < pos && end > pos : pos >= row.pos && pos < end;
     if (contains) hit = row.pos;
   }
@@ -382,7 +355,7 @@ export const leaveEmptyCodeLine: Command = (state, dispatch) => {
   if ($from.parentOffset !== text.length) return false;
   const lineStart = text.lastIndexOf("\n") + 1;
   if (text.slice(lineStart).length > 0) return false;
-  const paragraph = pagesSchema.nodes.paragraph.create();
+  const paragraph = pagesSchema.nodes.paragraph.create(lineStart === 0 ? { note: $from.parent.attrs.note } : null);
   const blockPos = $from.before();
   const $block = state.doc.resolve(blockPos);
   if (lineStart === 0) {
@@ -594,7 +567,7 @@ export function markdownTask(state: EditorState, start: number, end: number): Tr
   if (!checked && !open) return null;
   const paragraph = pagesSchema.nodes.paragraph.create(null, parent.content.cut(end - $start.start()));
   const item = pagesSchema.nodes.task_item.create({ checked }, paragraph);
-  const list = pagesSchema.nodes.task_list.create(null, item);
+  const list = pagesSchema.nodes.task_list.create({ note: parent.attrs.note }, item);
   const container = $start.node($start.depth - 1);
   const index = $start.index($start.depth - 1);
   if (!container.canReplace(index, index + 1, Fragment.from(list))) return null;
@@ -615,55 +588,49 @@ export function markdownBlock(state: EditorState, start: number, end?: number) {
   if (parent.type !== pagesSchema.nodes.paragraph || $start.depth < 1) return null;
   const container = $start.node($start.depth - 1);
   const index = $start.index($start.depth - 1);
+  const note = parent.attrs.note;
+  const divider = (tail = Fragment.empty) => {
+    // If words follow the divider, the original paragraph stays with those words.
+    const rule = pagesSchema.nodes.horizontal_rule.create(tail.size ? null : { note });
+    const paragraph = pagesSchema.nodes.paragraph.create(tail.size ? { note } : null, tail);
+    const fragment = Fragment.from([rule, paragraph]);
+    if (!container.canReplace(index, index + 1, fragment)) return null;
+    const tr = state.tr.replaceWith($start.before(), $start.after(), fragment);
+    return tr.setSelection(TextSelection.create(tr.doc, $start.before() + rule.nodeSize + 1));
+  };
   if (end != null && $start.parentOffset === 0 && parent.textBetween(0, end - $start.start()) === "> ") {
     const paragraph = pagesSchema.nodes.paragraph.create(null, parent.content.cut(end - $start.start()));
-    const quote = pagesSchema.nodes.blockquote.create(null, paragraph);
+    const quote = pagesSchema.nodes.blockquote.create({ note }, paragraph);
     if (!container.canReplace(index, index + 1, Fragment.from(quote))) return null;
     const tr = state.tr.replaceWith($start.before(), $start.after(), quote);
     return tr.setSelection(TextSelection.create(tr.doc, Math.min($start.before() + 2, tr.doc.content.size)));
   }
   if (end != null && $start.parentOffset === 0) {
     const marker = parent.textBetween(0, end - $start.start());
-    if (MARKDOWN_DIVIDER.test(marker)) {
-      const paragraph = pagesSchema.nodes.paragraph.create(null, parent.content.cut(end - $start.start()));
-      const rule = pagesSchema.nodes.horizontal_rule.create();
-      const fragment = Fragment.from([rule, paragraph]);
-      if (!container.canReplace(index, index + 1, fragment)) return null;
-      const tr = state.tr.replaceWith($start.before(), $start.after(), fragment);
-      const caret = Math.min($start.before() + rule.nodeSize + 1, tr.doc.content.size);
-      return tr.setSelection(TextSelection.create(tr.doc, caret));
-    }
+    if (MARKDOWN_DIVIDER.test(marker)) return divider(parent.content.cut(end - $start.start()));
     const fence = MARKDOWN_FENCE.exec(marker);
     if (fence) {
+      const tail = parent.content.cut(end - $start.start());
+      if (tail.content.some(node => !node.isText || node.marks.length)) return null;
       const codeText = parent.textBetween(end - $start.start(), parent.content.size);
       const language = safePagesLanguage(fence[1] ?? "");
-      const code = codeText
-        ? pagesSchema.nodes.code_block.create({ language }, pagesSchema.text(codeText))
-        : pagesSchema.nodes.code_block.create({ language });
+      const code = pagesSchema.nodes.code_block.create({ language, note }, codeText ? pagesSchema.text(codeText) : null);
       if (!container.canReplace(index, index + 1, Fragment.from(code))) return null;
       const tr = state.tr.replaceWith($start.before(), $start.after(), code);
       return tr.setSelection(TextSelection.create(tr.doc, Math.min($start.before() + 1, tr.doc.content.size)));
     }
   }
   const text = parent.textContent;
-  if (MARKDOWN_DIVIDER.test(text)) {
-    const rule = pagesSchema.nodes.horizontal_rule.create();
-    const paragraph = pagesSchema.nodes.paragraph.create();
-    const fragment = Fragment.from([rule, paragraph]);
-    if (!container.canReplace(index, index + 1, fragment)) return null;
-    const tr = state.tr.replaceWith($start.before(), $start.after(), fragment);
-    const caret = Math.min($start.before() + rule.nodeSize + 1, tr.doc.content.size);
-    return tr.setSelection(TextSelection.create(tr.doc, caret));
-  }
+  if (MARKDOWN_DIVIDER.test(text)) return divider();
   if (/^>\s$/u.test(text)) {
-    const quote = pagesSchema.nodes.blockquote.create(null, pagesSchema.nodes.paragraph.create());
+    const quote = pagesSchema.nodes.blockquote.create({ note }, pagesSchema.nodes.paragraph.create());
     if (!container.canReplace(index, index + 1, Fragment.from(quote))) return null;
     const tr = state.tr.replaceWith($start.before(), $start.after(), quote);
     return tr.setSelection(TextSelection.create(tr.doc, Math.min($start.before() + 2, tr.doc.content.size)));
   }
   const fence = MARKDOWN_FENCE.exec(text);
   if (!fence) return null;
-  const code = pagesSchema.nodes.code_block.create({ language: safePagesLanguage(fence[1] ?? "") });
+  const code = pagesSchema.nodes.code_block.create({ language: safePagesLanguage(fence[1] ?? ""), note });
   if (!container.canReplace(index, index + 1, Fragment.from(code))) return null;
   const tr = state.tr.replaceWith($start.before(), $start.after(), code);
   return tr.setSelection(TextSelection.create(tr.doc, $start.before() + 1));

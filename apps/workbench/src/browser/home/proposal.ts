@@ -76,4 +76,3 @@ export function withoutChange(before: readonly HomeBlock[], after: readonly Home
   const now = new Map(after.map(block => [block.id, block])), stayed = before.flatMap(block => now.get(block.id) ?? []);
   return [...stayed, ...after.filter(block => !before.some(held => held.id === block.id))];
 }
-

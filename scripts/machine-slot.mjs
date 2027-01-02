@@ -139,14 +139,17 @@ function readSlot(held, index) {
  */
 export function slotState(directory = slotDirectory()) {
   const { capacity, source } = slotLimit(directory);
-  const slots = [];
-  for (let index = 0; ; index += 1) {
-    const held = slotPath(directory, index);
-    if (index >= capacity && !existsSync(held)) break;
-    slots.push(readSlot(held, index));
-  }
   const queue = path.join(directory, "heavy.queue");
   mkdirSync(queue, { recursive: true });
+  const slots = [];
+  for (let index = 0; index < capacity; index++) slots.push(readSlot(slotPath(directory, index), index));
+  // Jobs can finish out of order after capacity drops. A gap does not mean the higher slots are free.
+  const higher = readdirSync(directory).flatMap(name => {
+    const match = /^heavy\.held\.([1-9]\d*)$/.exec(name);
+    const index = Number(match?.[1]);
+    return Number.isSafeInteger(index) && index >= capacity ? [index] : [];
+  });
+  for (const index of higher.sort((a, b) => a - b)) slots.push(readSlot(slotPath(directory, index), index));
   const waiting = [];
   for (const name of readdirSync(queue).sort()) {
     // Whose ticket it is comes from its name, not its contents, so a ticket another waiter cannot read is still a live place.

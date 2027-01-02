@@ -6,8 +6,9 @@ import type {
   SyncQuotaStatus,
   SyncSelectionIdentity,
 } from "@molis-ai/molis-work-contracts/modules/sync-replication";
-import type { SyncConflictPosition } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import type { SyncConflictPosition, SyncConflictInspection, SyncRecoveryInspection } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { element as node } from "../elements.js";
 
 declare global {
@@ -53,6 +54,7 @@ export interface Collection extends ConflictPage {
 export interface Available extends Indicator {
   available: true;
   device: SyncDevicePreference;
+  space_kind: "personal" | "team";
   device_label?: string;
   copyAvailable?: boolean;
   policy: SpaceSyncPolicy;
@@ -76,20 +78,20 @@ export interface SyncPage {
   error: HTMLElement;
   space: () => string | undefined;
   request: Request;
-  act: (work: () => Promise<State>, deviceOnly?: boolean, propagate?: boolean, onRetry?: () => void) => Promise<void>;
+  read<T>(path: string, current: () => boolean): Promise<T>;
+  act: (work: () => Promise<State>, options?: {
+    retry?: () => void;
+    propagate?: boolean;
+    replaceDraft?: boolean;
+    automatic?: boolean;
+  }) => Promise<void>;
 }
-export interface Comparison {
-  local: unknown;
-  remote: unknown;
-  revision: number;
-  state?: string;
-  location?: string;
-  hasRemote?: boolean;
-  local_deletion?: true;
-}
+type Comparison = (SyncConflictInspection | SyncRecoveryInspection) & { location?: string };
 
 const readText = globalThis.t.text;
 export const namespace = (s: Collection["selection"]) => JSON.stringify([s.plugin_uuid, s.collection_id]);
+// Only the Host registers the project catalog with child records. A plugin can also have a collection named "projects".
+export const isProjectCatalog = ({ selection }: Collection) => selection.collection_id === "projects" && selection.cascade_children === true;
 export const countWords = (key: string, count: number) => readText(key, { count: globalThis.numberArg(count, "decimal") });
 export const showSyncError = (error: HTMLElement, failure: unknown) => {
   error.hidden = false;
@@ -97,6 +99,13 @@ export const showSyncError = (error: HTMLElement, failure: unknown) => {
 };
 
 export function dialogs(root: HTMLElement, error: HTMLElement, space: () => string | undefined) {
+  // Only a person's latest request to open a sheet may still put one in front of them.
+  let latest = 0;
+  const beginRead = (source: HTMLElement) => {
+    const reading = ++latest;
+    const spaceId = space();
+    return () => reading === latest && space() === spaceId && root.isConnected && source.isConnected && source.getClientRects().length > 0;
+  };
   const actionButton = (label: string, run: () => unknown) => {
     const el = node("button", "mw-btn mw-btn--secondary", label, { type: "button" });
     el.addEventListener("click", () => {
@@ -111,6 +120,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
   };
   const button = (key: string, run: () => unknown) => actionButton(readText(key), run);
   const sheet = (title: string, body: HTMLElement, actions: Action[], progress?: HTMLElement | null) => {
+    latest++;
     const spaceId = space();
     const dialog = node("dialog", "mw-dialog mw-dialog--form");
     const shell = node("div", "mw-form mw-dialog__shell");
@@ -124,7 +134,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
     } else header.append(heading);
     const main = node("div", "mw-form__body");
     main.append(body);
-    const footer = node("footer", "mw-form__footer");
+    const footer = node("footer", "mw-form__footer mw-toolbar");
     const problem = node("p", "settings-form-error", null, { role: "alert", hidden: true });
     main.append(problem);
     for (const [label, run] of actions) {
@@ -161,24 +171,28 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
     cancel.focus();
     return dialog;
   };
-  const confirmPermanent = (run: () => Promise<void>) =>
+  const confirmPermanent = (target: string, warning: string, run: () => Promise<void>) =>
     new Promise<boolean>((resolve) => {
       let confirmed = false;
-      const dialog = sheet("workbench.settings-sync.permanent-cleanup", node("p", "settings-muted", readText("workbench.settings-sync.confirm-permanent-cleanup")), [
+      const body = node("div");
+      const subject = node("code", "", target);
+      subject.style.cssText = "overflow-wrap:anywhere;white-space:pre-wrap";
+      body.append(subject, node("p", "", warning));
+      const dialog = sheet("workbench.settings-sync.permanent-cleanup", body, [
         [readText("workbench.settings-sync.confirm-cleanup"), async () => { await run(); confirmed = true; }],
       ]);
       dialog.addEventListener("close", () => resolve(confirmed), { once: true });
     });
   const appendVersion = (body: HTMLElement, text: string, previewLabel: string) => {
     const limit = 20000;
-    const pre = node("pre", "settings-connection-output", text.length > limit ? text.slice(0, limit) + "\n… " + readText(previewLabel) : text);
+    const pre = node("pre", "settings-connection-output", text.length > limit ? cutHead(text, limit) + "\n… " + readText(previewLabel) : text);
     body.append(pre);
     if (text.length > limit) {
       const expand = button("workbench.settings-sync-comparison.expand-full-content", () => { pre.textContent = text; expand.remove(); });
       body.append(expand);
     }
   };
-  return { sheet, button, appendVersion, confirmPermanent };
+  return { sheet, button, beginRead, appendVersion, confirmPermanent };
 }
 export type Dialogs = ReturnType<typeof dialogs>;
 
@@ -186,15 +200,16 @@ interface Project {
   project_id: string;
   display_name: string;
   recycled: boolean;
-  canChange?: boolean;
+  canChange: boolean;
 }
-export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button }: Dialogs) {
+export function bindProjects({ root, space, request, error }: SyncPage, { sheet, button, beginRead }: Dialogs, refresh: () => Promise<void>) {
   root.querySelector<HTMLElement>("[data-sync-projects]")!.addEventListener("click", async () => {
+    const current = beginRead(root);
+    const spaceId = space();
     try {
       const response = await request<{ items: Project[] }>("/recycle", undefined, "GET", "/api/settings/projects");
-      const spaceId = space();
+      if (!current()) return;
       const body = node("div");
-      if (!root.isConnected) return;
       if (!response.items.length) body.append(node("p", "settings-muted", readText("workbench.settings-sync-projects.no-projects")));
       const renderRow = (row: HTMLElement, item: Project) => {
         const operationId = crypto.randomUUID();
@@ -212,25 +227,38 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
             ),
           ),
           button(item.recycled ? "workbench.settings-sync-projects.restore-project" : "workbench.settings-sync-projects.move-trash", async () => {
+            if (change.disabled || !row.isConnected) return;
+            change.disabled = true;
             problem.hidden = true;
+            const path = "/" + encodeURIComponent(item.project_id) + "/recycle";
             try {
               if (space() !== spaceId) throw new Error(readText("workbench.settings-sync-projects.synchronization-state-changed"));
-              const next = await request<Project>(
-                "/" + encodeURIComponent(item.project_id) + "/recycle",
-                { recycled: !item.recycled, operation_id: operationId },
-                "POST",
-                "/api/settings/projects",
-              );
-              if (row.isConnected) renderRow(row, next);
-              root.querySelector<HTMLElement>("[data-sync-reload]")!?.click();
+              await request<Project>(path, { recycled: !item.recycled, operation_id: operationId }, "POST", "/api/settings/projects");
             } catch (failure) {
+              change.disabled = false;
               showSyncError(problem, failure);
+              return;
             }
+            if (space() !== spaceId || !root.isConnected) return;
+            void refresh();
+            if (!row.isConnected) return;
+            // A replay returns its original receipt. Only a current read includes permission for the next action.
+            try {
+              const { items } = await request<{ items: Project[] }>(path, undefined, "GET", "/api/settings/projects");
+              if (space() !== spaceId || !root.isConnected || !row.isConnected) return;
+              const current = items.find((entry) => entry.project_id === item.project_id);
+              if (current) { renderRow(row, current); return; }
+            } catch {
+              if (space() !== spaceId || !root.isConnected || !row.isConnected) return;
+            }
+            problem.hidden = false;
+            problem.textContent = readText("workbench.settings-sync-projects.status-unknown");
+            row.replaceChildren(node("h3", "", item.display_name), problem);
           }),
           problem,
         );
         const change = row.querySelector("button")!;
-        change.disabled = item.canChange === false;
+        change.disabled = !item.canChange;
         if (change.disabled) change.title = readText("common.error.team-policy-denied");
       };
       for (const item of response.items) {
@@ -240,7 +268,7 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
       }
       sheet("workbench.settings-sync-projects.project-recycle-bin", body, []);
     } catch (failure) {
-      showSyncError(error, failure);
+      if (current()) showSyncError(error, failure);
     }
   });
 }
@@ -266,11 +294,12 @@ const FIELD_LABELS: Record<string, string> = {
   plugins: "workbench.settings-sync-comparison.plugin",
   events: "workbench.settings-sync-comparison.history",
   references: "workbench.settings-sync-comparison.relate",
+  images: "workbench.settings-sync-comparison.images",
   created_at: "workbench.settings-sync-comparison.created",
   updated_at: "workbench.settings-sync-comparison.updated",
 };
 const scalar = (v: unknown): string =>
-  v === undefined ? readText("workbench.settings-sync-comparison.not-present") : v === null ? readText("workbench.settings-sync-comparison.deleted") : typeof v === "string" ? v : JSON.stringify(v);
+  v === undefined ? readText("workbench.settings-sync-comparison.not-present") : v === null ? readText("workbench.settings-sync-comparison.empty-value") : typeof v === "string" ? v : JSON.stringify(v);
 const isImage = (v: unknown): v is ImageValue =>
   isRecord(v) && typeof v.mime_type === "string" && ["image/png", "image/jpeg", "image/webp"].includes(v.mime_type) && typeof v.id === "string";
 
@@ -296,12 +325,24 @@ function collectComparisonChanges(local: unknown, remote: unknown) {
       const l = new Map(a.map((i) => [i.id, i]));
       const r = new Map(b.map((i) => [i.id, i]));
       if (l.size === a.length && r.size === b.length) {
-        for (const id of new Set([...l.keys(), ...r.keys()])) walk(l.get(id), r.get(id), [...path, id]);
+        // Match inserts and deletions by ID, but show each position if the shared images changed order.
+        const common = a.filter((image) => r.has(image.id));
+        if (b.filter((image) => l.has(image.id)).some((image, index) => image.id !== common[index].id)) {
+          for (let index = 0; index < Math.max(a.length, b.length); ++index) {
+            const label = readText("workbench.settings-sync-comparison.image-at", { position: globalThis.numberArg(index + 1, "decimal") });
+            walk(a[index], b[index], [...path, label]);
+          }
+        } else {
+          for (const id of new Set([...l.keys(), ...r.keys()])) walk(l.get(id), r.get(id), [...path, id]);
+        }
         return;
       }
     }
     if (!images.some(Boolean) && isRecord(a) && isRecord(b)) {
-      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[k], b[k], [...path, FIELD_LABELS[k] ? readText(FIELD_LABELS[k]) : k]);
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const label = Object.hasOwn(FIELD_LABELS, k) ? readText(FIELD_LABELS[k]) : k;
+        walk(Object.hasOwn(a, k) ? a[k] : undefined, Object.hasOwn(b, k) ? b[k] : undefined, [...path, label]);
+      }
       return;
     }
     changes.push({ path: path.join(" › ") || readText("workbench.settings-sync-comparison.entire-item"), a, b, images });
@@ -310,12 +351,9 @@ function collectComparisonChanges(local: unknown, remote: unknown) {
   return { changes, limited };
 }
 
-function comparison(view: Comparison, collection: Collection, { button, appendVersion }: Dialogs, recovery = false) {
-  const body = node("div");
-  const hasRemote = view.hasRemote !== false;
-  const localValue = !recovery && view.local === null && view.local_deletion !== true ? undefined : view.local;
-  const remoteValue = hasRemote ? view.remote : undefined;
-  const { changes, limited } = collectComparisonChanges(localValue, remoteValue);
+function comparisonTable(body: HTMLElement, view: Comparison, collection: Collection, { button }: Dialogs, localLabel: string, cloudLabel: string) {
+  const local = "state" in view && view.local === null && !view.local_deletion ? undefined : view.local;
+  const { changes, limited } = collectComparisonChanges(local, view.remote);
   body.append(
     node(
       "p",
@@ -326,8 +364,6 @@ function comparison(view: Comparison, collection: Collection, { button, appendVe
         (limited ? " · " + readText("workbench.settings-sync-comparison.some-changes-not-expanded") : ""),
     ),
   );
-  const localLabel = readText("workbench.settings-sync-comparison.local-version");
-  const cloudLabel = readText("workbench.settings-sync-comparison.cloud-version");
   const table = node("table");
   const head = node("tr");
   for (const l of [readText("workbench.settings-sync-comparison.field"), localLabel, cloudLabel]) head.append(node("th", "", l));
@@ -361,25 +397,54 @@ function comparison(view: Comparison, collection: Collection, { button, appendVe
         img.style.cssText = "max-width:100%;max-height:240px;object-fit:contain";
         cell.append(img);
       } else {
-        const text = scalar(value);
-        const pre = node("pre", "settings-connection-output", diff ? "" : text.length > 2000 ? text.slice(0, 2000) + "\n…" : text);
+        const text = value === null && (side ? view.remote : view.local) === null
+          ? readText(side || ("local_deletion" in view && view.local_deletion)
+            ? isProjectCatalog(collection) ? "workbench.settings-sync-projects.recycled" : "workbench.settings-sync-comparison.deleted"
+            : "workbench.settings-sync-comparison.not-present")
+          : scalar(value);
+        const pre = node("pre", "settings-connection-output", diff ? "" : text.length > 2000 ? cutHead(text, 2000) + "\n…" : text);
         pre.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
         if (diff) pre.append(...diff[side]);
         cell.append(pre);
-        if (!diff && text.length > 2000) cell.append(button("workbench.settings-sync-comparison.expand-full-content", () => { pre.textContent = text; }));
+        if (!diff && text.length > 2000) {
+          const expand = button("workbench.settings-sync-comparison.expand-full-content", () => { pre.textContent = text; expand.remove(); });
+          cell.append(expand);
+        }
       }
       row.append(cell);
     }
     table.append(row);
   }
   body.append(table);
-  const raw = node("details", "settings-data-disclosure");
-  raw.append(node("summary", "", readText("workbench.settings-sync-comparison.complete-versions")));
-  const sides = hasRemote
-    ? ([["local", localLabel], ["remote", cloudLabel]] as const)
-    : ([["local", localLabel]] as const);
-  for (const [side, label] of sides) {
-    const text = JSON.stringify(view[side], null, 2) || "null";
+}
+
+function comparison(view: Comparison, collection: Collection, views: Dialogs) {
+  const { button, appendVersion } = views;
+  const body = node("div");
+  const localLabel = readText("workbench.settings-sync-comparison.local-version");
+  const cloudLabel = readText("workbench.settings-sync-comparison.cloud-version");
+  const retained = "hasRemote" in view;
+  const localOnly = retained && !view.hasRemote;
+  const projects = isProjectCatalog(collection);
+  if (localOnly) {
+    body.append(node("p", "settings-muted", collection.title + " · " + readText("workbench.settings-sync-comparison.local-only")));
+  } else {
+    if (view.remote === null) body.append(node("p", "", readText(projects
+      ? retained ? "workbench.settings-sync-projects.restore-recycled" : "workbench.settings-sync-projects.apply-recycled"
+      : retained
+      ? "workbench.settings-sync-comparison.restore-cloud-deletion" : "workbench.settings-sync-comparison.cloud-deletion")));
+    if (!retained && view.local !== null) body.append(node("p", "", readText(view.local_unsendable
+      ? "workbench.settings-sync-comparison.keep-local-only"
+      : "workbench.settings-sync-comparison.archive-local")));
+    comparisonTable(body, view, collection, views, localLabel, cloudLabel);
+  }
+  if (retained && view.local === null) body.prepend(node("p", "", readText(projects
+    ? "workbench.settings-sync-projects.local-absence" : "workbench.settings-sync-comparison.local-absence")));
+  const raw = localOnly ? node("div") : node("details", "settings-data-disclosure");
+  if (!localOnly) raw.append(node("summary", "", readText("workbench.settings-sync-comparison.complete-versions")));
+  for (const [side, label] of [["local", localLabel], ["remote", cloudLabel]] as const) {
+    if ((side === "remote" && localOnly) || view[side] === null) continue;
+    const text = JSON.stringify(view[side], null, 2);
     raw.append(node("h3", "", label));
     appendVersion(raw, text, "workbench.settings-sync-comparison.long-content-shortened-preview");
     raw.append(
@@ -391,7 +456,7 @@ function comparison(view: Comparison, collection: Collection, { button, appendVe
       }),
     );
   }
-  body.append(raw);
+  if (raw.querySelector("pre")) body.append(raw);
   if (view.location) {
     const target = new URL(view.location, location.origin);
     if (target.origin === location.origin && target.protocol === location.protocol)
@@ -400,7 +465,26 @@ function comparison(view: Comparison, collection: Collection, { button, appendVe
   return body;
 }
 
-export function compareVersions({ space, request, root, act, error }: SyncPage, dialogViews: Dialogs) {
+function comparisonActions(view: Comparison, collection: Collection, choose: (choice: "local" | "remote") => Action[1]): Action[] {
+  const retained = "hasRemote" in view;
+  const projects = isProjectCatalog(collection);
+  const local = view.local !== null
+    ? retained ? "workbench.settings-sync.restore-local" : "workbench.settings-sync.keep-local-version"
+    : projects && (retained || view.local_deletion) ? "workbench.settings-sync-projects.sync-recycled"
+    : retained ? "workbench.settings-sync.restore-absence"
+      : view.local_deletion ? "workbench.settings-sync.sync-local-deletion" : "workbench.settings-sync.leave-out";
+  const actions: Action[] = [[readText(local), choose("local")]];
+  if (!retained || view.hasRemote) {
+    const remote = view.remote === null
+      ? projects ? "workbench.settings-sync-projects.move-trash"
+        : retained ? "workbench.settings-sync.restore-cloud-deletion" : "workbench.settings-sync.apply-cloud-deletion"
+      : retained ? "workbench.settings-sync.restore-cloud" : "workbench.settings-sync.use-cloud-version";
+    actions.push([readText(remote), choose("remote")]);
+  }
+  return actions;
+}
+
+export function compareVersions({ space, request, read, act, error }: SyncPage, dialogViews: Dialogs) {
   const { sheet } = dialogViews;
   const withConflictProgress = async (progress: HTMLElement, spaceId: string, work: () => Promise<State>) => {
     const control = new AbortController();
@@ -440,36 +524,43 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
       stop();
     }
   };
-  return async (collection: Collection, item: { key: string; id?: string }, recovery = false) => {
+  return async (collection: Collection, item: { key: string; id?: string }, source: HTMLElement, recovery = false, problem: HTMLElement = error) => {
+    const current = dialogViews.beginRead(source);
     try {
       const ns = namespace(collection.selection);
       const spaceId = space();
       const path = recovery ? "/recovery?id=" + encodeURIComponent(item.id!) : "/conflict?key=" + encodeURIComponent(item.key);
-      const view = await request<Comparison>(path + "&namespace=" + encodeURIComponent(ns));
-      if (!root.isConnected || !view || space() !== spaceId) return;
-      const body = comparison(view, collection, dialogViews, recovery);
-      const hasRemote = view.hasRemote !== false;
+      const view = await read<Comparison | null>(path + "&namespace=" + encodeURIComponent(ns), current);
+      if (!current()) return;
+      if (!view || view.key !== item.key || (recovery
+        ? !("hasRemote" in view) || typeof view.hasRemote !== "boolean" || view.id !== item.id
+        : !("state" in view))) {
+        problem.textContent = readText(recovery ? "workbench.sync-error.history-changed" : "workbench.sync-error.comparison-changed");
+        problem.hidden = false;
+        return;
+      }
+      problem.hidden = true;
+      const body = comparison(view, collection, dialogViews);
       const progress = recovery ? null : node("p", "", null, { hidden: true, role: "status" });
       if (progress) progress.dataset.syncConflictProgress = "";
       const choose = (choice: "local" | "remote") => () =>
         act(
           () => {
-            const work = () => request(recovery ? "/restore-recovery" : "/resolve", { namespace: ns, key: item.key, id: item.id, choice, revision: view.revision, state: view.state }, "POST");
+            const work = () => request(recovery ? "/restore-recovery" : "/resolve", {
+              namespace: ns, key: item.key, choice, revision: view.revision, ...("state" in view ? { state: view.state } : { id: view.id }),
+            }, "POST");
             return progress && choice === "remote" ? withConflictProgress(progress, spaceId!, work) : work();
           },
-          false,
-          true,
+          { propagate: true },
         );
-      const actions: Action[] = [[readText("workbench.settings-sync.keep-local-version"), choose("local")]];
-      if (hasRemote) actions.push([readText("workbench.settings-sync.use-cloud-version"), choose("remote")]);
       sheet(
         recovery ? "workbench.settings-sync.restore-retained-version" : "workbench.settings-sync.compare-conflicting-versions",
         body,
-        actions,
+        comparisonActions(view, collection, choose),
         progress,
       );
     } catch (failure) {
-      showSyncError(error, failure);
+      if (current()) showSyncError(problem, failure);
     }
   };
 }

@@ -1,3 +1,4 @@
+import type { SettingsReread } from "../settings/reread.js";
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   KIT_SETTINGS_SECTION,
@@ -226,7 +227,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   const sectionPath = options.sectionPath(section);
   const pluginPage = options.kind === "settings" && settingsRow(section)?.dataset.settingsPluginPage !== undefined;
   if (
-    cached && !load.fresh && !staleFrame && !staleStamp &&
+    cached && !load.fresh && cached.dataset.settingsNeedsRead !== "1" && !staleFrame && !staleStamp &&
     defaultAddress(fetchPath, sectionPath, pluginPage) &&
     defaultAddress(cached.dataset.settingsAddress || cached.dataset.settingsSource, sectionPath, pluginPage)
   ) {
@@ -247,6 +248,24 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
   }
   const request = { section, path: requestKey };
   panel.loading = request;
+  // A linked Skill replaces the cached kit even though it belongs to the same settings section.
+  const linkedKit = options.kind === "project-settings" && section === "kit" && !load.fresh && !staleStamp;
+  if (cached && linkedKit) {
+    const lifetime = env.retained.get(cached);
+    if (lifetime?.beforeReplace) {
+      const replace = await lifetime.beforeReplace();
+      if (panel.loading !== request) return;
+      if (!replace) {
+        panel.loading = null;
+        const previous = cached.dataset.settingsAddress;
+        env.host.noteCover?.(options.kind, section + (previous ? " " + previous : ""));
+        panel.showNode(cached, dir);
+        panel.active = section;
+        panel.markNav(section);
+        return;
+      }
+    }
+  }
   env.host.noteCover?.(options.kind, place);
   // Start the HTML and script requests before mutating the loading surface so they overlap without waiting on DOM work.
   const embeddedPromise = readEmbeddedSection(section, fetchPath || sectionPath, () => panel.loading === request);
@@ -263,7 +282,7 @@ async function fetchSettingsSection(panel: SettingsPanelState, section: string, 
     if (panel.loading !== request || embedded === undefined) return;
     // Following an item link can replace a cached editor just like a settings reread.
     const lifetime = cached && env.retained.get(cached);
-    if (cached && lifetime?.beforeReplace) {
+    if (cached && !linkedKit && lifetime?.beforeReplace) {
       const replace = await lifetime.beforeReplace();
       if (panel.loading !== request) return;
       if (!replace) {
@@ -365,7 +384,7 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
   };
   const loadSection = (section: string, fetchPath?: string, load?: SectionLoad) =>
     fetchSettingsSection(panel, section, fetchPath, load);
-  const reread = async (root: HTMLElement) => {
+  const reread = async (root: HTMLElement, replace?: SettingsReread["replace"]) => {
     const section = root.dataset.settingsPanel!,
       source = root.dataset.settingsSource || options.sectionPath(section);
     const keep = {
@@ -380,19 +399,22 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     try {
       const embedded = await readEmbeddedSection(section, source, current);
       if (!current() || embedded === undefined) return;
+      if (replace) return replace(embedded.wrap);
       const scroll = body.scrollTop;
       panel.mountSection(section, embedded, root.dataset.settingsAddress, true, keep);
       body.scrollTop = scroll;
-    } catch {
-      if (current()) void loadSection(section, root.dataset.settingsAddress, { fresh: true });
+    } catch (error) {
+      if (!current()) return;
+      if (replace) throw error;
+      void loadSection(section, root.dataset.settingsAddress, { fresh: true });
     }
   };
   body.addEventListener("molis-work:settings-reread", (event) => {
     const root = [...caches.values()].find((page) => page.contains(event.target as HTMLElement));
     if (!root) return;
     event.preventDefault();
-    if ((event as CustomEvent).detail && typeof (event as CustomEvent).detail === "object")
-      (event as CustomEvent).detail.read = reread(root);
+    const { detail } = event as CustomEvent<SettingsReread>;
+    if (detail && typeof detail === "object") detail.read = reread(root, detail.replace);
   });
   nav?.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLElement>("[data-settings-section]");

@@ -87,7 +87,7 @@ test("with a stable Session the promotion runs and the Goal and its input are th
   } finally { await mcp.close(); await f.done(); }
 });
 
-/** The Home's offers run the offered action as the client: the preparation shows 「升格为 Goal」, the execution is the promotion. */
+/** The Home offers to turn the message into a goal. Executing that offer runs the action as the client. */
 async function offeredPromotion(mcp: MolisWorkServer, itemId: string) {
   const subject = { kind: "feed_item", id: itemId };
   const prepared = JSON.parse(await mcp.callTool(PREPARE, { subject, request_id: "prepare" })) as { offers: Array<{ offer_id: string; availability: unknown }> };

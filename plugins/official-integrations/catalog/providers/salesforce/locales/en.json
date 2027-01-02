@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "salesforce.record.search": "Search records",
-    "salesforce.record.search.description": "Search one Salesforce object by keyword and select fields by API name. Results may be incomplete at 250 or 2,000 matches. Narrow your search if you reach either limit.",
+    "salesforce.record.search.description": "Search a Salesforce object by keyword and select fields by API name. Most searches return up to 250 matches, some up to 2,000. Narrow your search if you reach the limit.",
     "salesforce.record.read": "Read a record",
     "salesforce.record.read.description": "Read a Salesforce record by object API name and record ID.",
     "salesforce.record.create": "Create a record",
@@ -12,7 +12,7 @@
     "salesforce.record.update": "Update a record",
     "salesforce.record.update.description": "Update the supplied fields of one Salesforce CRM record by ID.",
     "salesforce.connection.auth-help": "Enter the full instance URL, such as https://yourorg.my.salesforce.com, and paste the Salesforce access token in its own field.",
-    "salesforce.connection.inbound": "Feed retrieves Salesforce task updates",
+    "salesforce.connection.inbound": "Sync updates to Salesforce tasks",
     "salesforce.connection.summary": "CRM objects and records.",
     "salesforce.connection.token-label": "Salesforce instance and access token",
     "salesforce.credential.instance-url": "Instance URL",

@@ -155,3 +155,143 @@ test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full
   assert.ok(seenRedirects.length >= 5, "exercised all Gmail fetch paths");
   assert.ok(seenRedirects.every(entry => entry.redirect === "error"), JSON.stringify(seenRedirects));
 });
+
+test("Gmail only resumes a listing or a history position for the same mailbox", async () => {
+  let emailAddress = "a@example.test", historyId = "500";
+  const paths: (string | null)[] = [];
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId, emailAddress });
+    if (url.pathname.endsWith("/history")) { paths.push("history"); return Response.json({ historyId }); }
+    const page = url.searchParams.get("pageToken"); paths.push(page);
+    return Response.json(page ? {} : { nextPageToken: "next" });
+  } });
+  const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  historyId = "600";
+  const second = await provider.sync({ cursor: first.cursor }, connectorControl()); assert.ok(second.ok);
+  assert.equal((second.cursor as { historyId: string }).historyId, "500", "preserve the position before the first page");
+  emailAddress = "b@example.test";
+  for (const cursor of [first.cursor, second.cursor]) {
+    const fresh = await provider.sync({ cursor }, connectorControl()); assert.ok(fresh.ok);
+    const next = fresh.cursor as { account_email: string; historyId: string };
+    assert.deepEqual([next.account_email, next.historyId, fresh.more], [emailAddress, "600", true]);
+  }
+  assert.deepEqual(paths, [null, "next", null, null]);
+});
+
+test("Gmail previews list current messages and keep neither a position nor a continuation", async () => {
+  const paths: string[] = [];
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "500", emailAddress: "a@example.test" });
+    paths.push(url.pathname.split("/").at(-1)!);
+    return Response.json(url.pathname.endsWith("/history") ? { historyId: "500" } : { nextPageToken: "next" });
+  } });
+  const cursor = { v: 1, historyId: "100", mode: "live", at: "2026-09-02T08:00:00.000Z", provenance: "history", scope: "in:inbox is:unread" };
+  const result = await provider.sync({ cursor, mode: "preview" }, connectorControl()); assert.ok(result.ok);
+  assert.deepEqual([paths, result.cursor, result.more], [["messages"], {}, undefined]);
+});
+
+test("Gmail cannot report a connection without a usable profile", async () => {
+  for (const profile of [{}, { emailAddress: "mailbox" }]) {
+    const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async () => Response.json(profile) });
+    assert.equal((await provider.health(connectorControl())).ok, false);
+  }
+});
+
+test("Gmail cannot advance over a malformed change", async () => {
+  const paths: string[] = [];
+  let change: Record<string, unknown> = {};
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "200", emailAddress: "me@example.test" });
+    if (url.pathname.endsWith("/messages")) return Response.json({});
+    if (url.pathname.endsWith("/history")) return Response.json({ historyId: "202", history: [{ id: "201", ...change }] });
+    paths.push(url.pathname); return new Response("", { status: 404 });
+  } });
+  const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  for (change of [{ messagesAdded: [{ message: {} }] }, { labelsAdded: {} }, { labelsAdded: [{ message: { id: ".." } }] }]) {
+    const next = await provider.sync({ cursor: first.cursor }, connectorControl());
+    assert.equal(next.ok, false);
+    assert.ok(!("cursor" in next));
+  }
+  assert.deepEqual(paths, []);
+  change = { messages: [{ id: "duplicate" }], messagesDeleted: [{ message: { id: "gone" } }] };
+  const next = await provider.sync({ cursor: first.cursor }, connectorControl());
+  assert.ok(next.ok);
+  assert.deepEqual([next.items, paths], [[], []]);
+});
+
+test("Gmail checks current labels before requesting details from history and checks again before reading parts", async () => {
+  for (const [scope, matching, outside] of [
+    ["is:starred", ["STARRED"], ["INBOX"]],
+    ["is:important", ["IMPORTANT"], ["STARRED"]],
+    ["in:inbox", ["INBOX"], ["UNREAD"]],
+    ["in:inbox is:unread", ["INBOX", "UNREAD"], ["INBOX"]],
+  ] as const) {
+    const requests: string[] = [];
+    const provider = createGmailProvider({ accessToken: "fixture", scope, fetchImpl: async (input, init) => {
+      const { pathname, searchParams } = new URL(input);
+      assert.equal(init?.redirect, "error");
+      if (pathname.endsWith("/profile")) return Response.json({ historyId: "100", emailAddress: "me@example.test" });
+      if (pathname.endsWith("/messages")) {
+        assert.equal(searchParams.get("q"), scope);
+        requests.push(`list ${searchParams.get("fields")}`);
+        return Response.json({});
+      }
+      if (pathname.endsWith("/history")) {
+        requests.push(`history ${searchParams.get("fields")}`);
+        return Response.json({ historyId: "102", history: [{
+          id: "101", messagesAdded: ["outside", "changed", "gone"].map(id => ({ message: { id } })),
+          labelsAdded: [{ message: { id: "match" } }],
+        }] });
+      }
+      if (pathname.includes("/attachments/")) {
+        requests.push(pathname);
+        return Response.json({ data: Buffer.from("Body").toString("base64url") });
+      }
+      const id = pathname.split("/").at(-1), format = searchParams.get("format");
+      requests.push(`${id} ${format} ${searchParams.get("fields") ?? "all"}`);
+      if (id === "gone") return new Response(null, { status: 410 });
+      if (format === "minimal") return Response.json({ id, labelIds: id === "outside" ? outside : matching });
+      return Response.json({ id, labelIds: id === "match" ? matching : outside, payload: {
+        mimeType: "text/plain", body: { attachmentId: "body" }, headers: [{ name: "Subject", value: "Notice" }],
+      } });
+    } });
+    const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+    const next = await provider.sync({ cursor: first.cursor }, connectorControl()); assert.ok(next.ok);
+    assert.deepEqual(requests, [
+      "list nextPageToken,messages(id)",
+      "history historyId,nextPageToken,history(id,messagesAdded(message(id)),labelsAdded(message(id)))",
+      "outside minimal id,labelIds", "changed minimal id,labelIds", "changed full all",
+      "gone minimal id,labelIds", "match minimal id,labelIds", "match full all", "/gmail/v1/users/me/messages/match/attachments/body",
+    ], scope);
+    assert.deepEqual(next.items.map(item => item.externalId), ["gmail-msg-match"]);
+    assert.equal((next.cursor as { historyId: string }).historyId, "102");
+  }
+});
+
+test("Gmail cannot advance or request a body when the label check fails", async () => {
+  const requests: string[] = [];
+  let labels = () => new Response(null, { status: 503 });
+  const provider = createGmailProvider({ accessToken: "fixture", scope: "is:starred", fetchImpl: async input => {
+    const { pathname, searchParams } = new URL(input);
+    if (pathname.endsWith("/profile")) return Response.json({ historyId: "100", emailAddress: "me@example.test" });
+    if (pathname.endsWith("/messages")) return Response.json({});
+    if (pathname.endsWith("/history")) return Response.json({ historyId: "101", history: [{ id: "101", labelsAdded: [{ message: { id: "mail" } }] }] });
+    requests.push(searchParams.get("format")!);
+    return labels();
+  } });
+  const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  for (const response of [labels, () => Response.json({ id: "other", labelIds: ["STARRED"] }), () => Response.json({ id: "mail", labelIds: [null] })]) {
+    labels = response;
+    const next = await provider.sync({ cursor: first.cursor }, connectorControl());
+    assert.ok(!next.ok);
+    assert.equal(next.failure, "provider");
+    assert.ok(!("cursor" in next));
+  }
+  labels = () => Response.json({ id: "mail", labelIds: [] });
+  const retry = await provider.sync({ cursor: first.cursor }, connectorControl()); assert.ok(retry.ok);
+  assert.deepEqual(retry.items, []);
+  assert.deepEqual(requests, ["minimal", "minimal", "minimal", "minimal"]);
+});

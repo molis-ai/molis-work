@@ -12,6 +12,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   const displayTitle = formTitle(record);
   stage.setAttribute("aria-label", uiText.text("form.fill.title") + " · " + displayTitle);
   const sheet = make("form", "form-fill-sheet");
+  let active: ReturnType<typeof answerSheet> | undefined;
   let closed = false, asking = false, fields: HTMLElement | null = null;
   const cleanup = () => {
     if (closed) return;
@@ -25,9 +26,10 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   /** Esc and 「退出填写页」: answers typed and not submitted are asked about first. */
   const leave = async () => {
     if (closed || asking) return;
-    if (answering()) {
+    if (active?.pending || answering()) {
       asking = true;
-      const left = await page.host.confirm({ title: uiText.text("form.fill.leave-confirm"), confirmLabel: uiText.text("form.dialog.discard"), cancelLabel: uiText.text("form.fill.keep"), tone: "danger" })
+      const title = active?.pending ? uiText.text("form.fill.leave-pending") : uiText.text("form.fill.leave-confirm");
+      const left = await page.host.confirm({ title, confirmLabel: uiText.text("form.dialog.discard"), cancelLabel: uiText.text("form.fill.keep"), tone: "danger" })
         .finally(() => { asking = false; });
       if (!left) return;
     }
@@ -37,13 +39,14 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
   // Esc pressed again and again closes a dialog without asking the page. With answers still in it, it comes back and asks.
   stage.addEventListener("close", () => {
     if (closed) return;
-    if (!answering()) return close();
+    if (!active?.pending && !answering()) return close();
     stage.showModal();
     void leave();
   });
   const thanks = async () => {
     stage.scrollTop = 0;
     fields = null;
+    active = undefined;
     sheet.onsubmit = null;
     const total = make("p", "form-fill-lede");
     total.hidden = true;
@@ -76,7 +79,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
     if (record.description) intro.append(make("p", "form-description", record.description));
     sheet.append(head, intro);
     const asked = fields = make("div", "form-fill-fields");
-    const response = answerSheet(page, record, asked, "fill");
+    const response = active = answerSheet(page, record, asked, "fill");
     const status = make("p", "form-fill-lede"); status.setAttribute("role", "status"); status.hidden = true;
     const error = make("p", "form-fill-error"); error.setAttribute("role", "alert");
     const update = () => {

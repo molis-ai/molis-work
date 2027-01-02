@@ -96,6 +96,11 @@ test("D25 the person runs a card once, exactly as its suggestion named, with the
   const f = await codingCards();
   try {
     await f.call("coding.read-runs", { sessionId: "app" });
+    for (const body of [{ revision: [1] }, { revision: true }, { revision: "1" }, { revision: 1.1 }, { revision: 1, values: [] }]) {
+      const malformed = await f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body });
+      assert.equal(malformed.status, 400);
+      assert.deepEqual([f.ran.length, f.cards().length], [0, 0]);
+    }
     const [ranOnce, second] = await Promise.all([
       f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body: { revision: 1, values: { text: "会后发纪要，抄送小林" } } }),
       f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body: { revision: 1, values: {} } }),
@@ -172,4 +177,20 @@ test("D25 (D26) two cards of one session clicked at once both run and are both r
     const stale = await g.call("coding.card-dismiss", { sessionId: "app", cardId: "card-offer-2" });
     assert.equal((stale.body as { card: Card }).card.status, "dismissed");
   } finally { g.close(); }
+});
+
+test("D25 Coding keeps the offered note even without a subject reader and still accepts edits to its text", async () => {
+  const update: ActionView = { ...WRITE, action: { ...WRITE.action, subject_kinds: ["note"],
+    input_schema: { type: "object", properties: { note_id: { type: "string" }, text: { type: "string" } }, required: ["text", "note_id"] } } };
+  const f = await codingCards({ views: () => [update], offers: [{ ...offer, input: { note_id: "A", text: "draft" }, editable: ["text", "note_id"] }] });
+  try {
+    const params = { sessionId: "app", cardId: "card-offer-1" };
+    await f.call("coding.read-runs", { sessionId: "app" });
+    const change = await f.call("coding.card-run", params, { body: { revision: 1, values: { note_id: "B" } } });
+    assert.equal(change.status, 400);
+    assert.equal(f.ran.length, 0);
+    const kept = await f.call("coding.card-run", params, { body: { revision: 1, values: { text: "final" } } });
+    assert.equal(kept.status, 200);
+    assert.deepEqual(f.ran, [{ runtime_id: "prologue", session_id: "sdk", run_id: "r1", offer_id: "offer-1", reference, input: { note_id: "A", text: "final" } }]);
+  } finally { f.close(); }
 });

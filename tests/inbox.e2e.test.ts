@@ -330,6 +330,21 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await click('[data-inbox-detail]:not([hidden]) [data-inbox-step="-1"]');
   await waitFor(openDetail(first));
 
+  // IPRV-04. After stepping away and back, the second entry is the person's own choice.
+  const step = (by: number) => click(`[data-inbox-detail]:not([hidden]) [data-inbox-step="${by}"]`);
+  await click(`${detail} [data-inbox-action=done]`);
+  await waitFor(openDetail(second));
+  await toastSays(`已处理「${first}」`);
+  await step(1);
+  await waitFor(openDetail(order[2]!));
+  await step(-1);
+  await waitFor(openDetail(second));
+  await b.click("[data-toast-action]");
+  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '2 / 4'`);
+  assert.equal(handled(first), "open");
+  await step(-1);
+  await waitFor(openDetail(first));
+
   // Inbox refuses: nothing moves, the page says why, and the entry still waits.
   const pattern = { patterns: [{ urlPattern: "*/entries/*/status*" }] };
   await command("Fetch.enable", pattern, sessionId);
@@ -449,4 +464,42 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.click(group + " [data-dir-add]");
   await b.waitFor("document.querySelector('.mw-make [data-make-say]')?.checkVisibility()");
   assert.equal(await view.evaluate("document.querySelectorAll('[data-inbox-row]').length"), 6);
+});
+
+test("IPRV-01 Inbox keeps the actual status, actions and undo when reads fail after reopening", { timeout: 90_000 }, async t => {
+  const project = await inboxProject(t);
+  if (!project) return;
+  const { b, keys, seeded, inboxId } = project;
+  const [title] = seeded.find(([, status]) => status === "done")!;
+  const { key, id, owner } = keys.get(title)!;
+  const handled = () => new AttentionDispositions(b.store.db).get(b.projectId!, owner, id)?.status;
+  // Fail only the list reads. Both writes and their notifications still use the real project.
+  b.observePageClient(inboxId, `const { invokeAction } = host, { readData } = host.view;
+    window.failedReads = 0;
+    const unavailable = () => { window.failedReads++; throw new Error("offline"); };
+    host.invokeAction = async (ref, ...args) => window.offline && ref.capability_id === "inbox.stage.read" ? unavailable() : invokeAction(ref, ...args);
+    host.view.readData = async (...args) => window.offline ? unavailable() : readData(...args);`);
+  const view = await pluginFrameBrowser(t, b, inboxId);
+  await b.setViewport(1024, 840);
+  const url = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + inboxId;
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  await view.click("[data-inbox-view=done]");
+  await view.click('[data-inbox-row][data-inbox-entry-key="' + key + '"]');
+  const detail = '[data-inbox-detail="' + key + '"] ';
+  const reopen = detail + "[data-inbox-action=open]";
+  const handle = detail + "[data-inbox-action=done]";
+  const counts = () => view.evaluate<string[]>("[...document.querySelectorAll('[data-inbox-view-count]')].map(el => el.textContent.trim())");
+  await view.waitFor("document.querySelector('" + reopen + "')?.checkVisibility()");
+  await view.evaluate("window.offline = true");
+  await view.click(reopen);
+  await view.waitFor("window.failedReads && document.querySelector('" + handle + "')?.checkVisibility()");
+  assert.equal(handled(), "open");
+  assert.deepEqual(await counts(), ["5", "0", "1", "6"]);
+  await b.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  await b.click("[data-toast-action]");
+  await view.waitFor("document.querySelector('" + reopen + "')?.checkVisibility()");
+  assert.equal(handled(), "done");
+  assert.deepEqual(await counts(), ["4", "1", "1", "6"]);
+  assert.equal(await view.evaluate("document.querySelector('" + detail + "h1').textContent"), title);
 });

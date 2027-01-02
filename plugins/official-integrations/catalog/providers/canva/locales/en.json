@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "canva.connection.auth-help": "Authorize your Canva Connect app with OAuth, or paste an existing access token and replace it when it expires.",
-    "canva.connection.inbound": "Feed reads the design list",
+    "canva.connection.inbound": "Sync the design list, with the most recently edited designs first.",
     "canva.connection.summary": "Design details and comments.",
     "canva.connection.token-label": "Canva access token",
     "canva.guide.mcp-link": "View the official Canva MCP",

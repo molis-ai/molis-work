@@ -8,7 +8,8 @@ import { bindPresentationOverviewHandler, definePublishedKind } from "@molis-ai/
 import type { FeedApplication } from "./application.js";
 import { FEED_PLUGIN_ID, isHandInSource } from "./constants.js";
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
-import { feedDisplayTitle } from "./helpers.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { feedDisplayTitle, feedSourceKindName } from "./helpers.js";
 import type { FeedOutRuleRecord, FeedSourceRecord } from "./projection.js";
 import type { FeedWriter } from "./runtime-writes.js";
 import type { feedPresentationRecords } from "./store/presentation.js";
@@ -100,7 +101,7 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
   return [
     ...sourcePublication.bind(versions, {
       snapshot: id => sourceSnapshot(feed.sources.get(projectId, id)),
-      preview: ({ title, description, kind, config }) => ({ media_type: "text/plain", text: [title, description, kind, ...Object.values(config.input ?? {}), config.preset_id, config.query].filter(Boolean).join("\n") }),
+      preview: ({ title, description, kind, config }) => ({ media_type: "text/plain", text: [title, description, feedSourceKindName(kind), ...Object.values(config.input ?? {}), config.query].filter(Boolean).join("\n") }),
       save: ({ title, description, kind, definition_id, sync_kind, config }, caller, id) => writer.commit(caller, () => {
         const prior = objectOrMissing(() => feed.sources.get(projectId, id));
         const now = new Date().toISOString();
@@ -114,7 +115,8 @@ export function feedPublicationHandlers(projectId: string, feed: FeedApplication
     }),
     ...rulePublication.bind(versions, {
       snapshot: id => ruleSnapshot(feed.outRules.get(projectId, id)),
-      preview: ({ title, admission, match }) => ({ media_type: "text/plain", text: [title, match.contains, match.source_kind, admission].filter(Boolean).join("\n") }),
+      preview: ({ title, admission, match }) => ({ media_type: "text/plain", text: [title, match.contains, match.source_kind && feedSourceKindName(match.source_kind),
+        uiText.text(admission === "inbox" ? "feed.ui.automatically-add-matches-inbox" : "feed.ui.suggest-manual-review")].filter(Boolean).join("\n") }),
       save: ({ title, admission, match }, caller, id) => writer.commit(caller, () => {
         const prior = objectOrMissing(() => feed.outRules.get(projectId, id));
         const rule = prior ?? feed.outRules.create(projectId, { name: title, admission, match }, id);

@@ -10,8 +10,34 @@ import { functionAuthoringActions as authoring, functionsActions, functionsActio
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] };
+
+for (const stage of ["initial validation", "model", "final validation"] as const) test("a rule remapped during " + stage + " cannot answer for the old mapping", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rule-remap-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const change = () => withFunctionsService(home, service => service.update(rule.id, { option_map: { keep: "save" } }));
+  let calls = 0;
+  const options = { provider: judgeWith(() => { calls++; if (stage === "model") change(); return { choice: "keep" }; }) };
+  const rule = withFunctionsService(home, service => service.update(service.createChoice({ name: "Note" }).id, {
+    instructions: "Decide", use_id: "demo.note", use_owner: "system.demo", criteria: [{ key: "keep", description: "Keep this" }, { key: "skip", description: "Skip this" }],
+  }), options);
+  const actions = new ActionService();
+  let checks = 0;
+  const cleanup = actions.registerProvider(ruleFunctionProvider(rule, {
+    run: operation => withFunctionsServiceAsync(home, operation, options), modelAvailable: () => true,
+    validateRecommendations: async () => {
+      checks++;
+      if ((checks === 1 && stage === "initial validation") || (checks === 2 && stage === "final validation")) change();
+    },
+  }));
+  t.after(cleanup);
+  await assert.rejects(actions.invoke({ ...owner, judgment_use: { use_id: "demo.note" } }, ruleFunctionAction(rule), { content: "A note" }), { code: "actions.provider_changed" });
+  assert.equal(calls, stage === "initial validation" ? 0 : 1);
+  assert.deepEqual(withFunctionsService(home, service => service.get(rule.id).option_map), { keep: "save" });
+  assert.deepEqual(withFunctionsService(home, service => service.listJudgments()), []);
+});
 
 test("AAP-06 Functions discovery reuses its connection, sees external publication and closes once with the Host", async t => {
   const home = await mkdtemp(join(tmpdir(), "functions-connection-"));

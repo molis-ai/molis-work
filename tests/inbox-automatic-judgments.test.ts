@@ -338,7 +338,7 @@ class InboxDomNode {
 }
 
 function parseInboxHtml(html: string, owner: InboxDomNode["ownerDocument"]) {
-  return parseMiniHtml(html, tag => new InboxDomNode(tag, owner));
+  return parseMiniHtml(html, tag => new InboxDomNode(tag, owner)).childNodes;
 }
 
 test("Inbox keeps a press on an unchanged history row through a full stage read", async t => {
@@ -346,6 +346,7 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   const owner_plugin_uuid = builtinPluginUuid("feed");
   const entryKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid, entry_id });
   const stage = (status: "done" | "open", keys = ["one"]): InboxStageData => ({
+    judgment: { name: "Review", enabled: true, available: true, reason: null },
     judgments: [],
     subjects: keys.map(key => ({ entry_key: entryKey(key), title: key, source_label: "Feed" })),
     entries: keys.map(key => ({
@@ -449,6 +450,16 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   resize(700);
   assert.ok(todo.parentNode === detail().querySelector(".inbox-actions") && !todo.hasAttribute("role"));
   assert.ok(tasks.every(task => detail().querySelector("[data-inbox-material-actions]")?.contains(task)));
+
+  const update = root.querySelector(".inbox-more [data-inbox-evaluate]")!;
+  assert.equal(update.disabled, false);
+  update.setAttribute("aria-busy", "true");
+  data = { ...data, judgment: { name: "Review", enabled: false, available: false, reason: "Paused" } };
+  await refresh();
+  assert.equal(root.querySelector(".inbox-more [data-inbox-evaluate]"), update);
+  update.removeAttribute("aria-busy");
+  root.querySelector('[data-inbox-view="open"]')!.click();
+  assert.equal(update.disabled, true, "a paused rule cannot run after the menu finishes its pending request");
 });
 
 test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entries via targeted reads, never refetches the full page, keeps Host responsive, and writes notice after suggestions render", { timeout: 60_000 }, async t => {

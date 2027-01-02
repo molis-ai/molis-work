@@ -1,9 +1,7 @@
 import type { HostPersonEntry } from "./project-host-ports.js";
 import { existsSync, realpathSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { join } from "node:path";
-import { cliText } from "./cli-protocol.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -20,9 +18,9 @@ import { recordedCallIdField } from "./native-plugin-http.js";
 import { readPersonalNativeSession } from "./personal-auth.js";
 import { decideInWorkbench } from "./project-review-commands.js";
 import { readProjectReviewManagement } from "./project-review-entry.js";
-import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type UncertainDelivery } from "./resident-host-request.js";
+import { postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
+import { readResidentControlToken } from "./web-control-token.js";
 
 /** An action as a management entry names it. Only the platform's read of a review request is served (44B, 12-24). */
 export type ManagementActionReference = Pick<ActionDefinition, "capability_id">;
@@ -99,8 +97,6 @@ export function residentManagementActions(options: {
   signal?: AbortSignal;
   ensureResident?(): Promise<void>;
   fallback(): Pick<ReviewManagementActions, "invoke">;
-  /** What the caller's reader (a person at the command line, or the model behind the management MCP) is told when the result is unknown. */
-  uncertain: UncertainDelivery;
 }): ReviewManagementActions {
   const origin = residentHostOrigin(options.origin);
   let delivered = false;
@@ -122,7 +118,6 @@ export function residentManagementActions(options: {
         homeId: actionGatewayHomeId(options.home),
         path: ACTION_GATEWAY_PATH,
         signal: options.signal,
-        uncertain: options.uncertain,
         body: {
           operation: "management.invoke",
           home_id: actionGatewayHomeId(options.home),
@@ -135,14 +130,14 @@ export function residentManagementActions(options: {
       });
       if (!answer) {
         options.signal?.throwIfAborted();
-        if (delivered) throw new ActionError("actions.delivery_unknown", "Management request already handed to the resident service", { text_key: "common.error.outcome-unknown" });
+        if (delivered) throw new ActionError("actions.delivery_unknown", "Management request already handed to the resident service", { text_key: "workbench.management.error.recheck" });
         if (options.ensureResident) throw new ActionError("actions.service_unavailable", "Resident management endpoint unavailable", { text_key: "workbench.management.error.recheck" });
         return options.fallback().invoke<Output>(reference, input);
       }
       delivered = true;
       if (answer.body.call_id === callId && currentCallId() === callId) markCallRecorded();
       if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
-      if (!("result" in answer.body)) throw new ActionError("actions.delivery_unknown", "Resident service returned an incomplete management result", { text_key: "common.error.outcome-unknown" });
+      if (!("result" in answer.body)) throw new ActionError("actions.delivery_unknown", "Resident service returned an incomplete management result", { text_key: "workbench.cli.management-incomplete" });
       return answer.body.result as Output;
     },
   };
@@ -208,13 +203,6 @@ export interface ResidentAccountConnection {
   installation: boolean;
 }
 
-/** What a person at the command line is told when the account connection left and its result is unknown. */
-export const cliAccountUncertain: UncertainDelivery = stage =>
-  cliText(stage === "interrupted" ? "workbench.cli.account-connect-interrupted" : "workbench.cli.account-connect-incomplete");
-
-/** The same for the MCP process, whose reply the model reads. */
-export const modelAccountUncertain = modelUncertainDelivery("Reconnect the current account explicitly.");
-
 /**
  * How long a new process waits for a workbench that listens but does not answer yet, as on a busy computer, before it says that none runs. With
  * nothing listening it says so at once.
@@ -225,7 +213,6 @@ const RESIDENT_ANSWER_MS = 10_000;
 export async function connectResidentAccount(
   homeDirectory: string,
   address: string,
-  uncertain: UncertainDelivery,
   signal: AbortSignal = new AbortController().signal,
   requireInstallation = false,
 ): Promise<ResidentAccountConnection> {
@@ -240,11 +227,9 @@ export async function connectResidentAccount(
   if (requireInstallation && !nativeSession) {
     throw new ActionError("actions.forbidden", "Missing installation credential", { text_key: "workbench.mcp-access.error.installation-credential" });
   }
-  let controlToken: string;
-  try {
-    controlToken = (await readFile(path.join(homeDirectory, WEB_CONTROL_TOKEN_RELATIVE_PATH), { encoding: "utf8", signal })).trim();
-  } catch {
-    signal.throwIfAborted();
+  const controlToken = await readResidentControlToken(homeDirectory, signal);
+  signal.throwIfAborted();
+  if (controlToken === null) {
     throw new ActionError("actions.service_unavailable", "No resident service for this Home", { text_key: "common.error.unavailable" });
   }
   // A directly selected Home already has its scope. Only an installation owns the native capability and may choose an account.
@@ -261,7 +246,6 @@ export async function connectResidentAccount(
     path: ACTION_GATEWAY_PATH,
     body: { operation: "account.connect" },
     signal,
-    uncertain,
   });
   if (!answer) throw new ActionError("actions.service_unavailable", "Installation is not connected", { text_key: "common.error.connection-required" });
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);

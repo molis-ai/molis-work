@@ -23,7 +23,7 @@ type File = ReturnType<typeof file>;
 function pull(number: number, title: string, more: object = {}) {
   return { id: `PR_${number}`, number, title, url: `https://github.com/corner-coffee/shop-site/pull/${number}`, isDraft: false, state: "OPEN", updatedAt: "2026-12-23T01:10:00Z", mergedAt: null as string | null, viewerDidAuthor: true, author: user("linwan"),
     headRefName: `feature/${number}`, headRefOid: String(number).padEnd(40, "0"), baseRefName: "main", isCrossRepository: false, mergeable: "MERGEABLE", mergeStateStatus: "BLOCKED", reviewDecision: null as string | null, viewerLatestReviewRequest: null as object | null,
-    viewerLatestReview: null, body: "", checks: [] as Check[], files: [] as File[], /** More than GitHub gives at once. */ changedFiles: undefined as number | undefined, threads: [] as ReturnType<typeof thread>[], comments: [] as object[], reviews: [] as object[], reviewers: [] as object[], latestReviews: [] as object[],
+    headRepository: { nameWithOwner: "corner-coffee/shop-site" }, viewerLatestReview: null, body: "", checks: [] as Check[], files: [] as File[], /** More than GitHub gives at once. */ changedFiles: undefined as number | undefined, threads: [] as ReturnType<typeof thread>[], comments: [] as object[], reviews: [] as object[], reviewers: [] as object[], latestReviews: [] as object[],
     commits: [] as { oid: string; messageHeadline: string; committedDate: string; signature: { isValid: boolean } | null; deployments: { nodes: object[] } }[], ...more };
 }
 type Pull = ReturnType<typeof pull>;
@@ -102,7 +102,13 @@ export function fakeGithub() {
     } else if (rest.endsWith("/replies")) { one!.threads.find(row => `comments/${row.comments.nodes[0].databaseId}/replies` === rest)!.comments.nodes.push(words); one!.reviews.push(silent); }
     else if (path.endsWith("/comments") && path.includes("/issues/")) one!.comments.push(words);
     else if (rest === "comments") { onLine(body, id); one!.reviews.push(silent); }
-    else if (path.endsWith("/pulls")) { const made = pull(40 + world.pulls.length, body.title, { headRefName: body.head.split(":").at(-1), isCrossRepository: body.head.includes(":"), body: body.body, isDraft: body.draft }); world.pulls.push(made); answer = { node_id: made.id, number: made.number, html_url: made.url }; }
+    else if (path.endsWith("/pulls")) {
+      const [owner, branch] = String(body.head).split(":");
+      const made = pull(40 + world.pulls.length, body.title, { headRefName: branch ?? owner, baseRefName: body.base, isCrossRepository: branch !== undefined,
+        headRepository: { nameWithOwner: branch ? `${owner}/${body.head_repo ?? "shop-site"}` : "corner-coffee/shop-site" }, body: body.body, isDraft: body.draft });
+      world.pulls.push(made);
+      answer = { node_id: made.id, number: made.number, html_url: made.url };
+    }
     else answer = {};
     if (fate === "lost-after") throw new Error("socket hang up");
     return Response.json(answer);
@@ -127,7 +133,7 @@ export function fakeGithub() {
     if (kind === "CheckRead") return Response.json({ data: { node: { id: variables.id, name: "check", detailsUrl: "https://github.com/corner-coffee/shop-site/actions/runs/1", ...world.checkDetail } } });
     if (!one) return Response.json({ data: { viewer, repository: { pullRequest: null } }, errors: [{ type: "NOT_FOUND", path: ["repository", "pullRequest"] }] });
     if (kind === "PullRead" && one.number === world.unread) return new Response("Bad gateway", { status: 502 });
-    if (kind === "PullRead") return Response.json({ data: { viewer, repository: { pullRequest: { ...row(one, one), body: one.body, headRepository: { nameWithOwner: "corner-coffee/shop-site" }, baseRepository: { viewerDefaultMergeMethod: "SQUASH", mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }, additions: one.files.reduce((sum, each) => sum + each.additions, 0), deletions: one.files.reduce((sum, each) => sum + each.deletions, 0), changedFiles: one.changedFiles ?? one.files.length,
+    if (kind === "PullRead") return Response.json({ data: { viewer, repository: { pullRequest: { ...row(one, one), body: one.body, baseRepository: { viewerDefaultMergeMethod: "SQUASH", mergeCommitAllowed: true, squashMergeAllowed: true, rebaseMergeAllowed: false }, additions: one.files.reduce((sum, each) => sum + each.additions, 0), deletions: one.files.reduce((sum, each) => sum + each.deletions, 0), changedFiles: one.changedFiles ?? one.files.length,
       files: { nodes: one.files.map(({ patch: _patch, ...each }) => each) }, reviewRequests: { nodes: one.reviewers }, latestReviews: { nodes: one.latestReviews }, commits: { totalCount: one.commits.length, nodes: one.commits.map(each => ({ commit: each })) }, head: { nodes: [{ commit: { statusCheckRollup: contexts(one) && { contexts: contexts(one) } } }] } } } } });
     const end = { hasNextPage: false, endCursor: null };
     return Response.json({ data: { repository: { pullRequest: { id: one.id, headRefOid: one.headRefOid, ...(variables.threads ? { reviewThreads: { pageInfo: end, nodes: one.threads } } : {}), ...(variables.comments ? { comments: { pageInfo: world.endless ? { hasNextPage: true, endCursor: "more" } : end, nodes: one.comments }, reviews: { nodes: one.reviews } } : {}) } } } }, { headers: { date: new Date(Date.now() + world.clock).toUTCString() } });

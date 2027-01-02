@@ -128,6 +128,7 @@ function allowsTeamAbility(status: TeamSpaceStatus | null | undefined, teamId: s
 }
 
 export interface CatalogAccess {
+  readonly spaceKind: "local" | "personal" | "team";
   readonly status?: TeamSpaceStatus;
   allows(ability: "manageProjectPlugins", options: ProjectPluginAbilityOptions): boolean;
   allows(ability: Exclude<TeamCatalogAbility, "manageProjectPlugins">, options?: { plugins?: boolean; projectId?: string }): boolean;
@@ -139,7 +140,7 @@ export interface CatalogAccess {
 /** Read policy through the exact signed-in Home lease. Bind each decision to that lease until commit. */
 export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   const space = readStorageSpace(home);
-  if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
+  if (space?.kind !== "team") return { spaceKind: space?.kind ?? "local", allows: () => true, require: () => undefined, requireWritable: () => undefined };
   const { teamId } = space;
   const authority = catalogAuthorities.get(home);
   const current = () => {
@@ -175,6 +176,7 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   }
 
   return {
+    spaceKind: space.kind,
     ...(status && { status }),
     allows,
     require: requireAbility,

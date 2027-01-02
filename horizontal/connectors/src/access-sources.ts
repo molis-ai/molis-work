@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, type ExactActionReference, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import type { IntegrationSourceBinding, PluginMessageDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { WebSearchReaderResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -8,6 +9,8 @@ import type {
   ConnectorCheckObservation,
   ConnectorConnectionRecord,
   ConnectorDriver,
+  ConnectorFailureKind,
+  PollDetails,
   SourceAccountClient,
   SourceAttachmentLocation,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -25,7 +28,7 @@ import {
   type PluginConnectorPort,
   createSourceAccountClient,
 } from "@molis-ai/molis-work-plugin-runtime";
-import { createExecutionLifetime, sameActionReference, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { createExecutionLifetime, sameActionReference, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -45,7 +48,7 @@ import { acceptsAccounts, catalogLabel } from "./integration-declarations.js";
 import type { StoredMcpConfiguration } from "./mcp-pool.js";
 import type { ConnectorConnectionStore, ConnectorProtocolConfiguration } from "./store-connections.js";
 import {
-  hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
+  connectorBindingUseId, hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
 } from "./store-lifecycle.js";
 import { takeMessages } from "./service-messages.js";
 import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
@@ -113,6 +116,7 @@ const boundTo = (home: string, target: PluginConnectionTarget): AccountAsked => 
 /** One call on the account bound to a record, as `withAccountSource` hands it to the work it runs. */
 interface AccountSourceCall {
   readonly connection_id: string;
+  readonly registry: ConnectorIntegrations;
   readonly marker: string;
   /** What the integration says it tells of. */
   readonly messages: readonly PluginMessageDeclaration[] | undefined;
@@ -191,7 +195,7 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
           throw error;
         }
       } }) };
-    return work({ connection_id: account.connection_id, marker, messages: registry.integration(request.integration_id)?.declaration.messages, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
+    return work({ connection_id: account.connection_id, registry, marker, messages: registry.integration(request.integration_id)?.declaration.messages, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
       async provider(step) {
         try { return await runWithMolisWorkHome(home, () => untilAborted(step(), signal)); }
         catch (error) {
@@ -208,6 +212,41 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
 }
 
 const sourceStopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
+
+const deliveryChanged = () => connectorSourcePullErrors.connection_changed("Source delivery scope changed", { key: "workbench.connectors.error.source-changed" });
+
+/** A pending delivery is local to this record and grant. It confers no authority and contains no credential or account label. */
+function holdDelivery(home: string, registry: ConnectorIntegrations, target: PluginConnectionTarget, request: SourceRequest,
+  scope: AccountSourceCall["scope"], run: SourceRun, expected?: string): string {
+  const binding = { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id };
+  const read = () => {
+    if (!scope.live()) throw sourceStopped();
+    requireAccountGrant(scope);
+    requireAccountSource(registry, request.integration_id, target.service_id);
+    const service = registry.connectionService(target.service_id)!;
+    const account = accountOf(home, target);
+    if (!account) throw connectorSourcePullErrors.account_unavailable("No usable account for delivery", { key: "workbench.connectors.error.source-unbound" });
+    const id = account.connection_id;
+    const grant = withConnectorConnections(home, (store, protocol) => {
+      const authorized = store.authorizationGeneration(id);
+      if (!authorized) throw deliveryChanged();
+      const settings = protocol(id);
+      return [id, authorized, settings?.grantedScopes?.slice().sort(), settings?.scopesAssumed];
+    }, "required");
+    const use = connectorBindingUseId(home, id, binding);
+    const marker = sha256Json([binding, target.service_id, request.integration_id, scope.install_id, service.owner, service.installId,
+      grant, scope.origins, scope.readMethods, scope.readPosts, Object.keys(request.settings ?? {}).sort().map(k => [k, request.settings![k]])]);
+    return { marker, use };
+  };
+  const original = read();
+  if (expected !== undefined && original.marker !== expected) throw deliveryChanged();
+  // A stable grant can be used again after a restart. An in-flight commit also has to keep its exact uninterrupted binding.
+  run.retainProvider(() => {
+    const now = read();
+    if (now.use !== original.use || now.marker !== original.marker) throw deliveryChanged();
+  });
+  return original.marker;
+}
 
 /** One request of a source for what is new since `cursor`, with its events checked; told apart is a setup that leads to this computer or a private network. */
 async function pullOnce({ driver, scope, control, current, provider, privateAddress, messages }: AccountSourceCall, run: SourceRun, { cursor, intent }: { readonly cursor: unknown; readonly intent?: Readonly<Record<string, unknown>> | undefined },
@@ -249,6 +288,9 @@ async function pullAccountSource(
       cursor => pullOnce(call, run, { cursor, intent: request.intent }, source));
     // It may have waited for somebody else's pull, or been given what that one brought.
     await run.beforeEffect(); current();
+    if (receipt.result.ok && run.onDeliveryScope && !call.accountRefused()) {
+      run.onDeliveryScope(holdDelivery(home, call.registry, target, request, call.scope, run));
+    }
     recordPull(home, target, connection_id, request.integration_id, source, receipt);
     return receipt;
   });
@@ -352,6 +394,13 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
     pull(target, request, run) {
       return pullAccountSource(options, target, request, run);
     },
+    async verifyDelivery(target, request, run) {
+      const registry = await options.registry();
+      await run.beforeEffect();
+      const scope = registry.sourceAccount(request.integration_id, target.project_id);
+      if (!scope) throw sourceStopped();
+      holdDelivery(home, registry, target, request, scope, run, request.delivery_scope);
+    },
     saveAttachment(target, request, run, receive) {
       return saveAccountAttachment(options, target, request, run, receive);
     },
@@ -379,18 +428,49 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
   };
 }
 
-/** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
+const failures: Record<ConnectorFailureKind, true> = {
+  needs_auth: true, configuration: true, network: true, provider: true, rate_limited: true, stale_history: true,
+};
+const outcomes: Record<PollDetails["outcome"], true> = {
+  completed: true, partial: true, failed: true, cancelled: true, reconciliation_required: true,
+};
+
+function validPollDetails(details: PollDetails): boolean {
+  if (!isRecord(details) || typeof details.outcome !== "string" || !Object.hasOwn(outcomes, details.outcome)
+    || typeof details.requirement_met !== "boolean" || !isRecord(details.budget)
+    || !Array.isArray(details.receipts) || !Array.isArray(details.warnings)
+    || details.error_code !== undefined && typeof details.error_code !== "string"
+    || details.recovery !== undefined && details.recovery !== "fix_configuration" && details.recovery !== "retry") return false;
+  for (const receipt of details.receipts) if (!isRecord(receipt)) return false;
+  for (const warning of details.warnings) if (typeof warning !== "string") return false;
+  return true;
+}
+
+/** A driver's answer is plugin output. Validate it before recording a failure, treating a page as empty or writing evidence. */
 export function assertProviderEvents(result: ConnectorPullReceipt["result"], messages: readonly PluginMessageDeclaration[] = []): void {
-  if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("Missing source pull result", { key: "workbench.connectors.error.source-failed" });
-  if (!result.ok) return;
+  const invalid = () => connectorSourcePullErrors.provider_invalid("Invalid source pull result", { key: "workbench.connectors.error.source-failed" });
+  if (!isRecord(result) || typeof result.ok !== "boolean" || result.details !== undefined && !validPollDetails(result.details)) throw invalid();
+  if (!result.ok) {
+    if (result.mode !== "live" || typeof result.failure !== "string" || !Object.hasOwn(failures, result.failure) || typeof result.message !== "string"
+      || result.action !== undefined && typeof result.action !== "string"
+      || result.http_status !== undefined && !Number.isInteger(result.http_status)
+      || result.retry_after_at !== undefined && typeof result.retry_after_at !== "string") throw invalid();
+    return;
+  }
+  if ((result.mode !== "live" && result.mode !== "fixture") || !Object.hasOwn(result, "cursor_after")
+    || result.more !== undefined && typeof result.more !== "boolean" || !Array.isArray(result.events)) throw invalid();
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
   // The change register keeps what it says of a thing (S-97): only the kinds and the words the plugin declared.
   const tells = (message: unknown) => message === undefined || isRecord(message) && text(message.id) && (message.what === undefined || message.what === "made" || message.what === "gone") && (message.revision === undefined || text(message.revision))
     && messages.some(({ kind, states }) => kind === message.kind && (message.state === undefined || !!states?.includes(message.state as string)));
-  if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
-    && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && isRecord(event.payload) && tells(event.message))) {
-    throw connectorSourcePullErrors.provider_invalid("Invalid events in source pull result", { key: "workbench.connectors.error.source-failed" });
+  for (const event of result.events) {
+    if (!isRecord(event) || !text(event.raw_event_id) || !text(event.provider_dedupe_id) || !isRecord(event.payload) || !tells(event.message)
+      || (event.occurred_at !== null && !when(event.occurred_at)) || !when(event.observed_at) || event.evidence !== undefined
+      || event.version !== undefined && typeof event.version !== "string") throw invalid();
+    const body = event.material;
+    if (body !== undefined && (!isRecord(body) || typeof body.text !== "string" || typeof body.content_type !== "string"
+      || !isRecord(body.provenance) || body.published_at !== undefined && typeof body.published_at !== "string")) throw invalid();
   }
 }
 
@@ -477,7 +557,7 @@ function sourceAccountClientForScope(
   const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
   const allowPost = scope.readMethods?.includes("POST") === true;
   const includeOrigin = Boolean(scope.requestService?.tenant);
-  return allowPost || includeOrigin
+  return allowPost || includeOrigin || scope.oauthRoute
     ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
     : createSourceAccountClient(sending, accountCall);
 }
@@ -491,6 +571,7 @@ function sourceRequestsForScope(home: string, scope: NonNullable<ReturnType<Conn
     ...(scope.requestService ? { requestService: scope.requestService } : {}),
     ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
     ...(scope.readPosts ? { readPosts: scope.readPosts } : {}),
+    ...(scope.oauthRoute ? { oauthRoute: scope.oauthRoute } : {}),
     install_id: scope.install_id,
     granted: permission => scope.granted(permission),
   }, requests);
@@ -513,7 +594,9 @@ function connectionViewOf(
   const granted = readProtocol(row.connection_id)?.grantedScopes;
   const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id) : undefined;
   // A permission only actions for a pasted key need is of no use to a signed-in account, and the service would not give it.
-  const missing = service?.declaration.additional_scopes?.filter(scope => !granted?.includes(scope) && service.actionScopes[scope]?.includes("oauth") !== false);
+  // Only the service's declared scopes count after JSON decoding.
+  const missing = service?.declaration.additional_scopes?.filter(scope => !granted?.includes(scope)
+    && (!Object.hasOwn(service.actionScopes, scope) || service.actionScopes[scope]!.includes("oauth")));
   const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.declaration.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), check), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
     ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
     ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint,

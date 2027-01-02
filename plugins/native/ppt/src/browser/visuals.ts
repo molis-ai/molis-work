@@ -59,8 +59,10 @@ const iconButton = (label: string, data: string, icon: string): HTMLButtonElemen
   node.title = label;
   return node;
 };
-function field(label: string, data: string, value: string): HTMLInputElement {
-  const node = document.createElement("input");
+function field(label: string, data: string, value: string): HTMLTextAreaElement {
+  const node = document.createElement("textarea");
+  node.rows = 1;
+  node.dataset.fit = "";
   node.className = "mw-input";
   node.autocomplete = "off";
   node.dataset[data] = "";
@@ -159,9 +161,10 @@ export function installVisuals(page: PptPage): void {
   page.paintVisuals = (slide) => {
     if (!slide) { el.visualsEl.replaceChildren(); return; }
     // Drawn again, the control in use keeps the focus.
-    const held = document.activeElement?.closest<HTMLElement>("[data-ppt-visuals] :is(button, input)"), key = held && Object.keys(held.dataset).find(name => name.startsWith("ppt"));
+    const held = document.activeElement?.closest<HTMLElement>("[data-ppt-visuals] :is(button, textarea)"), key = held && Object.keys(held.dataset).find(name => name.startsWith("ppt"));
     el.visualsEl.replaceChildren(imagePart(page, slide), chartPart(page, slide));
-    if (key) [...el.visualsEl.querySelectorAll<HTMLElement>("button, input")].find(node => key in node.dataset)?.focus({ preventScroll: true });
+    el.visualsEl.querySelectorAll<HTMLTextAreaElement>("textarea").forEach(node => window.molisFit?.(node));
+    if (key) [...el.visualsEl.querySelectorAll<HTMLElement>("button, textarea")].find(node => key in node.dataset)?.focus({ preventScroll: true });
   };
 
   const figures = (slide: Slide | undefined) => JSON.stringify(slide?.chart ? [slide.chart.points, slide.chart.total, slide.chart.source] : null);

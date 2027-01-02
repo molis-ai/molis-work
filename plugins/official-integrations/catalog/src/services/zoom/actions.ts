@@ -31,9 +31,10 @@ const recordings = serviceAction("zoom.recording.list", {
   title_text: { key: "zoom.recording.list" }, description_text: { key: "zoom.recording.list.description" },
   account: { ...account, scopes: [files] }, effect: "read", result_items: { list: "items", id: "key" }, input: objectSchema({ meetingId: id }),
   output: objectSchema({ items: arraySchema(objectSchema({ key: text, ...file.properties }, ["key"])) }),
-}, async ({ meetingId }, { request }) => {
-  const response = objectSchema({ recording_files: arraySchema(file) });
+}, async ({ meetingId }, { request, refuse }) => {
+  const response = objectSchema({ id, recording_files: arraySchema(file) }, ["recording_files"]);
   const { data } = await request(`/v2/meetings/${meetingId}/recordings`, { response });
+  if (data.id !== undefined && data.id !== meetingId) return refuse("upstream");
   return { items: data.recording_files.map(({ id, file_type, recording_start, status }) => ({ key: id || (file_type && recording_start && without_id.has(file_type) ? `${file_type} ${recording_start}` : ""),
     ...(id && { id }), ...(file_type && { file_type }), ...(recording_start && { recording_start }), ...(status && { status }) })) };
 });

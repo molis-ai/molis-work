@@ -33,7 +33,11 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
     const stale = (connection: ConnectorSettingsConnection) => connection.state !== "connected" || connection.enabled === false
       || Boolean(connection.confirmation) || slot.tenant && !connection.target_origin;
     const options = accounts.map(connection => {
-      const chosen = connection.connection_id === slot.connection_id, note = connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected") : connection.confirmation ? uiText.text("workbench.settings-connector-account.confirm-required") : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
+      const chosen = connection.connection_id === slot.connection_id;
+      const note = connection.enabled === false ? uiText.text("workbench.settings-connector-account.switched-off")
+        : connection.state === "disconnected" ? uiText.text("workbench.settings-plugin-slots.disconnected")
+        : connection.confirmation ? uiText.text("workbench.settings-connector-account.confirm-required")
+        : stale(connection) ? uiText.text("workbench.settings-plugin-slots.needs-reconnecting") : "";
       return `<option value="${e(connection.connection_id)}"${chosen ? " selected" : stale(connection) ? " disabled" : ""}${stale(connection) ? " data-needs-reconnect" : ""}>${e(connection.display_name)}${connection.account_label ? ` · ${e(connection.account_label)}` : ""}${note ? ` · ${note}` : ""}</option>`;
     }).join("");
     const selected = accounts.find(connection => connection.connection_id === slot.connection_id);
@@ -46,9 +50,12 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
         "aria-label": uiText.text("workbench.settings-plugin-slots.account-used", { name }) },
     }) : "";
     const connectLabel = uiText.text("workbench.settings-plugin-slots.connect-service", { service });
+    const manage = selected?.enabled === false || Boolean(selected?.confirmation) || (!selected && accounts.length > 0);
+    const label = manage ? uiText("workbench.settings-plugin-slots.manage-account", { service })
+      : selected ? uiText("workbench.settings-plugin-slots.reconnect-service", { service }) : e(connectLabel);
     const action = !needsAccount ? "" : !card || card.availability === "placeholder"
       ? `<span class="connection-unavailable">${uiText("workbench.settings-plugin-slots.unavailable")}</span>`
-      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connect-label="${e(connectLabel)}" data-connector-open="${e(slot.service_id)}">${selected?.confirmation ? uiText("workbench.settings-connector-account.confirm-required") : selected ? uiText("workbench.settings-plugin-slots.reconnect-service", { service }) : e(connectLabel)}</button>`;
+      : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-connect-label="${e(connectLabel)}" data-connector-open="${e(slot.service_id)}">${label}</button>`;
     const target = { install_id: slot.install_id, plugin_id: slot.plugin_id, slot_id: slot.slot_id, service_id: slot.service_id };
     return `<div class="settings-plugin-slot" data-plugin-slot="${e(JSON.stringify(target))}">
       ${renderObjectRow({ name, mark: p.mark(slot.service_id), hint: slot.reason, action: picker + action })}
@@ -58,6 +65,7 @@ export function renderPluginSlots(view: Pick<MolisWorkSettingsView, "plugin_slot
   const project = view.context_project;
   return renderSettingsSection({
     title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"),
+    lead: `<p class="connection-say connection-say--quiet">${uiText("workbench.settings-plugin-slots.which-account-plugin-uses-when-sends-requests-these")}</p>`,
     attrs: { "data-plugin-slots": "plugin-slots" + (project ? "?project=" + encodeURIComponent(project.project_id) : "") },
     body: rows + (project ? "" : `<p class="connection-say connection-say--quiet">${uiText("workbench.settings-plugin-slots.only-personal-plugins-listed-here-open-settings-project")}</p>`),
   });
@@ -110,7 +118,8 @@ function runningSection(): string {
     title: uiText.text("workbench.settings-running.title"), className: "settings-section", attrs: { "data-running-switches": true, hidden: true },
     body: toggle("launch_at_login", "workbench.settings-running.launch-at-login", "workbench.settings-running.launch-at-login-hint")
       + toggle("keep_running", "workbench.settings-running.keep-running", "workbench.settings-running.keep-running-hint")
-      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`,
+      + `<p class="settings-form-error" role="alert" data-running-error hidden></p>`
+      + renderButton({ label: uiText.text("workbench.settings-running.read-again"), variant: "secondary", size: "sm", attrs: { "data-running-reread": true, hidden: true } }),
   });
 }
 

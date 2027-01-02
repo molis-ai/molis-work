@@ -8,7 +8,6 @@ export interface JellyPage {
   readonly host: JellyHost;
   readonly view: HTMLElement;
   readonly state: JellyState;
-  readonly today: string;
   readonly ime: ImeGuard;
   paint(): void;
   run(work: () => Promise<unknown> | unknown): void;
@@ -38,7 +37,7 @@ function applySearch(page: JellyPage, target: HTMLInputElement): void {
 }
 
 function handleAction(page: JellyPage, act: string, openNew: (day?: string) => void, closeCategories: () => void): void {
-  const { state, view, today, run, show, refresh, readForm, openEntry, closePanel, deleteEntry, toggleDone } = page;
+  const { state, view, run, show, refresh, readForm, openEntry, closePanel, deleteEntry, toggleDone } = page;
   if (act === "find" || act === "end-find") {
     const input = view.querySelector<HTMLInputElement>(".jelly-search input");
     view.querySelector(".jelly-head")?.toggleAttribute("data-searching", act === "find");
@@ -57,7 +56,7 @@ function handleAction(page: JellyPage, act: string, openNew: (day?: string) => v
     view.querySelector("[data-jelly-act=pick]")?.setAttribute("aria-pressed", String(!!active));
     return;
   }
-  if (act === "today") return run(() => show(() => { state.anchor = today; state.selected = today; }));
+  if (act === "today") return run(() => show(() => { state.anchor = state.selected = localDate(); }));
   if (act === "new") return openNew();
   if (act === "close") return run(() => closePanel());
   if (act === "cancel") return run(() => closePanel(false));
@@ -89,8 +88,9 @@ function handleClick(page: JellyPage, target: HTMLElement, openNew: (day?: strin
   if (target === at("dialog[data-jelly-categories]")) return closeCategories();
   const mode = at("[data-jelly-mode]");
   if (mode) return run(() => show(() => {
-    if (mode.dataset.jellyMode !== state.mode) state.anchor = state.selected;
-    state.mode = mode.dataset.jellyMode as JellyState["mode"];
+    const next = mode.dataset.jellyMode as JellyState["mode"];
+    if (state.mode !== next) state.anchor = state.selected;
+    state.mode = next;
   }));
   const step = at("[data-jelly-step]");
   if (step) {

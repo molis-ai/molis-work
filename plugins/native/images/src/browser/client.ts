@@ -1,11 +1,11 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { icon, mountPluginStage, renderButton, renderPageHead, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
 import { listFailure, paintList, paintResult, showCompose } from "./history.js";
 import { ensureContext, loadJobs, readJob, rememberJob } from "./jobs.js";
 import { loadModels, pickModel, pickSize, syncModel } from "./models.js";
-import { createPage, firstCharacters, type ImageJob, type ImagesHost, type ImagesPage } from "./page.js";
+import { createPage, firstCharacters, jobTitle, promptText, type ImageJob, type ImagesHost, type ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -48,6 +48,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
             <div class="images-model-empty" data-images-model-empty hidden><strong>${uiText("images.service.connect-title")}</strong><p>${uiText("images.service.connect-help")}</p>${modelSettings("images.service.connect", "primary")}</div>
             <label class="images-field" data-images-model-field hidden><span>${uiText("images.service.model")}</span>
               <select class="mw-select" data-images-model></select>
+              <small class="images-note" role="status" data-images-model-reselect hidden>${uiText("images.service.choose-another")}</small>
               <small class="images-note is-error" role="status" data-images-model-unavailable hidden>${uiText("images.error.connection-unavailable")}</small></label>
             <label class="images-field"><span>${uiText("images.compose.prompt")}</span><textarea class="mw-textarea images-prompt" data-images-prompt data-fit rows="7" required placeholder="${uiText("images.compose.example")}"></textarea></label>
             <div class="images-parameters">
@@ -59,6 +60,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
               attrs: { "data-images-submit-facts": true, hidden: true },
               rows: [{ tone: "warn", icon: "sparkles", text: uiText.text("images.compose.cost") }],
             })}
+            <p class="images-note" role="status" data-images-pending-note hidden>${uiText("images.compose.pending-help")}</p>
             <div class="images-submit-row" data-images-submit-row><button class="mw-btn mw-btn--primary" type="submit" data-images-generate disabled>${uiText("images.compose.generate")}</button></div>
             <p class="images-note" data-images-project-note hidden>${uiText("images.compose.project")}</p>
           </form>
@@ -74,39 +76,65 @@ async function submit(page: ImagesPage): Promise<void> {
   const model = page.pickedModel();
   if (s.submitting || !s.context || !model?.available || !el.compose.reportValidity()) return;
   const currentContext = s.context;
-  const body: Record<string, unknown> = { model: { provider_id: model.provider_id, model_id: model.model_id }, prompt: el.prompt.value.trim() };
+  const selection = { provider_id: model.provider_id, model_id: model.model_id };
+  const body: Record<string, unknown> = { model: selection, prompt: promptText(el.prompt, s.originalPrompt).trim() };
   if (model.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
   if (model.api_format === "openai-images" && el.size.value.trim()) body.size = el.size.value.trim();
   const fingerprint = JSON.stringify(body);
-  if (!s.pending || s.pending.fingerprint !== fingerprint) s.pending = { request_id: crypto.randomUUID(), fingerprint };
-  body.request_id = s.pending.request_id;
+  const prior = s.pending?.fingerprint === fingerprint ? s.pending : null;
+  const choice = { ...selection, api_format: model.api_format };
+  if (s.model) s.model = choice;
+  s.pending = prior ?? { request_id: crypto.randomUUID(), fingerprint, model: choice };
+  const pending = s.pending, version = s.draftVersion;
+  const current = () => page.life.alive && currentContext === page.projectId() && s.submitting === pending;
+  const release = () => {
+    if (s.pending !== pending) return;
+    s.pending = null;
+    syncModel(page);
+  };
+  // Keep the key until the job is known or the person can see why starting another one may cost money.
+  const unavailable = () => {
+    if (s.pending !== pending || s.jobId || el.compose.hidden || page.field("workspace").hidden || version !== s.draftVersion) return;
+    page.say(uiText.text("images.error.generation-unavailable"), true);
+    release();
+    page.saveDraft();
+  };
+  body.request_id = pending.request_id;
   page.saveDraft();
-  s.submitting = true;
+  s.submitting = pending;
   page.syncGenerate();
   page.say("");
   try {
     // Asked again with the same `request_id`, Images answers with the job it made. The Host would refuse a key it has already served.
     const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
-    if (!page.life.alive || currentContext !== page.projectId()) return;
-    s.pending = null;
-    s.jobId = payload.job.id;
-    page.expand();
+    if (!current()) return;
+    release();
+    if (version === s.draftVersion) {
+      s.jobId = payload.job.id;
+      page.expand();
+    }
     rememberJob(page, payload.job);
     page.saveDraft();
     // A fast generation may already have settled during the originating page's command.
     void loadJobs(page).catch(() => undefined);
   } catch (error) {
-    if (currentContext !== page.projectId()) return;
+    if (!current()) return;
+    if (codeOf(error) === "images.request_unavailable") {
+      unavailable();
+      return;
+    }
     const check = () => {
       if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);
     };
-    // Only this page knows that pressing again asks for the same picture, so its sentence takes the place of the general one.
-    if (stepOf(error) === "check_result") (error as Error).message = uiText.text("images.compose.unconfirmed");
-    page.showFailure(error, undefined, undefined, { check_result: check });
+    if (!s.jobId && !el.compose.hidden) {
+      // Only this page knows that pressing again asks for the same picture, so its sentence takes the place of the general one.
+      if (stepOf(error) === "check_result") (error as Error).message = uiText.text("images.compose.unconfirmed");
+      page.showFailure(error, undefined, undefined, { check_result: check });
+    }
     check();
   } finally {
-    if (page.life.alive && currentContext === page.projectId()) {
-      s.submitting = false;
+    if (current()) {
+      s.submitting = null;
       page.syncGenerate();
     }
   }
@@ -114,7 +142,7 @@ async function submit(page: ImagesPage): Promise<void> {
 
 function installCompose(page: ImagesPage): void {
   const { life, el } = page;
-  life.listen(el.compose, "input", () => { page.saveDraft(); page.syncGenerate(); });
+  life.listen(el.compose, "input", () => { page.s.draftVersion++; page.saveDraft(); page.syncGenerate(); });
   life.listen(el.model, "change", () => pickModel(page));
   life.listen(el.compose, "submit", (event) => { event.preventDefault(); void submit(page); });
 }
@@ -128,9 +156,15 @@ const whileBusy = (page: ImagesPage, target: HTMLButtonElement, work: () => Prom
 async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string): Promise<void> {
   const { s } = page;
   const currentContext = s.context;
-  if (!await page.host.confirm({ title: uiText.text("images.result.delete-confirm"), confirmLabel: uiText.text("images.result.delete"), tone: "danger" })) return;
+  const job = s.selectedJob;
+  if (job?.id !== id) return;
+  if (job.status === "saved" && !job.revision) return page.say(uiText.text("images.error.job-changed"), true);
+  const title = job.images.length ? uiText.text("images.result.delete-confirm") : uiText.text("images.result.delete-record-confirm");
+  if (!await page.host.confirm({ title, confirmLabel: uiText.text("images.result.delete"), tone: "danger" })) return;
+  if (!page.life.alive || currentContext !== page.projectId() || s.jobId !== id) return;
   await whileBusy(page, target, async () => {
-    await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
+    const query = job.revision ? `?${new URLSearchParams({ read_revision: job.revision })}` : "";
+    await page.request("DELETE", `/jobs/${encodeURIComponent(id)}${query}`);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.listSeq++;
     s.jobs = s.jobs.filter((item) => item.id !== id);
@@ -163,13 +197,16 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
 }
 
 async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string) {
-  const submitted = page.s.copyDraft!;
-  const { field } = submitted, prompt = field.value;
+  const submitted = page.s.copyDraft, selected = page.s.selectedJob;
+  if (!submitted || selected?.id !== id) return;
+  if (!selected.revision) return page.say(uiText.text("images.error.copy-changed"), true);
+  const read_revision = selected.revision;
+  const { field } = submitted, prompt = promptText(field, submitted.original);
   const context = page.projectId();
   await whileBusy(page, target, async () => {
     field.readOnly = true;
     try {
-      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt });
+      const { job } = await page.request<{ job: ImageJob }>("POST", `/jobs/${encodeURIComponent(id)}/edit`, { prompt, read_revision });
       // A refresh or a return to this copy can replace its editor during restoration.
       // Wait for that editor's existing read so clearing also updates the baseline of the next edit.
       const current = () => page.s.copyDraft?.key === submitted.key ? page.s.copyDraft : submitted;
@@ -178,7 +215,7 @@ async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string)
         editor = current();
         await editor.restored;
       } while (editor !== current());
-      if (editor.field.value === prompt) await editor.form.clear();
+      if (promptText(editor.field, editor.original) === prompt) await editor.form.clear();
       if (!page.life.alive || page.projectId() !== context) return;
       rememberJob(page, job);
       if (page.s.jobId === id) page.say(uiText.text("images.status.saved"));
@@ -190,10 +227,11 @@ function reuse(page: ImagesPage, id: string): void {
   const { s, el } = page;
   const job = s.selectedJob?.id === id ? s.selectedJob : s.jobs.find((item) => item.id === id);
   if (!job) return;
-  el.prompt.value = job.status === "saved" ? page.field<HTMLTextAreaElement>("copy-text").value : job.prompt;
+  s.originalPrompt = job.status === "saved" ? promptText(page.field<HTMLTextAreaElement>("copy-text"), job.prompt) : job.prompt;
+  el.prompt.value = s.originalPrompt;
   el.size.value = job.size || "";
   el.ratio.value = job.aspect_ratio || "";
-  s.model = job.connection_id ? { provider_id: job.connection_id, model_id: job.model } : null;
+  s.model = job.connection_id && job.api_format ? { provider_id: job.connection_id, model_id: job.model, api_format: job.api_format } : null;
   s.pending = null;
   s.ownSize = false;
   syncModel(page);
@@ -204,6 +242,7 @@ function reuse(page: ImagesPage, id: string): void {
 async function openJob(page: ImagesPage, id: string, quiet = false): Promise<void> {
   const { s } = page;
   const context = page.projectId();
+  s.draftVersion++;
   s.jobId = id;
   const current = () => page.life.alive && context === page.projectId() && s.jobId === id;
   let job: ImageJob | null;
@@ -232,8 +271,12 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
 
 /** Back to the list, whoever asks: the page's own arrow, or the workbench showing the plugin's list tab. */
 function leaveJob(page: ImagesPage): void {
+  page.s.draftVersion++;
   page.s.jobId = "";
   page.s.selectedJob = null;
+  page.s.copyDraft?.form.stop();
+  page.s.copyDraft = undefined;
+  page.s.resultSignature = "";
   page.publishContext(null);
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
@@ -253,7 +296,7 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-pick-size", run: (page, _target, value) => pickSize(page, value) },
   { attr: "data-images-enlarge", run: (page, target) => {
     const image = target.querySelector("img"), job = page.s.selectedJob;
-    if (image && job) window.molisPicture?.(target, { src: image.currentSrc || image.src, title: firstCharacters(job.prompt, 60) });
+    if (image && job) window.molisPicture?.(target, { src: image.currentSrc || image.src, title: firstCharacters(jobTitle(job), 60) });
   } },
   { attr: "data-images-new", run: (page) => { page.s.openerJobId = undefined; page.say(""); showCompose(page, true); } },
   { attr: "data-images-back", run: (page) => back(page) },
@@ -301,7 +344,7 @@ async function refreshPage(page: ImagesPage, { target, signal }: RefreshEvent): 
   const ids = subjects?.filter(subject => subject.kind === "image_job").map(subject => subject.id);
   // Both are read whatever becomes of the other, so one failure never leaves the other half of the page unread.
   const reads = await Promise.allSettled([
-    subjects ? undefined : loadModels(page, signal),
+    subjects && page.s.modelsRead ? undefined : loadModels(page, signal),
     !ids || ids.length ? loadJobs(page, signal, { ids }) : undefined,
   ]);
   const failed = reads.find(read => read.status === "rejected");

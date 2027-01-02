@@ -739,10 +739,11 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
       catalogTextPacks: () => [],
     });
     const html = renderer.renderMolisWorkProjectIndex([], "tok");
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.includes("molis:side-key"));
-    assert.ok(script, "chooser document ships SIDE_PANEL_SCRIPT");
-    assert.ok(script.includes(SIDE_PANEL_SCRIPT), "the chooser includes the built side panel");
-    sidePanelScript = SIDE_PANEL_SCRIPT;
+    // The bundler can share a string prefix across several messages. Locate the actual bundle, then exercise its shortcuts below.
+    assert.ok(SIDE_PANEL_SCRIPT.length > 0, "the built side panel is present");
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gu)].map(match => match[1]!).find(code => code.endsWith(SIDE_PANEL_SCRIPT));
+    assert.ok(script, "the chooser's inline script ends with the built side panel");
+    sidePanelScript = script.slice(-SIDE_PANEL_SCRIPT.length);
   } finally { uninstall(); }
 
   type MockEl = {
@@ -1714,6 +1715,12 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   };
   const shelfFrame = makeSideFrame("plugin:system.shelf/side", shelfWin);
   const platformFrame = makeSideFrame("files", filesWin);
+  const homeWin = { name: "installed-home-view" };
+  const homeFrame = {
+    ...makeSideFrame("", homeWin),
+    // A CSS-hidden frame still has its layout box. The visibility option makes that distinction.
+    checkVisibility: (options?: { visibilityProperty?: boolean }) => !options?.visibilityProperty || visOk,
+  };
 
   const listeners: Record<string, Array<(event: unknown) => void>> = {};
   const sideRequests: Array<unknown> = [];
@@ -1726,7 +1733,8 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   const doc = {
     activeElement: null as unknown,
     querySelectorAll: (sel: string) =>
-      sel === "#side-panel iframe[data-side-frame]" ? [shelfFrame, platformFrame] : sel === "dialog[open]" ? openDialogs : [],
+      sel === "#side-panel iframe[data-side-frame]" ? [shelfFrame, platformFrame]
+        : sel === "[data-home-cell] iframe.home-view" ? [homeFrame] : sel === "dialog[open]" ? openDialogs : [],
   };
   const win: Record<string, unknown> = {
     location: { origin: ORIGIN },
@@ -1866,6 +1874,23 @@ test("S-30 bindSideMessages checks visibilityProperty and gates side-view transf
   assert.equal(releasedCount, 1, "another window cannot end it");
   sendMsg(shelfWin, { type: "molis:side-transfer-unregister", frameId: 2 });
   assert.equal(releasedCount, 2, "a removed side view keeps nothing here");
+
+  // A home view stays mounted inside an inert cell while the person is arranging the page.
+  const askFromHome = () => {
+    sendMsg(homeWin, { type: "molis:side-open", tab: "browser" });
+    sendMsg(homeWin, { type: "molis:side-key", keys: "Mod+K" });
+  };
+  const before = [sideRequests.length, keyEvents.length];
+  inert = true;
+  askFromHome();
+  assert.deepEqual([sideRequests.length, keyEvents.length], before, "the cell is being edited");
+  inert = false;
+  visOk = false;
+  askFromHome();
+  assert.deepEqual([sideRequests.length, keyEvents.length], before, "the home view is hidden");
+  visOk = true;
+  askFromHome();
+  assert.deepEqual([sideRequests.length, keyEvents.length], before.map(n => n + 1), "the home view is active again");
 });
 
 test("childTransfer bounds pending pull landings and clears timers on arrival and dispose", () => {

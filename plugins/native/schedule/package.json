@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-plugin-schedule",
   "version": "0.0.0",
   "private": true,
-  "description": "What is set to run on time: one table of tasks for the Assistant and other plugins' timed operations.",
+  "description": "Schedule Assistant tasks and manage automatic tasks from other plugins.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

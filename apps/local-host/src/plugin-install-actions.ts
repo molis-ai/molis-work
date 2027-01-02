@@ -16,7 +16,7 @@ import { localWebActionContext } from "./local-web-actions.js";
 import type { BundledPluginList, PluginInstallConfirmResult, PluginInstallPreviewResult, PluginInstallService } from "./plugin-install-service.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { cliAccountUncertain, connectResidentAccount } from "./management-action-client.js";
+import { connectResidentAccount } from "./management-action-client.js";
 import { postToResidentHost, RESIDENT_HOST_URL_ENV, residentHostAddress, residentHostOrigin } from "./resident-host-request.js";
 import { pluginPermissionSettingsDoor } from "./board-permission.js";
 import { saveOwnSkill, type SkillAuthoringService } from "./skill-authoring.js";
@@ -320,13 +320,12 @@ export interface LocalPluginInstallInput {
 export async function runLocalPluginInstall(input: LocalPluginInstallInput): Promise<Record<string, unknown>> {
   const home = input.home ?? resolveConfiguredHome();
   const address = residentHostAddress(home);
-  const connection = await connectResidentAccount(home, address, cliAccountUncertain);
+  const connection = await connectResidentAccount(home, address);
   // What the install sheet says of every package from elsewhere, before it goes in; stdout keeps the one JSON answer.
   process.stderr.write(`${cliText("workbench.plugins.install.not-fully-separated")}\n`);
   const homeId = actionGatewayHomeId(connection.homeDirectory);
   const answer = await postToResidentHost({ origin: residentHostOrigin(address), homeDirectory: connection.homeDirectory,
     controlToken: connection.controlToken, homeId, path: ACTION_GATEWAY_PATH,
-    uncertain: stage => cliText(stage === "interrupted" ? "workbench.cli.plugin-install-interrupted" : "workbench.cli.plugin-install-incomplete"),
     body: { operation: "plugin.install", home_id: homeId, project_id: input.project_id, bundle: input.bundle } });
   if (!answer) throw new ActionError("actions.service_unavailable", "Resident service did not answer the plugin install request", { text_key: "workbench.plugin-install.error.service-unavailable", text_args: { address, variable: RESIDENT_HOST_URL_ENV } });
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);

@@ -48,8 +48,11 @@ export const ruleBefore = ({ name, function_key, instructions, criteria, use_id,
   ({ name, function_key, instructions, criteria, use_id, use_owner, subject_kinds, option_map, action_map: action_map ?? {} }) as RuleBefore;
 /** A rule as its creation answered it: one saved or given samples since is no longer that. */
 export type RuleAsCreated = DeepReadonly<{ updated_at: string; samples: InferActionInput<typeof samplesSchema> }>;
-export const addSampleInput = objectSchema({ id, input: text, label: text }, ["id", "input"]);
-export type SampleInput = Omit<InferActionInput<typeof addSampleInput>, "id">;
+const freshSample = objectSchema({ id, input: text, label: text }, ["id", "input"]);
+// Undo transfers the whole sample. A missing label is allowed, but an empty string alone cannot identify a declared undo.
+export const removedSample = objectSchema({ input: text, label: text });
+export const addSampleInput = { type: "object", oneOf: [freshSample, objectSchema({ id, sample: removedSample })] } as const;
+export type SampleInput = Omit<InferActionInput<typeof freshSample>, "id">;
 
 const DEFAULT_CHOICE: readonly ChoiceCriterion[] = [{ key: "yes", description: "" }, { key: "no", description: "" }];
 const DEFAULT_NOUL: NoulCriteria = { true_description: "", false_description: "" };
@@ -145,8 +148,9 @@ export function pruneOptionMap(value: JudgmentRuleOptionMap, kind?: JudgmentRule
   return Object.fromEntries(Object.entries(value).filter(([key, target]) => allowed.has(key) && Boolean(target)));
 }
 
-export function normalizeSampleLabel(value: string | undefined, index: number): string {
-  return (value ?? "").trim() || `Sample ${index + 1}`;
+export function normalizeSampleLabel(value: string | undefined): string {
+  // Unnamed samples take their position and language from the page showing them.
+  return (value ?? "").trim();
 }
 
 export function normalizeSampleInput(value: string): string {
@@ -256,11 +260,13 @@ export function insertRuleRow(db: DatabaseSync, record: JudgmentRuleRecord): voi
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(record.id, ...mutableRuleColumns(record, previewJson), JSON.stringify(record.samples));
 }
 
-export function updateRuleRow(db: DatabaseSync, record: JudgmentRuleRecord, lastPreviewJson: string | null = record.last_preview ? JSON.stringify(record.last_preview) : null): void {
+export function updateRuleRow(db: DatabaseSync, record: JudgmentRuleRecord, previousKey: string, lastPreviewJson: string | null = record.last_preview ? JSON.stringify(record.last_preview) : null): void {
   db.prepare(`UPDATE judgment_rules SET
       name = ?, function_key = ?, primitive = ?, instructions = ?, criteria_json = ?, use_id = ?, use_owner = ?, subject_kinds_json = ?, option_map_json = ?, action_map_json = ?, config_hash = ?, last_preview_json = ?,
       created_at = ?, updated_at = ?
     WHERE id = ?`).run(...mutableRuleColumns(record, lastPreviewJson), record.id);
+  // The same local decision follows a rename, whether written here or received from another device.
+  if (record.function_key !== previousKey) db.prepare("UPDATE judgment_rule_replacements SET own_key = ? WHERE own_key = ?").run(record.function_key, previousKey);
 }
 
 /**

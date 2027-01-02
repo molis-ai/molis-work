@@ -57,7 +57,7 @@ export async function bench(t: TestContext, script: { assistant: Reply[]; maker:
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
     host.register(adapter);
     agentContinuationStarts(host).servePlugins(goOn, () => {});
-    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles, 
+    const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host, takers, characters: async () => roles,
       // As the platform hands it over: who tells the person what goes with the call that starts the round, not in what is asked of the plugin.
       personActions: async (_work, _use, handed) => ({ ...client, invoke: (async (action: { capability_id: string }, input: object, ...during: never[]) =>
         client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells, ...(handed?.pieces_of_work?.length ? { pieces_of_work: handed.pieces_of_work } : {}) } : action.capability_id.endsWith("run.control") ? { ...input, relayed: handed?.relayed } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目", keptFromAi: () => kept_from_ai.on, attachments: assistantAttachments(home), ...(handedSession ? { handedSession } : {}), ...(due ? { due } : {}), scopeActions: async () => ({ discover: async () => [], invoke: async (_action: unknown, input: unknown) => allStand(input) }) as never,

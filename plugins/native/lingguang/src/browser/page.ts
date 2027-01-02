@@ -34,6 +34,8 @@ export interface Reading { text: string; title?: string; partial?: boolean; issu
 export interface ConversationPayload { conversation: Conversation; sparks?: readonly Spark[]; messages?: readonly Message[] }
 
 export type SaveState = "saved" | "unsaved" | "saving" | "failed";
+/** A creation may finish in the same space after the person has chosen another idea. */
+export interface Opening { here(): boolean; current(): boolean }
 
 /** Elements shared by the page modules after mounting. */
 export interface Elements {
@@ -72,7 +74,13 @@ export interface Elements {
  * The open spark: the copy the Host last gave for it (what a discard is judged against), and the words the fields stand on, which is
  * what the next save says it started from (`stored` is the title the Host held then: an emptied one is stored as the first line).
  */
-export interface EditorBase { record: Spark; read: { title: string; body: string; stored: string } }
+export interface EditorBase {
+  record: Spark;
+  read: { title: string; body: string; stored: string };
+  unconfirmed?: { title: string; body: string };
+  /** The title can be retried as an undo until the person types a different one. */
+  undoTitle?: { from: string; title: string; shown: string };
+}
 
 export interface LingguangState {
   records: SparkSummary[];
@@ -85,6 +93,8 @@ export interface LingguangState {
   composing: boolean;
   conversation: Conversation | null;
   saveTimer: ReturnType<typeof setTimeout> | undefined;
+  openSeq: number;
+  editSeq: number;
   listSeq: number;
   nextCursor: string | null;
   saveQueue: Promise<unknown>;
@@ -135,12 +145,16 @@ export interface LingguangPage {
   showDiscussion(discussion: SparkDetail["discussion"]): void;
   rememberReading(): void;
   restoreReading(): void;
+  /** A later selection, including a trip back to the same view, supersedes a delayed opening. */
+  beginOpening(view: "create" | "brainstorm"): Opening;
+  createSpark(opening: Opening, reading?: { title: string; body: string; partial?: boolean }): Promise<void>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
   /** Saves before leaving the editor; on save failure asks the person whether to discard unsaved edits and leave. */
   leaveEditing(): Promise<boolean>;
   queueSave(): void;
+  keepForDiscussion(ids: readonly string[]): void;
   dropBlank(id: string | undefined): Promise<void>;
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
@@ -159,9 +173,9 @@ export interface LingguangPage {
   // Installed by the material part.
   readMaterial(path: string, payload: Record<string, unknown>): Promise<Reading | null>;
   askLink(): Promise<string | null>;
-  keepReading(reading: Reading, fallbackTitle: string, origin: string): Promise<void>;
+  keepReading(reading: Reading, fallbackTitle: string, origin: string, opening: Opening): Promise<void>;
   // Installed by the chat part.
-  refreshConversation(signal: AbortSignal): Promise<void>;
+  refreshConversation(signal: AbortSignal): Promise<boolean>;
   /** Talks about these sparks; about the open one, its text stays one press away. */
   openBrainstorm(ids: readonly string[]): Promise<void>;
   closeBrainstorm(): void;
@@ -220,7 +234,7 @@ function elementsOf(workbench: HTMLElement): Elements {
 const freshState = (): LingguangState => ({
   records: [], picks: new Set(), selected: null, editorBase: null, composing: false, conversation: null, saveTimer: undefined, listSeq: 0, nextCursor: null,
   saveQueue: Promise.resolve(), saveState: "saved", writing: null, autosave: null, sending: false, fresh: new Map(), fates: new Map(), discussion: undefined, askTurn: 0, loadingFor: null,
-  wantedId: null, wantedByLink: false,
+  wantedId: null, wantedByLink: false, openSeq: 0, editSeq: 0,
 });
 
 /** The page the parts share. The parts that draw and load install their operations on it before the page is used. */

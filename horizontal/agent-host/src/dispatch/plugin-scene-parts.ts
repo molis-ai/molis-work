@@ -1,7 +1,7 @@
 import type { WorkExecutorNews, WorkExecutorRunControl, WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentCollaborationOpenWait, AgentCollaborationSessionView, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartRequest, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { SuppliedWords } from "../agent-actions.js";
 import type { AgentHost, AgentStartAuthority } from "../index.js";
 import type { Dispatches } from "./dispatch.js";

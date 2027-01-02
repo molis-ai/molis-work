@@ -42,7 +42,10 @@ function makePage(api: IssuesPage["api"]) {
   const elements: Record<string, FakeElement> = { list, "list-error": listError, more };
   // The main page has a root but no side-panel search controls.
   const root = dom.createElement("div");
-  root.append(listError, list, more);
+  const count = dom.createElement("span");
+  count.setAttribute("data-issue-count", "");
+  root.setAttribute("data-issue-root", "");
+  root.append(count, listError, list, more);
   const page = {
     el: { root, list, desc: dom.createElement("textarea") },
     state: {
@@ -60,7 +63,7 @@ function makePage(api: IssuesPage["api"]) {
     run: (work: () => Promise<unknown>) => { void work(); },
   } as unknown as IssuesPage;
   installList(page);
-  return { page, list, listError, more };
+  return { page, list, listError, more, count };
 }
 
 test("P1-69 workbench declares a hidden list error banner alongside the list", () => {
@@ -86,8 +89,8 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
     id: "draft-1", text: "Unsaved draft words", images: [], page: null,
     state: "attention", kind: "failed", note: { text: { owner: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", key: "issues.capture.failed" } },
   };
-  const { page, list, listError, more } = makePage(async () => {
-    if (fail) throw Object.assign(new Error("Internal Server Error"), { status: 500 });
+  const { page, list, listError, more, count } = makePage(async () => {
+    if (fail) throw Object.assign(new Error("Internal Server Error"), { status: 500, recovery: "retry" });
     return { items: [saved], next_cursor: null } as never;
   });
 
@@ -100,6 +103,26 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   assert.equal(more.hidden, true);
   assert.equal(shows.at(-1)?.target, list.children[0]);
   assert.equal(shows.at(-1)?.fallback, "[issues.list.read-failed]");
+
+  // The person can start a capture and discard it before the first successful list read.
+  page.state.pending = [draft];
+  page.render();
+  assert.ok(list.innerHTML.includes(draft.text));
+  assert.equal(listError.hidden, false);
+  assert.equal(shows.at(-1)?.target, listError);
+  assert.equal(typeof shows.at(-1)?.actions?.retry, "function");
+  page.state.pending = [];
+  page.render();
+  assert.equal(listError.hidden, true);
+  assert.equal(list.children.length, 1);
+  assert.equal(shows.at(-1)?.target, list.children[0]);
+  assert.equal(typeof shows.at(-1)?.actions?.retry, "function");
+
+  page.state.rows = [saved];
+  page.render();
+  assert.ok(list.innerHTML.includes(saved.title));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "", "a local save is not evidence of the total");
 
   // Background refresh failure with an unsaved draft and loaded row keeps both clickable rows and shows the retry banner.
   shows.length = 0;
@@ -125,7 +148,48 @@ test("P1-69 refreshList preserves pending drafts and saved rows on 500 and hides
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(listError.hidden, true);
   assert.equal(listError.children.length, 0);
+  assert.equal(count.textContent, "1");
   assert.equal(more.hidden, true);
   assert.match(list.innerHTML, /data-issue-id="draft-1"/);
   assert.match(list.innerHTML, /data-issue-id="saved-1"/);
+});
+
+test("a restored screenshot-only draft explains how to recover it, once, in its own row", () => {
+  const { page, list } = makePage(async () => assert.fail("render does not make a request"));
+  page.state.pending = [{
+    id: "lost", text: "", images: [], page: null, restored: true, state: "attention",
+    missingShots: true, note: "A previous capture was interrupted",
+  }];
+  page.render();
+  const nextStep = t.text("issues.capture.unfinished-shots");
+  assert.ok(list.innerHTML.indexOf(nextStep) < list.innerHTML.indexOf("A previous capture was interrupted"));
+  assert.equal(list.innerHTML.split(nextStep).length, 2);
+  assert.ok(list.innerHTML.includes("A previous capture was interrupted"));
+});
+
+test("Issues does not report a complete list from one changed row or an older page after a failed refresh", async () => {
+  const row = (id: string) => ({ id, title: id, type: "bug", created_at: "2026-12-19T10:00:00.000Z" } as IssueSummary);
+  const local = row("Local save"), earlier = row("Earlier"), newest = row("Added elsewhere");
+  let offline = true;
+  const { page, list, listError, count } = makePage(async path => {
+    if (path.startsWith("list?id=")) return { items: [local], next_cursor: null } as never;
+    if (path === "list?cursor=older") return { items: [earlier], next_cursor: null } as never;
+    if (offline) throw Object.assign(new Error("Unavailable"), { status: 500, recovery: "retry" });
+    return { items: [newest, local, earlier], next_cursor: null } as never;
+  });
+  await page.refreshList(page.scope.signal);
+  page.state.rows = [local];
+  await page.refreshList(page.scope.signal, new Set([local.id]));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "");
+  page.state.next = "older";
+  await page.loadMore();
+  assert.ok(list.innerHTML.includes(earlier.title));
+  assert.equal(listError.hidden, false);
+  assert.equal(count.textContent, "");
+  offline = false;
+  await page.refreshList(page.scope.signal, new Set([local.id]));
+  assert.ok(list.innerHTML.includes(newest.title));
+  assert.equal(listError.hidden, true);
+  assert.equal(count.textContent, "3");
 });

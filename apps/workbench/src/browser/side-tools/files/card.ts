@@ -5,6 +5,7 @@ import type {
   KnowledgeSearchResponse,
   KnowledgeCardFields,
   KnowledgeCardRecord,
+  KnowledgeOrganizeResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { normalizeFileExtension, type FileHandlerMode, type FileHandlerTarget, type MatchedFileHandler } from "../../../file-handlers.js";
 import { keywordFields, knowledgeSearchNotice } from "../../knowledge/picker.js";
@@ -62,7 +63,7 @@ export function paintFileList(
       const items = held.items.filter(
         (item) => !match || (item.title + " " + item.folder.join("/")).toLowerCase().includes(match),
       );
-      if (!items.length && !held.error) return "";
+      if (!items.length && !held.error && !held.next) return "";
       const byFolder = new Map<string, FileEntry[]>();
       for (const item of items) {
         const key = item.folder.join(" / ");
@@ -116,11 +117,13 @@ export function paintFileList(
         (!rows ? "<h3>" + sourceName + "</h3>" : "") +
         (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
-        (held.next && !query
+        (held.next
           ? '<button class="mw-btn mw-btn--ghost mw-btn--sm side-files-more" type="button" data-side-files-more="' +
             esc(source.id) +
             '">' +
-            esc(globalThis.t.text("workbench.side-panel-files.load-more")) +
+            esc(query
+              ? globalThis.t.text("workbench.side-panel-files.search-next-page")
+              : globalThis.t.text("workbench.side-panel-files.load-more")) +
             "</button>"
           : "") +
         "</section>"
@@ -490,6 +493,7 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
   const paintCard = (card: KnowledgeCardRecord, editing: boolean) => paintCardBox(cardBox, card, editing, stateText);
   const showCard = async (kind: string, id: string, request: Selection) => {
     cardBox.hidden = true;
+    delete cardBox.cardRecord;
     cardBox.replaceChildren();
     let card = null;
     try {
@@ -510,8 +514,9 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
     paintCard(card, false);
   };
   const cardAction = async (action: string | undefined, control: HTMLInputElement) => {
-    const card = cardBox.cardRecord;
+    const card = cardBox.cardRecord, request = current();
     if (!card) return;
+    const stillHere = () => current() === request && cardBox.cardRecord === card;
     let updated: KnowledgeCardRecord | null = null;
     const status = cardBox.querySelector?.<HTMLElement>("[data-side-card-error]");
     if (status) {
@@ -529,7 +534,15 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
         return;
       }
       if (action === "organize") {
-        await post("/api/knowledge/organize", { subjects: [card.subject] });
+        const { queued } = await post<KnowledgeOrganizeResponse>("/api/knowledge/organize", { subjects: [card.subject] });
+        if (!queued) {
+          const message = stillHere() && cardBox.querySelector<HTMLElement>("[data-side-card-error]");
+          if (message) {
+            message.hidden = false;
+            message.textContent = globalThis.t.text("workbench.settings-page.nothing-organize");
+          }
+          return;
+        }
         updated = { ...card, state: "pending", error: null };
       }
       if (action === "exclude")
@@ -537,9 +550,13 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
           subject: card.subject,
           excluded: control.checked,
         });
-      if (updated && cardBox.cardRecord === card) paintCard(updated, false);
+      if (updated && stillHere()) {
+        // The person can start editing before this reply. Keep the live fields and their pending save.
+        if (cardBox.querySelector("[data-side-card-form]")) cardBox.cardRecord = updated;
+        else paintCard(updated, false);
+      }
     } catch (error) {
-      if (cardBox.cardRecord === card) {
+      if (stillHere()) {
         if (control && action === "exclude") control.checked = !control.checked;
         showCardError(cardBox, error);
       }
@@ -562,8 +579,10 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
   cardBox.addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = event.target as CardForm,
-      card = cardBox.cardRecord;
+      card = cardBox.cardRecord, request = current();
     if (!card) return;
+    const save = form.querySelector<HTMLButtonElement>("[type=submit]")!;
+    if (save.disabled) return;
     const status = form.querySelector?.<HTMLElement>("[data-side-card-error]");
     if (status) {
       status.hidden = true;
@@ -583,17 +602,15 @@ export function bindCard(cardBox: HTMLElement & { cardRecord?: KnowledgeCardReco
       paintCard(card, false);
       return;
     }
-    const save = form.querySelector<HTMLButtonElement>("[type=submit]")!;
-    if (save.disabled) return;
     save.disabled = true;
     try {
       const next = await post<KnowledgeCardRecord>("/api/knowledge/edit", { subject: card.subject, ...change });
-      if (cardBox.cardRecord === card && form.isConnected) {
+      if (current() === request && form.isConnected) {
         if (JSON.stringify(snapshot()) === JSON.stringify(sent)) paintCard(next, false);
         else cardBox.cardRecord = next;
       }
     } catch (error) {
-      if (cardBox.cardRecord === card && form.isConnected) showCardError(form, error);
+      if (current() === request && form.isConnected) showCardError(form, error);
     } finally {
       save.disabled = false;
     }

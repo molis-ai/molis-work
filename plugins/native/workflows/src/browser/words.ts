@@ -2,7 +2,7 @@ import { escapeHtml as esc, format, icon, listArg, t } from "@molis-ai/molis-wor
 import type { HandedValue } from "../catalog.js";
 import { isStepValue, OWN_VALUES, TEST_ANSWERS, type AbilityStep, type AiStep, type EachStep, type JudgePath, type JudgeStep, type StepValue, type ValueSource, type WorkflowStep } from "../shape.js";
 import { flatSteps, listsAround, numberOf } from "../tree.js";
-import { abilityFor, type Ui } from "./page.js";
+import { abilityFor, ruleFor, type Ui } from "./page.js";
 
 /** How a step reads: one sentence whose underlined words are what can be changed. */
 
@@ -45,7 +45,7 @@ export const valueTitle = (ui: Ui, steps: readonly WorkflowStep[], value: StepVa
   return gives.find(one => one.path === value.path)?.title || (value.path ? value.path.replaceAll("[]", "") : t.text("workflows.value.all"));
 };
 
-const number = (at: string | undefined) => at ? `<span class="wf-num" aria-hidden="true">${esc(at)}</span>` : "";
+const number = (at: string | undefined) => at ? `<span class="wf-num" role="img" aria-label="${t("workflows.pick.from-step", { step: at })}">${esc(at)}</span>` : "";
 
 /** The word a blank shows: where its value comes from, or that it is still empty. */
 function sourceWord(ui: Ui, steps: readonly WorkflowStep[], source: ValueSource | undefined): string {
@@ -80,8 +80,7 @@ export function testWords(test: NonNullable<JudgeStep["test"]>): string {
 /** What a judge step can answer: what its rule says it can, or whether a comparison holds. While the rule is not known, the answers chosen for it. */
 export function answersOf(ui: Ui, step: JudgeStep): readonly string[] {
   if (!step.rule) return TEST_ANSWERS;
-  const rule = ui.rules?.find(one => one.action.capability_id === step.rule!.capability_id && one.action.provider_id === step.rule!.provider_id);
-  return rule?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
+  return ruleFor(ui, step)?.choices ?? [...new Set([...step.pass ?? [], ...(step.paths ?? []).flatMap(path => path.when)])];
 }
 /** Of the answers chosen here, those the rule no longer gives. */
 export const answersGone = (ui: Ui, step: JudgeStep, chosen: readonly string[]) => chosen.filter(answer => !answersOf(ui, step).includes(answer));
@@ -131,12 +130,12 @@ export function stepSentence(ui: Ui, steps: readonly WorkflowStep[], step: Workf
   }
   const ability = abilityFor(ui, step), subject = ability?.fields.find(field => field.subject)?.name;
   const thing = word(id, "swap", (step.subject ? icon("file") : icon("workflow")) + esc(step.subject?.title || step.group || step.title)), can = word(id, "swap", esc(ability?.title ?? step.title));
-  const shown = ability ? ability.fields.filter(field => field.name !== subject || !step.subject).filter(field => field.required || step.input[field.name])
+  const shown = ability ? ability.fields.filter(field => field.name !== subject || !step.subject).filter(field => field.required || Object.hasOwn(step.input, field.name))
     : Object.keys(step.input).map(name => ({ name, title: name, required: false }));
-  const more = ability?.fields.some(field => !field.required && !step.input[field.name]) ? word(id, "more", icon("plus")).replace('class="wf-word"', `class="wf-word wf-more" aria-label="${t("workflows.say.more")}" title="${t("workflows.say.more")}"`) : "";
+  const more = ability?.fields.some(field => !field.required && !Object.hasOwn(step.input, field.name) && !(field.subject && step.subject)) ? word(id, "more", icon("plus")).replace('class="wf-word"', `class="wf-word wf-more" aria-label="${t("workflows.say.more")}" title="${t("workflows.say.more")}"`) : "";
   if (!shown.length) return sentence(slots => t.text("workflows.say.ability", slots), { thing, can }) + more;
   // Each blank reads "name value"; the list of them is laid out by the language.
-  const pieces = shown.map(field => sentence(slots => t.text("workflows.say.blank", slots), { field: esc(field.title), value: valueWord(ui, steps, step, field.name, step.input[field.name]) }));
+  const pieces = shown.map(field => sentence(slots => t.text("workflows.say.blank", slots), { field: esc(field.title), value: valueWord(ui, steps, step, field.name, Object.hasOwn(step.input, field.name) ? step.input[field.name] : undefined) }));
   const marks = pieces.map((_, index) => `\uE002${index}\uE003`);
   return sentence(slots => t.text("workflows.say.ability-with", { ...slots, blanks: listArg(marks) } as never), { thing, can }).replace(/\uE002(\d+)\uE003/gu, (_, index: string) => pieces[Number(index)]!) + more;
 }

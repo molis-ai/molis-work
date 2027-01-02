@@ -359,6 +359,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-edit { display: flex; align-items: center; gap: 8px 14px; > .mw-btn--primary { margin-inline-start: auto; } > :not(.home-edit__said) { flex: none; } &:is(.is-proposal, :has([role="alert"])) { flex-wrap: wrap; } }
   .home-edit.is-proposal { padding: 14px 16px 14px 20px; border-radius: 16px; background: var(--surface-soft); } .home-edit__why { flex: 1 1 260px; margin: 0; font-size: 13px; line-height: 22px; text-wrap: pretty; }
   .home-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; > input { flex: 1 1 220px; } > [role="status"] { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; } }
+  .home-ask__returned { flex: 1 0 100%; min-inline-size: 0; font-size: 13px; line-height: 20px; summary { cursor: pointer; } p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; } }
   .home-ask__trouble { flex: 1 0 100%; margin: 0; font-size: 13px; line-height: 20px; color: var(--ink); }
   .home-ask__changes { flex: 1 0 100%; order: 3; display: flex; flex-wrap: wrap; gap: 6px; }
   .home-ask__change { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 6%, var(--paper)); font-size: 13px; line-height: 20px; overflow-wrap: anywhere;
@@ -455,7 +456,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-groups button:focus-visible { outline: var(--focus-stroke, 2px solid var(--accent)); outline-offset: 2px; }
   /* What a plugin draws itself, in its own frame and at the height it asked for. */
   .home-view { display: block; inline-size: 100%; block-size: 240px; border: 0; border-radius: 14px; background: none; &[data-height="short"] { block-size: 140px; } &[data-height="tall"] { block-size: 400px; } }
-  .home-text-block { font-size: 15px; line-height: 1.8; p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; &:last-child { margin-block-end: 0; } } }
+  .home-text-block { font-size: 15px; line-height: 1.8; p { margin: 0 0 .5em; white-space: pre-wrap; overflow-wrap: anywhere; &:last-child { margin-block-end: 0; } } }
+  .home-cell__body h2 { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
   .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
     &[data-height] img { inline-size: 100%; block-size: 220px; max-block-size: none; object-fit: cover; } &[data-height="short"] img { block-size: 140px; } &[data-height="tall"] img { block-size: 360px; } &[data-whole] img { object-fit: contain; }

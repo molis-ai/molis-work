@@ -274,7 +274,8 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
         const text = d.businessScope.visible && document.activeElement === frame ? await h.pasteDialog.prompt(uiText.text("workbench.plugin-frame.paste-material")) : null;
         if (!d.businessScope.alive) return;
         const value = text?.trim() || null;
-        d.takePasted(value && /^https?:\/\//iu.test(value) ? value : null);
+        // C-04: only a single URL can authorize a read. Return mixed text unchanged to the plugin.
+        d.takePasted(value && /^https?:\/\/[^\s\p{Cc}]+$/iu.test(value) ? value : null);
         port.postMessage({ type: "material-pasted", id: message.id, text: value } satisfies FrameDown);
       })();
       return;
@@ -284,7 +285,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
     if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
     if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
-    if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
+    if (message.type === "knowledge-pick" || message.type === "knowledge-pick-cancel") { h.pickMaterials(message); return; }
     if (message.type === "skill-pick") { h.pickSkill(message); return; }
     if (message.type === "download" || message.type === "print") { h.output(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url"].includes(message.type) && (!root.isConnected || !visible())) return;
@@ -360,7 +361,7 @@ function createFrameHandlers(ctx: {
 }) {
   const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, mount, slot, task, environment } = ctx;
   const { visible } = environment;
-  const pasteDialog = pageDialogs(businessScope, uiText.text, true);
+  const pasteDialog = pageDialogs(businessScope, uiText.text, true, { multiline: true });
   const interactionGate = createFrameInteractionGate({ frame, port, scope }), dragOut = dragOutLeave();
   const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
     value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; }, ctx.refused,

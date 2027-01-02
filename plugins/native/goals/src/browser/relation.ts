@@ -1,7 +1,7 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { relationWord } from "../relation-words.js";
-import { enabledControls, named, selectedOption } from "./dom.js";
+import { enabledControls, named, readAfterSave, selectedOption } from "./dom.js";
 import type { Route } from "./dom.js";
 
 export interface RelationHost {
@@ -122,7 +122,7 @@ export function relationClient(host: RelationHost) {
   };
   const submitRelation = async (relationForm: HTMLFormElement, event: Event) => {
     event.preventDefault();
-    if (relationForm.getAttribute("aria-busy") === "true") return;
+    if (relationForm.getAttribute("aria-busy") === "true" || relationForm.dataset.writeReceipt) return;
     const submit = relationForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     const errorBox = relationForm.querySelector<HTMLElement>("[data-relation-error]");
     if (requireFormFacts(relationForm, errorBox) || !submit || !errorBox) return;
@@ -146,12 +146,15 @@ export function relationClient(host: RelationHost) {
         },
         fallback: globalThis.t.text("goals.relation-client.create-failed"),
       });
-      await refreshBoard(true);
-      showFactorReceipt(
-        "relations",
-        globalThis.t.text("goals.relation-client.relationship-created"),
-        globalThis.t.text("goals.relation-client.created-relation-exact-direction-reason-saved-full-record", { relation: relationSummary }),
-      );
+      submit.textContent = submitLabel;
+      await readAfterSave(relationForm, errorBox, globalThis.t.text("goals.relation-client.refresh-failed"), async () => {
+        await refreshBoard(true);
+        showFactorReceipt(
+          "relations",
+          globalThis.t.text("goals.relation-client.relationship-created"),
+          globalThis.t.text("goals.relation-client.created-relation-exact-direction-reason-saved-full-record", { relation: relationSummary }),
+        );
+      });
     } catch (error) {
       molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-create-relationship-check-goal-direction-reason"));
       errorBox.hidden = false;
@@ -159,12 +162,12 @@ export function relationClient(host: RelationHost) {
       submit.textContent = submitLabel;
     } finally {
       relationForm.removeAttribute("aria-busy");
-      controls.forEach(control => { control.disabled = false; });
+      if (!relationForm.dataset.writeReceipt) controls.forEach(control => { control.disabled = false; });
     }
   };
   const submitDeactivation = async (relationDeactivateForm: HTMLFormElement, event: Event) => {
     event.preventDefault();
-    if (relationDeactivateForm.getAttribute("aria-busy") === "true") return;
+    if (relationDeactivateForm.getAttribute("aria-busy") === "true" || relationDeactivateForm.dataset.writeReceipt) return;
     const submit = relationDeactivateForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     const errorBox = relationDeactivateForm.querySelector<HTMLElement>("[data-relation-deactivate-error]");
     if (!errorBox) return;
@@ -180,19 +183,21 @@ export function relationClient(host: RelationHost) {
         body: { reason, idempotency_key: relationDeactivateForm.dataset.idempotencyKey ||= crypto.randomUUID() },
         fallback: globalThis.t.text("goals.relation-client.remove-failed"),
       });
-      await refreshBoard(true);
-      showFactorReceipt(
-        "relations",
-        globalThis.t.text("goals.relation-client.relationship-removed"),
-        globalThis.t.text("goals.relation-client.relationship-goal-no-longer-active-its-original-direction", { goal: relatedGoal }),
-      );
+      await readAfterSave(relationDeactivateForm, errorBox, globalThis.t.text("goals.relation-client.refresh-failed"), async () => {
+        await refreshBoard(true);
+        showFactorReceipt(
+          "relations",
+          globalThis.t.text("goals.relation-client.relationship-removed"),
+          globalThis.t.text("goals.relation-client.relationship-goal-no-longer-active-its-original-direction", { goal: relatedGoal }),
+        );
+      });
     } catch (error) {
       molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-remove-relationship-check-reason-try-again"));
       errorBox.hidden = false;
       if (submit) submit.disabled = false;
     } finally {
       relationDeactivateForm.removeAttribute("aria-busy");
-      controls.forEach(control => { control.disabled = false; });
+      if (!relationDeactivateForm.dataset.writeReceipt) controls.forEach(control => { control.disabled = false; });
     }
   };
   const handleGoalRelationSubmit = (submittedForm: EventTarget | null, event: Event) => {

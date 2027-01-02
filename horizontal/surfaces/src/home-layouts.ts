@@ -3,6 +3,7 @@ import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/pl
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PICTURE_HEIGHTS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
   type HomePiece, type HomePieceContent, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { replaceHomePage } from "@molis-ai/molis-work-contracts/services/home-blocks";
 import { isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
 import { invalidInput, isValidTimestamp, surfaceErrors } from "./ports.js";
@@ -149,6 +150,8 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       assertCurrent();
       // A piece an earlier change brought may come again with a later one, when the answer to the first never arrived.
       for (const piece of pieces) if (!before.has(piece.piece_id)) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
+      // A retry can still supply missing content. Validate and keep it before preserving the last distinct undo step.
+      if (change.layout === (found?.layout_json ?? encodeLayout(null))) return state(found);
       database.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?, ?, ?, ?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json = excluded.layout_json, previous_json = excluded.previous_json, updated_at = excluded.updated_at`)
         .run(actorId, change.layout, change.previous, at);
@@ -164,33 +167,57 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       return found ? pieceOf(found) : null;
     },
     pieces: (): HomePiece[] => database.prepare<[string], PieceRow>("SELECT piece_id, content_json, created_at FROM home_pieces WHERE actor_id = ? ORDER BY created_at, piece_id").all(actorId).map(pieceOf),
-    correct: (input: SurfaceCorrectionInput, control: WriteControl, now: () => string) =>
-      write(control, now, found => {
+    correct: (input: SurfaceCorrectionInput, control: WriteControl, now: () => string) => {
+      const { correction, form, position } = input;
+      const subject = input.subject && { ...input.subject };
+      return write(control, now, found => {
         const layout = state(found).layout ?? { blocks: [] };
         const rows = [...(layout.row_overrides ?? [])];
-        const { subject } = input;
-        if (!subject && input.correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
+        if (!subject && correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
         const at = rows.findIndex(row => subject && row.subject.kind === subject.kind && row.subject.id === subject.id);
-        if (!subject) rows.length = 0;
-        else if (input.correction === "reset") {
-          if (at >= 0) rows.splice(at, 1);
+        if (!subject) {
+          if (!rows.length) return;
+          rows.length = 0;
+        } else if (correction === "reset") {
+          if (at < 0) return;
+          rows.splice(at, 1);
         } else {
           const next: HomeRowOverride = { ...rows[at], subject };
-          if (input.correction === "remove") next.hidden = true;
-          if (input.correction === "form") next.form = input.form;
-          if (input.correction === "pin") next.pinned_position = input.position;
+          if (correction === "remove") next.hidden = true;
+          if (correction === "form") next.form = form;
+          if (correction === "pin") next.pinned_position = position;
           if (at < 0) rows.push(next);
           else rows[at] = next;
         }
         return { layout: encodeLayout(homeLayoutOf({ blocks: layout.blocks, row_overrides: rows })), previous: found?.layout_json ?? encodeLayout(null) };
-      }),
-    /** Saved as it is and in effect at once; the arrangement it replaces is the one undo brings back. */
-    save: ({ layout, pieces }: HomeLayoutSave, control: WriteControl, now: () => string) =>
-      write(control, now, found => {
-        const next = encodeLayout(homeLayoutOf(layout));
-        // The one already in effect is no change: what undo brings back stays what it was.
-        return next === found?.layout_json ? undefined : { layout: next, previous: found?.layout_json ?? encodeLayout(null) };
-      }, pieces),
+      });
+    },
+    /** Capture the layout and all of its new pieces together, before waiting for permission to write. */
+    save: async ({ layout, pieces, replacing, reviewed_layout }: HomeLayoutSave, control: WriteControl, now: () => string) => {
+      const submitted = homeLayoutOf(layout);
+      if (!replacing) {
+        const captured = encodeLayout(submitted);
+        const reviewed = reviewed_layout === undefined ? undefined : encodeLayout(reviewed_layout && homeLayoutOf(reviewed_layout));
+        return write(control, now, found => {
+          if (reviewed !== undefined && encodeLayout(state(found).layout) !== reviewed) {
+            throw new ActionError("actions.conflict", "The layout changed before the update could be applied", { text_key: "common.error.conflict" });
+          }
+          return { layout: captured, previous: found?.layout_json ?? encodeLayout(null) };
+        }, structuredClone(pieces));
+      }
+      const original = { ...replacing }, next = submitted.blocks.find(block => block.id === original.block_id);
+      if (next?.kind !== "piece" || pieces?.length !== 1 || pieces[0]?.piece_id !== next.piece_id || pieces[0].content.kind !== "page") {
+        throw invalidInput("A drawing must supply the page of the block it replaces");
+      }
+      // Another window may have saved after generation started, even while this write was waiting.
+      return write(control, now, found => {
+        const latest = replaceHomePage(state(found).layout, original, next);
+        if (!found || !latest) {
+          throw new ActionError("actions.subject_changed", "The original home page block changed", { text_key: "workbench.home.draw.changed" });
+        }
+        return { layout: encodeLayout(latest), previous: found.layout_json };
+      }, structuredClone(pieces));
+    },
     /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
     undo: (control: WriteControl, now: () => string, { change_id }: { change_id?: string } = {}) =>
       write(control, now, found => {

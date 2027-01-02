@@ -1,7 +1,7 @@
 import { renderMenu, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FeedAttachmentView } from "../attachments.js";
 import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_DISPOSITION_IDS, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, visibleFeedDispositionIds } from "../constants.js";
-import { feedDisplayTitle } from "../helpers.js";
+import { feedDisplayTitle, feedSourceKindName } from "../helpers.js";
 import type { FeedUiPrimitives, FeedUiProvider, PersistedFeedDetailModel } from "../ui.js";
 
 export function sourceIconName(kind: FeedUiProvider) {
@@ -96,11 +96,13 @@ function renderMeta(model: PersistedFeedDetailModel): string {
   const { item, primitives: p } = model;
   const itemUrl = p.safeExternalHref(item.url);
   const sourceTime = item.source_updated_at ?? item.source_created_at ?? item.imported_at;
-  const source = p.escape(item.source_label) || (item.source_kind === "web_query" ? uiText("feed.sources.web-search") : "");
+  const kind = item.source_kind === "web_query" ? feedSourceKindName(item.source_kind) : "";
+  const source = p.escape(item.source_label || kind);
   const mark = p.icon(sourceIconName(item.provider));
   const state = item.disposition === "inbox" ? "feed" : item.disposition;
   return `<div class="feed-detail-meta" data-destination-state="${p.escape(model.inbox_active ? "inbox" : state)}">
     ${item.source_id ? `<button class="mw-btn mw-btn--link" type="button" data-open-source-record="${p.escape(item.source_id)}" title="${uiText("feed.ui.view-source")}">${mark}${source || uiText("feed.ui.view-source")}</button>` : source ? `<span>${mark}${source}</span>` : ""}
+    ${kind && item.source_label && item.source_label !== kind ? `<span>${p.escape(kind)}</span>` : ""}
     ${item.author ? `<span>${p.escape(item.author)}</span>` : ""}
     <time datetime="${p.escape(sourceTime)}">${p.formatDate(sourceTime)}</time>
     ${itemUrl ? `<a href="${p.escape(itemUrl)}" target="_blank" rel="noopener noreferrer">${uiText("feed.ui.open-original")}${p.icon("arrow")}</a>` : ""}
@@ -120,10 +122,10 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
   const oneLine = (text: string) => text.replace(/\s+/gu, " ").trim();
   const summary = oneLine(text).startsWith(oneLine(item.summary)) ? "" : p.plainText(item.summary);
   const lead = oneLine(summary) === oneLine(title) ? "" : summary;
-  const materials = item.materials.length ? item.materials.map((material) => {
+  const materials = item.materials.map((material) => {
     const href = p.safeExternalHref(material.canonical_url);
     return `<li><span>${p.icon("link")}</span><div><strong>${p.escape(material.title || material.source_name)}</strong><small>${p.escape([material.source_name, material.published_at ? p.formatDate(material.published_at) : ""].filter(Boolean).join(" · "))}</small>${material.preview ? `<p>${p.escape(material.preview)}</p>` : ""}${material.content ? `<details class="feed-material-content" data-feed-material-content="${p.escape(material.material_id)}"><summary>${uiText("feed.ui.view-retained-full-content")}</summary><div>${p.escape(material.content)}</div></details>` : material.content_ref && !material.content_available ? `<small class="feed-material-unavailable">${uiText("feed.ui.full-content-currently-unavailable")}</small>` : ""}</div>${href ? `<a href="${p.escape(href)}" target="_blank" rel="noopener noreferrer" aria-label="${uiText("feed.ui.open-source-material")}">${p.icon("arrow")}</a>` : ""}</li>`;
-  }).join("") : `<li class="feed-material-empty">${p.icon("archive")}<p>${uiText("feed.ui.item-has-no-attached-materials-its-body-source")}</p></li>`;
+  }).join("");
   return `<article class="feed-reader" data-feed-detail="${p.escape(model.entry_id)}" data-feed-detail-item-type="feed" data-feed-detail-read="${item.read_at ? "read" : "unread"}"${selected ? "" : " hidden"}>
     ${readerBar(p, renderItemActions(model))}
     <header class="feed-reader-head"><h1>${p.escape(title)}</h1>${renderMeta(model)}${lead ? `<p>${p.escape(lead)}</p>` : ""}</header>

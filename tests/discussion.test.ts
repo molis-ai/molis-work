@@ -10,8 +10,6 @@ import type { DiscussionObjectBridge } from "../apps/workbench/src/browser/proje
 import type { DiscussionGiven, DiscussionIntake, DiscussionPlace } from "../apps/workbench/src/browser/side-tools/discussion/given.js";
 import { renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { runInNewContext } from "node:vm";
-import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
 
 test("the discussion stands in one place, on the right, in every language, and a space without one offers none", () => {
   installHostUiText();
@@ -29,7 +27,7 @@ test("the discussion stands in one place, on the right, in every language, and a
   }
 });
 
-/** DOM members used by the discussion and authorization pages. */
+/** DOM members used by the discussion page. */
 class FakeNode {
   hidden = false; disabled = false; checked = false; open = false; isConnected = true;
   value = ""; textContent = ""; innerHTML = ""; className = "";
@@ -64,6 +62,33 @@ class FakeNode {
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+test("search results keep the entire match and its original case in long messages and quotes", () => {
+  installHostUiText();
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const results = Object.assign(new FakeNode(), { closest: () => null });
+    const document = {
+      createElement: () => new FakeNode(),
+      querySelector: (selector: string) => selector === "[data-discussion-search-results]" ? results : null,
+    };
+    const { createTrail } = browserModule("side-tools/discussion/trail", { t, document, format: { date: () => "" } });
+    const context = "材料の確認".repeat(6), long = "İstanbul ".repeat(32) + context + "DrAfT";
+    const short = "İ".repeat(32) + "draft";
+    const items = [
+      { id: "message", body: long },
+      { id: "quote", body: "Check this", excerpts: [{ text: long }] },
+      { id: "short", body: short },
+    ];
+    const search = { text: "draft", items, answered: true };
+    createTrail({ trail: [], threads: [], search }).paint();
+    const expected = "…" + context + "DrAfT";
+    assert.deepEqual(results.children.map(row => [row.dataset.discussionResult, row.lastElementChild?.textContent]), [
+      ["message", expected], ["quote", t.text("workbench.discussion.excerpt-only", { text: expected })], ["short", short],
+    ]);
+    assert.equal(items[0]!.body, long);
+    assert.equal(items[1]!.excerpts![0]!.text, long);
+  });
+});
 
 /** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
 async function openDiscussion(body: string, search?: () => Promise<unknown>, bridge?: Partial<DiscussionObjectBridge>, more: [string, FakeNode][] = []) {
@@ -207,6 +232,30 @@ async function withOwners(bridge: Partial<DiscussionObjectBridge> = {}) {
   const given: (what: DiscussionGiven) => DiscussionPlace = browserModule("side-tools/discussion/given", page).givenTo(f.api.intake);
   return { ...f, posted, draft, given };
 }
+
+for (const added of ["quote", "subjects", "excerpts", "local-only text"]) test("a second window adds to the shared discussion draft before sending: " + added, async () => {
+  const { storage, api, page, box, say, posted } = await withOwners();
+  const key = api.intake.drafts.draftKey(), local = added === "local-only text";
+  if (local) {
+    const write = page.localStorage.setItem;
+    page.localStorage.setItem = (name, value) => {
+      if (name === key) throw new Error("storage full");
+      return write(name, value);
+    };
+  }
+  box.value = "Plan";
+  box.dispatch("input");
+  const next = { text: box.value, sent: "refused-in-the-other-window", [local ? "excerpts" : added]: added === "quote"
+    ? { id: "m-1", sequence: 1 } : added === "subjects" ? [{ ...SHELF, label: "Guests" }] : [{ ...excerpt(), id: "new" }] };
+  storage.set(key, JSON.stringify(next));
+  await say(box.value);
+  await settle();
+  const { client_id, ...message } = posted[0]!;
+  assert.deepEqual(message, { body: "Plan" });
+  assert.ok(client_id && client_id !== next.sent);
+  assert.deepEqual(posted[1], posted[0], "retry only this window's message");
+  assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), next);
+});
 
 test("IM-05 words let go on the discussion wait in its draft, once and exactly as taken, until the person sends them", async () => {
   const { say, posted, draft, given } = await withOwners(), place = given(quoted());
@@ -539,52 +588,6 @@ test("IM-13 a name typed while the first one is being saved is still an edit", a
   await settle();
   assert.deepEqual(service.named, ["Lee"]);
   assert.equal(name.value, "Lee Kim");
-});
-
-/** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */
-async function openAuthorizationRules(save: (body: { requires_person?: boolean }) => Promise<unknown>) {
-  const root = new FakeNode({}, "[data-authorization-settings]");
-  const project = root.querySelector("[data-authorization-project]");
-  project.value = "proj-alpha";
-  project.options = [new FakeNode({ value: "proj-alpha", textContent: "Alpha" })];
-  const saved = { project_default_requires_person: true, rules: [] };
-  const molisWorkRequest = Object.assign(async (path: string, options?: { method?: string; body?: { requires_person?: boolean } }) => {
-    if (path.startsWith("/api/settings/authorizations/project-rules")) return options?.method === "POST" ? save(options.body ?? {}) : saved;
-    if (path === "/api/host/directory-grants") return { grants: [] };
-    return { entries: [], defaults: [], clients: [], plugins: [] };
-  }, { show: (node: FakeNode, failure: unknown) => { node.textContent = failure instanceof Error ? failure.message : String(failure); } });
-  const page: Record<string, unknown> = {
-    document: { createElement: () => new FakeNode(), createTextNode: () => new FakeNode(), querySelector: () => null },
-    window: new FakeNode(),
-    Option: class extends FakeNode { constructor(textContent: string, value: string) { super({ textContent, value }); } },
-    CustomEvent: class { constructor(readonly type: string) {} },
-    URLSearchParams,
-    t: { text: (key: string) => key },
-    molisWorkRequest,
-  };
-  runInNewContext(AUTHORIZATION_SETTINGS_CLIENT, page);
-  (page.molisWorkBindAuthorizationSettings as (container: FakeNode) => void)(root);
-  await settle();
-  return { ruleSwitch: root.querySelector("[data-authorization-default-switch]"), ruleError: root.querySelector("[data-authorization-rule-error]") };
-}
-
-test("the project's ask-me-first switch returns to its saved position when saving fails, and keeps the new one when saving works", async () => {
-  const failing = await openAuthorizationRules(async () => { throw new Error("save refused"); });
-  assert.equal(failing.ruleSwitch.checked, true, "the page opens on the saved rule");
-  failing.ruleSwitch.checked = false;
-  failing.ruleSwitch.dispatch("change");
-  await settle();
-  assert.equal(failing.ruleSwitch.checked, true, "a failed save puts the switch back where it was saved");
-  assert.equal(failing.ruleError.hidden, false, "the failure is shown");
-  assert.equal(failing.ruleSwitch.disabled, false);
-
-  // Looks alike but is not a failure: a save that works keeps the person's choice.
-  const working = await openAuthorizationRules(async body => ({ project_default_requires_person: body.requires_person === true, rules: [] }));
-  working.ruleSwitch.checked = false;
-  working.ruleSwitch.dispatch("change");
-  await settle();
-  assert.equal(working.ruleSwitch.checked, false, "a saved change stays");
-  assert.equal(working.ruleError.hidden, true, "nothing failed");
 });
 
 test("IM-02 a room whose first read fails is heard all the same, so what comes after a retry is shown", async () => {

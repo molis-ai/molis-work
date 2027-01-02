@@ -66,10 +66,11 @@ export function bindSample(page: SettingsPage, scope: ParentNode): void {
     sample.disabled = true;
     try {
       await molisWorkRequest(page.api + "/sample", { method: "POST", body: {}, scope: page.scope });
+      if (!page.scope.alive) return;
       say(scope, "[data-shelf-sample-error]");
       sample.textContent = uiText.text("shelf.settings.sample-back");
     } catch (error) {
-      say(scope, "[data-shelf-sample-error]", error);
+      if (page.scope.alive) say(scope, "[data-shelf-sample-error]", error);
     } finally {
       sample.disabled = false;
     }
@@ -87,7 +88,7 @@ export function showPermissions(page: SettingsPage, scope: ParentNode): void {
       const node = scope.querySelector(selector);
       if (node && text) node.textContent = text;
     };
-    line('[data-shelf-permission="accessibility"]', status.accessibility ? uiText.text("shelf.settings.accessibility-on") : uiText.text("shelf.settings.accessibility-off"));
+    if (typeof status.accessibility === "boolean") line('[data-shelf-permission="accessibility"]', status.accessibility ? uiText.text("shelf.settings.accessibility-on") : uiText.text("shelf.settings.accessibility-off"));
     if (status.clipboard_readable === false) line('[data-shelf-permission="clipboard"]', uiText.text("shelf.settings.clipboard-blocked"));
     if (Array.isArray(status.browsers)) line('[data-shelf-permission="browsers"]', status.browsers.length ? uiText.text("shelf.settings.browsers-found", { browsers: listArg(status.browsers) }) : uiText.text("shelf.settings.browsers-none"));
   }).catch(() => undefined);

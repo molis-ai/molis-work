@@ -10,11 +10,15 @@ export function clock(text: string): string | null {
   return parseClockTime(text);
 }
 
-/** A picked day (`YYYY-MM-DD`) and time of day (`HH:MM`) on this computer, as an instant with its zone; none gives null. */
-export function customAt(day: string, time: string): string | null {
+const localClock = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+/** Reject a skipped hour instead of silently scheduling later. Keep the original instant if the same clock time occurs twice. */
+export function customAt(day: string, time: string, previous?: string | null): string | null {
   if (!day || !time) return null;
+  const matches = (at: Date) => Number.isFinite(at.getTime()) && localDate(at) === day && localClock(at) === time;
+  if (previous && matches(new Date(previous))) return previous;
   const at = new Date(`${day}T${time}:00`);
-  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+  return matches(at) ? at.toISOString() : null;
 }
 
 /** Where the picker opens: on the review's own day and time while it is still ahead, else on this month with no day picked. */
@@ -22,7 +26,7 @@ export function reviewPick(review: RiskReview | null, now = new Date()): ReviewP
   const ahead = review?.at && Date.parse(review.at) > now.getTime() ? new Date(review.at) : null;
   const shown = ahead ?? now;
   return { focus: review?.focus ?? "", day: ahead ? localDate(ahead) : "", year: shown.getFullYear(), month: shown.getMonth(),
-    time: ahead ? `${pad(ahead.getHours())}:${pad(ahead.getMinutes())}` : DEFAULT_TIME };
+    time: ahead ? localClock(ahead) : DEFAULT_TIME };
 }
 
 /** A day already gone by, which Schedule would refuse. */
@@ -83,13 +87,10 @@ function repaintCalendar(page: RiskPage, pick: ReviewPick, focus?: string): void
 }
 
 /** A preset only fills the form. Even a change of date needs an explicit save. */
-export function pickPreset(page: RiskPage, days: number): void {
-  const pick = page.state.reviewPick;
-  if (!pick) return;
+export function pickPreset(pick: ReviewPick, days: number): void {
   if (days) {
     Object.assign(pick, stepDay(localDate(), days), { time: DEFAULT_TIME, preset: days });
   } else delete pick.preset;
-  page.render();
 }
 
 /** A click in the calendar: a month back or forward, or a day picked (a day of the next or last month shows that month). */

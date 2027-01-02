@@ -1,18 +1,30 @@
 import { Fragment, Mark, Node, Slice } from "prosemirror-model";
-import { bookmarkLabel, cardText, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
+import { bookmarkLabel, cardText, imageAlt, mentionTitle, readPagesText as localized, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 import { nodeFromUnknown, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { EditorState, NodeSelection, TextSelection } from "prosemirror-state";
 import { blocksFromMarkdown } from "./written-markdown.js";
+import { withNote } from "./convert.js";
 
 /** `localImages` writes the bytes of a picture kept in the document; `asSeen` leaves out the marks inside a line. */
 interface Writing { readonly localImages?: boolean; readonly asSeen?: boolean; readonly draft?: boolean }
 
-function inlineToMarkdown(node: Node, writing: Writing): string {
+// A table consumes the escape before each pipe, then Markdown reads inline escapes and HTML breaks.
+function cellText(text: string): string {
+  return text.replace(/\\|<(?=br[\s/>])/giu, "\\$&");
+}
+
+function inlineToMarkdown(node: Node, writing: Writing, cell = false): string {
   if (node.isText) {
     let text = node.text ?? "";
     if (writing.asSeen) return text;
     const names = new Set(node.marks.map((mark) => mark.type.name));
-    if (names.has("code")) return `\`${text.replaceAll("`", "\\`")}\``;
+    if (names.has("code")) {
+      const code = (part: string) => part && `\`${part.replaceAll("`", "\\`")}\``;
+      if (!cell) return code(text);
+      // Backticks keep every backslash literally. Keep the pair in its own code run so it cannot end a column.
+      return text.split(/\r\n?|\n/u).map(line => line.split("\\|").map(code).join("<code>&#92;&#124;</code>")).join("<br>");
+    }
+    if (cell) text = cellText(text);
     if (names.has("strike")) text = `~~${text}~~`;
     if (names.has("strong") && names.has("em")) text = `***${text}***`;
     else if (names.has("strong")) text = `**${text}**`;
@@ -24,10 +36,13 @@ function inlineToMarkdown(node: Node, writing: Writing): string {
     return text;
   }
   if (node.type.name === "hard_break") return "\n";
-  if (node.type.name === "page_mention") return "@" + String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
+  if (node.type.name === "page_mention") {
+    const title = node.attrs.page_id ? mentionTitle(node) : String(node.attrs.title || localized("pages.media.mention-fallback", "Document reference"));
+    return "@" + (cell ? cellText(title) : title);
+  }
   let out = "";
   node.forEach((child) => {
-    out += inlineToMarkdown(child, writing);
+    out += inlineToMarkdown(child, writing, cell);
   });
   return out;
 }
@@ -37,13 +52,17 @@ function indentLines(text: string, indent: number): string {
   return text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
 }
 
+function taskMarker(item: Node): string {
+  return item.attrs.checked ? "- [x] " : "- [ ] ";
+}
+
 function listToMarkdown(node: Node, indent: number, writing: Writing): string {
   const lines: string[] = [];
   node.forEach((item, _offset, index) => {
     const marker = node.type.name === "ordered_list"
       ? `${Number(node.attrs.order || 1) + index}. `
       : node.type.name === "task_list"
-        ? `- [${item.attrs.checked ? "x" : " "}] `
+        ? taskMarker(item)
         : "- ";
     const first = item.firstChild ? inlineToMarkdown(item.firstChild, writing) : "";
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
@@ -61,6 +80,8 @@ function blockToMarkdown(node: Node, indent: number, writing: Writing): string {
   if (card.length) return indentLines(card.join("\n"), indent);
   if (name === "heading") return indentLines(`${"#".repeat(safePagesHeadingLevel(node.attrs.level))} ${inlineToMarkdown(node, writing)}`, indent);
   if (name === "paragraph") return indentLines(inlineToMarkdown(node, writing), indent);
+  // A grip selection carries individual tasks. Keep their existing plain text and add only the checkbox.
+  if (name === "task_item") return indentLines(taskMarker(node) + node.textContent, indent);
   if (name === "bullet_list" || name === "ordered_list" || name === "task_list") return listToMarkdown(node, indent, writing);
   if (name === "blockquote" || name === "callout") {
     const inner = nodesToMarkdown(childrenOf(node), writing);
@@ -74,7 +95,9 @@ function blockToMarkdown(node: Node, indent: number, writing: Writing): string {
   if (name === "image") {
     const src = safePagesImageSrc(node.attrs.src);
     const alt = String(node.attrs.alt || localized("pages.media.image", "Image"));
-    return indentLines(!src || src.startsWith("picture:") || (src.startsWith("data:") && !writing.localImages) ? `![${alt}]` : `![${alt}](${src})`, indent);
+    const image = !src || src.startsWith("picture:") || (src.startsWith("data:") && !writing.localImages) ? `![${alt}]` : `![${alt}](${src})`;
+    const caption = safePagesImageCaption(node.attrs.caption);
+    return indentLines(caption ? image + "\n\n" + caption : image, indent);
   }
   if (name === "bookmark") {
     const href = safePagesHref(node.attrs.href);
@@ -98,8 +121,9 @@ function tableToMarkdown(node: Node, writing: Writing): string {
   node.forEach((row) => {
     const cells: string[] = [];
     row.forEach((cell) => {
-      const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing)).join("<br>");
-      cells.push(text.replaceAll("|", "\\|").replaceAll("\n", " "));
+      const text = childrenOf(cell).map(child => inlineToMarkdown(child, writing, !writing.asSeen)).join("<br>");
+      // Keep a hard break or a pasted newline inside its cell, like the boundary between two paragraphs.
+      cells.push(text.replaceAll("|", "\\|").replace(/\r\n?|\n/gu, "<br>"));
     });
     rows.push(`| ${cells.join(" | ")} |`);
   });
@@ -360,11 +384,7 @@ export function pasteHtml(state: EditorState, nodes: Array<PasteLeaf | string>) 
     const end = Math.min(from + blocks[0].content.size, tr.doc.content.size);
     return tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1));
   }
-  const container = $from.node($from.depth - 1);
-  const index = $from.index($from.depth - 1);
-  if (!container.canReplace(index, index + 1, Fragment.from(blocks))) return null;
-  const tr = state.tr.replaceWith($from.before(), $from.after(), Fragment.from(blocks));
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min($from.before() + 1, tr.doc.content.size)), 1));
+  return fillEmptyBlock(state, blocks);
 }
 
 /** Blocks that should replace a multi-block selection. Plain text stays paragraphs, one per line. */
@@ -386,9 +406,17 @@ export function pasteMarkdown(state: EditorState, text: string) {
   if (!blocks) return null;
   const { empty, $from } = state.selection;
   if (!empty || !$from.parent.isTextblock || $from.parent.content.size > 0 || $from.depth < 1) return null;
+  return fillEmptyBlock(state, blocks);
+}
+
+/** The first pasted block takes the place of the blank line and keeps its note. */
+function fillEmptyBlock(state: EditorState, blocks: Node[]) {
+  const { $from } = state.selection;
+  const first = withNote(blocks[0], $from.parent.attrs.note);
+  if (!first) return null;
   const container = $from.node($from.depth - 1);
   const index = $from.index($from.depth - 1);
-  const fragment = Fragment.from(blocks);
+  const fragment = Fragment.from(blocks).replaceChild(0, first);
   if (!container.canReplace(index, index + 1, fragment)) return null;
   const tr = state.tr.replaceWith($from.before(), $from.after(), fragment);
   const caret = Math.min($from.before() + 1, tr.doc.content.size);
@@ -417,9 +445,10 @@ export function pasteUrl(state: EditorState, raw: string) {
   if (!$from.parent.isTextblock) return null;
   if ($from.parent.content.size === 0 && $from.parent.type === pagesSchema.nodes.paragraph && $from.depth >= 1) {
     const image = safePagesImageSrc(href);
+    const note = $from.parent.attrs.note;
     const card = image
-      ? pagesSchema.nodes.image.create({ src: image, alt: imageAlt(image) })
-      : pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href) });
+      ? pagesSchema.nodes.image.create({ src: image, alt: imageAlt(image), note })
+      : pagesSchema.nodes.bookmark.create({ href, title: bookmarkLabel(href), note });
     const at = $from.before();
     const $at = state.doc.resolve(at);
     if ($at.parent.canReplace($at.index(), $at.index() + 1, Fragment.from(card))) {

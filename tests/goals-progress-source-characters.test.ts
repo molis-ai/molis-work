@@ -143,7 +143,8 @@ function longStringsIterated(write: () => void): { failure: unknown; iterated: n
 }
 
 for (const { name, text } of [
-  { name: "2002 units, the shortest one over the bound", text: PAIR.repeat(1001) },
+  { name: "2001 units, the shortest one over the bound", text: PAIR.repeat(1000) + "a" },
+  { name: "2002 units", text: PAIR.repeat(1001) },
   { name: "5000 units", text: "a".repeat(5000) },
   { name: "2000000 units", text: "a".repeat(2_000_000) },
 ]) {

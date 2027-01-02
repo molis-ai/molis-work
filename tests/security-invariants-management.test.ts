@@ -127,7 +127,7 @@ test("S-17 S-acceptance-person-decides no management door records a decision: th
   }
   const { decide } = trustedReviewActions;
   for (const port of [bindStandaloneReviewActions(env.host, env.reference), residentManagementActions({ home: env.home, origin: env.origin, databasePath: env.project.database_path, projectId: project_id,
-    uncertain: stage => stage, fallback: () => assert.fail("nothing falls back") })]) {
+    fallback: () => assert.fail("nothing falls back") })]) {
     await assert.rejects(port.invoke(decide, answer), { code: "actions.forbidden", text_key: "workbench.project.error.decide-in-workbench" });
   }
   // The decision service itself takes a page's act and no other, whatever a caller in this process says it is.

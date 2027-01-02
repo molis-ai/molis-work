@@ -418,7 +418,7 @@ function control(scope: string, field: InteractionField): string {
     }
     case "date": return dateControl(c, { id, ...value });
     case "datetime": return `<span class="mw-ix-when">${dateControl({ ...c, value: c.date }, { id: `${id}-date`, "data-ix-part": "date", "data-ix-focus": true, "aria-label": c.dateLabel ?? uiDefault("日期", () => t.text("common.interaction.date")), "aria-describedby": describedBy })}<span class="mw-ix-clock"><input class="mw-input mw-ix-time" data-slot="input"${
-      renderAttrs({ id, type: "text", value: c.time, placeholder: "10:00", inputmode: "numeric", autocomplete: "off", "data-ix-part": "time", "aria-label": c.timeLabel ?? uiDefault("时刻（24 小时制）", () => t.text("common.interaction.time-24h")), "aria-describedby": describedBy })}><span class="mw-ix-zone">${esc(c.zone)}</span></span></span>`;
+      renderAttrs({ id, type: "text", value: c.time, placeholder: "10:00", inputmode: "numeric", autocomplete: "off", "data-ix-part": "time", "data-ix-local-zone": c.localZoneTemplate, "aria-label": c.timeLabel ?? uiDefault("时刻（24 小时制）", () => t.text("common.interaction.time-24h")), "aria-describedby": describedBy })}><span class="mw-ix-zone">${esc(c.zone)}</span></span></span>`;
     case "reference": return referenceControl(id, c, describedBy);
   }
 }

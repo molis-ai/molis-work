@@ -8,8 +8,9 @@ import {
   type ModelFallbackSetting,
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import { sameVoiceChoice, type VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { managedCreditText } from "../../../settings-credit.js";
 import type { ModelSettingsManaged } from "../../../settings-models.js";
 import { updateConnectionProgress } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
@@ -474,7 +475,7 @@ function choiceRequests<T>(
     else display(result);
   };
   const write = async (body: unknown) => {
-    if (!live() || !row.isConnected) return finish();
+    if (!live() || !choice.isConnected) return finish();
     busy = true;
     refusal = undefined;
     error.hidden = true;
@@ -513,7 +514,8 @@ function choiceRequests<T>(
     // close() queues its event. Hold the choice until the decision is applied.
     setAvailable(false);
   };
-  return { choice, confirm, ask, cancel: () => finish(), write, current: () => saved };
+  const accepting = () => !busy && !choice.disabled && choice.isConnected && live();
+  return { choice, confirm, accepting, ask, cancel: () => finish(), write, current: () => saved };
 }
 
 // 备用模型 (104-1): read from and written through the model preferences.
@@ -526,7 +528,7 @@ function bindFallback(root: HTMLElement) {
   const validPrimary = () => !fallback.hidden && fallbackPrimary.get(fallback) === primary();
   type Preferences = { values: Preference[] };
   const backup = (result: Preferences) => result.values.find(item => item.key === FALLBACK_KEY);
-  const { choice, confirm, ask, cancel, write, current } = choiceRequests<Preferences>(
+  const { choice, confirm, accepting, ask, cancel, write, current } = choiceRequests<Preferences>(
     root, fallback, "fallback", "/api/settings/model-preferences",
     (result, select, note, read) => {
       if (read) publishChoices(bound.get(root)!, result.values);
@@ -549,7 +551,7 @@ function bindFallback(root: HTMLElement) {
   let confirming: ModelFallbackSetting | undefined;
   choice.addEventListener("change", () => {
     const option = choice.selectedOptions[0];
-    if (choice.disabled || !option) return;
+    if (!accepting() || !option) return;
     if (!validPrimary() || option.value === primary()) return cancel();
     if (!option.value) return void save({});
     const [provider_id, model_id] = JSON.parse(option.value) as [string, string];
@@ -563,7 +565,10 @@ function bindFallback(root: HTMLElement) {
     const selected = confirming;
     confirming = undefined;
     if (!selected) return;
-    if (confirm.returnValue === "confirm" && validPrimary()) return void save(selected);
+    const option = choice.selectedOptions[0];
+    if (confirm.returnValue === "confirm" && validPrimary() &&
+        option?.value === JSON.stringify([selected.provider_id, selected.model_id]) &&
+        option.dataset.origin === selected.confirmed_origin) return void save(selected);
     cancel();
   });
 }
@@ -573,34 +578,38 @@ function bindVoiceService(root: HTMLElement) {
   const section = root.querySelector<HTMLElement>("[data-model-voice]");
   if (!section) return;
   const readText = globalThis.t.text;
-  const { choice, confirm, ask, cancel, write, current } = choiceRequests<VoiceSettings>(
+  const { choice, confirm, accepting, ask, cancel, write, current } = choiceRequests<VoiceSettings>(
     root, section, "voice", "/api/voice/settings",
-    ({ availability, chosen, services, device }, select, note) => {
-      const gone = !availability.available && availability.problem === "service_unavailable";
+    ({ chosen, services, device, service_unavailable: gone }, select, note) => {
       section.hidden = !services.length && !gone;
       note.hidden = !gone;
-      const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-none"), "lost", true, true), { disabled: true })] : [];
+      const lost = gone ? [Object.assign(new Option(readText("workbench.settings-models.voice-lost"), "lost", true, true), { disabled: true })] : [];
       select.replaceChildren(...lost, new Option(readText(device ? "common.voice.this-computer" : "workbench.settings-models.voice-none"), ""),
         ...services.map((service, index) => new Option(service.title, String(index))));
-      const at = chosen ? services.findIndex(service => service.provider_id === chosen.provider_id && service.model_id === chosen.model_id) : -1;
+      const at = chosen ? services.findIndex(service => sameVoiceChoice(service, chosen)) : -1;
       select.value = gone ? "lost" : at < 0 ? "" : String(at);
       return true;
     },
   );
+  let offered: VoiceSettings["chosen"] = null;
   const wanted = () => current().services[Number(choice.value || "-1")];
   choice.addEventListener("change", () => {
-    if (choice.disabled) return;
+    if (!accepting()) return;
+    if (choice.value === "" && choice.selectedIndex >= 0) return void write({ service: null });
     const service = wanted();
-    if (!service) return void write({ service: null });
+    if (!service) return;
+    offered = service;
     confirm.querySelector<HTMLElement>("[data-model-voice-what]")!.textContent = readText("common.voice.service-text", {
-      address: new URL(service.origin).host,
+      address: service.origin,
       service: service.title,
     });
     ask();
   });
   confirm.addEventListener("close", () => {
-    const service = wanted();
-    if (confirm.returnValue === "confirm" && service) return void write({ service });
+    const service = offered;
+    offered = null;
+    if (!service) return;
+    if (confirm.returnValue === "confirm" && sameVoiceChoice(service, wanted() ?? null)) return void write({ service });
     cancel();
   });
 }
@@ -615,15 +624,11 @@ const mutate = <T>(path: string, body: unknown, method: "POST" | "DELETE" = "POS
 const bound = new WeakMap<HTMLElement, ModelView>();
 const MANAGED_TTL = 15_000;
 
-// Match the initial card's minimum-unit rounding, including a carry into the next whole credit.
 function creditLabel(value: string | null | undefined) {
-  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/u.test(value))
-    return globalThis.t.text("workbench.settings-models.managed-credits-unavailable");
-  const units = BigInt(value);
-  const cents = (units % 100_000_000n + 500_000n) / 1_000_000n;
-  const whole = units / 100_000_000n;
-  const credits = cents === 100n ? String(whole + 1n) : `${whole}.${String(cents).padStart(2, "0")}`;
-  return globalThis.t.text("workbench.settings-models.managed-credits-value", { credits });
+  const credits = managedCreditText(value);
+  return credits === null
+    ? globalThis.t.text("workbench.settings-models.managed-credits-unavailable")
+    : globalThis.t.text("workbench.settings-models.managed-credits-value", { credits });
 }
 
 function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
@@ -634,9 +639,11 @@ function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
   slot("[data-managed-used]").textContent = creditLabel(value?.monthly_used_credits);
   slot("[data-managed-usage]").textContent = value?.monthly_request_count == null || value.monthly_used_credits == null
     ? ""
-    : text("workbench.settings-models.managed-monthly-usage", {
-      count: value.monthly_request_count, ratio: Math.round((value.cache_hit_ratio ?? 0) * 100),
-    });
+    : value.cache_hit_ratio == null
+      ? text("workbench.settings-models.managed-monthly-count", { count: value.monthly_request_count })
+      : text("workbench.settings-models.managed-monthly-usage", {
+        count: value.monthly_request_count, ratio: Math.round(value.cache_hit_ratio * 100),
+      });
   const warning = slot("[data-managed-warning]");
   if (!value?.balance_insufficient && value?.available_credits !== "0") warning.replaceChildren();
   else if (!warning.firstElementChild) {
@@ -1071,6 +1078,9 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     const box = find("[data-model-released]");
     const id = row?.dataset.modelSavedKey ?? box.dataset.connection!;
     const action = button.dataset.modelKeyAction ?? "remove";
+    // Unsaved choices are visible only here. Removing the selected option would silently change the draft.
+    if (action === "remove" && detail && !fields.noKey() && find<HTMLSelectElement>("[data-model-connection]")?.value === id)
+      return view.status(globalThis.t.text("workbench.settings-models.key-selected-in-draft"), true);
     const name = row?.querySelector("[data-model-key-name]")?.textContent ?? "";
     if (row && action === "remove") {
       view.released(id, name);
@@ -1213,6 +1223,7 @@ function bindJudgmentEditor(view: ModelView) {
     const page = await readPage();
     if (!current(view) || view.dirty || generation !== view.generation || edits !== view.edits ||
         request !== revision || section !== root.querySelector("[data-judgment-settings]")) return null;
+    if (!page?.querySelector("[data-judgment-settings]")) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
     const key = judgmentKey(root);
     if (!key) return page;
     // Only the namesake rows after the error line can change while a judgment key is being entered.
@@ -1228,7 +1239,7 @@ function bindJudgmentEditor(view: ModelView) {
         key.focus({ preventScroll: true });
     });
     return null;
-  });
+  }, () => current(view), view.otherTabs);
 }
 
 export function mount(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null) {

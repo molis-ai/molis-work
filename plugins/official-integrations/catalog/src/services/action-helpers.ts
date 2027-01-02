@@ -28,11 +28,21 @@ export function cutPosition(cursor: ServiceCall["cursor"]) {
   return { at: kept?.slice(1), cut: kept?.startsWith("!") ?? false, next: (at: string, cut: boolean) => cursor.next((cut ? "!" : "=") + at) };
 }
 
+/** GraphQL may return successful fields and errors together in a 200 response. */
+export function graphErrors(result: unknown) {
+  if (!result || typeof result !== "object" || !("errors" in result)) return false;
+  return !Array.isArray(result.errors) || result.errors.length !== 0;
+}
+
 // Each mutation declares its own success schema. An incomplete receipt leaves delivery unknown.
 export function deliverMutation<S extends ActionSchema>(path: string, response: S, id: (data: InferActionInput<S>) => string) {
-  return async (input: unknown, { request }: ServiceCall) => {
+  const send = async (input: unknown, { request, refuse }: ServiceCall, expectedId?: string) => {
     const { data } = await request(path, { method: "POST", headers: jsonContentTypeHeader,
       body: JSON.stringify(input), response });
-    return { id: id(data) };
+    const saved = id(data);
+    if (graphErrors(data) || expectedId !== undefined && saved !== expectedId) return refuse();
+    return { id: saved };
   };
+  // The third argument of a service action is its caller. Only the action knows the target ID.
+  return { deliver: (input: unknown, call: ServiceCall) => send(input, call), deliverTo: send };
 }

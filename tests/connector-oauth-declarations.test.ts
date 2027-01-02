@@ -344,7 +344,7 @@ const identities: Record<string, IdentityFixture> = {
     response: { organization_id: "00D1", sub: "https://login.salesforce.com/id/00D1/005A", user_id: "005A", preferred_username: "ada@acme" }, context: { instance: "https://acme.my.salesforce.com" },
     expected: { account_id: "00D1:https://login.salesforce.com/id/00D1/005A", label: "ada@acme" } },
   sentry: { identity: { url: "{service}/api/0/organizations/", list: { min_by: "/id" }, account_id: [[], ["identity:/id"], ["context:oauth_user_id"]], label: ["identity:/name", "identity:/slug"],
-    keep: [{ key: "org", pointer: "/slug" }] }, keep: [{ key: "oauth_user_id", pointer: "/user/id", required: true }],
+    keep: [{ key: "org_id", pointer: "/id", required: true }] }, keep: [{ key: "oauth_user_id", pointer: "/user/id", required: true }],
   response: [{ id: "9", slug: "beta", name: "Beta" }, { id: "10", slug: "alpha", name: "Alpha" }], token: { user: { id: "u-7" } },
   expected: { account_id: ":10:u-7", label: "Alpha" },
   intended: "C 头授权时 apiOAuthIdentity 同样得 :org:user（enrichContext 存的 oauth_user_id）；只有 readIdentity（检查、读账号）不接这一段，第 4 片三处一致" },
@@ -382,6 +382,7 @@ for (const [serviceId, fixture] of Object.entries(identities)) {
     const context = { ...fixture.context, ...(fixture.token ? oauthKept(accountScope(serviceId).requestService, fixture.keep, fixture.token) : {}) };
     const after = oauthAccount(accountScope(serviceId).requestService, fixture.identity, { identity: fixture.identity.url ? fixture.response : undefined, context });
     assert.deepEqual({ account_id: after.account_id, label: after.label }, fixture.expected);
+    if (serviceId === "sentry") assert.deepEqual(after.kept, { org_id: "10" });
     if (serviceId === "cloudflare") {
       const scope = { ...accountScope(serviceId), method: catalogOAuthMethod(serviceId)!, accessToken: "access-1", clientId: "client-1", context, settings: { values: {} } };
       assert.equal(oauthAccountRequest({ ...fixture.identity, url: fixture.identity.url! }, scope).url, "https://dash.cloudflare.com/oauth2/userinfo");

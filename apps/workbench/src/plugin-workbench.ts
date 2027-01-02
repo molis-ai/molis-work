@@ -7,6 +7,7 @@ import {
   type UiContribution,
   type PluginFrameStyleFeature,
 } from "@molis-ai/molis-work-contracts/platform/ui";
+import { READING_INDEX_STYLES, RECURRENCE_EDITOR_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
@@ -87,12 +88,14 @@ const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = 
   "detail-reading": DETAIL_READING_STYLES,
   "document-dialogs": MORE_STYLES + "\n" + SURFACE_LANGUAGE_STYLES,
   "focus-sections": FOCUS_SECTION_STYLES,
+  "heading-index": READING_INDEX_STYLES.base + READING_INDEX_STYLES.headings,
   "input-receipts": INPUT_RECEIPTS_STYLES,
   interaction: INTERACTION_STYLES,
   "keep-edits": KEEP_EDITS_STYLES,
   "list-stage": LIST_STAGE_STYLES,
   notices: NOTICE_STYLES,
   "presentation-form": PRESENTATION_FORM_STYLES,
+  "recurrence-editor": RECURRENCE_EDITOR_STYLES,
   "resting-state": RESTING_STATE_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,

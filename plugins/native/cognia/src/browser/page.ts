@@ -61,6 +61,8 @@ export interface Editing {
   left?: Words;
   view?: Viewport;
   saving: boolean;
+  /** A second New sheet was opened while a first save was still pending. */
+  reopenedNew?: boolean;
   follow(): void;
 }
 
@@ -79,6 +81,8 @@ export interface CogniaPage {
   readonly outline: ReturnType<typeof mountReadingIndex>;
   state: Workspace;
   picks: Set<string>;
+  /** Fixed versions shown when this page opened its draft form. */
+  chosen: readonly Pick<Material, "id" | "revision" | "title">[];
   /** The person asked for every conclusion to look at again, not only the first few. */
   allRechecks: boolean;
   /** The conclusions to look at again are to be read with the next load: they may have changed since. */
@@ -97,8 +101,8 @@ export interface CogniaPage {
   /** The draft open in the reader. */
   draft: Draft | null;
   editing: Editing | null;
-  /** Until the write returns, reopening that material resumes the same edit. */
-  savingMaterials?: Map<string | null, Editing>;
+  /** The last sheet still waiting for a save receipt under each draft key. */
+  savingEdits?: Map<string | null, Editing>;
   trail: Place[];
   asks: Ask[];
   /** Back from the settings with the model they went for: the ask line says so until something else is typed. */
@@ -192,7 +196,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     outline,
     host, root, listSettled: afterPress(target => parts.some(one => one.contains(target)), host.scope.signal), api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
-    picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
+    picks: new Set(), chosen: [], allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
   return page;

@@ -7,8 +7,7 @@ const API = "https://api.dropboxapi.com/2";
 const WHOLE = { path: "", recursive: true, limit: 500 };
 const TOP = { path: "", recursive: false, limit: 50 };
 
-const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item({
-  externalId: `dropbox-${text(row.id, row.path_lower)}`,
+const entry = (row: Record<string, unknown>, ctx: CatalogAuthContext) => item("dropbox", text(row.id, row.path_lower), {
   title: text(row.name, row.path_display) || catalogFallback("catalog.fallback.dropbox-file", undefined, ctx.locale),
   summary: text(row.path_display),
   occurredAt: text(row.server_modified, row.client_modified),
@@ -33,7 +32,10 @@ export default spec("dropbox", "Dropbox", "files", { key: "dropbox.connection.su
       request: (ctx, position) => position ? post(`${API}/files/list_folder/continue`, bearer(ctx), { cursor: position })
         : post(`${API}/files/list_folder/get_latest_cursor`, bearer(ctx), WHOLE),
       next: json => ({ position: text(asRecord(json)?.cursor), more: asRecord(json)?.has_more === true }),
-      read: (json, ctx) => mapList(asRecord(json)?.entries, "dropbox", row => row[".tag"] === "file" ? entry(row, ctx) : null),
+      // get_latest_cursor returns just the cursor. Every subsequent /continue page must include entries.
+      read: (json, ctx, position) => position
+        ? mapList(asRecord(json)?.entries, "dropbox", row => row[".tag"] === "file" ? entry(row, ctx) : null)
+        : [],
       listing: ctx => post(`${API}/files/list_folder`, bearer(ctx), TOP),
       listed: (json, ctx) => mapList(asRecord(json)?.entries, "dropbox", row => entry(row, ctx)),
     },

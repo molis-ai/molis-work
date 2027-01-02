@@ -17,7 +17,7 @@
     "box.guide.mcp-connected-note": "Box 企业管理员可能需要先启用 MCP。",
     "box.guide.mcp-link": "查看 Box 官方 MCP",
     "box.guide.oauth-link": "查看 Box OAuth 认证",
-    "box.guide.token-note": "Box Developer Console 可创建应用和临时开发者令牌；开发者令牌会过期。",
+    "box.guide.token-note": "在 Box 开发者控制台创建应用并获取临时令牌。令牌过期后请重新获取。",
     "box.oauth.note": "在 Box 应用后台配置读取权限。上传或重命名文件还需写入权限。",
     "box.setup.open-box-developer-console": "打开 Box 开发者控制台",
     "box.permission.network.reason": "搜索和下载 Box 文件，经你确认后上传和重命名",

@@ -11,7 +11,7 @@ const output = objectSchema({ items: arraySchema(item), next_cursor: cursor });
 async function list(path: string, params: URLSearchParams, { request, cursor, refuse }: ServiceCall) {
   params.set("page", cursor.read() ?? "1");
   const { data } = await request("/client/v4/" + path + "?" + params, { response });
-  if (!data.success) return refuse("upstream");
+  if (!data.success || String(data.result_info.page) !== params.get("page")) return refuse("upstream");
   const { page, total_pages } = data.result_info;
   return { items: data.result.map(({ id, name }) => ({ id, name })), next_cursor: page < total_pages ? cursor.next(String(page + 1)) : null };
 }

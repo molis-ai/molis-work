@@ -90,7 +90,7 @@ export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDecl
     service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
     // R8 catalog data. Presentation of this platform service in connector settings.
     ui_kind: "mcp",
-    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.save-key-remote-tool-service-choose-in-plugin" } },
+    card: { preferred_method: "token", purpose: { key: "workbench.settings-connector-guide.remote-mcp-purpose" } },
     summary: { key: "workbench.connection-service.mcp-bearer.summary" },
     auth: { methods: [{ kind: "token", label: { key: "workbench.connection-service.mcp-bearer.token" } }] },
     capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), liveCapability("workbench.connection-service.mcp-bearer.choose")],
@@ -103,7 +103,7 @@ export function serviceDeclaration(manifest: PluginManifest, declaration: Plugin
     action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
       ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
   const reads = (manifest.actions ?? []).filter(({ action }) => action.effect === "read" && action.account?.service_id === declaration.service_id);
-  const actionScopes: Record<string, ("token" | "oauth")[]> = {};
+  const actionScopes: Record<string, ("token" | "oauth")[]> = Object.create(null);
   for (const { action: { account } } of manifest.actions ?? []) {
     if (account?.service_id !== declaration.service_id) continue;
     for (const scope of account.scopes ?? []) actionScopes[scope] = [...new Set([...actionScopes[scope] ?? [], ...account.methods])];

@@ -16,7 +16,7 @@ export function nightLine({ drawn, signal }: { /** There is something to draw no
     drawn();
   };
   return {
-    kept: (): readonly MemoryKept[] => kept,
+    kept: () => kept,
     reload: read,
     /** The latest answer, and since when it counts; asked for when it is another than before. */
     under(session: MemorySessionTarget, since: string): readonly MemoryKept[] {

@@ -28,9 +28,16 @@ const LAYOUT_KEY = "molis-diff-layout";
 const SPLIT_FROM = 680;
 const ROW = ".mw-diff-rows > li[data-kind]";
 /** Remember the line while it is being read. By the resize event the old columns have already wrapped at the new width. */
-function readingPlace(scroller: HTMLElement) {
+function readingPlace(scroller: HTMLElement, firstVisible = false) {
   if (!scroller.scrollTop) return;
   const box = scroller.getBoundingClientRect();
+  // A resize can also change how many rows fit. Anchor the first line, even under the sticky bar.
+  // A deliberate layout change keeps the row in the middle of the reader's attention.
+  if (firstVisible) {
+    const first = document.elementsFromPoint(box.left + box.width / 2, box.top + 0.5)
+      .find(element => element.matches(ROW) && scroller.contains(element));
+    if (first) return { row: first, top: first.getBoundingClientRect().top };
+  }
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   const row = hit?.closest(ROW) ?? hit?.closest(".mw-diff-fold")?.previousElementSibling;
   return row && scroller.contains(row) ? { row, top: row.getBoundingClientRect().top } : undefined;
@@ -48,6 +55,7 @@ function matchingRow(body: HTMLElement, rows: DiffView["rows"], mode: DiffMode, 
 }
 const readySources = (state: StateAnswer): readonly DiffSource[] => (state.sources ?? []).filter(source => source.ready);
 const comparisonKey = (answer: StateAnswer | undefined): string => JSON.stringify([answer?.view.group, answer?.view.before, answer?.view.after]);
+
 /** The shown change as a patch to paste elsewhere; empty when the two sides are the same. */
 const patchOf = (view: DiffView): string => view.after ? unifiedPatch(view.rows, { path: view.after.path, created: view.created, removed: view.removed }) : "";
 
@@ -122,12 +130,12 @@ export function diffPage(host: Host): void {
   let reading: ReturnType<typeof readingPlace>, leftRow: Element | undefined, width = window.innerWidth;
   lifetime.listen(scroller, "scroll", () => {
     if (width !== window.innerWidth) return;
-    reading = readingPlace(scroller);
-    if (reading?.row !== leftRow) leftRow = undefined;
+    reading = readingPlace(scroller, true);
+    if (leftRow && reading?.row !== leftRow && readingPlace(scroller)?.row !== leftRow) leftRow = undefined;
   });
   const restore = (row: Element | undefined, top: number) => {
     if (row) scroller.scrollTop += row.getBoundingClientRect().top - top;
-    reading = readingPlace(scroller);
+    reading = readingPlace(scroller, true);
   };
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
@@ -183,12 +191,15 @@ export function diffPage(host: Host): void {
       let group = chosen, at = index;
       let state = await ask(group, at);
       if (!state) return;
-      if (chosen && !readySources(state).some(source => source.group === chosen)) {
+      const ready = readySources(state);
+      const lostSource = chosen !== undefined && !ready.some(source => source.group === chosen);
+      if (lostSource) {
         chosen = undefined;
-        at = 0;
+        index = at = 0;
       }
-      const latest = [...readySources(state)].sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""))[0]?.group;
-      if (!chosen && latest && latest !== state.view.group) {
+      const latest = [...ready].sort((a, b) => (b.pinned_at ?? "").localeCompare(a.pinned_at ?? ""))[0]?.group;
+      // With nothing else ready, show what the project's default is missing on this same refresh.
+      if (!chosen && (latest ? latest !== state.view.group : lostSource)) {
         group = latest;
         state = await ask(group, at);
         if (!state) return;
@@ -242,8 +253,10 @@ export function diffPage(host: Host): void {
   };
   let first = true, stale = false;
   const selectSource = (group: DiffInputGroup) => {
+    // A click on the visible list belongs to that source even while another source is loading.
+    // Reopening the same source from the directory keeps its last file, including a pending choice.
+    index = group === chosen ? index : group === shown?.view.group ? shown.index : group === "change-set" ? lastFile : 0;
     chosen = group;
-    index = group === "change-set" ? lastFile : 0;
     // Selection can arrive while the directory is handing this page back to its visible lifetime.
     if (!view || view.aborted || !lifetime.visible) { stale = true; return; }
     void load();
@@ -263,7 +276,7 @@ export function diffPage(host: Host): void {
     else if ((file || step) && shown) {
       const next = file ? Number(file.dataset.changeIndex) : shown.index + Number(step?.dataset.diffStep);
       if (!shown.view.files[next]) return;
-      if (chosen && chosen !== shown.view.group) chosen = shown.view.group ?? undefined;
+      chosen = shown.view.group ?? undefined;
       index = next;
       const control = step ?? body.querySelector<HTMLElement>("#diff-choose");
       const loading = load(), ticket = read;

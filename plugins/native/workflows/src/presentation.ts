@@ -27,7 +27,7 @@ const summary = <const K extends string>(kind: K) => ({
 export const workflowsPresentation = { objects: [summary("workflow_run"), summary("workflow")] } as const satisfies PresentationDeclaration;
 
 /** An outside caller has no page language: it gets the name in the words of the base language. */
-const named = (title: string) => title.trim() || (tryUiText("workflows.flow.untitled") ?? "Untitled workflow");
+export const workflowTitle = (title: string) => title.trim() || (tryUiText("workflows.flow.untitled") ?? "Untitled workflow");
 /** How far a run got, in steps behind it: a step passed over is behind it too. */
 const through = ({ steps }: Pick<WorkflowRun, "steps">) => steps.length ? { through: Math.round(steps.filter(step => step.state === "done" || step.state === "skipped").length / steps.length * 100) } : {};
 const runShown = (run: WorkflowRun) => ({ state: run.state, ...through(run), updated_at: run.updated_at });
@@ -38,10 +38,10 @@ export function bindWorkflowsPresentation(read: WorkflowsStores["read"], standin
     try {
       if (subject.kind === "workflow_run") {
         const run = standing(store, subject.id);
-        return { subject, revision: run.updated_at, state: "ok" as const, values: { title: named(run.title), ...runShown(run) } };
+        return { subject, revision: run.updated_at, state: "ok" as const, values: { title: workflowTitle(run.title), ...runShown(run) } };
       }
       const flow = store.get(subject.id), last = store.runsPage(subject.id, { page_size: 1 }).items[0], run = last && standing(store, last.run_id);
-      return { subject, revision: run ? `${flow.revision}:${run.updated_at}` : String(flow.revision), state: "ok" as const, values: { title: named(flow.title), ...(run ? runShown(run) : { updated_at: flow.updated_at }) } };
+      return { subject, revision: run ? `${flow.revision}:${run.updated_at}` : String(flow.revision), state: "ok" as const, values: { title: workflowTitle(flow.title), ...(run ? runShown(run) : {}), updated_at: run && run.updated_at > flow.updated_at ? run.updated_at : flow.updated_at } };
     } catch (error) {
       if (!(error instanceof ActionError && error.kind === "not_found")) throw error;
       return { subject, revision: "0", state: "deleted" as const };

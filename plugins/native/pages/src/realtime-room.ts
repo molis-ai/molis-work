@@ -16,6 +16,7 @@ export class PageReplica {
   private readonly pending = new Map<string, JsonValue>();
   private opening = true;
   private matched = false;
+  private checkpointSeen = false;
   private ancestor: Node | null = null;
   checkpoint?: string;
   constructor(private readonly initial: Node, private readonly savedCheckpoint?: string) {}
@@ -31,6 +32,7 @@ export class PageReplica {
       : readSeed(value) ?? applyPageEdits(this.initial, value, id);
     this.checkpoint = id;
     if (this.opening) {
+      if (this.savedCheckpoint === id) this.checkpointSeen = true;
       if (!this.ancestor || this.savedCheckpoint === id) {
         this.ancestor = this.confirmed;
         this.matched = false;
@@ -44,8 +46,8 @@ export class PageReplica {
     this.opening = false;
     const edits = this.ancestor && !this.matched ? pageEdits(this.ancestor, this.initial) : [];
     this.ancestor = null;
-    // A first-time member has no evidence that a missing local block was deliberately removed.
-    return this.savedCheckpoint ? edits : edits.filter(edit => edit.next !== null);
+    // Until the saved checkpoint actually appears in the room, missing local blocks are not evidence of a deletion.
+    return this.checkpointSeen ? edits : edits.filter(edit => edit.next !== null);
   }
   document() {
     let doc = this.confirmed ?? this.initial;

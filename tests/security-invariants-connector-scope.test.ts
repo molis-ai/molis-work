@@ -11,6 +11,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pre
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { useLocalCli, useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -256,12 +257,37 @@ test("ASC-69 S-37 the Assistant's connection card reads and cancels only the req
   const drawn = await cardView("assistant-session", card, "read");
   assert.equal(drawn.state, "prepared");
   assert.ok("html" in drawn && drawn.html.includes("data-connection-need-key") && drawn.html.includes("GitHub"), "its own work draws the key card for the service");
-  assert.deepEqual("setup" in drawn ? drawn.setup : null, { service_id: "github", method: "token", display_name: "Work account", setup_id: prepared.authorization_id },
+  const version = await tokenCard(home.home, "github");
+  assert.ok(version.generation);
+  assert.deepEqual("setup" in drawn ? drawn.setup : null, { ...version, method: "token", display_name: "Work account", setup_id: prepared.authorization_id },
     "the page gets only the non-secret plan");
   const cancelled = await cardView("assistant-session", card, "cancel");
   assert.equal(cancelled.state, "cancelled"); assert.equal(await state(), "cancelled", "its own work cancels it");
   await assert.rejects(cardView("assistant-session", { ...card, presentation: { summary: "x" } } as AssistantCard, "read"),
     { code: "assistant.not_found" }, "a card without a pending connection has none to read");
+});
+
+test("S-104 a key from the Assistant's own prepared card is accepted only with its original service version", async t => {
+  const home = await openTestHome(t), partition = await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID);
+  const assistant = { ...preparer, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: partition.project_id, runtime_session_id: "work-session" };
+  const plan = { service_id: "github", method: "token", display_name: "Work account" };
+  const { authorization_id } = await home.host.actionClient(partition).invoke(assistant, connectorSetupAction, plan) as Request;
+  const card = { status: "done", presentation: { summary: "Setup", pending_connection: { authorization_id } } } as AssistantCard;
+  const work = { project_ref: partition, scope: { kind: "project", project_id: partition.project_id }, session_id: assistant.runtime_session_id } as CardWork;
+  const read = () => inAssistantPage("en", () => assistantConnectionCard(home.host, home.home, work, card, "read", uiText.text));
+  const view = await read();
+  assert.ok("setup" in view && view.setup);
+  const { service_id, display_name, setup_id, generation } = view.setup;
+  const sent = oauthNetwork(t, () => Response.json({ login: "fixture-octocat", id: 7 }));
+  const submit = (version?: string) => home.web.post("/api/settings/connectors/connections", {
+    service_id, display_name, setup_id, generation: version, token: "fixture-card-candidate",
+  });
+  for (const wrong of [undefined, randomUUID()]) await assert.rejects(submit(wrong), { code: "connector.connection.invalid" });
+  assert.deepEqual(sent, []);
+  assert.equal((await read()).state, "prepared");
+  await submit(generation);
+  assert.deepEqual(sent, ["https://api.github.com/user"]);
+  assert.equal((await read()).state, "connected");
 });
 
 // RAC-1479 order proof: the initiator check must come before beforeEffect, so a refused cancel adds no effect boundary of its own to

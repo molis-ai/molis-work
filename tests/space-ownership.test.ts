@@ -60,6 +60,37 @@ test('storage ownership is immutable, and both personal and team space IDs are p
   } finally { rmSync(home,{recursive:true,force:true}); }
 });
 
+test("a personal space must match its issuer, application and user before publication or use", t => {
+  const root = mkdtempSync(join(tmpdir(), "space-identity-personal-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const alice = personalStorageSpace("https://auth.example", "work", "alice");
+  for (const changed of [{ ownerUserId: "bob" }, { applicationId: "other" }, { issuer: "https://other.example" }]) {
+    const invalid = { ...alice, ...changed };
+    const home = join(root, "unpublished");
+    assert.throws(() => ensureStorageSpace(home, invalid), /SPACE_METADATA_INVALID/);
+    assert.equal(existsSync(home), false);
+    const bytes = JSON.stringify(invalid);
+    const file = join(root, "storage-space.json");
+    writeFileSync(file, bytes);
+    assert.throws(() => ensureStorageSpace(root), /SPACE_METADATA_INVALID/);
+    assert.equal(readFileSync(file, "utf8"), bytes);
+  }
+});
+
+test("binding a database checks both stored identifiers without repairing a disagreement", t => {
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  const space = personalStorageSpace("https://auth.example", "work", "alice");
+  const other = personalStorageSpace("https://auth.example", "work", "bob");
+  bindDatabaseSpace(db, space);
+  db.prepare("UPDATE molis_storage_space SET space_id = ? WHERE singleton = 1").run(other.spaceId);
+  const stored = () => db.prepare("SELECT * FROM molis_storage_space").get();
+  const original = stored();
+  assert.throws(() => readDatabaseSpace(db), /SPACE_METADATA_INVALID/);
+  assert.throws(() => bindDatabaseSpace(db, space), /SPACE_OWNERSHIP_MISMATCH/);
+  assert.deepEqual(stored(), original);
+});
+
 test('binding legacy data preserves content and refuses to relabel databases', () => {
   const home = mkdtempSync(join(tmpdir(), 'space-legacy-'));
   const db = openTestSqlite(':memory:');

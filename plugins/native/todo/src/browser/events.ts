@@ -50,25 +50,25 @@ export function listen(page: TodoPage): void {
       void page.loadList().catch((error: Error) => page.showFailure(error));
     }, 250);
   }, { signal });
+  const editCandidate = (event: Event) => {
+    const field = targetElement(event)?.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-candidate-field]");
+    if (!field || field.disabled) return;
+    const found = page.candidateOf(field, field.dataset.candidate ?? "");
+    if (!found) return;
+    const { edits } = choiceFor(page, found.batch, found.candidate), key = field.dataset.todoCandidateField!;
+    edits[key] = key === "title" ? field.value : field.value || null;
+  };
+  el.reviewEl.addEventListener("input", editCandidate, { signal });
+  el.reviewEl.addEventListener("change", editCandidate, { signal });
   el.bench.addEventListener("change", (event) => {
     const target = targetElement(event);
     if (!target) return;
     const pickCandidate = target.closest<HTMLInputElement>("[data-todo-pick-candidate]");
-    if (pickCandidate) { const found = page.candidateOf(pickCandidate.dataset.todoPickCandidate ?? ""); if (found) { choiceFor(page, found.candidate).picked = pickCandidate.checked; page.renderReview(); } return; }
+    if (pickCandidate) { const found = page.candidateOf(pickCandidate, pickCandidate.dataset.todoPickCandidate ?? ""); if (found) { choiceFor(page, found.batch, found.candidate).picked = pickCandidate.checked; page.renderReview(); } return; }
     const accept = target.closest<HTMLInputElement>("[data-todo-accept-protected]");
     if (accept) {
-      const found = page.candidateOf(accept.dataset.todoAcceptProtected ?? "");
-      if (found) { const choice = choiceFor(page, found.candidate); if (accept.checked) choice.accept.add(accept.dataset.field ?? ""); else choice.accept.delete(accept.dataset.field ?? ""); }
-      return;
-    }
-    const candidateField = target.closest<HTMLInputElement>("[data-todo-candidate-field]");
-    if (candidateField) {
-      const found = page.candidateOf(candidateField.dataset.candidate ?? "");
-      if (found) {
-        const choice = choiceFor(page, found.candidate), name = candidateField.dataset.todoCandidateField ?? "", value = candidateField.value.trim();
-        choice.edits[name] = name === "title" ? value || undefined : value || null;
-        if (choice.edits.title === undefined) delete choice.edits.title;
-      }
+      const found = page.candidateOf(accept, accept.dataset.todoAcceptProtected ?? "");
+      if (found) { const choice = choiceFor(page, found.batch, found.candidate); if (accept.checked) choice.accept.add(accept.dataset.field ?? ""); else choice.accept.delete(accept.dataset.field ?? ""); }
       return;
     }
     const field = target.closest<HTMLInputElement | HTMLTextAreaElement>("[data-todo-field]");

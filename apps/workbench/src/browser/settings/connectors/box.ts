@@ -62,6 +62,9 @@ export function bindBox({ box, click, openService, leaveService, resultFor, conn
     showBelow(typed, url);
     if (!mcp) return;
     if (origin !== (url?.origin ?? "")) field("sign_in_header").value = field("token").value = "";
+    field("token").removeAttribute("aria-invalid");
+    const result = resultFor(mcp);
+    if (result.dataset.tone === "error") result.hidden = true;
     origin = url?.origin ?? "";
     header.hidden = false;
     if (!url) return;
@@ -143,6 +146,11 @@ export function bindBox({ box, click, openService, leaveService, resultFor, conn
     const on = start.getAttribute("aria-busy") === "true";
     part("trying").hidden = !on || area.dataset.waiting !== undefined;
     start.hidden = on;
+    // The Host is checking this particular address and header. Leave Stop and the sign-in controls available.
+    input.readOnly = on;
+    root.querySelector<HTMLButtonElement>("[data-box-clear]")!.disabled = on;
+    for (const node of header.querySelectorAll<HTMLInputElement>("input")) node.readOnly = on;
+    for (const wait of area.querySelectorAll<HTMLSelectElement>("select[data-protocol-field]")) wait.disabled = on;
   }).observe(start, { attributes: true, attributeFilter: ["aria-busy"] });
   click("[data-box-stop]", () => area.dispatchEvent(new Event("connection-stop")));
   const value = field("token");
@@ -157,6 +165,10 @@ export function bindBox({ box, click, openService, leaveService, resultFor, conn
   connectionAddress.edit = (id) => {
     const row = [...box.querySelectorAll<HTMLElement>("[data-connection-line]")].find((line) => line.dataset.connectionLine === id);
     if (!row?.dataset.lineAddress) return false;
+    if (start.disabled) {
+      (area.dataset.waiting === undefined ? part("stop") : resultFor(area).querySelector("button"))?.focus();
+      return true;
+    }
     const saved = JSON.parse(row.dataset.lineAddress) as Record<string, string>;
     box.querySelector<HTMLDialogElement>("dialog[open]")?.close();
     input.value = saved.endpoint!;

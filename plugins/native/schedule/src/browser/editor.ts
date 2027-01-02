@@ -2,30 +2,33 @@ import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-wo
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { addLocalDays, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
+import { mountRecurrenceEditor, type RecurrenceDraft, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { addLocalDays, dateArg, localDate, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ScheduleItem } from "../manifest.js";
 import type { ScheduleSentence } from "../sentence.js";
-import { renderForm, takerOf, type Draft, type ScheduleState } from "./views.js";
+import { renderForm, takerOf, timingLabel, type Draft, type ScheduleState } from "./views.js";
 
 const uiText = globalThis.t;
 
 export type ScheduleHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "scope" | "pluginId" | "invokeAction" | "actionAvailability" | "showToast" | "readRefusal" | "onRefresh" | "confirm" | "returns" | "view" | "recordSelected" | "openBeside">;
-export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.sentence.read"
+export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "schedule.tasks.create" | "schedule.tasks.update" | "schedule.tasks.enabled" | "schedule.tasks.run" | "schedule.tasks.delete" | "schedule.tasks.revert" | "schedule.sentence.read"
   | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
 type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
 type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void) => void;
 
+const comparable = (text: string): string => text.trim().replace(/\r\n?/gu, "\n");
 const timingOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
 export const handOf = (hand: ScheduleItem["hand_to"]) => JSON.stringify([hand?.plugin_id ?? "", hand?.folder ?? ""]);
 export const reviewOf = (item: ScheduleItem) => ({ reviewed_at: item.updated_at, reviewed_hand: item.hand_to });
 const written = (draft: Omit<Draft, "opened">) =>
-  ({ title: draft.title, instructions: draft.instructions, timing: timingOf(draft), hand: handOf(draft.hand) });
+  ({ title: comparable(draft.title), instructions: comparable(draft.instructions), timing: timingOf(draft), hand: handOf(draft.hand) });
 const changed = (draft: Draft) => {
-  const before = draft.checking ?? draft.opened;
-  return draft.title !== before.title || draft.instructions !== before.instructions || timingOf(draft) !== before.timing || handOf(draft.hand) !== before.hand;
+  if (draft.checking) return true;
+  const before = draft.opened;
+  return comparable(draft.title) !== before.title || comparable(draft.instructions) !== before.instructions || timingOf(draft) !== before.timing || handOf(draft.hand) !== before.hand;
 };
 function keepUnchanged(sent: Partial<Draft["opened"]>, fields: Draft["opened"]) {
   for (const key of ["title", "instructions", "timing", "hand"] as const) if (sent[key] !== fields[key]) delete sent[key];
@@ -54,23 +57,37 @@ function draftFrom(text: string, read: ScheduleSentence | null): Draft {
 function validateAndBuildSaveInput(draft: Draft, state: Pick<ScheduleState, "takers">): { readonly ok: true; readonly input: Record<string, unknown> } | { readonly ok: false; readonly field?: string; readonly message?: string } {
   if (!draft.instructions.trim()) return { ok: false, field: "instructions", message: uiText.text("schedule.error.instructions-missing") };
   if (!draft.title.trim()) return { ok: false, field: "title", message: uiText.text("schedule.error.title-missing") };
-  const at = new Date(`${draft.date}T${draft.time}`), { time } = draft.repeat;
-  if (draft.mode === "once" && !(at.getTime() > Date.now())) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
-  if (draft.mode === "repeat" && time === null) return { ok: false };
+  const { time } = draft.repeat;
+  // An unchanged time is left out: sending it again would also turn a paused one on.
+  const before = draft.source ? draft.opened : null;
+  const timed = !before || before.timing !== timingOf(draft);
+  const at = new Date(`${draft.date}T${draft.time}`);
+  if (timed && draft.mode === "once") {
+    if (!draft.date) return { ok: false, field: "date", message: uiText.text("schedule.error.date-invalid") };
+    if (!draft.time || !Number.isFinite(at.getTime()) || localDate(at) !== draft.date
+        || at.getHours() !== Number(draft.time.slice(0, 2)) || at.getMinutes() !== Number(draft.time.slice(3, 5)))
+      return { ok: false, field: "time", message: uiText.text("schedule.error.time-invalid") };
+    if (at.getTime() <= Date.now()) return { ok: false, field: "date", message: uiText.text("schedule.error.time-past") };
+  }
+  if (timed && draft.mode === "repeat" && time === null) return { ok: false };
   const { hand } = draft, to = takerOf(state, hand.plugin_id);
   if (!draft.source && hand.plugin_id && (!to || to.problem)) return { ok: false, field: "hand", message: uiText.text("schedule.error.hand-unavailable") };
   if (to && to.folders.length > 1 && !to.folders.some(one => one.workspace_id === hand.folder)) return { ok: false, field: "folder", message: uiText.text("schedule.error.hand-folder") };
-  const before = draft.source ? draft.opened : null;
-  // Leave untouched fields out. Repeating a time would turn a paused task on, and old words would replace edits from another window.
-  const timed = !before || before.timing !== timingOf(draft), handed = before ? before.hand !== handOf(draft.hand) : hand.plugin_id !== "";
+  const handed = before ? before.hand !== handOf(draft.hand) : hand.plugin_id !== "";
   const input = {
-    ...(before?.title === draft.title ? {} : { title: draft.title }),
-    ...(before?.instructions === draft.instructions ? {} : { instructions: draft.instructions }),
+    ...(before?.title === comparable(draft.title) ? {} : { title: draft.title }),
+    ...(before?.instructions === comparable(draft.instructions) ? {} : { instructions: draft.instructions }),
     ...(!timed ? {} : draft.mode === "once" ? { at: at.toISOString() } : { repeat: { ...draft.repeat, time } }),
     ...(!handed ? {} : { hand_to: hand.plugin_id ? { plugin_id: hand.plugin_id, ...(to && to.folders.length > 1 ? { folder: hand.folder } : {}) } : null }),
   };
   return { ok: true, input };
 }
+
+// This compares the editor's two projections. The stored rule may use a different key order,
+// list weekdays in another order, or spell out a default the controls leave implicit.
+const sameRepeat = (a: RecurrenceDraft, b: RecurrenceDraft): boolean =>
+  a.start === b.start && a.time === b.time && a.time_zone === b.time_zone
+  && a.rule.until === b.rule.until && a.rule.count === b.rule.count && sameRecurrenceDays(a.rule, b.rule);
 
 function mountDraftRecurrence(
   box: HTMLElement,
@@ -83,10 +100,15 @@ function mountDraftRecurrence(
   const editor = mountRecurrenceEditor(box, {
     value: draft.repeat,
     signal: AbortSignal.any([host.scope.signal, life.signal]),
-    // Keep the original rule until it is edited. Reading back untouched controls can lose a second end condition.
-    onChange: value => { draft.repeat = value; onChange(); },
+    onChange: value => {
+      const initial = draft.initialRepeat;
+      draft.repeat = initial && sameRepeat(initial.shown, value) ? initial.original : value;
+      onChange();
+    },
     ...(readable ? { read: text => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.repeat.start }) } : {}),
   });
+  // Keep the first projection across switching to Once and back, and across validation errors.
+  draft.initialRepeat ??= { original: draft.repeat, shown: editor.value() };
   return [editor, life];
 }
 
@@ -106,14 +128,43 @@ function syncFormToState(
     return;
   }
   if (!draft) return;
-  // A one-line input drops line breaks and a textarea normalizes them. A time edit must not rewrite either field.
+  // Textareas normalize line breaks. A time edit must not rewrite either field.
   const title = value("title"), instructions = value("instructions");
-  if (title !== undefined && title !== draft.title.replace(/[\r\n]/gu, "")) draft.title = title;
+  if (title !== undefined && title !== draft.title.replace(/\r\n?/gu, "\n")) draft.title = title;
   if (instructions !== undefined && instructions !== draft.instructions.replace(/\r\n?/gu, "\n")) draft.instructions = instructions;
-  draft.date = value("date") || draft.date;
-  draft.time = value("time") || draft.time;
+  draft.date = value("date") ?? draft.date;
+  draft.time = value("time") ?? draft.time;
   const plugin_id = value("hand") ?? draft.hand.plugin_id;
   draft.hand = { plugin_id, folder: plugin_id === draft.hand.plugin_id ? value("folder") ?? draft.hand.folder : "" };
+}
+
+function confirmChanges(host: ScheduleHost, item: ScheduleItem, draft: Draft, input: Record<string, unknown>) {
+  const messages: string[] = [];
+  for (const field of ["title", "instructions"] as const) {
+    if (field in input) messages.push(uiText.text("schedule.review.field", {
+      field: field === "title" ? uiText.text("schedule.form.name") : uiText.text("schedule.form.instructions"),
+      current: item[field], mine: draft[field],
+    }));
+  }
+  const timed = "repeat" in input || "at" in input, restart = timed && item.state !== "on";
+  if (timed) {
+    // Even a past start can change which weeks a fortnightly task runs.
+    const repeat = ({ start, ...rule }: RecurrenceDraft) => uiText.text("common.recurrence.with-start", {
+      rule: recurrenceTimingText(rule), date: dateArg(start, "date"),
+    });
+    messages.push(uiText.text("schedule.reschedule.body", {
+      current: item.repeat ? repeat(item.repeat) : timingLabel(item),
+      mine: draft.mode === "repeat" ? repeat(draft.repeat) : timingLabel({ run_at: draft.date + "T" + draft.time, repeat: null }),
+    }));
+  }
+  return host.confirm({
+    title: restart ? uiText.text("schedule.reschedule.restart", {
+      state: item.state === "paused" ? uiText.text("schedule.state.paused") : uiText.text("schedule.state.ended"),
+    }) : timed ? uiText.text("schedule.reschedule.title") : uiText.text("schedule.review.title"),
+    body: messages.join("\n\n"),
+    confirmLabel: restart ? uiText.text("schedule.reschedule.enable") : timed ? uiText.text("schedule.reschedule.confirm") : uiText.text("schedule.form.save"),
+    cancelLabel: uiText.text("schedule.leave.stay"), tone: "danger",
+  });
 }
 
 /** Sentence intake, recurrence form editing, draft leave guards, and task save/create flows for Schedule. */
@@ -130,9 +181,7 @@ export function createScheduleEditor(
   load: (more?: boolean, signal?: AbortSignal) => Promise<void>,
   recordLatest: (id: string, item: ScheduleItem | null) => void,
   inView: () => void,
-  /** Asks the person at once whether work may go to the plugin they chose, where they do not let it yet. */
   askToLet: (item: ScheduleItem) => void,
-  /** Who can make changes, read once the form or a line needs it. */
   readTakers: () => Promise<void>,
 ) {
   let editor: RecurrenceEditor | undefined;
@@ -145,7 +194,8 @@ export function createScheduleEditor(
   const saveable = () => {
     // Update the summary in place. Changing the cached form markup on refresh would replace unsaved fields.
     const timing = panel.querySelector<HTMLElement>("[data-schedule-timing]");
-    if (timing && state.draft?.mode === "repeat") timing.textContent = recurrenceTimingText(state.draft.repeat);
+    if (timing && state.draft?.mode === "repeat") timing.textContent = editor?.usable() === false
+      ? uiText.text("schedule.error.repeat-invalid") : recurrenceTimingText(state.draft.repeat);
     const button = panel.querySelector<HTMLButtonElement>('[data-schedule-act="save"]');
     if (button && !button.hasAttribute("data-loading")) button.disabled = state.draft?.mode === "repeat" && editor?.usable() === false;
   };
@@ -165,7 +215,7 @@ export function createScheduleEditor(
     if (item && !await leaveForm()) return;
     // The page may have recovered the task or read another sentence while the form was being prepared.
     const [available] = await Promise.all([host.actionAvailability({ capability_id: recurrenceReadAction.capability_id }).then(answer => answer.available, () => false), readTakers()]);
-    if (sentence !== state.sentence || open !== state.open || state.draft || panel.inert || sentence?.read !== read || sentence?.busy && !answer) return;
+    if (sentence !== state.sentence || open !== state.open || state.draft || panel.inert || host.scope.signal.aborted || sentence?.read !== read || sentence?.busy && !answer) return;
     readable = available;
     if (!item && !sentence) pending = undefined;
     readForm();
@@ -188,7 +238,7 @@ export function createScheduleEditor(
     const { sentence } = state;
     if (!sentence || sentence.busy || panel.inert) return;
     readForm();
-    if (!sentence.text.trim()) return;
+    if (!sentence.text.trim()) { paintPanel(); return; }
     Object.assign(sentence, { busy: true, read: null, error: null });
     paintPanel();
     try {
@@ -208,10 +258,10 @@ export function createScheduleEditor(
   /** Keep only local edits on top of the current task, including a change back after an unconfirmed save. */
   function editsOn(item: ScheduleItem, draft: Draft, sent: Partial<Draft["opened"]>): Draft | null {
     const edit = draftOf(item);
-    if (sent.title !== draft.title) edit.title = draft.title;
-    if (sent.instructions !== draft.instructions) edit.instructions = draft.instructions;
-    if (sent.hand !== handOf(draft.hand) || !draft.source && item.needs_review && !item.hand_to) edit.hand = draft.hand;
-    if (sent.timing !== timingOf(draft)) Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
+    if (draft.checking?.title !== undefined || sent.title !== comparable(draft.title)) edit.title = draft.title;
+    if (draft.checking?.instructions !== undefined || sent.instructions !== comparable(draft.instructions)) edit.instructions = draft.instructions;
+    if (draft.checking?.hand !== undefined || sent.hand !== handOf(draft.hand) || !draft.source && item.needs_review && !item.hand_to) edit.hand = draft.hand;
+    if (draft.checking?.timing !== undefined || sent.timing !== timingOf(draft)) Object.assign(edit, { mode: draft.mode, date: draft.date, time: draft.time, repeat: draft.repeat });
     if (!changed(edit)) return null;
     edit.recovered = true;
     return edit;
@@ -227,32 +277,32 @@ export function createScheduleEditor(
       throw error;
     });
     if (!item) return false;
-    added(item, true, editsOn(item, draft, sent));
+    added(item, undefined, editsOn(item, draft, sent));
     return true;
   }
 
   // The reply contains the whole task. Show it even if a separate refresh of the list fails.
   function showSaved(item: ScheduleItem, draft: Draft | null = null) {
-    recordLatest(item.id, item);
-    state.items = [item, ...state.items.filter(row => row.id !== item.id)];
     Object.assign(state, { draft, sentence: null, open: item.id, detail: item, selected: item.id, readError: null });
-    paint();
+    recordLatest(item.id, item);
     inView();
   }
 
-  function added(item: ScheduleItem, replayed = false, draft: Draft | null = null) {
-    const ask = !replayed || item.state === "on" && pending?.sent.hand === handOf(item.hand_to);
+  function added(item: ScheduleItem, change_id?: string, draft: Draft | null = null) {
+    const ask = change_id || item.state === "on" && pending?.sent.hand === handOf(item.hand_to);
     pending = undefined;
     unfinished = "";
     state.history = false;
     state.expanded = null;
     showSaved(item, draft);
     if (draft || item.needs_review) return;
-    if (replayed) host.showToast(uiText.text("schedule.new.recovered"));
+    if (!change_id) host.showToast(uiText.text("schedule.new.recovered"));
     else host.showToast(uiText.text("schedule.new.done"), { undo: () => run(async () => {
-      await call("schedule.tasks.delete", { id: item.id });
-      recordLatest(item.id, null);
-      await load();
+      if (state.draft?.source?.id === item.id) throw new Error(uiText.text("schedule.error.discard-editing"));
+      try {
+        await call("schedule.tasks.revert", { change_id });
+        recordLatest(item.id, null);
+      } finally { await load(); }
     }) });
     if (ask) askToLet(item);
   }
@@ -273,12 +323,13 @@ export function createScheduleEditor(
     let current = draft;
     if (draft.source && (draft.source.needs_review || draft.recovered || draft.checking)) {
       const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: draft.source.id });
-      const edit = editsOn(item, draft, draft.checking ?? draft.opened);
+      const edit = editsOn(item, draft, draft.opened);
       if (!edit) return showSaved(item);
       const before = draft.opened, now = edit.opened;
       // A later pause or another schedule needs a new decision. Unrelated changes to the words stand.
-      if (draft.source.state !== item.state || draft.source.needs_review !== item.needs_review || before.timing !== now.timing || before.hand !== now.hand ||
-        before.title !== now.title && edit.title !== now.title || before.instructions !== now.instructions && edit.instructions !== now.instructions)
+      if (draft.source.needs_review !== item.needs_review || before.hand !== now.hand ||
+        (draft.recovered || item.needs_review) && (draft.source.state !== item.state || before.timing !== now.timing ||
+          before.title !== now.title && comparable(edit.title) !== now.title || before.instructions !== now.instructions && comparable(edit.instructions) !== now.instructions))
         return showSaved(item, edit);
       current = edit;
     }
@@ -297,8 +348,8 @@ export function createScheduleEditor(
       // Either attempt could have landed if both replies were lost. Only unchanged fields are certain.
       keepUnchanged(sent, fields);
       try {
-        const result = await call<{ item: ScheduleItem; replayed?: boolean }>("schedule.tasks.create", { ...built.input, request_id });
-        added(result.item, result.replayed);
+        const result = await call<{ item: ScheduleItem; change_id?: string }>("schedule.tasks.create", { ...built.input, request_id });
+        added(result.item, result.change_id);
       } catch (error) {
         // The earlier save could have landed between the lookup and this write.
         if (codeOf(error) === "actions.request_reused" && await recover(draft)) return;
@@ -306,10 +357,35 @@ export function createScheduleEditor(
       }
       return;
     }
-    const { source } = current;
-    const input = { task_id: source.id, ...built.input, ...(current.recovered ? reviewOf(source) : {}) };
-    const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", input).catch((error: unknown) => {
-      keepUnchanged(draft.checking ??= { ...draft.opened }, written(draft));
+    const { source, opened } = current, { input } = built;
+    if (!Object.keys(input).length) return showSaved((await call<{ item: ScheduleItem }>("schedule.tasks.get", { id: source.id })).item);
+    const timed = "at" in input || "repeat" in input;
+    // Setup and recovered creations already show the latest arrangement for explicit confirmation.
+    if (draft.recovered || source.needs_review) Object.assign(input, reviewOf(source));
+    else {
+      const { checking } = draft;
+      if (checking && (("title" in input && checking.title !== opened.title) ||
+          ("instructions" in input && checking.instructions !== opened.instructions) ||
+          (timed && (checking.timing !== opened.timing || source.state !== draft.source?.state))) &&
+          !await confirmChanges(host, source, current, input)) {
+        draft.error = null;
+        paintPanel();
+        return;
+      }
+      input.reviewed = {
+        ...("title" in input ? { title: source.title } : {}),
+        ...("instructions" in input ? { instructions: source.instructions } : {}),
+        ...(timed ? { enabled: source.state !== "paused", ...(source.repeat ? { repeat: source.repeat } : { at: source.run_at }) } : {}),
+      };
+    }
+    const { item } = await call<{ item: ScheduleItem }>("schedule.tasks.update", { task_id: source.id, ...input }).catch((error: unknown) => {
+      // Only fields actually sent can need restoring if the person changes back before the retry.
+      draft.checking = {
+        ...("title" in input ? { title: comparable(current.title) } : {}),
+        ...("instructions" in input ? { instructions: comparable(current.instructions) } : {}),
+        ...("hand_to" in input ? { hand: handOf(current.hand) } : {}),
+        ...(timed ? { timing: timingOf(current) } : {}),
+      };
       throw error;
     });
     if (state.draft === draft) { showSaved(item); askToLet(item); }
@@ -317,7 +393,7 @@ export function createScheduleEditor(
 
   async function save() {
     const { draft } = state;
-    if (!draft || panel.inert) return;
+    if (!draft || panel.inert || draft.mode === "repeat" && editor?.usable() === false) return;
     readForm();
     draft.invalid = undefined;
     panel.inert = true;
@@ -345,7 +421,6 @@ export function createScheduleEditor(
     } finally { if (state.sentence === sentence) panel.inert = false; }
   }
   function paintDraft(draft: Draft): void {
-    // While a draft is open, its controls own the latest keystrokes and recurrence state.
     if (draw(panel, renderForm(draft, state), draft.mode + draft.hand.plugin_id)) {
       const box = panel.querySelector<HTMLElement>("[data-schedule-recurrence]");
       clearEditor();

@@ -31,7 +31,7 @@ function openStore(t: TestContext) {
 }
 
 test("rows are read a page at a time in table order, forward, back and from the end, and a filter pages through its matches", t => {
-  const { store, id, name } = openStore(t);
+  const { store, id, name, table } = openStore(t);
   const names = (page: { items: readonly { cells: Readonly<Record<string, string>> }[] }) => page.items.map(row => row.cells[name]);
   const first = store.rowPage(id, { page_size: 2 }), second = store.rowPage(id, { page_size: 2, cursor: first.next_cursor }), last = store.rowPage(id, { page_size: 4, last: true });
   assert.deepEqual([names(first), first.start, first.row_count, first.previous_cursor], [["小组", "周宁"], 0, 6, null]);
@@ -43,6 +43,9 @@ test("rows are read a page at a time in table order, forward, back and from the 
   const found = store.rowPage(id, { page_size: 2, query: " 夜场 " });
   assert.deepEqual([names(found), found.row_count, found.dataset.row_count], [["小组", "林夏"], 3, 6]);
   assert.deepEqual(names(store.rowPage(id, { page_size: 2, query: "夜场", cursor: found.next_cursor })), ["高远"]);
+  const { rows } = table;
+  const checked = store.rowPage(id, { page_size: 2, query: "夜场", check_ids: [rows[4]!.id, rows[1]!.id, rows[2]!.id, rows[1]!.id, "absent"] });
+  assert.deepEqual(checked, { ...found, outside: [rows[1], rows[4]] }, "check only the named rows without changing the filter, counts or cursors");
   store.append(id, { rows: [{ cells: { 姓名: "MIRA é" } }] });
   assert.deepEqual(names(store.rowPage(id, { query: "mira É" })), ["MIRA é"]);
   assert.throws(() => store.rowPage(id, { cursor: "bad" }), { code: "dataset.invalid", text_key: "common.error.invalid" });
@@ -105,7 +108,10 @@ test("a save writes only the rows it names and keeps what another writer put in 
   assert.equal(again.dataset.row_count, 7);
   // A removed column takes its cells with it.
   const narrow = store.edit(id, { read_version: again.dataset.version, columns: again.dataset.columns.filter(column => column.id !== people) });
-  store.edit(id, { read_version: narrow.dataset.version, columns: again.dataset.columns });
+  const originalColumns = { read_version: narrow.dataset.version, columns: again.dataset.columns };
+  assert.throws(() => store.edit(id, { ...originalColumns, added: { rows: [], columns: [] } }),
+    { code: "dataset.conflict", text_key: "dataset.error.changed-before-save" });
+  store.edit(id, originalColumns);
   assert.ok(store.get(id).rows.every(row => row.cells[people] === ""));
   assert.throws(() => store.edit(id, { read_version: 1, rows: [{ id: "x", cells: {} }, { id: "x", cells: {} }] }), { code: "dataset.invalid" });
 });
@@ -136,6 +142,69 @@ test("what an edit takes out goes back whole: a column with every row's value, a
   store.edit(id, { read_version: again.version, restore: rows.removed! });
   assert.deepEqual(seen(store.get(id)), seen(again), "what is back is not put back twice");
   assert.equal(store.edit(id, { read_version: again.version, removed_rows: [last.id] }).removed, undefined, "an edit that does not ask is not told");
+});
+
+test("repeating a column restore preserves edits made after the first restore, including a cleared cell", t => {
+  const { store, id, table, show, people } = openStore(t);
+  const removed = store.edit(id, { read_version: table.version, columns: table.columns.filter(column => column.id !== show && column.id !== people), keep_removed: true });
+  const first = store.edit(id, { read_version: removed.dataset.version, restore: { columns: removed.removed!.columns.filter(column => column.id === show), rows: [] } });
+  const [a, b] = table.rows;
+  store.edit(id, { read_version: first.dataset.version, rows: [
+    { id: a!.id, cells: { [show]: "午场" } },
+    { id: b!.id, cells: { [show]: "" } },
+  ] });
+  const before = store.get(id);
+  store.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  const back = store.get(id);
+  assert.deepEqual(back.rows.map(row => row.cells[show]), before.rows.map(row => row.cells[show]));
+  assert.deepEqual(back.rows.map(row => row.cells[people]), table.rows.map(row => row.cells[people]), "the other column still comes back");
+  store.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  assert.deepEqual(store.get(id).rows, back.rows);
+  assert.throws(() => store.edit(id, { read_version: back.version, restore: {
+    columns: [{ ...removed.removed!.columns[0]!, name: " " }], rows: [],
+  } }), { code: "dataset.invalid" }, "duplicated columns must still pass validation");
+});
+
+test("a rollback keeps a title and description even after the last column was removed", t => {
+  const { store, id } = openStore(t);
+  const saved = store.saveVersion(id);
+  const draft = store.update(id, { title: "新标题", description: "待补充资料", columns: [], rows: [] });
+  const back = store.replacing(id, () => store.rollback(id, saved.id));
+  assert.ok(back.replaced_version_id);
+  const restored = store.rollback(id, back.replaced_version_id);
+  assert.deepEqual([restored.title, restored.description, restored.columns, restored.rows], [draft.title, draft.description, [], []]);
+  const empty = store.create({ title: "新表" });
+  const first = store.replacing(empty.id, () => store.importCsv(empty.id, "名称\n林夏"));
+  assert.equal(first.replaced_version_id, undefined, "the first import leaves the title alone and had no rows or columns to replace");
+});
+
+test("column and row identities remain usable in a snapshot and in sync", t => {
+  const { store, id, table, name } = openStore(t);
+  const duplicate = [table.columns[0]!, table.columns[0]!];
+  for (const change of [{ columns: duplicate }, { columns: [{ id: "   " }] }, { rows: [{ id: "   ", cells: {} }] }]) {
+    assert.throws(() => store.update(id, change), { code: "dataset.invalid" });
+    assert.throws(() => store.edit(id, { ...change, read_version: table.version }), { code: "dataset.invalid" });
+  }
+  assert.throws(() => store.edit(id, { read_version: table.version, restore: {
+    columns: [{ id: " ", name: "备注", type: "text", cells: {}, before: [] }], rows: [],
+  } }), { code: "dataset.invalid" });
+  assert.deepEqual(store.get(id), table);
+  const added = store.edit(id, { read_version: table.version, added: { rows: [], columns: [] },
+    columns: [...table.columns, { name: "姓名" }], rows: [{ cells: { [name]: "叶欣" } }] });
+  assert.equal(added.rows[0]!.cells[name], "叶欣");
+  assert.deepEqual(added.rows, [store.get(id).rows.at(-1)], "the store assigns and returns the new row's id");
+  assert.equal(added.dataset.columns.length, 4, "a duplicate label is allowed when the column ids differ");
+});
+
+test("an empty cell stays empty when its column id is also an Object property", t => {
+  const { store, id, table } = openStore(t);
+  const columns = [...table.columns, { id: "constructor", name: "建造人" }, { id: "toString", name: "说明" }];
+  store.edit(id, { read_version: table.version, columns });
+  const cells = (row: { cells: Readonly<Record<string, string>> }) => columns.slice(-2).map(({ id }) => row.cells[id]);
+  assert.deepEqual(cells(store.get(id).rows[0]!), ["", ""]);
+  store.append(id, { rows: [{ cells: { 建造人: "陈乐" } }] });
+  assert.deepEqual(store.rowPage(id, { query: "陈乐" }).items.map(cells), [["陈乐", ""]]);
+  assert.deepEqual(cells(store.update(id, { rows: [{ cells: {} }] }).rows[0]!), ["", ""]);
 });
 
 test("a write of a table, its creation and its deletion are taken back exactly, and refused after a later edit", t => {
@@ -185,8 +254,33 @@ test("a downloaded table keeps its numbers, and a cell a spreadsheet would run s
   assert.equal(toCsv(text, true), "t\n'=1+1\n'+cmd\n'@x\n'-1+cmd\n'-5 kg");
   assert.equal(toCsv(text), "t\n=1+1\n+cmd\n@x\n-1+cmd\n-5 kg", "only the file is guarded");
   // What the guard added comes off again; a ' the person wrote stays.
-  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s");
+  const back = store.importCsv(store.create({}).id, toCsv(text, true) + "\n'70s", true);
   assert.deepEqual(back.rows.map(row => Object.values(row.cells)[0]), ["=1+1", "+cmd", "@x", "-1+cmd", "-5 kg", "'70s"]);
+  const headers = store.importCsv(store.create({}).id, "=Total,'70s,-2\n1,2,3");
+  const downloaded = toCsv(headers, true);
+  assert.equal(downloaded, "'=Total,'70s,-2\n1,2,3");
+  const reimported = store.importCsv(store.create({}).id, downloaded, true);
+  assert.deepEqual(reimported.columns.map(column => column.name), ["=Total", "'70s", "-2"]);
+});
+
+test("Dataset preserves apostrophes on external CSV and decodes one layer only for its own downloads", t => {
+  const { store } = openStore(t);
+  const cells = ["=Total", "'=Total", "''=Total", "'@team", "'''@team", "''-cmd", "'+cmd", "'70s", "'-3", "-3", "'''", "'x", "🧭"];
+  const csv = cells.join(",") + "\n" + cells.join(",");
+  const external = store.importCsv(store.create({}).id, csv);
+  const guarded = ["'=Total", "''=Total", "'''=Total", "''@team", "''''@team", "'''-cmd", "''+cmd", "'70s", "'-3", "-3", "'''", "'x", "🧭"];
+  assert.equal(toCsv(external), csv);
+  const file = toCsv(external, true);
+  assert.equal(file, guarded.join(",") + "\n" + guarded.join(","));
+  assert.equal(toCsv(store.importCsv(store.create({}).id, file)), file, "a file cannot prove its own origin");
+  const restored = store.importCsv(store.create({}).id, "\uFEFF" + file, true);
+  assert.equal(toCsv(restored), csv);
+  assert.equal(toCsv(restored, true), file);
+  const multi = "n\n\"'=1,\"\"quoted\"\"\nend\"\n\"''\tstart\"\n\"'\rreturn\"";
+  const original = store.importCsv(store.create({}).id, multi);
+  const downloaded = toCsv(original, true);
+  assert.equal(downloaded, "n\n\"''=1,\"\"quoted\"\"\nend\"\n'''\tstart\n\"''\rreturn\"");
+  assert.equal(toCsv(store.importCsv(store.create({}).id, downloaded, true)), toCsv(original));
 });
 
 test("rows are appended by column name, each keyed item once, also after a rollback and a move", t => {
@@ -209,24 +303,67 @@ test("rows are appended by column name, each keyed item once, also after a rollb
   assert.throws(() => store.append(id, { rows: [{ cells: { 同名: "1" } }] }), { code: "dataset.invalid", text_key: "dataset.error.same-name-columns" });
 });
 
-test("a table of more than ten thousand rows reaches another device whole, and one edited cell follows", t => {
-  const root = mkdtempSync(join(tmpdir(), "dataset-rows-sync-")), homes = [join(root, "a"), join(root, "b")] as const;
+function twoDevices(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "dataset-edits-")), homes = [join(root, "a"), join(root, "b")] as const;
   const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
   for (const home of homes) ensureStorageSpace(home, space);
   const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
-  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
+  const a = openDatasetStore(homes[0], "project"), b = openDatasetStore(homes[1], "project");
   t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
-  const from = a.replica(context), to = b.replica(context);
+  const left = a.replica(context), right = b.replica(context);
   let revision = 0;
-  const send = () => { for (let mutation = from.next(); mutation; mutation = from.next()) { const event = { ...mutation, revision: ++revision }; from.receive(event); to.receive(event); } };
+  const send = (source: typeof left, other: typeof left) => {
+    for (let mutation = source.next(); mutation; mutation = source.next()) {
+      const event = { ...mutation, revision: ++revision };
+      source.receive(event);
+      other.receive(event);
+    }
+    assert.deepEqual([source.conflicts(), other.conflicts()], [[], []]);
+  };
+  return { a, b, left, right, send };
+}
+
+test("a table of more than ten thousand rows reaches another device whole, and one edited cell follows", t => {
+  const { a, b, left, right, send } = twoDevices(t);
   const table = a.importCsv(a.create({ title: "大表" }).id, "n\n" + Array.from({ length: 10_001 }, (_, i) => i).join("\n"));
-  send();
-  assert.deepEqual([to.conflicts(), b.table(table.id).row_count], [[], 10_001]);
+  send(left, right);
+  assert.equal(b.table(table.id).row_count, 10_001);
   const row = table.rows[10_000]!, column = table.columns[0]!.id;
   a.edit(table.id, { read_version: table.version, rows: [{ id: row.id, cells: { [column]: "改" } }] });
-  send();
+  send(left, right);
   assert.deepEqual(b.rowPage(table.id, { last: true, page_size: 1 }).items.map(item => item.cells[column]), ["改"]);
-  assert.equal(from.next(), null);
+  assert.equal(left.next(), null);
+});
+
+test("DPRV-02 editing after a round trip keeps the other device's cell and column regardless of its version counter", t => {
+  const { a, b, left, right, send } = twoDevices(t);
+  const { id } = a.importCsv(a.create({}).id, "姓名,日期,备注\nMoon,周二,待定");
+  for (const title of ["排班", "下周排班", "下周排班安排"]) a.update(id, { title });
+  send(left, right);
+  const local = b.get(id);
+  assert.ok(local.version < local.columns[2]!.added_at_version!);
+  const removed = b.edit(id, { read_version: local.version, columns: local.columns.slice(0, 2), keep_removed: true });
+  assert.equal(toCsv(b.get(id)), "姓名,日期\nMoon,周二");
+  assert.equal(removed.removed!.columns[0]!.name, "备注");
+  b.edit(id, { read_version: removed.dataset.version, restore: removed.removed! });
+  assert.equal(toCsv(b.get(id)), "姓名,日期,备注\nMoon,周二,待定");
+  const read = a.get(id), row = read.rows[0]!, [name, day, note] = read.columns.map(column => column.id) as [string, string, string];
+  b.edit(id, { read_version: b.table(id).version, columns: [...local.columns, { id: "city", name: "地点" }],
+    rows: [{ id: row.id, cells: { [name]: "May", city: "东京" } }] });
+  send(right, left);
+  assert.equal(toCsv(a.get(id)), "姓名,日期,备注,地点\nMay,周二,待定,东京");
+  assert.ok(a.get(id).rows[0]!.changed_at_version! < read.version);
+  const patch = { read_version: read.version, edited: [], columns: read.columns.slice(0, 2), removed_columns: [note],
+    edited_cells: [{ row_id: row.id, column_id: day }], rows: [{ id: row.id, cells: { ...row.cells, [day]: "周三" } }] };
+  assertActionInput(datasetActions.edit.action.input_schema, { id, ...patch });
+  const saved = a.edit(id, patch);
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\nMay,周三,东京");
+  a.edit(id, { read_version: read.version, columns: read.columns.slice(0, 2), removed_columns: [], edited: [] });
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\nMay,周三,东京");
+  a.edit(id, { read_version: saved.dataset.version, rows: [{ id: row.id, cells: { [name]: "林", [day]: "周末" } }] });
+  assert.equal(toCsv(a.get(id)), "姓名,日期,地点\n林,周末,东京");
+  send(left, right);
+  assert.equal(toCsv(b.get(id)), toCsv(a.get(id)));
 });
 
 test("restore rejects blank ids at schema and deduplicates keys while keeping sync aggregate valid", t => {
@@ -239,13 +376,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
     restore: { columns: [], rows: [{ id: "r1", order: 0, cells: {}, source_item_key: "  " }] },
   }), { code: "actions.input_invalid" });
 
-  const root = mkdtempSync(join(tmpdir(), "dataset-restore-valid-")), homes = [join(root, "a"), join(root, "b")] as const;
-  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
-  for (const home of homes) ensureStorageSpace(home, space);
-  const context: AggregateReplicaContext = { spaceId: space.spaceId, authorize() {}, canUploadProject: () => true, project: () => ({ title: "测试项目" }), hasArtifact: () => true };
-  const [a, b] = homes.map(home => openDatasetStore(home, "project")) as [ReturnType<typeof openDatasetStore>, ReturnType<typeof openDatasetStore>];
-  t.after(() => { a.close(); b.close(); rmSync(root, { recursive: true, force: true }); });
-  const from = a.replica(context), to = b.replica(context);
+  const { a, b, left, right, send } = twoDevices(t);
   const table = a.importCsv(a.create({ title: "恢复校验" }).id, "姓名\n甲");
   const col = table.columns[0]!.id;
   a.edit(table.id, {
@@ -267,13 +398,7 @@ test("restore rejects blank ids at schema and deduplicates keys while keeping sy
   assert.equal(got.rows.length, 4, "blank id and duplicate id are skipped; rows with colliding item keys keep row data without colliding");
   const keys = got.rows.map(r => r.source_item_key).filter((k): k is string => k !== undefined);
   assert.deepEqual(keys, ["k-1"], "blank source_item_key is stripped and duplicate source_item_key is assigned once");
-  let revision = 0;
-  for (let mutation = from.next(); mutation; mutation = from.next()) {
-    const event = { ...mutation, revision: ++revision };
-    from.receive(event);
-    to.receive(event);
-  }
-  assert.deepEqual(to.conflicts(), []);
+  send(left, right);
   assert.equal(b.table(table.id).row_count, 4);
 });
 

@@ -40,6 +40,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
   > small { font-size: 12px; line-height: 18px; color: var(--muted); }
 }
 .cognia-recheck-does { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.cognia-recheck-usage { margin: 0; padding: 4px 12px; color: var(--muted); font-size: 12px; line-height: 18px; }
 .cognia-changes {
   max-height: 320px; margin: 4px 0 8px; padding: 12px 16px; overflow: auto; overscroll-behavior: contain; border-radius: 10px; background: var(--surface-soft); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere;
   h3 { margin: 0 0 8px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
@@ -54,7 +55,7 @@ body.immersive-workbench .plugin-stage-shell[data-expanded=false] > .plugin-stag
 }
 .cognia-change + .cognia-change { margin-top: 12px; }
 [data-cognia-recheck-here] { margin-bottom: 24px; border-radius: 10px; background: var(--surface-soft); .cognia-changes { background: var(--paper); } }
-[data-cognia-recheck-citing] { margin-top: 40px; .cognia-group, .cognia-recheck { padding-inline: 0; } }
+[data-cognia-recheck-citing] { margin-top: 40px; .cognia-group, .cognia-recheck, .cognia-recheck-usage { padding-inline: 0; } }
 
 /* A row: what it is (a check when pointed at), its name, where it came from, its domain and when. A search adds the sentence it found. */
 body.immersive-workbench .plugin-stage-shell[data-expanded=false] .plugin-stage-list.cognia-list .cognia-row {
@@ -257,7 +258,7 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .mw-select-picker__trigger { min-height: 28px; padding-block: 2px; }
 }
 
-dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, calc(100vw - 32px)); } .mw-form__header p { overflow-wrap: anywhere; } }
+dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, calc(100vw - 32px)); } .mw-form__header p { overflow-wrap: anywhere; white-space: pre-wrap; } }
 .cognia-dialog-error { margin: 0; padding: 0 24px; font-size: 13px; line-height: 20px; color: var(--red); overflow-wrap: anywhere; }
 .cognia-drop {
   display: grid; justify-items: center; gap: 4px; padding: 32px 16px 28px; border-radius: var(--r-card, 12px); background: var(--surface-soft); text-align: center;
@@ -286,7 +287,7 @@ dialog.cognia-dialog { &:focus { outline: 0; } &.is-wide { width: min(640px, cal
 .cognia-manage { min-width: 0; & + & { margin-top: 16px; } h3 { margin: 0 0 4px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); } }
 .cognia-manage-row {
   position: relative; display: flex; align-items: center; gap: 8px; min-height: 40px;
-  > .mw-input { flex: 1; min-width: 0; margin-left: -12px; &:not(:focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; } }
+  > .mw-input { flex: 1; min-width: 0; margin-left: -12px; padding-block: 6px; &:not(:focus, :hover) { border-color: transparent; background: transparent; box-shadow: none; } }
   > small { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
   > .mw-btn { border-color: transparent; background: transparent; box-shadow: none; color: var(--muted); &:hover { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); } }
   &[data-new] { > svg { position: absolute; left: 0; width: 14px; height: 14px; color: var(--muted); } > .mw-input { padding-left: 34px; } }

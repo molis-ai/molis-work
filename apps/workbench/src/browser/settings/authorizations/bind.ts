@@ -5,7 +5,7 @@ import type {
   ProjectApprovalRulePage,
   ProjectApprovalRule,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { findPage, type SettingsContainer } from "../elements.js";
+import { findPage, type SettingsContainer, type SettingsEmbed } from "../elements.js";
 import {
   ANSWER_WORD,
   answerSelect,
@@ -38,22 +38,22 @@ type Rule = ProjectApprovalRule & { owner_title?: string };
 type Policy = Omit<ProjectApprovalRulePage, "rules"> & { rules: readonly Rule[] };
 interface Reviews {
   omitted: number;
-  rows: { title: string; project_id: string | null; decision: string; source?: string; person: string; at: string }[];
+  incomplete?: true;
+  rows: { title: string; project_id: string | null; phase: string; source: string | null; at: string }[];
 }
 
 declare global {
-  var molisWorkBindAuthorizationSettings: (container?: SettingsContainer) => void;
+  var molisWorkBindAuthorizationSettings: typeof bindAuthorizationSettings;
 }
 
 const attr = (name: string) => "[data-authorization-" + name + "]";
-export function bindAuthorizationSettings(container: SettingsContainer = document) {
+export function bindAuthorizationSettings(container: SettingsContainer = document, retain?: SettingsEmbed["retain"]) {
   const root = findPage(container, attr("settings"));
   if (!root || root.dataset.bound) return;
-  mount(root);
+  mount(root, retain);
 }
 
 const AUTH_PATH = "/api/settings/authorizations";
-const authWho = (value: string) => (value === "local:person" || value === "web-user" ? globalThis.t.text("workbench.common.label") : value);
 const authLower = (value: unknown) => String(value || "").toLocaleLowerCase();
 const authIcon = (name: string) => {
   const s = el("span", "up-ic");
@@ -72,6 +72,7 @@ const authRequest = <T>(params: URLSearchParams, suffix = "", options?: UiReques
 type AuthRow = ReturnType<typeof buildUnifiedRows>[number];
 type AnswerRow = Extract<AuthRow, { kind: "answer" }>;
 interface AuthCtx {
+  current(): boolean;
   root: HTMLElement;
   list: HTMLElement;
   banner: HTMLElement;
@@ -342,7 +343,8 @@ function paintAuthList(ctx: AuthCtx) {
 function paintProjectRules(ctx: AuthCtx) {
   const ui = globalThis.t.text, pid = ctx.activeProjectId();
   if (!pid) { ctx.rulesSection.hidden = true; return; }
-  if (ctx.rulesErrorReason !== null) { ctx.rulesSection.hidden = false; ctx.ruleSwitch.disabled = true; ctx.ruleList.replaceChildren(); problem(ctx.ruleError, ctx.rulesErrorReason); return; }
+  ctx.ruleForm.hidden = ctx.rulesErrorReason !== null;
+  if (ctx.rulesErrorReason !== null) { ctx.ruleStatus.hidden = true; ctx.rulesSection.hidden = false; ctx.ruleSwitch.disabled = true; ctx.ruleList.replaceChildren(); problem(ctx.ruleError, ctx.rulesErrorReason); return; }
   if (!ctx.policy) { ctx.rulesSection.hidden = true; return; }
   ctx.ruleError.hidden = true; ctx.rulesSection.hidden = false;
   ctx.ruleSwitch.checked = Boolean(ctx.policy.project_default_requires_person);
@@ -379,25 +381,31 @@ function paintProjectRules(ctx: AuthCtx) {
 
 async function loadReviewHistory(ctx: AuthCtx, take?: number) {
   const ui = globalThis.t.text, rgen = ++ctx.reviewsGeneration;
+  const retry = () => button(ui("common.control.retry"), () => void ctx.loadReviews(take));
+  const warn = (message: string) => ctx.reviewsBody.append(el("p", "settings-form-error", message, { role: "alert" }), retry());
+  ctx.reviewsLoaded = false;
   authBusy(ctx.reviewsBody, true);
   ctx.reviewsBody.replaceChildren(muted(ui("workbench.authorization.loading")));
   try {
     const params = ctx.query();
     if (take) params.set("take", String(take));
     const history = await authRequest<Reviews>(params, "/reviews");
-    if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
-    ctx.reviewsLoaded = true; ctx.reviewsBody.replaceChildren();
-    if (!history.rows?.length) { ctx.reviewsBody.append(muted(ui("workbench.authorization.review-empty"))); return; }
+    if (rgen !== ctx.reviewsGeneration || !ctx.current()) return;
+    ctx.reviewsBody.replaceChildren();
+    if (!Array.isArray(history?.rows) || history.rows.some(row => typeof row?.phase !== "string" || !row.phase.trim())) {
+      warn(ui("workbench.authorization.review-unavailable"));
+      return;
+    }
+    if (history.incomplete) warn(ui("workbench.authorization.review-incomplete"));
+    ctx.reviewsLoaded = !history.incomplete;
+    if (!history.rows.length) {
+      if (!history.incomplete) ctx.reviewsBody.append(muted(ui("workbench.authorization.review-empty")));
+      return;
+    }
     const ul = el("ul", "up-reviews-list");
     for (const item of history.rows) {
       const li = el("li", "up-review-row"), main = el("div", "up-review-main");
-      const decisionText =
-        item.decision === "approved" || item.decision === "approve" || item.decision === "allow"
-          ? ui("workbench.authorization.review-approved")
-          : item.decision === "rejected" || item.decision === "reject" || item.decision === "deny"
-            ? ui("workbench.authorization.review-rejected")
-            : ui("workbench.authorization.review-other");
-      const meta = [ctx.projectLabelOf(item.project_id), decisionText, item.source || authWho(item.person), authDate(item.at)]
+      const meta = [ctx.projectLabelOf(item.project_id), item.phase, item.source, authDate(item.at)]
         .filter(Boolean)
         .join(" · ");
       main.append(el("strong", "", item.title), el("span", "up-grant-hint", meta));
@@ -409,16 +417,16 @@ async function loadReviewHistory(ctx: AuthCtx, take?: number) {
       ctx.reviewsBody.append(button(ui("workbench.authorization.review-omitted", { count: more }), () => void loadReviewHistory(ctx, history.rows.length + more)));
     }
   } catch (failure) {
-    if (rgen !== ctx.reviewsGeneration || !ctx.root.isConnected) return;
+    if (rgen !== ctx.reviewsGeneration || !ctx.current()) return;
     ctx.reviewsBody.replaceChildren();
-    const err = el("p", "settings-form-error", "", { role: "alert" }); problem(err, failure); ctx.reviewsBody.append(err);
+    const err = el("p", "settings-form-error", "", { role: "alert" }); problem(err, failure); ctx.reviewsBody.append(err, retry());
   } finally { if (rgen === ctx.reviewsGeneration) authBusy(ctx.reviewsBody, false); }
 }
 
 async function loadAuthData(ctx: AuthCtx) {
   const ui = globalThis.t.text;
   syncScopeUi(ctx);
-  const next = ++ctx.generation;
+  const next = ++ctx.generation, { policy, grants, dirGrants, defaults } = ctx;
   ctx.banner.hidden = true;
   if (ctx.ruleError) ctx.ruleError.hidden = true;
   authBusy(ctx.list, true);
@@ -436,7 +444,9 @@ async function loadAuthData(ctx: AuthCtx) {
       ctx.commandTier.read(pid),
       ctx.pluginContext.read(),
     ]);
-    if (next !== ctx.generation || !ctx.root.isConnected) return;
+    if (next !== ctx.generation || !ctx.current()) return;
+    // A change was confirmed while this snapshot was in flight.
+    if (ctx.grants !== grants || ctx.dirGrants !== dirGrants || ctx.defaults !== defaults) return ctx.load();
     ctx.authFailed = ctx.dirFailed = false;
     ctx.rulesErrorReason = null;
     if (authRes.status === "fulfilled") {
@@ -449,17 +459,21 @@ async function loadAuthData(ctx: AuthCtx) {
     } else { ctx.grants = []; ctx.defaults = []; ctx.authFailed = true; problem(ctx.banner, authRes.reason); }
     if (dirRes.status === "fulfilled") ctx.dirGrants = Array.isArray(dirRes.value?.grants) ? dirRes.value.grants : [];
     else { ctx.dirGrants = []; ctx.dirFailed = true; if (ctx.banner.hidden) problem(ctx.banner, dirRes.reason); }
-    if (rulesRes.status === "fulfilled") ctx.policy = rulesRes.value;
-    else { ctx.policy = null; ctx.rulesErrorReason = rulesRes.reason; }
+    if (ctx.policy === policy) {
+      if (rulesRes.status === "fulfilled") ctx.policy = rulesRes.value;
+      else { ctx.policy = null; ctx.rulesErrorReason = rulesRes.reason; }
+    }
     syncScopeUi(ctx); paintDefaults(ctx); paintAuthList(ctx); paintProjectRules(ctx); ctx.commandTier.show(tierRes); ctx.pluginContext.show(contextRes);
   } finally { if (next === ctx.generation) authBusy(ctx.list, false); }
 }
 
-function mount(root: HTMLElement) {
+function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
+  const events = new AbortController();
   root.dataset.bound = "true";
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(attr(name))!;
   const ui = globalThis.t.text;
   const project = part<HTMLSelectElement>("project");
+  let scope = project.value;
   const ctx: AuthCtx = {
     root, list: part("list"), banner: part("error"), summaryEl: part("summary"), emptyEl: part("empty"),
     project, owner: part<HTMLSelectElement>("owner"), client: part<HTMLSelectElement>("client"), search: part<HTMLInputElement>("search"),
@@ -469,6 +483,7 @@ function mount(root: HTMLElement) {
     reviewsDisclosure: part<HTMLDetailsElement>("reviews-disclosure"), reviewsBody: part("reviews-body"),
     commandTier: commandTierView(part, (p, change) => authRequest<CommandTierState>(new URLSearchParams({ project: p }), "/command-tier", change ? { method: "POST", body: change } : undefined)),
     pluginContext: pluginContextView(part),
+    current: () => retain ? !events.signal.aborted : root.isConnected,
     grants: [], defaults: [], dirGrants: [], policy: null, authFailed: false, dirFailed: false,
     rulesErrorReason: null, generation: 0, reviewsGeneration: 0, saving: false, reviewsLoaded: false,
     activeProjectId: () => (isProjectValue(project.value) ? project.value : null),
@@ -480,8 +495,9 @@ function mount(root: HTMLElement) {
       return params;
     },
     async answer(item, answer) {
-      await save(async () => {
+      await save(async current => {
         const { entry } = await authRequest<{ entry: AuthorizationEntry | null }>(ctx.query(), "", { method: "POST", body: { owner: item.owner, id: item.id, expected: item.raw.expected, answer } });
+        if (!current()) return;
         ctx.grants = ctx.grants.flatMap((g) => (g === item.raw ? (entry ? [entry] : []) : [g]));
         // Work that already went to that plugin is its own and goes on (S-agent-handover); everything else of a permission taken back stops.
         told(answer === null && !item.raw.answers.length
@@ -489,42 +505,73 @@ function mount(root: HTMLElement) {
       });
     },
     async answerKind(kind, answer) {
-      await save(async () => {
+      await save(async current => {
         await authRequest(ctx.query(), "", { method: "POST", body: { default: kind, answer } });
+        if (!current()) return;
         ctx.defaults = ctx.defaults.map((row) => (row.kind === kind ? { ...row, answer } : row));
         told(changed(ui(DEFAULT_WORD[kind][0]), kind === "local_write" ? answer : answer ?? "ask"));
       });
     },
     async forgetFolder(item) {
-      await save(async () => {
+      await save(async current => {
         await molisWorkRequest("/api/host/directory-grants/grant/" + encodeURIComponent(item.id), { method: "DELETE" });
+        if (!current()) return;
         ctx.dirGrants = ctx.dirGrants.filter((g) => g.grant_id !== item.id);
         told(ui("workbench.authorization.revoked-toast", { title: item.title }));
       });
     },
     async submitRule(body) {
       const pid = ctx.activeProjectId();
-      if (!pid || ctx.saving || !ctx.policy) return;
+      if (!pid || !ctx.policy) return;
       const previousChecked = Boolean(ctx.policy.project_default_requires_person);
-      ctx.saving = true; ctx.ruleSwitch.disabled = true; ctx.ruleError.hidden = true; ctx.ruleStatus.hidden = true;
-      try {
-        ctx.policy = await authRequest<Policy>(new URLSearchParams({ project: pid }), "/project-rules", { method: "POST", body });
+      await save(async current => {
+        ctx.ruleError.hidden = true; ctx.ruleStatus.hidden = true;
+        const policy = await authRequest<Policy>(new URLSearchParams({ project: pid }), "/project-rules", { method: "POST", body });
+        if (!current()) return;
+        ctx.policy = policy;
         ctx.ruleStatus.textContent = ui("workbench.authorization.updated"); ctx.ruleStatus.hidden = false; paintProjectRules(ctx);
-      } catch (failure) { problem(ctx.ruleError, failure); if (body.kind === "set") ctx.ruleSwitch.checked = previousChecked; }
-      finally { ctx.saving = false; ctx.ruleSwitch.disabled = false; }
+      }, failure => { problem(ctx.ruleError, failure); if (body.kind === "set") ctx.ruleSwitch.checked = previousChecked; });
     },
     loadReviews: (take) => loadReviewHistory(ctx, take),
-    load: () => loadAuthData(ctx),
+    load() {
+      if (scope !== project.value) {
+        scope = project.value;
+        ctx.policy = null; ctx.grants = []; ctx.dirGrants = [];
+        ctx.rulesSection.hidden = ctx.ruleStatus.hidden = ctx.emptyEl.hidden = true;
+        ctx.list.replaceChildren(); ctx.summaryEl.replaceChildren(); ctx.defaults = []; ctx.defaultsBody.replaceChildren();
+        ++ctx.reviewsGeneration;
+        ctx.reviewsBody.replaceChildren();
+      }
+      return loadAuthData(ctx);
+    },
   };
   const told = (words: string) => window.molisToast?.(words);
   const changed = (title: string, answer: PermissionAnswer | null) => ui("workbench.authorization.answered-toast", { title, answer: ui(answer ? ANSWER_WORD[answer] : "workbench.authorization.answer-default") });
   /** One change at a time. Whether it was saved or not, the page is drawn from what stands. */
-  async function save(change: () => Promise<void>) {
+  async function save(change: (current: () => boolean) => Promise<void>, failed?: (failure: unknown) => void) {
     if (ctx.saving) return;
-    ctx.saving = true; ctx.banner.hidden = true;
-    try { await change(); window.dispatchEvent(new CustomEvent("molis:authorization-changed")); }
-    catch (failure) { problem(ctx.banner, failure); if ((failure as { status?: number }).status === 409 || (failure as { status?: number }).status === 404) { ctx.saving = false; void ctx.load(); } }
-    finally { ctx.saving = false; paintDefaults(ctx); paintAuthList(ctx); }
+    const { generation } = ctx;
+    const current = () => ctx.current() && ctx.generation === generation;
+    ctx.saving = ctx.ruleSwitch.disabled = true;
+    ctx.banner.hidden = true;
+    let reload = false;
+    try {
+      await change(current);
+      window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+    } catch (failure) {
+      if (!current()) return;
+      if (failed) failed(failure);
+      else {
+        problem(ctx.banner, failure);
+        const status = (failure as { status?: number })?.status;
+        reload = status === 409 || status === 404;
+      }
+    } finally {
+      ctx.saving = false;
+      ctx.ruleSwitch.disabled = !ctx.policy;
+      if (!reload && current()) { paintDefaults(ctx); paintAuthList(ctx); }
+      else if (ctx.current()) void ctx.load();
+    }
   }
   const submitDefault = () => { if (ctx.policy) void ctx.submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ctx.ruleSwitch.checked }); };
   ctx.ruleSwitch?.addEventListener("change", submitDefault);
@@ -548,7 +595,15 @@ function mount(root: HTMLElement) {
   ctx.answerFilter.addEventListener("change", () => paintAuthList(ctx));
   ctx.search.addEventListener("input", () => paintAuthList(ctx));
   part("reload").addEventListener("click", () => void ctx.load());
-  window.addEventListener("molis:authorization-changed", () => { if (root.isConnected && !ctx.saving) void ctx.load(); });
+  let pending = false;
+  const refresh = () => {
+    if (ctx.saving) return;
+    if (!ctx.current()) { events.abort(); return; }
+    pending = !root.isConnected;
+    if (!pending) void ctx.load();
+  };
+  window.addEventListener("molis:authorization-changed", refresh, { signal: events.signal });
+  retain?.({ onShow() { if (pending) refresh(); }, dispose() { events.abort(); } });
   syncScopeUi(ctx);
   void ctx.load();
 }

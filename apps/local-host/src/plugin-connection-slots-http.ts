@@ -10,7 +10,7 @@ import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/plat
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { installedManifestMatches, installedPluginEntries } from "./installed-stage-identity.js";
 import {
-  connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction,
+  connectorAuthorizationInitiator, connectorManagementActions, connectorPluginSlotActions, connectorPluginSlotSwitch, connectorSetupAction,
   declaredRequestService, lastConnectorCheck, listConnectorSettingsCards, shownState, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
@@ -20,7 +20,7 @@ import { homeConnectionSlot } from "./plugin-local-tools-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { drawPluginText, pluginDisplayName } from "./ui-text-provider.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";
 
 // 服务连接 › 插件用的账号 (BL-350, S0b-2b): the installation slots that the Home's plugins and the chosen project's declare, each with
@@ -75,7 +75,7 @@ export async function pageOwnerClient(context: WebRequestContext, project: Local
 /** Trusted Host picker only: same owner actions as the person's record-slot UI, fenced by the current page. */
 export async function pageConnectionSlot(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const { page, project } = trustedPluginPage(context, reference);
-  if (!body || !["read", "bind"].includes(String(body.mode)) || typeof body.slot_id !== "string" || typeof body.record_key !== "string"
+  if (!body || (body.mode !== "read" && body.mode !== "bind") || typeof body.slot_id !== "string" || typeof body.record_key !== "string"
     || Object.keys(body).some(key => !["mode", "slot_id", "record_key", ...(body.mode === "bind" ? ["connection_id"] : [])].includes(key))) {
     throw new ActionError("actions.input_invalid", "Invalid plugin slot request", {
       text_key: "workbench.plugin-slots.error.invalid-slot-request",
@@ -138,16 +138,20 @@ export async function handlePluginSlotsHttp(request: IncomingMessage, response: 
   if (url.pathname === RECORD_PATH) return await handleRecordSlotHttp(request, response, url, host, projectReference);
   if (url.pathname !== SLOTS_PATH) return false;
   if (request.method !== "POST") {
-    sendJson(response, 405, { error: "Method not allowed" });
+    sendMethodNotAllowed(response, ["POST"]);
     return true;
   }
   try {
+    const names = [...url.searchParams.keys()];
+    if (names.length && (!exactly(names, ["project"]) || !url.searchParams.get("project"))) {
+      throw new ActionError("actions.input_invalid", "Invalid plugin slot query", { text_key: "workbench.plugin-slots.error.invalid-query-params" });
+    }
     const projectId = url.searchParams.get("project");
     const reference = projectId ? await projectReference(projectId) : undefined;
     if (reference === null) throw projectMissing();
     // The action's schema checks every field; the page names nothing else.
     const body = await readLocalWebBody(request) as { install_id: string; plugin_id: string; slot_id: string; service_id: string; connection_id: string | null };
-    if (!body || !Object.hasOwn(body, "connection_id")) throw invalidBody();
+    if (!body || !exactly(Object.keys(body), ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"])) throw invalidBody();
     sendJson(response, 200, await bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS).invoke(connectorPluginSlotActions.bind, {
       install_id: body.install_id, plugin_id: body.plugin_id, slot_id: body.slot_id, service_id: body.service_id, connection_id: body.connection_id }));
   } catch (error) {
@@ -182,7 +186,7 @@ async function recordSlotInstallation(host: HostPersonEntry, reference: LocalHos
 async function handleRecordSlotHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   projectReference: (projectId: string) => Promise<LocalHostProjectReference | null>): Promise<true> {
   if (request.method !== "GET" && request.method !== "POST") {
-    sendJson(response, 405, { error: "Method not allowed" });
+    sendMethodNotAllowed(response, ["GET", "POST"]);
     return true;
   }
   try {
@@ -203,7 +207,8 @@ async function handleRecordSlotHttp(request: IncomingMessage, response: ServerRe
     const body = await readLocalWebBody(request, 4_096);
     if (!exactly(Object.keys(body), RECORD_BODY)) throw invalidBody();
     const input = body as { plugin_id: string; slot_id: string; service_id: string; record_key: string; connection_id: string | null };
-    const install_id = await recordSlotInstallation(host, reference, String(input.plugin_id));
+    if (typeof input.plugin_id !== "string") throw invalidBody();
+    const install_id = await recordSlotInstallation(host, reference, input.plugin_id);
     const record = { install_id, plugin_id: input.plugin_id, slot_id: input.slot_id, record_key: input.record_key };
     sendJson(response, 200, await actions.invoke(connectorPluginSlotActions.bindRecord, { ...record, service_id: input.service_id, connection_id: input.connection_id }));
   } catch (error) {
@@ -245,7 +250,7 @@ function needTarget(value: unknown): UiConnectionNeedTarget {
 
 function needRequest(body: unknown): NeedRequest {
   if (!isRecord(body)) throw invalid("Invalid connection card request");
-  const value = body as Record<string, unknown>, shape = typeof value.operation === "string" ? OPERATIONS[value.operation] : undefined;
+  const value = body, shape = typeof value.operation === "string" && Object.hasOwn(OPERATIONS, value.operation) ? OPERATIONS[value.operation] : undefined;
   if (!shape || Object.keys(value).some(key => !["operation", "target", ...shape.required, ...shape.optional].includes(key))
     || shape.required.some(key => value[key] === undefined)) throw invalid("Invalid connection card fields");
   if (value.connection_id !== undefined && (typeof value.connection_id !== "string" || !CONNECTION_ID.test(value.connection_id))) throw invalid("Invalid connection ID");
@@ -283,7 +288,7 @@ function assertUsable(home: string, target: Resolved, connectionId: string): voi
 
 async function slotBind(client: BoundActionClient, target: Resolved, connection_id: string, expected_connection_id?: string) {
   const slot = { install_id: target.install_id, plugin_id: target.plugin_id, slot_id: target.slot.slot_id, service_id: target.slot.service_id, connection_id };
-  if (target.record_key === undefined) await client.invoke(connectorPluginSlotActions.bind, slot);
+  if (target.record_key === undefined) await client.invoke(connectorPluginSlotActions.bind, { ...slot, only_if_unbound: true });
   else await client.invoke(connectorPluginSlotActions.bindRecord, { ...slot, record_key: target.record_key, ...(expected_connection_id ? { expected_connection_id } : {}) });
 }
 
@@ -312,7 +317,9 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
       return { service_id, method: method?.kind ?? "oauth", display_name: entry?.title ?? service_id };
     })();
   const output = await client.invoke(connectorSetupAction, input) as { authorization_id: string; status: string; url: string };
-  return { authorization_id: output.authorization_id, status: output.status, url: output.url, method: input.method };
+  // The trusted card echoes the registration seen at preparation, even if the service changes while the key is being entered.
+  const generation = input.method === "token" ? connectorAuthorizationInitiator(home, output.authorization_id)?.service_generation : undefined;
+  return { authorization_id: output.authorization_id, status: output.status, url: output.url, method: input.method, generation };
 }
 
 /**
@@ -327,6 +334,8 @@ async function respond(home: string, client: BoundActionClient, target: Resolved
     connection: connectionChoice(connection), ...(disabled ? { disabled: true } : {}), ...extra };
 }
 
+const bindingChanged = () => connectionNeedErrors.account_bound("The account on the card is no longer bound here", { key: "workbench.connectors.error.binding-changed" });
+
 /** `POST /api/host/plugin-page-connection`: read, connect, choose, switch or enable one connection card's target (§13.5 三第 4 条). */
 export async function pageConnectionNeed(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const page = scopedContextPage(context, reference);
@@ -335,8 +344,14 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
   const request = needRequest(body), target = await resolveTarget(home, page, request.target);
   if (!reference && target.record_key !== undefined)
     throw connectionNeedErrors.target_undeclared("Per-record connection requires a project", { key: "workbench.plugin-slots.error.account-picker-needs-project" });
+  // The trusted shell names the binding it showed. This precondition grants nothing and never selects an account.
+  const expected = context.request.headers["x-molis-expected-connection"];
+  const changing = request.operation === "enable" || request.operation === "switch";
+  if (changing ? typeof expected !== "string" || !CONNECTION_ID.test(expected) : expected !== undefined)
+    throw invalid("Invalid connection card precondition");
   await page.beforeEffect();
   const client = await pageOwnerClient(context, reference, page), current = await bound(client, target);
+  if (changing && current && current.connection_id !== expected) throw bindingChanged();
   const chosen = request.connection_id;
   switch (request.operation) {
     case "read": return respond(home, client, target);
@@ -350,7 +365,11 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
       assertUsable(home, target, chosen!);
       if (current) throw connectionNeedErrors.account_bound("Connection already bound", { key: "workbench.plugin-slots.error.already-bound" });
       await page.beforeEffect();
-      await slotBind(client, target, chosen!);
+      try { await slotBind(client, target, chosen!); }
+      catch (error) {
+        if (!(error instanceof ActionError) || error.code !== "connector.plugin_bindings.account_bound") throw error;
+        throw connectionNeedErrors.account_bound("Connection changed before binding", { key: "workbench.connectors.error.binding-changed" });
+      }
       return respond(home, client, target);
     }
     case "switch": {
@@ -363,10 +382,16 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
     }
     case "enable": {
       if (!current) throw connectionNeedErrors.nothing_bound("No account bound to this slot", { key: "workbench.plugin-slots.error.nothing-bound" });
-      const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id), "required");
+      const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id, target.slot.service_id), "required");
       if (record.enabled) return respond(home, client, target);
+      // Unlike a switch, enabling writes the account itself. Keep this exact slot in the action's final check and its live verification.
+      const place = { install_id: target.install_id, ...(target.record_key === undefined ? {} : { project_id: reference?.project_id, record_key: target.record_key }) };
+      const stillBound = () => {
+        if (!withConnectorConnections(home, store => store.isBoundHere(place, target.plugin_id, target.slot.slot_id, connection_id), true)) throw bindingChanged();
+      };
       await page.beforeEffect();
-      await client.invoke(connectorManagementActions.control, { connection_id: record.connection_id, action: "enable" });
+      await client.invoke(connectorManagementActions.control, { connection_id, action: "enable" },
+        { beforeEffect: async () => stillBound(), assert_authority_current: stillBound });
       return respond(home, client, target);
     }
   }

@@ -6,7 +6,7 @@
     "dropbox.file.rename": "Dropbox のファイル名を変更",
     "dropbox.file.rename.description": "変更前と変更後のフルパスを指定し、同じ Dropbox フォルダー内で名前を変更します。",
     "dropbox.connection.auth-help": "Dropbox アプリのアクセストークンを貼り付けてください。アップロードと名前の変更には書き込み権限が必要です。",
-    "dropbox.connection.inbound": "Dropbox のファイルを資料として保存",
+    "dropbox.connection.inbound": "Dropbox のファイルを資料として保存できます。初回の同期以降に追加・更新されたファイルを取得します。",
     "dropbox.connection.summary": "クラウドファイル。",
     "dropbox.connection.token-label": "Dropbox アクセストークン",
     "dropbox.guide.mcp-connected-note": "Dropbox 公式リモート MCP はベータ版です。",

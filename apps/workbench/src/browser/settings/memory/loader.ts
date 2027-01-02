@@ -1,7 +1,9 @@
+import type { SettingsEmbed } from "../elements.js";
+
 type Client = typeof import("./entry.js");
 declare global {
   var molisWorkMemorySettings: Client;
-  var molisWorkBindMemorySettings: (container?: HTMLElement | Document) => void;
+  var molisWorkBindMemorySettings: (container?: HTMLElement | Document, retain?: SettingsEmbed["retain"]) => void;
 }
 
 let loading: Promise<Client> | undefined;
@@ -19,7 +21,7 @@ function loadClient() {
   }));
 }
 
-function bind(root: HTMLElement) {
+function bind(root: HTMLElement, retain?: SettingsEmbed["retain"]) {
   if (root.dataset.memoryBound) return;
   root.dataset.memoryBound = "loading";
   void loadClient().then(
@@ -28,7 +30,7 @@ function bind(root: HTMLElement) {
         delete root.dataset.memoryBound;
         return;
       }
-      client.mount(root);
+      client.mount(root, retain);
       root.dataset.memoryBound = "1";
     },
     (failure) => {
@@ -41,15 +43,15 @@ function bind(root: HTMLElement) {
       again.type = "button";
       again.className = "mw-btn mw-btn--secondary mw-btn--sm";
       again.textContent = globalThis.t.text("common.control.retry");
-      again.addEventListener("click", () => { error.hidden = true; bind(root); }, { once: true });
+      again.addEventListener("click", () => { error.hidden = true; bind(root, retain); }, { once: true });
       error.append(" ", again);
     },
   );
 }
 
-globalThis.molisWorkBindMemorySettings = (container = document) => {
-  if (container instanceof HTMLElement && container.matches("[data-memory-settings]")) bind(container);
-  else container.querySelectorAll<HTMLElement>("[data-memory-settings]").forEach(bind);
+globalThis.molisWorkBindMemorySettings = (container = document, retain) => {
+  if (container instanceof HTMLElement && container.matches("[data-memory-settings]")) bind(container, retain);
+  else container.querySelectorAll<HTMLElement>("[data-memory-settings]").forEach(root => bind(root, retain));
 };
 const start = () => globalThis.molisWorkBindMemorySettings();
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);

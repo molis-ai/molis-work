@@ -1,14 +1,14 @@
-# Schedule: things done at a time
+# Schedule
 
-Schedule keeps what is to be done at a time, once or by a repeat rule, and has it carried out in the background. Its page is also the one place that shows everything the project does by itself, whoever keeps it. What a person sets is done by the Assistant in an ordinary conversation of its own. A plugin with times of its own keeps them itself (`services.due`) and lists them with `defineSelfRunningAction`. Days, appointments and reminders for people are not here: they belong to Jelly's calendar and to Todo.
+Use Schedule to run one-time or recurring Assistant tasks in the background. Each run opens its own conversation. The page also lists automatic tasks managed by other plugins. Those plugins register their own times through `services.due` and publish their tasks through `defineSelfRunningAction`. Jelly handles calendar events and Todo handles reminders.
 
 Package name: `@molis-ai/molis-work-plugin-schedule`. An internal workspace package, used through the repository build and Host assembly.
 
 ## A typical call
 
-A person writes a task on the page, or the Assistant drafts one, and both call `schedule.tasks.create` with `at` or `repeat`. Schedule stores the task and puts one entry in the platform's due registry (`services.due`). At the time the platform wakes only this plugin in this partition (`onDue`). Schedule calls `assistant.scheduled.run`, which opens the conversation, and writes down which conversation it was. The page asks the Assistant how that conversation stands; it never copies what was said.
+The workbench, the Assistant and other approved callers use `schedule.tasks.create` with either `at` or `repeat`. Schedule stores the task and registers it with `services.due`. When it is due, the platform wakes this plugin in the relevant partition (`onDue`). Schedule invokes `assistant.scheduled.run` and saves the conversation ID. The page reads the status and latest reply from the Assistant. Editing a time or repeat rule re-enables an inactive task unless setup is unfinished. Editing only the name or instructions leaves its state unchanged.
 
-On the page the person says it in one line. `schedule.sentence.read` reads the line into a time, a name and what to do with the person's default text model, shows what it understood and keeps nothing; only their yes calls `schedule.tasks.create`. With no model, or when the line says no time, the form opens with their words in it.
+For a task described in one sentence, `schedule.sentence.read` uses the default text model to suggest a name, instructions, and time. The page previews them for confirmation before calling `schedule.tasks.create`. With no model, the page opens the form directly. If the model returns a missing, invalid or conflicting time, the form retains the task text for manual scheduling.
 
 The first save of a new task and retries from that same editor, including a sentence continued by hand, share one `request_id`. The plugin records the task ID with the platform request in the same write. A repeated input finds the task in its current state, even after a restart. If the Assistant is still accepting the chosen plugin, the check waits for the outcome without assigning the work again. A different input cannot reuse the request. A fresh editor starts a new request, even for identical words.
 
@@ -22,7 +22,7 @@ When creating a task with a chosen plugin, save the task paused until the Assist
 
 An outright refusal before the choice is made still removes the new task. Once the task and plugin are both ready, ask for authorization as usual. Stopping at that card leaves the completed setup in place. Check both stoppages by restarting the Schedule bench, replaying the original request and advancing the clock.
 
-The rows of others (workflows, sources that are fetched, turns agreed in conversations) come from the platform's `automatic.read`, which `schedule.others.read` asks for as the person (`actions:delegate`). Schedule names none of them: a row can be stopped (`schedule.others.stop`, the platform's `automatic.stop`) when its owner offers that, and is changed at its owner's own place. “Pause until” is `schedule.others.hold`, the platform's `automatic.hold`.
+`schedule.others.read` delegates to `automatic.read` with the caller’s permissions. It lists workflows, recurring source updates and conversation follow-ups. Owners can offer `automatic.stop` through `schedule.others.stop`. Edit or restart a task in the plugin that owns it. The page delegates project-wide pauses to `automatic.hold` through `schedule.others.hold`.
 
 ## Where to read the code
 
@@ -62,7 +62,8 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
   - A missed time (`RUN_MISSED_GRACE_MS`, 10 minutes) is never made up. It is read from the registry (`services.due.missed`) and shown among the runs; nothing about it is stored here.
   - The person is told under two kinds (`notifications.channels`): `done` and `failed`, which takes in a missed time. How a conversation ended is told by the Assistant under these kinds (`tell` of `assistant.scheduled.run`); one that never opened, and the times missed since a task last ran, as one notice, are told here.
   - A failure is stored as the dictionary key its owner sent, when Schedule may name that key (`pluginMayNameTextKey`); other words are not kept. Every failure of its own is an `ActionError` with the code `schedule.invalid`, `schedule.not_found` or `schedule.conflict`.
-  - The page names the task and asks before deleting it. A deletion can be undone within 30 days, including the list of runs.
+  - The page offers the creator one undo via `schedule.tasks.revert` with the original `change_id`. An edit, a run or a missed time prevents undo. `services.due.trackUntilMissed` starts when the creation finishes. Undo checks `confirmUnmissed` even after the 30-day history expires. A restart does not renew or expire that mark, and an occurrence skipped during a hold is not a miss. A refused undo never falls through to deletion.
+  - The page names the task and asks before deleting it. A different revision cancels the deletion. Deletion clears the run history and pending notifications. The Assistant retains existing conversations. A deletion can be undone within 30 days, including the list of runs.
   - There is no limit on how many tasks are kept, nor on how far ahead a time may be.
 - Personal-space sync can carry tasks. On the receiving device they arrive turned off; the registry's entries and the runs are not copied.
 - The page reads its first screen with the frame (`stage_data`) and again on `host.onRefresh`. A refresh keeps the selected task, filters, expanded run, loaded pages and unsaved draft. Search and filters cover loaded tasks and the page offers to load more when needed.
@@ -73,7 +74,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
 
 ## Local development
 
-Run the commands below from the **repository root**, with Node.js 24+ and the pnpm configured by the repository. For the first setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
+Use Node.js 24.15.x and pnpm 11.9.0 from the **repository root**. On the first run, use `pnpm install --frozen-lockfile --offline` and `pnpm build`. Then check this package with the following commands.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-schedule typecheck

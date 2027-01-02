@@ -80,7 +80,11 @@ test("134-3 a table is said to be updated by an edit, not by a snapshot or a del
   assert.deepEqual((await round("dataset.import", { id, csv: "Name\nGlue" })).made, updated);
   const snapshot = await round("dataset.snapshot", { id });
   assert.deepEqual(snapshot.made, neither);
-  assert.deepEqual((await round("dataset.rollback", { id, version_id: snapshot.output.version.id })).made, updated);
+  const restored = await round("dataset.rollback", { id, version_id: snapshot.output.version.id });
+  assert.deepEqual(restored.made, updated);
+  const later = await round("dataset.edit", { id, read_version: restored.output.dataset.version, title: "Later" });
+  const skipped = await round("dataset.rollback", { id, version_id: restored.output.replaced_version_id, undo_of: restored.output.dataset.version });
+  assert.deepEqual([skipped.made, skipped.output.undo_skipped, skipped.output.dataset.title], [neither, true, later.output.dataset.title]);
   assert.deepEqual((await round("dataset.delete", { id })).made, neither);
 });
 

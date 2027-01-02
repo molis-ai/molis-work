@@ -18,7 +18,7 @@ function sameKind(id: string, node: Node): boolean {
 }
 
 /** A type change carries notes; a change to the same type keeps every attribute. */
-function withNote(node: Node, note: unknown): Node | null {
+export function withNote(node: Node, note: unknown): Node | null {
   if (!note || node.attrs.note === note) return node;
   if (!("note" in node.attrs)) return null;
   const combined = node.attrs.note ? `${String(note)}\n${String(node.attrs.note)}` : String(note);
@@ -198,7 +198,7 @@ interface FindReplacement {
 function textFor(doc: Node, from: number, replacement: string): Node | null {
   if (!replacement) return null;
   const $from = doc.resolve(from);
-  const marks = $from.marks().filter((mark) => $from.parent.type.allowsMarkType(mark.type));
+  const marks = ($from.nodeAfter?.marks ?? $from.marks()).filter((mark) => $from.parent.type.allowsMarkType(mark.type));
   return pagesSchema.text(replacement, marks);
 }
 
@@ -253,7 +253,7 @@ export function blockPlaceholder($pos: ResolvedPos): string {
   if (holder?.type === s.nodes.task_item) return "pages.editor.to-do";
   if (holder?.type === s.nodes.callout) return "pages.editor.something-worth-calling-out";
   if (holder?.type === s.nodes.blockquote) return "pages.editor.quote";
-  if (holder?.type === s.nodes.toggle) return "pages.editor.hidden-inside-the-toggle";
+  if (holder?.type === s.nodes.toggle) return $pos.index($pos.depth - 1) === 0 ? "pages.editor.toggle-title" : "pages.editor.hidden-inside-the-toggle";
   if (holder?.type === s.nodes.column) return "pages.editor.this-column";
   // Table cells stay bare; a hint in every cell reads as noise rather than help.
   if (holder?.type === s.nodes.table_cell || holder?.type === s.nodes.table_header) return "";

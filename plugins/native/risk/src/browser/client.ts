@@ -7,8 +7,8 @@ import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
 import { failureWords, showDialogFailure } from "./failures.js";
 import { placeLinks, searchLinks } from "./links.js";
 import { clock, customAt, onCalendar, onCalendarKey, pickPreset, reviewPick, settleShownCalendar } from "./calendar.js";
-import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, statusLabel,
-  type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
+import { activitySection, blankDraft, changes, draftOf, readDraft, renderDraftForm, renderOverview, renderRecord, renderReview, reviewLabel, statusLabel,
+  type ReviewPick, type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
   type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus, type RiskStatusSet } from "./views.js";
 
 /**
@@ -70,7 +70,7 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
   };
   const ask = (whole: boolean, refresh = false) => { due.page ||= whole; due.all ||= !refresh; settled(drawDue); };
   const page: RiskPage = {
-    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(),
+    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null, form: null, formKey: "", levels: new Map(), attempts: new Map(),
     draft: blankDraft(), linkSlots: null, drawn: "", searchTimer: undefined, searchSeq: 0, listTimer: undefined,
     settled, render: refresh => ask(true, refresh), renderReview: refresh => ask(false, refresh),
     async call<O>(capability: string, input: unknown): Promise<O> {
@@ -110,8 +110,10 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
 // --- Rendering & focus --------------------------------------------------------------------------------------------------------
 
 function showReadFailure(page: RiskPage): void {
-  const alert = page.body.querySelector<HTMLElement>("[data-rk-failure]");
-  if (!alert) return;
+  for (const alert of page.body.querySelectorAll<HTMLElement>("[data-rk-failure]")) showFailureIn(page, alert);
+}
+
+function showFailureIn(page: RiskPage, alert: HTMLElement): void {
   const { state } = page, part = alert.dataset.rkFailure;
   const failure = part === "overview" ? state.overviewError : part === "record" ? state.recordError : state.reviewError;
   if (!failure) return;
@@ -122,8 +124,10 @@ function showReadFailure(page: RiskPage): void {
   molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
-    else if (part === "record") await openRecord(page, state.recordId);
-    else { state.reviewError = null; page.renderReview(); await loadReview(page); }
+    else if (part === "record") {
+      if (!state.record) await openRecord(page, state.recordId);
+      else await reread(page, true);
+    } else { state.reviewError = null; page.renderReview(); await loadReview(page); }
   }) });
 }
 
@@ -182,7 +186,8 @@ function updateReviewSection(page: RiskPage, refresh = false): void {
   if (!section || !record) return;
   page.drawn = html;
   section.outerHTML = renderReview(page, record.risk);
-  showReadFailure(page);
+  const failure = page.body.querySelector<HTMLElement>('[data-rk-failure="review"]');
+  if (failure) showFailureIn(page, failure);
   settleShownCalendar(page);
 }
 
@@ -234,7 +239,15 @@ async function loadOverview(page: RiskPage, more = false, refresh?: AbortSignal,
   });
 }
 
-async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
+function unreadable(page: RiskPage, riskId: string, error: unknown): boolean {
+  const status = statusOf(error);
+  if (status !== 403 && status !== 404) return status === 401;
+  // The workbench must neither name nor carry an inaccessible item.
+  page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: riskId } }));
+  return true;
+}
+
+async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal; created?: RiskRecord; editCreated?: boolean } = {}): Promise<void> {
   const { state } = page;
   leaveForm(page);
   if (state.view === "overview") state.scroll = page.body.scrollTop;
@@ -254,22 +267,28 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     if (!page.side) page.host.recordSelected?.(riskId, answer.risk.title);
   } catch (error) {
     if (!current()) return;
-    const status = statusOf(error);
-    if (status === 404 || status === 403) {
-      // The workbench is told so it neither names it nor carries it; a reopen nobody asked for forgets it without a word.
-      page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: riskId } }));
-      if (options.quiet && status === 404) { state.view = "overview"; void loadOverview(page); return; }
+    const missing = unreadable(page, riskId, error);
+    if (options.quiet && statusOf(error) === 404) { state.view = "overview"; void loadOverview(page); return; }
+    if (state.record && !missing) {
+      page.failure(error, { retry: () => page.run(async () => {
+        if (state.view === "record" && state.recordId === riskId && !state.editing && !state.pop && !state.busy) await openRecord(page, riskId, { refresh: page.scope.signal });
+      }) });
+      page.render(Boolean(options.refresh));
+      return;
     }
-    if (state.record && !accessLost(error)) page.failure(error, { retry: () => page.run(async () => {
-      if (state.view === "record" && state.recordId === riskId && !state.editing && !state.pop && !state.busy) await openRecord(page, riskId, { refresh: page.scope.signal });
-    }) });
-    else Object.assign(state, { record: null, recordError: { error } });
-    page.render(Boolean(options.refresh));
-    return;
+    state.recordError = { error };
+    if (missing) { leaveNote(page); state.noteDraft = ""; }
+    state.record = missing ? null : options.created ? { risk: options.created, links: [], events: [] } : state.record;
+    if (state.record && !page.side) page.host.recordSelected?.(riskId, state.record.risk.title);
+    if (!state.record) { page.render(Boolean(options.refresh)); return; }
   }
   page.render(Boolean(options.refresh));
   // The draft goes into the form just drawn.
-  page.settled(() => { if (current()) keepNote(page, riskId, current, Boolean(options.refresh)); });
+  page.settled(() => {
+    if (!current()) return;
+    keepNote(page, riskId, current, Boolean(options.refresh));
+    if (options.editCreated) { state.editing = true; openForm(page, "edit", `edit:${riskId}`); }
+  });
   await loadReview(page, "review", epoch, options.refresh);
 }
 
@@ -303,7 +322,7 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
 // --- Writes & drafts ----------------------------------------------------------------------------------------------------------
 
 /** Check the original schedule, never submit it again. A failed or mismatched read keeps the person's draft. */
-async function checkReview(page: RiskPage, epoch: number): Promise<void> {
+async function checkReview(page: RiskPage, epoch: number, previous = page.state.review?.review?.at): Promise<void> {
   const { state } = page;
   if (state.busy || state.recordEpoch !== epoch || state.view !== "record") return;
   const pick = state.pop === "review" ? state.reviewPick : null;
@@ -312,12 +331,15 @@ async function checkReview(page: RiskPage, epoch: number): Promise<void> {
   state.busy = true;
   page.render();
   try { await loadReview(page, "review", epoch); }
-  finally { state.busy = false; }
+  finally {
+    state.busy = false;
+    if (page.scope.alive && state.recordEpoch !== epoch) page.render(true);
+  }
   if (!page.scope.alive || state.recordEpoch !== epoch || state.reviewPick !== pick) return;
-  const review = state.review?.review, at = customAt(pick.day, clock(pick.time) ?? "");
+  const review = state.review?.review, at = customAt(pick.day, clock(pick.time) ?? "", previous);
   const focus = pick.focus.trim() || state.record?.risk.statement.trim() || state.record?.risk.title;
   if (state.reviewError) {
-    page.failure(state.reviewError.error, { retry: () => page.run(() => checkReview(page, epoch)) });
+    page.failure(state.reviewError.error, { retry: () => page.run(() => checkReview(page, epoch, previous)) });
   } else if (state.review?.state !== "ok") {
     state.popFailure = { message: globalThis.t.text("risk.review.unavailable-body") };
   } else if (!at || !review?.at || Date.parse(review.at) !== Date.parse(at) || review.focus !== focus) {
@@ -344,7 +366,20 @@ async function write<O>(page: RiskPage, capability: string, input: unknown): Pro
       return null;
     }
     throw error;
-  } finally { page.state.busy = false; }
+  } finally {
+    page.state.busy = false;
+    if (page.scope.alive && page.state.recordEpoch !== epoch) page.render(true);
+  }
+}
+
+async function submitEntry<O>(page: RiskPage, key: string, action: "risk.create" | "risk.notes.add", input: object) {
+  const pending = page.attempts.get(key) ?? new Map<string, string>();
+  const fields = JSON.stringify(input), request_id = pending.get(fields) ?? crypto.randomUUID();
+  pending.set(fields, request_id);
+  page.attempts.set(key, pending);
+  const answer = await write<O>(page, action, { ...input, request_id });
+  if (answer && page.attempts.get(key) === pending) page.attempts.delete(key);
+  return answer;
 }
 
 async function writeOnRecord<O>(page: RiskPage, capability: string, input: unknown): Promise<O | null> {
@@ -355,23 +390,36 @@ async function writeOnRecord<O>(page: RiskPage, capability: string, input: unkno
   return answer;
 }
 
-/** After a write, the record is what the risk now says. */
-async function reread(page: RiskPage, message?: string, undo?: () => void): Promise<void> {
-  const riskId = page.state.record?.risk.risk_id;
+/** A refresh may fail after a confirmed write. Keep its result unless access to the record is gone. */
+async function reread(page: RiskPage, refreshReview = false): Promise<void> {
+  const { state } = page, riskId = state.record?.risk.risk_id;
   if (!riskId) return;
-  const epoch = ++page.state.recordEpoch;
-  const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
-  if (!page.scope.alive || page.state.recordEpoch !== epoch || page.state.view !== "record") return;
-  const closed = page.state.record?.risk.status === "closed";
-  page.state.record = answer;
-  if (!page.side) page.host.recordSelected?.(riskId, answer.risk.title);
-  page.state.pop = "";
-  if (answer.risk.status === "closed") leaveNote(page);
-  if (message) page.toast(message, false, undo);
+  const epoch = ++state.recordEpoch;
+  const current = () => page.scope.alive && state.recordEpoch === epoch && state.view === "record";
+  try {
+    const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
+    if (!current()) return;
+    state.record = answer;
+    state.recordError = null;
+    if (!page.side) page.host.recordSelected?.(riskId, answer.risk.title);
+    if (answer.risk.status === "closed") leaveNote(page);
+  } catch (error) {
+    if (!current() || isAbort(error)) return;
+    if (unreadable(page, riskId, error)) {
+      leaveRecord(page);
+      state.record = null;
+      state.editing = false;
+      state.pop = "";
+    }
+    state.recordError = { error };
+  }
   page.render();
-  if (closed && answer.risk.status !== "closed") keepNote(page, riskId, () => page.state.recordEpoch === epoch, false);
-  // This write superseded the initial record read, which may still have been waiting for its review.
-  if (!page.state.review && !page.state.reviewError) await loadReview(page);
+  if (!current() || !state.record) return;
+  if (!page.note && !state.editing && state.record.risk.status !== "closed") {
+    page.settled(() => { if (current()) keepNote(page, riskId, current, false); });
+  }
+  // A write can supersede the initial read before its review arrived.
+  if (refreshReview || !state.review && !state.reviewError) await loadReview(page, "review", epoch);
 }
 
 function checkedDraft(page: RiskPage, form: HTMLFormElement): RiskDraft | null {
@@ -384,37 +432,79 @@ function checkedDraft(page: RiskPage, form: HTMLFormElement): RiskDraft | null {
 const confirmDanger = (page: RiskPage, title: string, body: string, confirmLabel: string) =>
   page.host.confirm({ title, body, confirmLabel, cancelLabel: globalThis.t.text("risk.action.cancel"), tone: "danger" });
 
-async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
-  const record = page.state.record, draft = record ? checkedDraft(page, form) : null;
-  if (!record || !draft) return;
-  const changed = changes(record.risk, draft);
-  if (!Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
-  // On this machine the last save wins (spec slimming §5.8): no revision is sent and nothing is compared.
-  if (!await writeOnRecord<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })) return;
-  void forget(page);
-  leaveForm(page);
-  page.state.editing = false;
-  await reread(page, globalThis.t.text("risk.record.saved"));
+const TEXT_FIELDS = ["title", "statement", "treatment", "owner_name"] as const;
+
+/** The saved words are now the baseline, even if the person changed back to an earlier value while waiting. The form
+ * they sent may already be off screen. Bind an independent copy for the SDK to carry those later edits on this risk. */
+function keepFurtherEdits(page: RiskPage, form: HTMLFormElement, saved: RiskRecord): void {
+  const copy = form.cloneNode(true) as HTMLFormElement, key = `edit:${saved.risk_id}`;
+  const fill = (values: RiskDraft) => {
+    for (const name of TEXT_FIELDS)
+      (copy.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement).value = values[name];
+  };
+  fill(draftOf(saved));
+  const edit = formDraft(page.drafts, key, copy);
+  fill(page.draft);
+  edit.save();
+  edit.stop();
 }
 
-async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
+async function saveForm(page: RiskPage, form: HTMLFormElement, kind: "new" | "edit"): Promise<void> {
+  const { state, form: submitted, formKey } = page;
   const draft = checkedDraft(page, form);
-  if (!draft) return;
-  const answer = await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
-    likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
+  if (!draft || !submitted) return;
+  const record = kind === "edit" ? state.record : null;
+  if (kind === "edit" && !record) return;
+  const changed = record ? changes(record.risk, draft) : null;
+  if (changed && !Object.keys(changed).length) { void forget(page); closeEdit(page); return; }
+  const answer = record
+    ? await write<{ risk: RiskRecord }>(page, "risk.update", { risk_id: record.risk.risk_id, ...changed })
+    : await submitEntry<{ risk: RiskRecord }>(page, formKey, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
+      likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
-  void forget(page);
-  page.draft = blankDraft();
-  page.toast(globalThis.t.text("risk.form.recorded"));
-  await openRecord(page, answer.risk.risk_id);
+  const active = page.form === submitted;
+  if (active) void forget(page);
+  else { page.levels.delete(formKey); void submitted.clear(); }
+  // Bring forward only fields edited since submit. Other fields may have changed in another view.
+  const edits = draftOf(answer.risk);
+  for (const name of TEXT_FIELDS) if (page.draft[name] !== draft[name]) edits[name] = page.draft[name];
+  const later = Object.keys(changes(answer.risk, edits)).length > 0;
+  if (later) { page.draft = edits; keepFurtherEdits(page, form, answer.risk); }
+  if (state.record === record && record) record.risk = answer.risk;
+  page.toast(globalThis.t.text(later ? "risk.form.further-edits" : record ? "risk.record.saved" : "risk.form.recorded"));
+  if (!active) { page.render(); return; }
+  if (record) {
+    state.editing = later;
+    if (later) page.form = formDraft(page.drafts, formKey, page.body, { form: 'form[data-rk-form="edit"]' });
+    page.render();
+    await reread(page);
+  } else {
+    if (!later) page.draft = blankDraft();
+    await openRecord(page, answer.risk.risk_id, { created: answer.risk, editCreated: later });
+  }
 }
 
 async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
   const risk = page.state.record?.risk;
   if (!risk || risk.status === status) { page.state.pop = ""; page.render(); return; }
-  const answer = await writeOnRecord<RiskStatusSet>(page, "risk.status.set", { risk_id: risk.risk_id, status });
-  if (!answer) return;
+  const answer = await write<RiskStatusSet>(page, "risk.status.set", { risk_id: risk.risk_id, status });
+  if (!page.scope.alive) return;
+  if (!answer) { page.render(); return; }
+  const refresh = async (saved: RiskRecord) => {
+    const { state } = page;
+    if (state.view === "overview") { await loadOverview(page); return; }
+    if (state.view !== "record" || state.record?.risk.risk_id !== saved.risk_id) { page.render(true); return; }
+    if (saved.revision >= state.record.risk.revision) {
+      if (state.editing && saved.status === "closed") { leaveForm(page); state.editing = false; }
+      state.record.risk = saved;
+      if (saved.status === "closed") leaveNote(page);
+    }
+    state.review = null;
+    state.reviewError = null;
+    page.render();
+    await reread(page);
+  };
   let undone = false;
   const undo = () => {
     if (undone || !page.scope.alive) return;
@@ -427,26 +517,20 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
       });
       if (!page.scope.alive) return;
       if (!restored) { page.render(); return; }
-      const message = globalThis.t.text("risk.record.status-set", { status: statusLabel(answer.previous_status) });
-      if (page.state.view === "record" && page.state.record?.risk.risk_id === risk.risk_id) {
-        await reread(page, message);
-        await loadReview(page);
-      } else {
-        page.toast(message);
-        if (page.state.view === "overview") await loadOverview(page);
-        else page.render();
-      }
+      const message = restored.review_left ? globalThis.t.text("risk.review.resume-failed")
+        : globalThis.t.text("risk.record.status-set", { status: statusLabel(restored.risk.status) });
+      page.toast(message, Boolean(restored.review_left));
+      await refresh(restored.risk);
     });
   };
-  // Closing pauses the review; when Schedule could not be reached, it may still run and the person is told.
-  if (answer.review_left) {
-    await reread(page);
-    page.toast(globalThis.t.text("risk.review.left"), true, undo);
-  } else {
-    await reread(page, globalThis.t.text("risk.record.status-set", { status: statusLabel(status) }), undo);
-  }
-  await loadReview(page);
+  // A failed refresh must never take the warning or Undo away.
+  page.toast(answer.review_left ? globalThis.t.text("risk.review.left")
+    : globalThis.t.text("risk.record.status-set", { status: statusLabel(answer.risk.status) }), Boolean(answer.review_left), undo);
+  await refresh(answer.risk);
 }
+
+const reviewChanged = (pick: ReviewPick, before: ReviewPick) =>
+  pick.day !== before.day || pick.time !== before.time || pick.focus !== before.focus;
 
 async function schedule(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const { record, reviewPick: pick } = page.state;
@@ -455,24 +539,36 @@ async function schedule(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const typed = form.elements.namedItem("time") as HTMLInputElement | null, time = clock(typed?.value ?? "");
   if (!pick.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
   if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
-  const at = customAt(pick.day, time);
+  const at = customAt(pick.day, time, page.state.review?.review?.at);
   if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
-  const focus = pick.focus.trim();
+  const selected = { ...pick }, focus = pick.focus.trim();
   const answer = await writeOnRecord<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
   if (!answer) return;
   page.state.review = { state: "ok", review: answer.review };
-  page.state.pop = "";
-  page.state.reviewPick = null;
-  page.toast(answer.review.state === "scheduled" ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(at, "datetime") })
-    : globalThis.t.text(answer.review.state === "paused" ? "risk.review.paused" : "risk.review.done"));
+  const later = page.state.reviewPick === pick && page.state.pop === "review" && reviewChanged(pick, selected);
+  if (!later) { page.state.pop = ""; page.state.reviewPick = null; }
+  const saved = answer.review;
+  page.toast(later ? globalThis.t.text("risk.review.further-edits")
+    : saved.state === "scheduled" && saved.at ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(saved.at, "datetime") })
+    : reviewLabel(saved.state));
   page.render();
 }
 
 async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" | "risk.review.cancel", input: Record<string, unknown>): Promise<void> {
   const risk = page.state.record?.risk;
-  if (!risk || !await writeOnRecord<{ review?: RiskReview; cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input })) return;
-  if (capability === "risk.review.cancel") page.toast(globalThis.t.text("risk.review.cancelled"));
+  if (!risk) return;
+  const epoch = page.state.recordEpoch;
+  try {
+    const answer = await writeOnRecord<{ cancelled?: boolean }>(page, capability, { risk_id: risk.risk_id, ...input });
+    if (!answer) return;
+    if (capability === "risk.review.cancel") page.toast(answer.cancelled
+      ? globalThis.t.text("risk.review.cancelled") : globalThis.t.text("risk.error.review-not-scheduled"));
+  } catch (error) {
+    if (capability !== "risk.review.cancel" || codeOf(error) !== "actions.conflict") throw error;
+    if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
+    page.toast(globalThis.t.text("risk.error.review-changed"), true);
+  }
   await loadReview(page, "record");
 }
 
@@ -521,6 +617,7 @@ function forget(page: RiskPage): Promise<void> | undefined {
   const { form } = page;
   page.form = null;
   page.levels.delete(page.formKey);
+  page.attempts.delete(page.formKey);
   form?.stop();
   return form?.clear();
 }
@@ -603,18 +700,33 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       page.render();
       return;
     case "dismiss": dismiss(page); return;
-    case "preset": pickPreset(page, Number(value)); return;
+    case "preset":
+      if (state.reviewPick) { pickPreset(state.reviewPick, Number(value)); page.render(); }
+      return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
-    case "unlink": if (risk && await writeOnRecord(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) })) await reread(page); return;
-    case "link": if (risk && element.getAttribute("aria-disabled") !== "true" && await writeOnRecord(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) })) await reread(page, globalThis.t.text("risk.record.linked")); return;
+    case "unlink": case "link": {
+      if (!risk || element.getAttribute("aria-disabled") === "true") return;
+      const answer = await writeOnRecord<{ links: RiskLink[]; revision: number }>(page, action === "link" ? "risk.links.add" : "risk.links.remove",
+        { risk_id: risk.risk_id, subject: subjectOf(value) });
+      if (!answer || !state.record) return;
+      state.record.links = answer.links;
+      state.record.risk.revision = answer.revision;
+      state.pop = "";
+      if (action === "link") page.toast(globalThis.t.text("risk.record.linked"));
+      page.render();
+      await reread(page);
+      return;
+    }
     case "expand": if (risk) page.host.openItem(RISK_PLUGIN_ID, risk.risk_id, risk.title); return;
     case "review-enabled": await reviewCommand(page, "risk.review.enabled", { enabled: value === "true" }); return;
     case "review-cancel": {
-      const epoch = state.recordEpoch;
+      const shown = state.review?.review;
+      if (!shown) return;
+      const epoch = state.recordEpoch, expected = { task_id: shown.task_id, revision: shown.revision };
       const confirmed = await confirmDanger(page, globalThis.t.text("risk.review.cancel-confirm-title"),
         globalThis.t.text("risk.review.cancel-confirm-body"), globalThis.t.text("risk.review.cancel-confirm-action"));
       if (!confirmed || !page.scope.alive || state.recordEpoch !== epoch) return;
-      await reviewCommand(page, "risk.review.cancel", {});
+      await reviewCommand(page, "risk.review.cancel", { expected });
       return;
     }
   }
@@ -626,21 +738,35 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
   event.preventDefault();
   if (page.state.busy) return;
   const risk = page.state.record?.risk;
-  if (kind === "new") page.run(() => create(page, form));
-  else if (kind === "edit") page.run(() => saveEdit(page, form));
+  if (kind === "new" || kind === "edit") page.run(() => saveForm(page, form, kind));
   else if (kind === "review") page.run(() => schedule(page, form));
   else if (kind === "link-search" || kind === "linked-search") searchLinks(page, (form.elements.namedItem("query") as HTMLInputElement).value, kind === "linked-search");
   else if (kind === "note" && risk) {
-    const note = (form.elements.namedItem("note") as HTMLInputElement).value.trim();
+    const note = (form.elements.namedItem("note") as HTMLTextAreaElement).value.trim();
     if (!note) { page.toast(globalThis.t.text("risk.error.note-empty"), true); return; }
-    const epoch = page.state.recordEpoch, draft = page.note;
+    const draft = page.note, pending = { riskId: risk.risk_id, value: note };
     page.run(async () => {
-      const answer = await write(page, "risk.notes.add", { risk_id: risk.risk_id, text: note });
-      // The note was added to this risk: its draft goes even if the page has moved on, or it would come back as unwritten.
-      if (answer) void draft?.clear();
-      if (!page.scope.alive || page.state.recordEpoch !== epoch) return;
-      if (answer) { page.state.noteDraft = ""; page.state.log = "progress"; page.state.pop = ""; await reread(page, globalThis.t.text("risk.record.added")); }
-      else page.render();
+      page.state.pendingNote = pending;
+      try {
+        const answer = await submitEntry<{ event: RiskEvent; revision: number }>(page, `note:${risk.risk_id}`, "risk.notes.add", { risk_id: risk.risk_id, text: note });
+        const clear = answer && pending.value.trim() === note;
+        if (clear) void draft?.clear();
+        const { state } = page;
+        if (!page.scope.alive || state.view !== "record" || state.record?.risk.risk_id !== risk.risk_id) return;
+        if (!answer) { page.render(); return; }
+        if (clear) {
+          state.noteDraft = "";
+          if (state.pop === "note") state.pop = "";
+        }
+        if (answer.revision > state.record.risk.revision) {
+          state.record.events.unshift(answer.event);
+          state.record.risk.revision = answer.revision;
+        }
+        state.log = "progress";
+        page.toast(globalThis.t.text("risk.record.added"));
+        page.render();
+        await reread(page);
+      } finally { if (page.state.pendingNote === pending) delete page.state.pendingNote; }
     });
   }
 }
@@ -656,13 +782,10 @@ function hasUnsavedEdit(page: RiskPage): boolean {
   if (state.editing && state.record) {
     const form = page.body.querySelector<HTMLFormElement>('form[data-rk-form="edit"]');
     if (form) readDraft(page, form);
-    return Object.keys(changes(state.record.risk, page.draft)).length > 0;
+    if (Object.keys(changes(state.record.risk, page.draft)).length > 0) return true;
   }
   if (state.view === "record") {
-    if (state.pop === "review" && state.reviewPick) {
-      const before = reviewPick(state.review?.state === "ok" ? state.review.review : null);
-      if (before.day !== state.reviewPick.day || before.time !== state.reviewPick.time || before.focus !== state.reviewPick.focus) return true;
-    }
+    if (state.pop === "review" && state.reviewPick && reviewChanged(state.reviewPick, reviewPick(state.review?.review ?? null))) return true;
     const note = page.body.querySelector<HTMLInputElement | HTMLTextAreaElement>('form[data-rk-form="note"] [name="note"]');
     if ((note?.value ?? state.noteDraft).trim()) return true;
   }
@@ -724,7 +847,7 @@ function bindEvents(page: RiskPage): void {
     }
     if (key.key === "Escape" && page.state.pop) {
       key.preventDefault(); dismiss(page);
-    } else if (key.key === "Escape" && !page.state.busy) {
+    } else if (key.key === "Escape") {
       if (page.state.editing) { key.preventDefault(); closeEdit(page); }
       else if (page.state.view === "new") { key.preventDefault(); page.run(() => onAct(page, "back", "", target)); }
     }
@@ -749,26 +872,30 @@ function bindEvents(page: RiskPage): void {
       page.state.linkQuery = target.value;
       searchLinks(page, target.value, kind === "linked-search");
     } else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
-    else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
-    else if (kind === "review" && page.state.reviewPick && (target.name === "time" || target.name === "focus")) page.state.reviewPick[target.name] = target.value;
+    else if (kind === "note" && target.name === "note") {
+      page.state.noteDraft = target.value;
+      const pending = page.state.pendingNote;
+      if (pending && page.state.recordId === pending.riskId) pending.value = target.value;
+    } else if (kind === "review" && page.state.reviewPick && (target.name === "time" || target.name === "focus")) page.state.reviewPick[target.name] = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
+  let lastSelection = 0;
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
     const { state } = page, itemId = detail.itemId, quiet = detail.quiet === true;
-    if (state.busy) return;
     const same = state.view === "record" && state.recordId === itemId;
     const activeLayer = state.editing || state.view === "new" || Boolean(state.pop);
-    if ((quiet || same) && (activeLayer || hasUnsavedEdit(page))) return;
+    if ((quiet || same) && (state.busy || activeLayer || hasUnsavedEdit(page))) return;
+    const selection = ++lastSelection;
     page.run(async () => {
       if (hasUnsavedEdit(page)) {
         const leave = await confirmDanger(page, globalThis.t.text("risk.leave.confirm-title"),
           globalThis.t.text("risk.leave.confirm-body"), globalThis.t.text("risk.leave.confirm-action"));
-        if (!leave || !page.scope.alive || state.busy) return;
+        if (!leave) return;
       }
-      await openRecord(page, itemId, { quiet });
+      if (selection === lastSelection && page.scope.alive) await openRecord(page, itemId, { quiet });
     });
   });
 }
@@ -779,7 +906,12 @@ export function mountRisk(host: RiskHost): void {
   if (!page) return;
   // An open risk is read again as it is, its edit left open; anything else is looked for in the overview.
   page.recheck = async () => {
-    if (page.state.view === "record" && page.state.record) { await reread(page); return; }
+    if (page.state.view === "record" && page.state.record) {
+      if (page.state.pop) dismiss(page);
+      await reread(page, true);
+      return;
+    }
+    leaveForm(page);
     page.state.view = "overview";
     await loadOverview(page);
   };

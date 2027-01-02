@@ -89,7 +89,7 @@ export function installComplete(page: TodoPage): void {
         payload = await page.request<ItemPayload>("POST", `/items/${encodeURIComponent(id)}/status`, { status });
       } catch (error) {
         // Put back as it was: still a todo, and the same mark ticks it again.
-        if (page.host.scope.alive) paintMark(row, done, item.title, !finishing, closedBefore);
+        if (page.host.scope.alive) { paintMark(row, done, item.title, !finishing, closedBefore); row.dataset.todoStatus = item.status; }
         if (page.host.scope.alive && !isAbort(error)) {
           refused++;
           page.showFailure(error, uiText.text(finishing ? "todo.error.complete" : "todo.error.reopen", { title: item.title }));
@@ -109,7 +109,7 @@ export function installComplete(page: TodoPage): void {
       if (!page.host.scope.alive) return;
       const result = finishing ? completedNote(payload) : uiText.text("todo.note.reopened", { title: payload.item.title });
       // A refused tick on another row must remain visible if this read finishes later.
-      await showAfterChange(page, result, undoOf(payload), [id], () => refused === refusedBefore);
+      await showAfterChange(page, result, { ids: [id], undo: undoOf(payload), current: () => refused === refusedBefore });
     } finally {
       inFlight.delete(id);
       done.removeAttribute("aria-busy");

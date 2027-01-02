@@ -77,7 +77,7 @@ function rig(t: TestContext, retry: readonly number[] = [5]) {
     await job.stop();
   };
   const view = (itemId: string) => attachments.views(feed.getFeedItem(DEMO_PROJECT_ID, itemId));
-  return { feed, sql, source, attachments, box, asked, reads, message, commit, breaks, run, start, work, view, fetches(next: typeof fetch) { fetch = next; },
+  return { feed, sql, source, attachments, box, materials, asked, reads, message, commit, breaks, run, start, work, view, fetches(next: typeof fetch) { fetch = next; },
     ask: (itemId: string) => askForAttachments(sql, itemId, new Date().toISOString()) };
 }
 
@@ -194,6 +194,28 @@ test("the files of a mail the person set aside are read by no model, and still o
   await assert.rejects(f.run(feedAttachmentActions.read, { subject_id }), code("actions.subject_unavailable"));
   assert.deepEqual(f.reads, []);
   assert.equal((await f.run<unknown, { media_type: string }>(feedAttachmentActions.content, { subject: { kind: "feed_attachment", id: subject_id } })).media_type, "application/pdf");
+});
+
+test("setting a message aside during download or extraction keeps attachment text out of a pending answer", async t => {
+  const f = rig(t), first = f.message("downloading", [pdf]), arrived = Promise.withResolvers<void>();
+  f.fetches(() => arrived.promise);
+  const saving = f.run(feedAttachmentActions.save, { item_id: first.item_id, attachment_id: "1" });
+  const ask = (id: string) => f.run(feedAttachmentActions.read, { subject_id: f.view(id)[0]!.subject_id });
+  const pending = assert.rejects(ask(first.item_id), code("actions.subject_unavailable"));
+  f.feed.setDisposition(DEMO_PROJECT_ID, first.item_id, "archived");
+  arrived.resolve();
+  await Promise.all([saving, pending]);
+  assert.deepEqual(f.reads, [], "a message ignored during download is never sent for extraction");
+
+  const second = f.message("extracting", [pdf]), extract = f.materials.extract!;
+  await f.run(feedAttachmentActions.save, { item_id: second.item_id, attachment_id: "1" });
+  f.materials.extract = async (...args) => {
+    const result = await extract(...args);
+    f.feed.setDisposition(DEMO_PROJECT_ID, second.item_id, "archived");
+    return result;
+  };
+  await assert.rejects(ask(second.item_id), code("actions.subject_unavailable"));
+  assert.deepEqual(f.reads, [pdf.name]);
 });
 
 test("a model given a mail whose text was too large is told that this is not all of it", t => {

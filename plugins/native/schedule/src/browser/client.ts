@@ -1,6 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AutomaticReadResult, AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { mountPluginStage, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -12,7 +12,7 @@ import { linesOf, nextMorning, renderHead, renderList, renderNoModel, renderSent
 const uiText = globalThis.t;
 const PAGE = 100;
 const stillChosen = (current: ScheduleItem | null, item: ScheduleItem) => current?.id === item.id &&
-  current.updated_at === item.updated_at && handOf(current.hand_to) === handOf(item.hand_to);
+  current.revision === item.revision && handOf(current.hand_to) === handOf(item.hand_to);
 
 type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
 
@@ -24,7 +24,9 @@ function createScheduleCaller(host: ScheduleHost) {
     catch (error) {
       if (isAbort(error)) throw error;
       const failure = (error && typeof error === "object" ? error : new Error(uiText.text("schedule.error.action"))) as Failure;
-      failure.message = host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
+      if (capability === "schedule.tasks.delete" && failure.code === "actions.conflict") failure.message = uiText.text("schedule.error.delete-changed");
+      else if (capability === "schedule.tasks.revert" && failure.code === "schedule.conflict") failure.message = uiText.text("schedule.error.changed-since");
+      else failure.message = host.readRefusal(failure.status ?? 0, failure.code) || failure.message || uiText.text("schedule.error.action");
       throw failure;
     }
   };
@@ -50,7 +52,17 @@ function createScheduleLoader(
     said.set(id, { asked, item });
     return item;
   }
-  const recordLatest = (id: string, item: ScheduleItem | null) => { newest(id, ++asks, item); };
+  // A successful write stands even if the following list read fails or is cancelled.
+  function recordLatest(id: string, item: ScheduleItem | null): void {
+    newest(id, ++asks, item);
+    state.items = state.items.filter(row => row.id !== id);
+    if (item) state.items.push(item);
+    if (state.open === id && !state.draft) {
+      state.detail = item;
+      if (!item) state.open = null;
+    }
+    paint();
+  }
   const latestOf = (id: string): ScheduleItem | null | undefined => said.get(id)?.item;
   const otherOf = (id: string | null): AutomaticRow | undefined => id === null ? undefined : state.others.find(row => rowKey(row) === id);
   const read = async (id: string): Promise<ScheduleItem | null> => {
@@ -101,6 +113,7 @@ function createScheduleLoader(
       Object.assign(state, { othersRead: true, others: items, heldUntil: held_until, unread: issues.length ? [...new Set(issues.map(issue => issue.title))] : null });
     } catch (error) {
       if (turn !== otherReads || isAbort(error)) return;
+      state.others = [];
       state.unread = [];
     }
     if (opened && state.open === rowKey(opened) && !otherOf(state.open)) state.open = null;
@@ -165,7 +178,7 @@ function bindScheduleEvents(
     latest: () => switchRuns(false),
     history: () => switchRuns(true),
     yes: button => work.press(button, agree),
-    "by-hand": () => write(null),
+    "by-hand": () => state.sentence && !state.sentence.busy ? write(null) : undefined,
     edit: () => state.detail ? write(state.detail) : undefined,
     close: () => open(null),
     back: () => open(state.open),
@@ -195,7 +208,7 @@ function bindScheduleEvents(
         try {
           if (!await confirmed(item)) return;
           switchRuns(false);
-          await change("schedule.tasks.run", { id: item.id }, uiText.text("schedule.run.started"));
+          await change("schedule.tasks.run", { id: item.id });
         } finally { starting.delete(item.id); }
       });
     },
@@ -352,7 +365,7 @@ export function scheduleClient(host: ScheduleHost): void {
       ...(item ? { object: { kind: "schedule_task", id: item.id, version: item.updated_at, title: item.title } } : {}),
     }));
     // Whoever opened its tab may have known it by an older name.
-    if (item) host.recordSelected?.(item.id, item.title);
+    if (item) host.recordSelected?.(item.id, item.title.length <= UI_ITEM_TITLE_LIMIT ? item.title : uiText.text("schedule.search.task-kind"));
   }
 
   const loader = createScheduleLoader(host, state, call, fail, paint, readTakers);
@@ -393,7 +406,8 @@ export function scheduleClient(host: ScheduleHost): void {
   async function open(id: string | null, quiet = false): Promise<boolean> {
     const turn = ++navigation, previous = state.open, keyboard = document.activeElement?.matches(":focus-visible");
     if (!await leaveForm() || turn !== navigation) return true;
-    const other = otherOf(id), found = id && !other ? latestOf(id) ?? state.items.find(item => item.id === id) ?? null : null;
+    const other = otherOf(id), latest = id && !other ? latestOf(id) : null;
+    const found = latest === undefined ? state.items.find(item => item.id === id) ?? null : latest;
     if (id !== previous) { state.history = false; state.expanded = null; }
     Object.assign(state, { draft: null, sentence: null, readError: null, open: id, detail: found?.needs_review ? null : found, selected: id ?? state.selected });
     paint();
@@ -432,20 +446,24 @@ export function scheduleClient(host: ScheduleHost): void {
     }
   }
   const change = (capability: ScheduleAction, input: unknown, done?: string) => onOpen(async () => {
-    const id = state.open, { item, reviewed } = await call<{ item?: ScheduleItem; reviewed?: true }>(capability, input);
+    const id = state.open, { item, reviewed } = await call<{ item?: ScheduleItem; reviewed?: true }>(capability, input).catch(async error => {
+      if (capability === "schedule.tasks.delete" && (error as Failure).code === "actions.conflict") await load();
+      throw error;
+    });
     if (item) recordLatest(item.id, item);
-    if (state.open === id) {
-      if (item) state.detail = item; else Object.assign(state, { open: null, detail: null });
-      if (reviewed && item?.state === "on") askToLet(item);
-    }
-    if (done) host.showToast(done);
-    paint();
+    else if (id && capability === "schedule.tasks.delete") recordLatest(id, null);
+    if (reviewed && item?.state === "on" && state.open === id) askToLet(item);
+    if (capability === "schedule.tasks.run") {
+      const last = item?.runs[0];
+      if (last?.state === "failed") host.showToast(uiText.text("schedule.run.failed"));
+      else if (last?.work_id && last.state !== "gone") host.showToast(uiText.text("schedule.run.started"));
+    } else if (done) host.showToast(done);
     await load();
   });
   /** Where another's is seen and changed: beside this page, or in the conversation it belongs to. */
   function goThere({ open: { surface, id, title } }: AutomaticRow): void {
     if (surface === "assistant") document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: id } }));
-    else host.openBeside(surface, id ?? "", title);
+    else host.openBeside(surface, id ?? "", title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined);
   }
   const stopOther = (row: AutomaticRow) => onOpen(async () => {
     await call("schedule.others.stop", { source: row.source, id: row.id });
@@ -471,7 +489,8 @@ export function scheduleClient(host: ScheduleHost): void {
       cancelLabel: uiText.text("schedule.action.cancel"),
       tone: "danger",
     });
-    if (ok && state.open === item.id) await change("schedule.tasks.delete", { id: item.id }, uiText.text("schedule.delete.done"));
+    if (ok && state.open === item.id && !state.draft)
+      await change("schedule.tasks.delete", { id: item.id, expected_revision: item.revision }, uiText.text("schedule.delete.done"));
   }
 
   bindScheduleEvents(host, page, main, panel, state, work, ime, run, editor, loader, paint, paintPanel, open, change, goThere, stopOther, holdAll, chooseModel, remove, letGo);

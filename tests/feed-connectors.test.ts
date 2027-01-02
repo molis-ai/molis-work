@@ -1,5 +1,8 @@
 import { fromProjectConnection, nextAskedAttachment } from "@molis-ai/molis-work-plugin-feed/store";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -141,16 +144,18 @@ test("GitHub live adapter reads notifications, records provider cursor, and sepa
 
   const health = await connector.health(connectorControl());
   assert.deepEqual({ ok: health.ok, status: health.status }, { ok: true, status: "connected" });
-  const synced = await connector.sync({ cursor: null }, connectorControl());
+  const synced = await runWithLocale("zh", () => connector.sync({ cursor: null }, connectorControl()));
   assert.equal(synced.ok, true);
   if (synced.ok) {
     assert.equal(synced.mode, "live");
     assert.equal(synced.items.length, 2);
+    const words = connectorText(connectorDefinition("github"));
+    const labels = { repository: "adeptify/molis-work", type: words({ key: "github.notice.type-pr" }), reason: words({ key: "github.notice.review" }) };
     assert.deepEqual(synced.items[0], {
       externalId: "github-notification-thread-review-9",
       title: "adeptify/molis-work · Review the notification connector",
-      summary: "PullRequest · review_requested · adeptify/molis-work",
-      body: "Repository: adeptify/molis-work\nReason: review_requested\nSubject type: PullRequest\nUnread: yes",
+      summary: words({ key: "github.notice.overview", args: textArgs(labels) }),
+      body: words({ key: "github.notice.detail", args: textArgs({ ...labels, state: words({ key: "github.notice.unread" }) }) }),
       url: "https://github.com/adeptify/molis-work/pull/99",
       occurredAt: "2026-08-30T09:58:00.000Z",
       kind: "pr",
@@ -624,6 +629,39 @@ test("Connector service persists cursor only after success and safely replays or
   });
 });
 
+test("Stale history keeps the old position until the person requests a new one without a backfill", async () => {
+  await withBoard(async (store, home) => {
+    const modes: Array<string | undefined> = [];
+    const service = connectorService(store, home, {
+      type: "github",
+      async health() { return { ok: true, status: "connected", message: "stub" }; },
+      async sync({ mode }) {
+        modes.push(mode);
+        return mode === "rebuild_cursor" ? success([], { position: "now" })
+          : modes.length === 1 ? success([], { position: "before" }) : failure("stale_history");
+      },
+    });
+    const source = service.feed.sources.upsert({ ...service.accountSource("github"), status: "active" });
+    const id = source.source_id;
+    await service.sync(id, { idempotencyKey: "before-expiry" });
+    await assert.rejects(service.sync(id, { idempotencyKey: "stale" }), (error: unknown) => {
+      assert.ok(providerFailure(error, "connector.stale_history"));
+      assert.equal(error.text_key, "feed.error.pull-history-expired");
+      return true;
+    });
+    const failed = service.feed.sources.get(DEMO_PROJECT_ID, id);
+    assert.equal(failed.last_error_code, "connector.stale_history");
+    assert.deepEqual(failed.cursor, { position: "before" });
+    const journal = store.db.prepare("SELECT reason FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_failed'").get(DEMO_PROJECT_ID, id);
+    assert.deepEqual(journal, { reason: `feed.journal.connector-expired ${JSON.stringify({ name: source.name })}` });
+    const rebuilt = await service.sync(id, { idempotencyKey: "restart", mode: "rebuild_cursor" });
+    assert.equal(rebuilt.created, 0);
+    assert.deepEqual(rebuilt.source.cursor, { position: "now" });
+    assert.equal(rebuilt.source.last_error_code, null);
+    assert.deepEqual(modes, ["normal", "normal", "rebuild_cursor"]);
+  });
+});
+
 test("Connector failure commits Source and event together while retaining the Listener terminal receipt", async () => {
   await withBoard(async (store, home) => {
     let calls = 0;
@@ -657,7 +695,9 @@ test("Connector failure commits Source and event together while retaining the Li
     assert.equal(updated.last_error_code, "connector.needs_auth");
     assert.deepEqual(updated.cursor, source.cursor);
     const events = store.db.prepare("SELECT actor_id, reason, payload_json FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_failed'").all(DEMO_PROJECT_ID, source.source_id) as Array<{ actor_id: string; reason: string; payload_json: string }>;
-    assert.deepEqual(events, [{ actor_id: "feed-connector-service", reason: 'feed.journal.connector-failed {"name":"GitHub","message":"Provider request failed safely"}', payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
+    assert.deepEqual(events, [{ actor_id: "feed-connector-service",
+      reason: `feed.journal.connector-reauthorize ${JSON.stringify({ name: source.name })}`,
+      payload_json: JSON.stringify({ failure: "needs_auth", action: "Reconnect and retry" }) }]);
     assert.equal(service.feed.listInboxEntries(DEMO_PROJECT_ID).find((entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id)?.status, "open");
   });
 });

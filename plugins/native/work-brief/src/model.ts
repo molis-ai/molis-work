@@ -6,6 +6,7 @@ import type { ActionCard, ActionErrorBody } from "@molis-ai/molis-work-plugin-sd
 
 /** The plugin's id, its id within a project (the action prefix and the workbench surface), and the one object kind it owns. */
 export const WORK_BRIEF_PLUGIN_ID = "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8";
+export const WORK_BRIEF_NAME = "Work Brief";
 export const BRIEF_KIND = "brief";
 export const WORK_BRIEF_VIEW_ID = "brief";
 /** The shell presents other owners' objects in the citation, attention, changes and next-step sections. */
@@ -69,8 +70,12 @@ export interface NextOption {
   text: string;
   why: string;
   subject?: ActionSubject;
+  /** Saved with the subject, withheld from the page. An empty owner cannot establish a match later. */
+  source_owner?: string;
+  /** Only on a caller's view. The saved wording remains, but no card or handoff is offered. */
+  source_unreadable?: true;
   /** `unavailable`: the drafted action was not offered, or its input did not fit, when the brief was saved; the step is kept and shown so (WBR-03). */
-  act: { kind: "card"; card: ActionCard } | { kind: "assistant" } | { kind: "unavailable" };
+  act: { kind: "card"; card: ActionCard; target_owner?: string } | { kind: "assistant" } | { kind: "unavailable" };
 }
 export interface BriefBody { sources: SourceRow[]; claims: Claim[]; attention: AttentionItem[]; next: NextOption[] }
 export const emptyBriefBody = (): BriefBody => ({ sources: [], claims: [], attention: [], next: [] });
@@ -158,6 +163,16 @@ export type BriefChange =
 export const briefSubjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 export const copyBriefSubject = (subject: ActionSubject): ActionSubject => ({ kind: subject.kind, id: subject.id });
 
+/** Pair repeated references in order. One object may call for several decisions or appear twice in a sentence. */
+function byOccurrence<T extends { subject: ActionSubject }>(items: readonly T[]) {
+  const counts = new Map<string, number>();
+  return items.map(item => {
+    const key = briefSubjectKey(item.subject), count = counts.get(key) ?? 0;
+    counts.set(key, count + 1);
+    return [count + ":" + key, item] as const;
+  });
+}
+
 /** What differs from `before` to `after`. A version with no difference is not saved by a refresh (WBR-10). */
 export function compareBriefBodies(before: BriefBody | null, after: BriefBody): BriefChange[] {
   const changes: BriefChange[] = [];
@@ -175,9 +190,9 @@ export function compareBriefBodies(before: BriefBody | null, after: BriefBody): 
     const old = claims.get(claim.claim_id); claims.delete(claim.claim_id);
     if (!old) { changes.push({ kind: "claim", claim_id: claim.claim_id, change: "added" }); continue; }
     if (old.text !== claim.text) changes.push({ kind: "claim", claim_id: claim.claim_id, change: "reworded" });
-    const cites = new Map(old.cites.map(cite => [briefSubjectKey(cite.subject), cite]));
-    for (const cite of claim.cites) {
-      const prior = cites.get(briefSubjectKey(cite.subject)); cites.delete(briefSubjectKey(cite.subject));
+    const cites = new Map(byOccurrence(old.cites));
+    for (const [key, cite] of byOccurrence(claim.cites)) {
+      const prior = cites.get(key); cites.delete(key);
       // A basis that reads again after a gap is a change even when the object itself stayed the same: the gap note goes.
       const change = !prior ? "added" as const : cite.gap === "gone" || cite.gap === "unreadable" ? (prior.gap === cite.gap ? null : cite.gap)
         : prior.gap || prior.revision !== cite.revision || prior.title !== cite.title ? "changed" as const : null;
@@ -186,9 +201,9 @@ export function compareBriefBodies(before: BriefBody | null, after: BriefBody): 
     for (const prior of cites.values()) changes.push({ kind: "cite", claim_id: claim.claim_id, subject: prior.subject, change: "removed" });
   }
   for (const old of claims.values()) changes.push({ kind: "claim", claim_id: old.claim_id, change: "removed" });
-  const waiting = new Set(before?.attention.map(item => briefSubjectKey(item.subject)) ?? []);
-  for (const item of after.attention) if (!waiting.delete(briefSubjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "added" });
-  for (const item of before?.attention ?? []) if (waiting.has(briefSubjectKey(item.subject))) changes.push({ kind: "attention", subject: item.subject, change: "removed" });
+  const waiting = new Map(byOccurrence(before?.attention ?? []));
+  for (const [key, item] of byOccurrence(after.attention)) if (!waiting.delete(key)) changes.push({ kind: "attention", subject: item.subject, change: "added" });
+  for (const item of waiting.values()) changes.push({ kind: "attention", subject: item.subject, change: "removed" });
   return changes;
 }
 

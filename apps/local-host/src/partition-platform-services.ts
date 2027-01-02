@@ -541,6 +541,8 @@ const evidenceContent = (home: string) => runWithMolisWorkHome(home, () => creat
 
 export function forgetRetainedPlatformRecords(home: string, installId: string, partition: string | undefined, installedElsewhere: boolean): void {
   ifStore(home, "home", () => {
+    const registry = openDueRegistry(home);
+    try { registry.forgetUnmissed(installId, partition); } finally { registry.close(); }
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { install_id: installId, ...partition === undefined ? {} : { partition_id: partition } }); } finally { ledger.close(); }
   });
@@ -808,6 +810,16 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
     },
     missed(request) {
       return read((registry, reader) => registry.expired({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader));
+    },
+    trackUntilMissed(entryKey) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      withRegistry(registry => registry.trackUntilMissed(owner, entryKey));
+    },
+    confirmUnmissed(entryKey) {
+      assertActive();
+      assertPluginActionCurrent(instance);
+      return withRegistry(registry => registry.confirmUnmissed(owner, entryKey));
     },
   });
 }

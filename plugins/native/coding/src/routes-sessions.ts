@@ -28,6 +28,7 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { subjectRange } from "./route-actions.js";
+import { codingArtifacts, CODING_ARTIFACT_SCHEMA_VERSIONS, CODING_CHANGESET_TYPE, CODING_REPORT_TYPE } from "./artifacts.js";
 
 /** Coding routes for sessions and their rounds: the directory, creating and changing a session, starting, queueing and steering a round. */
 /** What this file refuses about a session or round: each code says what sort of refusal it is (W3-02). */
@@ -81,7 +82,13 @@ const readState = async (a: CodingActivation, api: Capabilities, execution: Codi
     }))),
   ]);
   const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
-  return { sessions: shown, skills, mcp, models: execution.models.list(), starting_model: execution.models.starting(),
+  // Only an otherwise empty front page needs to check these two directories. The rows themselves wait for a click.
+  const show_kept = shown.some(row => !row.unstarted)
+    || execution.sessions.page(a.projectId, true, { page_size: 1 }).items.length > 0
+    || codingArtifacts(context).listConsumable({ producer_plugin_id: context.plugin_id }).some(row =>
+      (row.artifact_type_id === CODING_REPORT_TYPE || row.artifact_type_id === CODING_CHANGESET_TYPE)
+      && row.schema_version === CODING_ARTIFACT_SCHEMA_VERSIONS[row.artifact_type_id]);
+  return { sessions: shown, show_kept, skills, mcp, models: execution.models.list(), starting_model: execution.models.starting(),
     // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
     project_runtime_id: library?.runtime_id ?? null,
     // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder

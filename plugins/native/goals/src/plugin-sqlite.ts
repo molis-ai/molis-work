@@ -138,4 +138,3 @@ function bind(parameters: readonly unknown[]): PluginSqlValue[] {
     throw storageErrors.parameter_invalid(`Invalid SQL parameter ${index + 1} of type ${typeof value}`, { key: "common.error.internal" });
   });
 }
-

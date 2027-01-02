@@ -12,7 +12,7 @@ import {
   type JudgmentRuleInvokeResult, type JudgmentRuleRecord, type JudgmentRuleSummary,
 } from "@molis-ai/molis-work-contracts/modules/functions";
 import { functionsErrors } from "./keys.js";
-import { addSampleInput, beforeSchema, createInput, id, isReadyToEvaluate, patchSchema, primitive, ruleBefore, samplesSchema, text, type JudgmentRuleDraftPatch, type RuleBefore } from "./records.js";
+import { addSampleInput, beforeSchema, createInput, id, isReadyToEvaluate, patchSchema, primitive, removedSample, ruleBefore, samplesSchema, text, type JudgmentRuleDraftPatch, type RuleBefore } from "./records.js";
 import type { FunctionsService, NamesakeRules } from "./service.js";
 import type { ReplacementChange } from "./store.js";
 
@@ -81,19 +81,21 @@ export const functionAuthoringActions = {
   get: defineAuthoring<RecordResult>()("get", "读取判断定义", "Read a decision rule by stable record ID with its definition, samples and last test result.", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
   create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true,
     { undo: { capability_id: "functions.authoring.delete", input: { id: "function.id", updated_at: "function.updated_at", samples: "function.samples" } } }),
-  update: defineAuthoring<RecordResult & { before?: RuleBefore }>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]),
+  update: defineAuthoring<RecordResult & { before?: RuleBefore }>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins. Only when reusing a preview, supply its updated_at as reuse_preview_at to leave a changed rule alone.",
+    objectSchema({ id, patch: patchSchema, reuse_preview_at: text }, ["id", "patch"]),
     { type: "object", properties: { function: recordSchema, before: beforeSchema }, required: ["function"] }, "local_write", false, true,
     { undo: { capability_id: "functions.authoring.restore", input: { id: "function.id", updated_at: "function.updated_at", before: "before" } } }),
   restore: defineAuthoring<RecordResult>()("restore", "撤销规则修改", "Undo one save of a rule with the updated_at and before that save returned. Refused if the rule was saved again since.", objectSchema({ id, updated_at: id, before: beforeSchema }), recordResult, "local_write", false, false, agentsOnly),
-  preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Keep the result with the rule if it still matches its current version. Do not execute recommended business actions. Testing is optional and does not activate the rule.", objectSchema({ id, input: { type: "string", minLength: 1 } }, ["id", "input"]), recordResult, "local_write", true, true),
+  preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Supply the rule's updated_at as expected_updated_at to stop before the model call if the rule has changed. Keep the result only if it still matches the rule. Do not execute recommended business actions. Testing is optional and does not activate the rule.",
+    objectSchema({ id, input: { type: "string", minLength: 1 }, expected_updated_at: text }, ["id", "input"]), recordResult, "local_write", true, true),
   delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until it is created again from that definition under the original key, which takes the deletion back. To undo a creation, pass the updated_at and samples it returned: a rule changed since is kept.", objectSchema({ id, updated_at: id, samples: samplesSchema }, ["id"]), recordResult, "local_write", false, false,
     { ...agentsOnly, undo: { capability_id: "functions.authoring.create", input: { definition: "function", samples: "function.samples" } } }),
-  addSample: defineAuthoring<RecordResult & { sample_id: string }>()("sample.add", "添加试跑样本", "Save this input as a sample for the selected decision rule.", addSampleInput,
+  addSample: defineAuthoring<RecordResult & { sample_id: string }>()("sample.add", "添加试跑样本", "Save an input and optional label as a sample. To undo removal pass the complete sample instead.", addSampleInput,
     { type: "object", properties: { function: recordSchema, sample_id: id }, required: ["function", "sample_id"] }, "local_write", false, false,
     { undo: { capability_id: "functions.authoring.sample.remove", input: { id: "function.id", sample_id: "sample_id" } } }),
   removeSample: defineAuthoring<RecordResult & { removed: { input: string; label: string } }>()("sample.remove", "移除试跑样本", "Remove the specified sample from the rule's test inputs. It can be added again.", objectSchema({ id, sample_id: id }, ["id", "sample_id"]),
-    { type: "object", properties: { function: recordSchema, removed: { type: "object", properties: { input: text, label: text }, required: ["input", "label"] } }, required: ["function", "removed"] }, "local_write", false, false,
-    { ...agentsOnly, undo: { capability_id: "functions.authoring.sample.add", input: { id: "function.id", input: "removed.input", label: "removed.label" } } }),
+    { type: "object", properties: { function: recordSchema, removed: removedSample }, required: ["function", "removed"] }, "local_write", false, false,
+    { ...agentsOnly, undo: { capability_id: "functions.authoring.sample.add", input: { id: "function.id", sample: "removed" } } }),
 } as const;
 
 const namesakes = { type: "object", properties: { rules: { type: "array", items: { type: "object", properties: { function_key: id, name: text, own_id: id, choice: { enum: ["undecided", "declared", "own"] } }, required: ["function_key", "name", "own_id", "choice"] } } }, required: ["rules"] } as const;
@@ -144,7 +146,7 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
       primitive: { const: record.primitive }, data: { type: "object", properties: { ...value, ...(record.primitive === "noul" ? { probability: { type: "number" } } : {}) }, required: Object.keys(value) } } }, true);
   const recommendations = record.use_id !== AGENT_MCP_DESTINATION_ID && (!!record.use_id || Object.keys(record.option_map ?? {}).length > 0);
-  const choices = record.primitive === "choice" ? (record.criteria as readonly { key: string }[]).map(item => record.option_map[item.key] ?? item.key)
+  const choices = record.primitive === "choice" ? (record.criteria as readonly { key: string }[]).map(item => Object.hasOwn(record.option_map, item.key) ? record.option_map[item.key]! : item.key)
     : Object.values(record.option_map ?? {});
   return { ...definition, action: { ...definition.action, subject_kinds: [...record.subject_kinds],
     ...(Object.keys(record.action_map ?? {}).length ? { required_actions: Object.values(record.action_map!) } : {}),
@@ -192,7 +194,7 @@ const modelAvailability = (ports: Pick<FunctionsActionPorts, "modelAvailable">) 
 const pinned = (checked: JudgmentRuleSaveCheck | undefined) => checked?.use ? { use_id: checked.use.use_id, use_owner: checked.use.owner } : {};
 
 /** What `checkSave` judged: a save whose result differs here was not the one checked. */
-const checkedPart = (record: JudgmentRuleRecord) => [record.use_id, record.criteria, record.option_map, record.subject_kinds, isReadyToEvaluate(record)];
+const checkedPart = (record: JudgmentRuleRecord) => [record.use_id, record.use_owner, record.criteria, record.option_map, record.action_map, record.subject_kinds, isReadyToEvaluate(record)];
 
 /**
  * A rule that can evaluate now is not saved as one that cannot: the last saved content stays in effect, wherever the rule is used and
@@ -211,10 +213,9 @@ const stillAsChecked = (checked: JudgmentRuleRecord | undefined, next: JudgmentR
 function invokeRule(ports: Pick<FunctionsActionPorts, "run" | "validateRecommendations">, functionKey: string, input: string, caller: ActionExecutionContext, configHash?: string) {
   return ports.run(service => service.invoke(functionKey, input, {
     ...(configHash !== undefined ? { config_hash: configHash } : {}),
-    project_id: caller.project_id ?? undefined, signal: caller.signal, record_history: !caller.judgment_use,
+    project_id: caller.project_id ?? undefined, signal: caller.signal, record_history: !caller.judgment_use, require_current: !!caller.judgment_use,
     before_evaluate: record => ports.validateRecommendations?.(record, caller),
     before_result: async record => {
-      if (caller.judgment_use) service.assertAsAsked(record, caller.project_id ?? undefined);
       await ports.validateRecommendations?.(record, caller); await caller.beforeEffect();
     },
   }));
@@ -246,7 +247,13 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
     }),
     bindActionHandler(functionAuthoringActions.update, async (args, caller) => {
       const assertMayEdit = mayChange(args.id, caller);
+      const checkPreview = (record: JudgmentRuleRecord) => {
+        if (args.reuse_preview_at !== undefined && record.updated_at !== args.reuse_preview_at) {
+          throw functionsErrors.version_conflict("Previewed rule changed before reuse", { key: "common.error.conflict" });
+        }
+      };
       const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
+      checkPreview(current);
       if (next === current) return { function: current };
       keepsEvaluating(current, next);
       const checked = await ports.checkSave?.(current, next, caller);
@@ -256,7 +263,11 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
         // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
         assertCallerCurrent(caller);
         assertMayEdit();
-        stillAsChecked(checked && next, saved);
+        checkPreview(stored);
+        stillAsChecked(checked && { ...next, ...pinned(checked) }, saved);
+        if (checked && (service.breaksStandIn(saved) || (checked.use && (stored.use_owner !== current.use_owner || stored.use_id !== current.use_id)))) {
+          throw functionsErrors.conflict("Rule binding changed during validation", { key: "common.error.conflict" });
+        }
         keepsEvaluating(stored, saved);
         before = ruleBefore(stored);
       }));
@@ -276,10 +287,12 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
         assertCallerCurrent(caller);
         assertMayEdit();
         unchanged(stored);
-        stillAsChecked(checked && next, saved);
+        stillAsChecked(checked && { ...next, ...pinned(checked) }, saved);
       })) };
     }),
-    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect, caller.project_id ?? undefined) })),
+    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, {
+      expected_updated_at: args.expected_updated_at, signal: caller.signal, before_save: caller.beforeEffect, project_id: caller.project_id ?? undefined,
+    }) })),
       { availability: () => modelAvailability(ports) }),
     bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id, args.updated_at === undefined ? undefined : { updated_at: args.updated_at, samples: args.samples ?? [] }) })); }),
     bindActionHandler(functionNamesakeActions.list, () => ports.read(service => ({ rules: service.namesakes() }))),
@@ -293,7 +306,7 @@ function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBi
       return { rules: service.namesakes() };
     })),
     bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
-      return ports.read(service => { const record = service.addSample(args.id, { input: args.input, label: args.label }, caller.project_id ?? undefined); return { function: record, sample_id: record.samples.at(-1)!.id }; }); }),
+      return ports.read(service => { const record = service.addSample(args.id, "sample" in args ? args.sample : args, caller.project_id ?? undefined); return { function: record, sample_id: record.samples.at(-1)!.id }; }); }),
     bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => {
       const sample = service.get(args.id).samples.find(item => item.id === args.sample_id), record = service.removeSample(args.id, args.sample_id, caller.project_id ?? undefined);
       return { function: record, removed: { input: sample!.input, label: sample!.label } };

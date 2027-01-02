@@ -7,7 +7,7 @@ import type { ListenerRunReceipt } from "./contract/signals.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
 import { journalReason } from "./helpers.js";
 import type { FeedSourceRecord } from "./projection.js";
-import { createFeedSourceSyncGuard, recordSourceFault, resolveSourceFaults, safeErrorCode, stableId, type ConnectorSyncMode, type FeedConnectorListener, type FeedConnectorSyncPorts, type FeedSourceSyncInput, type FeedSourceSyncResult } from "./source-sync-support.js";
+import { createFeedSourceSyncGuard, recordSourceFault, resolveSourceFaults, safeErrorCode, stableId, type ConnectorSyncMode, type FeedConnectorListener, type FeedConnectorSyncPorts, type FeedRetryResult, type FeedSourceSyncGuard, type FeedSyncExecution, type FeedSourceSyncInput, type FeedSourceSyncResult } from "./source-sync-support.js";
 import { listenerErrors } from "./store/listener.js";
 
 type AfterAccepted = Parameters<FeedConnectorSyncPorts["createListener"]>[1];
@@ -24,7 +24,7 @@ export class FeedConnectorSync {
     const release = this.ports.acquireSync?.(this.projectId, sourceId);
     try { return await this.run(sourceId, input); } finally { release?.(); }
   }
-  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean }): Promise<FeedSourceSyncResult> {
+  private async start(sourceId: string, input: FeedSyncExecution) {
     const source = this.feed.sources.get(this.projectId, sourceId);
     assertConnectorPullable(source);
     const connectionAuthority = this.ports.connectionAuthority?.(source);
@@ -35,56 +35,104 @@ export class FeedConnectorSync {
     // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
     const write = <T>(operation: () => T): Promise<T> => this.commit(() => { beforeEffect.check(); return operation(); });
     await beforeEffect();
+    return { source, beforeEffect, write };
+  }
+
+  private async open(source: FeedSourceRecord, beforeEffect: FeedSourceSyncGuard, write: <T>(operation: () => T) => Promise<T>, retried?: Set<string>) {
+    // The listener commits one message at a time. A failed commit must not claim a judgment
+    // that was already waiting for an older version of the same item.
+    let changed: string | undefined;
+    const recordCommit = async <T>(operation: () => T) => {
+      changed = undefined;
+      const result = await write(operation);
+      if (changed) retried?.add(changed);
+      return result;
+    };
+    const ingest: AfterAccepted = (item, signal, occurredAt) => {
+      // Delivered inside the commit of its signal: the item lands only on the source this pull checked.
+      beforeEffect.check();
+      const latest = this.feed.sources.get(this.projectId, source.source_id);
+      const stored = this.feed.ingestItem({
+        source: latest,
+        externalId: `${latest.source_id}:${item.externalId}`,
+        signal: {
+          signal_id: signal.signal_id,
+          revision: signal.revision,
+        },
+        title: item.title,
+        summary: item.summary,
+        body: item.body,
+        url: item.url,
+        kind: item.kind,
+        priority: item.priority,
+        tags: item.tags,
+        author: item.author,
+        occurredAt,
+        ...(item.sourceCreatedAt !== undefined || item.sourceUpdatedAt !== undefined ? {
+          sourceCreatedAt: item.sourceCreatedAt ?? null,
+          sourceUpdatedAt: item.sourceUpdatedAt ?? null,
+        } : {}),
+        attention: item.attention,
+        attachments: item.attachments,
+        bodyOmitted: item.body_omitted === "too_large",
+      });
+      changed = stored.created || stored.updated ? stored.item.item_id : undefined;
+      // Mail that came after the source was added is kept with its files. What was in the mailbox before is only listed: a first pull
+      // reads all of it, and its files are fetched one by one when the person opens them.
+      if (stored.created && item.attachments?.length && occurredAt !== null && Date.parse(occurredAt) >= Date.parse(latest.imported_at)) this.ports.wantAttachments?.(stored.item.item_id);
+    };
+    // With a commit the listener runs this inside the commit of the signal, which has asked the caller's authority already.
+    return await this.ports.createListener(source, this.ports.commit ? ingest : async (item, signal, occurredAt) => {
+      await beforeEffect();
+      ingest(item, signal, occurredAt);
+      if (changed) retried?.add(changed);
+    }, this.ports.commit ? (retried ? recordCommit : write) : undefined);
+  }
+
+  /** A local retry shares the source's pull lease and write checks. Only messages recovered by this click need judging. */
+  async retry(sourceId: string, input: FeedSyncExecution): Promise<FeedRetryResult> {
+    const release = this.ports.acquireSync?.(this.projectId, sourceId);
+    try {
+      const { source, beforeEffect, write } = await this.start(sourceId, input);
+      const retried = new Set<string>();
+      const listener = await this.open(source, beforeEffect, write, retried);
+      await beforeEffect();
+      if (!listener.retry) throw feedErrors.source_connection_changed("Account recovery unavailable", { key: "feed.error.delivery-scope" });
+      const judgeRecovered = async () => {
+        if (!retried.size) return;
+        await beforeEffect();
+        await this.feed.flushPendingJudgments(this.ports.caller, retried);
+      };
+      const result = await listener.retry(beforeEffect).catch(async error => {
+        // A later delivery can fail independently. A cancellation or refusal stops the whole action.
+        if (error instanceof ActionError && error.code === "listener.delivery_failed") await judgeRecovered();
+        throw error;
+      });
+      await judgeRecovered();
+      return result;
+    } finally { release?.(); }
+  }
+
+  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean }): Promise<FeedSourceSyncResult> {
+    const { source, beforeEffect, write } = await this.start(sourceId, input);
     const operationId = stableId("connector-operation", `${source.source_id}\u0000${input.idempotencyKey}\u0000${input.mode ?? "normal"}`);
     const prior = this.feed.sources.runByOperationId(this.projectId, operationId);
     if (prior?.phase === "terminal") {
       return { source: this.feed.sources.get(this.projectId, sourceId), run: prior, created: 0, deduped: 0, replayed: true };
     }
-    // A run an earlier pull could not end (its caller left, or lost its authority) is settled by this one, as a public pull settles its own.
-    await write(() => this.feed.sources.clearInterrupted(sourceId));
+    let checkingRecovery = false;
     let listener!: FeedConnectorListener;
     let listenerResult: ListenerRunReceipt;
     try {
-      const ingest: AfterAccepted = (item, signal, occurredAt) => {
-        // Delivered inside the commit of its signal: the item lands only on the source this pull checked.
-        beforeEffect.check();
-        const latest = this.feed.sources.get(this.projectId, source.source_id);
-        const stored = this.feed.ingestItem({
-          source: latest,
-          externalId: `${latest.source_id}:${item.externalId}`,
-          signal: {
-            signal_id: signal.signal_id,
-            revision: signal.revision,
-          },
-          title: item.title,
-          summary: item.summary,
-          body: item.body,
-          url: item.url,
-          kind: item.kind,
-          priority: item.priority,
-          tags: item.tags,
-          author: item.author,
-          occurredAt,
-          ...(item.sourceCreatedAt !== undefined || item.sourceUpdatedAt !== undefined ? {
-            sourceCreatedAt: item.sourceCreatedAt ?? null,
-            sourceUpdatedAt: item.sourceUpdatedAt ?? null,
-          } : {}),
-          attention: item.attention,
-          attachments: item.attachments,
-          bodyOmitted: item.body_omitted === "too_large",
-        });
-        // Mail that came after the source was added is kept with its files. What was in the mailbox before is only listed: a first pull
-        // reads all of it, and its files are fetched one by one when the person opens them.
-        if (stored.created && item.attachments?.length && occurredAt !== null && Date.parse(occurredAt) >= Date.parse(latest.imported_at)) this.ports.wantAttachments?.(stored.item.item_id);
-      };
-      // With a commit the listener runs this inside the commit of the signal, which has asked the caller's authority already.
-      listener = await this.ports.createListener(source, this.ports.commit ? ingest : async (item, signal, occurredAt) => {
-        await beforeEffect();
-        ingest(item, signal, occurredAt);
-      }, this.ports.commit ? write : undefined);
+      listener = await this.open(source, beforeEffect, write);
       await beforeEffect();
-      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect, retry_set_aside: input.retry_set_aside });
+      checkingRecovery = true;
+      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect, retry_set_aside: input.retry_set_aside,
+        // A recovery that cannot verify its old scope changes neither the source nor its run.
+        onStart: () => { this.feed.sources.clearInterrupted(sourceId); checkingRecovery = false; },
+      });
     } catch (error) {
+      if (checkingRecovery) throw error;
       const current = this.feed.sources.runByOperationId(this.projectId, operationId);
       if (current?.phase === "terminal") throw error;
       await beforeEffect();
@@ -118,9 +166,6 @@ export class FeedConnectorSync {
       const retryAfterAt = typeof connectorReceipt.retry_after_at === "string"
         ? connectorReceipt.retry_after_at
         : undefined;
-      const message = typeof connectorReceipt.message === "string"
-        ? connectorReceipt.message
-        : "Provider request failed safely";
       const action = typeof connectorReceipt.recovery_action === "string"
         ? connectorReceipt.recovery_action
         : undefined;
@@ -139,7 +184,7 @@ export class FeedConnectorSync {
           last_error_code: listenerResult.error_code,
           updated_at: completedAt,
         });
-        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", journalReason("feed.journal.connector-failed", { name: latest.name, message }), {
+        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", journalReason(connectorFailureKey(failure), { name: latest.name }), {
           failure,
           ...(action ? { action } : {}),
           ...(retryAfterAt ? { retry_after_at: retryAfterAt } : {}),
@@ -196,7 +241,15 @@ export class FeedConnectorSync {
 
 }
 
-/** The provider's receipt stays in the journal. The refusal uses its structured failure, never the provider's prose. */
+/** The provider's prose stays in the pull receipt. The project journal names the source and the next step. */
+function connectorFailureKey(failure: string) {
+  if (failure === "needs_auth") return "feed.journal.connector-reauthorize";
+  if (failure === "configuration") return "feed.journal.connector-configuration";
+  if (failure === "rate_limited") return "feed.journal.connector-limited";
+  if (failure === "stale_history") return "feed.journal.connector-expired";
+  return "feed.journal.connector-failed";
+}
+
 function connectorFailureText(failure: string, name: string) {
   if (failure === "needs_auth") return { key: "feed.error.source-reauthorize", args: { name } };
   if (failure === "configuration") return { key: "feed.error.pull-configuration" };

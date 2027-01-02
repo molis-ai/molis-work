@@ -1,5 +1,7 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codeOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiFrameBlock, UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { framePage } from "./frame-io.js";
 import { frameLayout } from "./over-frame.js";
@@ -71,14 +73,20 @@ async function* load(root: HTMLElement, signal?: AbortSignal, consumerPageId?: s
 export const frameAssets = {
   async list(signal?: AbortSignal, consumerPageId?: string, scope?: FrameScope): Promise<FrameAsset[]> {
     const items = new Map<string, FrameAsset>();
+    let offline: unknown;
     for (const root of document.querySelectorAll<HTMLElement>("[data-plugin-producer]:not([data-pane-clone])")) {
       if (!framePage(root)?.assets) continue;
       try {
         const owned: FrameAsset[] = [];
         for await (const asset of load(root, signal, consumerPageId, scope)) owned.push(asset);
         for (const asset of owned) items.set(key(asset.reference), asset);
-      } catch (error) { if (signal?.aborted) throw error; }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.unreachable) offline = error;
+      }
     }
+    // A lost read cannot establish an empty list. Keep any choices the other sources returned.
+    if (!items.size && offline) throw offline;
     return [...items.values()];
   },
   async resolve(asset: FrameAsset, signal?: AbortSignal, consumerPageId?: string, scope?: FrameScope): Promise<FrameAsset | undefined> {

@@ -100,13 +100,14 @@ export interface ShelfPage {
   runWatch: (() => void) | null;
   selClip: Clip | null;
   clipSelection: Set<string>;
+  selectionRequest?: symbol;
   clipExpanded: boolean;
   compare: boolean;
   compareSourceId: string | null;
   editing: boolean;
   editLoading: boolean;
   editDraft: string;
-  editBase?: { id: string; hash: string; text: string };
+  editBase?: { id: string; hash: string; text: string; checkList?: boolean };
   textCache: Map<string, string>;
   /** The documents shown on this page, drawn: a document's copy never changes, so a refresh does not read it again. */
   readonly documents: Map<string, import("./slides.js").DocumentView>;
@@ -129,7 +130,18 @@ export interface ShelfPage {
   dragOrder: string[] | null;
 }
 
-export const hasFile = (item: Item | null | undefined): item is Item => Boolean(item && item.relative_path);
+/** Leaving the result view stops its listener, not the underlying job. */
+export function releaseRun(page: ShelfPage): void {
+  page.runningJob = null;
+  page.runWatch?.();
+  page.runWatch = null;
+  const cancel = page.bench.querySelector<HTMLElement>("[data-shelf-cancel]");
+  if (cancel) cancel.hidden = true;
+  for (const choice of page.bench.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("[data-shelf-choice-id], [data-shelf-ocr-language]")) choice.disabled = false;
+}
+
+export const isChildPreview = (page: ShelfPage): boolean => Boolean(page.selectedChild && page.selectedChild.item_id === page.selected?.item_id);
+export const hasFile = <T extends Item>(item: T | null | undefined): item is T => Boolean(item && item.relative_path);
 export const isFailed = (item: Item | null | undefined): boolean => Boolean(item && item.status === "failed");
 export const isEditable = (item: Item | null | undefined): boolean => !!item && editableFile(item.kind, item.name);
 export const isConcealed = isConcealedClipboard;
@@ -137,14 +149,14 @@ export const isConcealed = isConcealedClipboard;
 const CAPS: Record<string, string> = { pdf: "PDF", markdown: "MD", text: "TXT", image: "IMG", website: "WEB", url: "URL", folder: "DIR" };
 export const cap = (kind: string): string => CAPS[kind] ?? "FILE";
 
-export const clockLabel = (stamp: string | undefined): string => {
-  const when = new Date(stamp || "");
-  if (Number.isNaN(when.getTime())) return "";
-  return when.getHours() + ":" + String(when.getMinutes()).padStart(2, "0");
-};
+/** A later choice cancels earlier requests to open something, including after the next refresh. */
+export function beginSelection(page: ShelfPage): symbol {
+  page.wantedId = null;
+  return page.selectionRequest = Symbol();
+}
 
 export const items = (page: ShelfPage): ShelfSnapshotItem[] => [...(page.snapshot.materials || []), ...(page.snapshot.results || [])];
-export const itemById = (page: ShelfPage, id: string | null | undefined): Item | undefined => items(page).find((item) => item.item_id === id);
+export const itemById = (page: ShelfPage, id: string | null | undefined): ShelfSnapshotItem | undefined => items(page).find((item) => item.item_id === id);
 export const clipById = (page: ShelfPage, id: string): Clip | undefined => (page.snapshot.clipboard || []).find((clip) => clip.clip_id === id);
 export const stageBusy = (page: ShelfPage): boolean => ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name));
 export const batch = (page: ShelfPage): ShelfSnapshotItem[] => page.selClip ? [] : items(page).filter((item) => page.selection.has(item.item_id));
@@ -213,7 +225,7 @@ export const useOf = (page: ShelfPage, item: Item): ShelfMaterialUse | undefined
 export function comparisonSources(page: ShelfPage): Item[] {
   const { selected } = page;
   const ids = selected?.source_item_ids?.length ? selected.source_item_ids : [selected?.source_item_id].filter((id): id is string => Boolean(id));
-  return ids.map((id) => itemById(page, id)).filter((item): item is Item => Boolean(item));
+  return ids.map((id) => itemById(page, id)).filter(item => item !== undefined);
 }
 
 const RECIPE_ICON: Record<string, PluginIconName> = { extract: "file", summarize: "rows", extract_structure: "code", translate: "globe", redact: "shield", to_markdown: "note", combine: "impact" };
@@ -230,7 +242,7 @@ function actButton(label: string, id: string, enabled: boolean, title?: string, 
 
 function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, title: string, tone: string, slot: string, userLabel: boolean): string {
   const key = slot || id;
-  const hide = page.arranging ? '<button type="button" class="shelf-act-hide" data-shelf-hide-act="' + escapeAttr(key) + '" title="' + escapeAttr(uiText.text("shelf.bar.remove-from-bar")) + '">' + SHELF_GLYPH.hide + "</button>" : "";
+  const hide = page.arranging ? '<button type="button" class="shelf-act-hide" data-shelf-hide-act="' + escapeAttr(key) + '" title="' + escapeAttr(uiText.text("shelf.bar.remove-from-bar", { name: label })) + '">' + SHELF_GLYPH.hide + "</button>" : "";
   const grip = page.arranging ? '<span class="shelf-act-grip" aria-hidden="true"></span>' : "";
   return '<span class="shelf-act-wrap" data-shelf-act-slot="' + escapeAttr(key) + '"' + (page.arranging ? ' draggable="true"' : "") + ">" + grip + actButton(label, id, enabled, title, tone, userLabel) + hide + "</span>";
 }
@@ -278,7 +290,7 @@ function actionChip(page: ShelfPage, slot: string, picked: ShelfSnapshotItem[], 
   const unread = !reason ? "" : picked.length > 1 ? cannotUse(picked[at]!, reason) : uiText.text(UNREAD[reason]);
   const enough = picked.length >= spec.minimum;
   if (hidden.has(slot)) {
-    return page.arranging ? '<button type="button" class="shelf-act" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</button>" : "";
+    return page.arranging ? '<button type="button" class="shelf-act" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar", { name: spec.label })) + "</button>" : "";
   }
   const available = !unread && (action ? ai(page).available === true : recipe?.available !== false);
   return actChip(page, spec.id, spec.label, available && enough && !stageBusy(page), chipTitle(page, action, recipe, enough, unread), spec.tone, slot, Boolean(action || wordsFor(page, slot)?.name));
@@ -340,10 +352,11 @@ export function renderBar(page: ShelfPage, kind: BarKind): void {
   syncShelfLayout(page);
   page.lastBarKind = kind;
   paintHint(page, kind);
-  const actions = barActions(page, kind);
+  const child = isChildPreview(page);
+  const actions = child ? [] : barActions(page, kind);
   const extra = page.bench.querySelector<HTMLElement>("[data-shelf-extra]")!;
   extra.innerHTML = page.arranging ? "" : actions.splice(1).join("");
   page.bar.classList.toggle("is-arranging", page.arranging);
-  page.bar.innerHTML = kind === "empty" ? actButton(uiText.text("shelf.bar.new"), "pick", true)
+  page.bar.innerHTML = child ? "" : kind === "empty" ? actButton(uiText.text("shelf.bar.new"), "pick", true)
     : '<div class="shelf-bar-scroll">' + actions.join("") + '</div>' + moreButton(page);
 }

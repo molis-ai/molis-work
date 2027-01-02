@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { briefPublication } from "./briefs.js";
 import { ISSUE_ACTIONS, issueActions } from "./issue-actions.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./model.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID, WORK_BRIEF_NAME } from "./model.js";
 import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
 import { WORK_BRIEF_DATABASE, workBriefActions, workBriefSync } from "./store.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -55,7 +55,7 @@ export const ISSUES_RECONCILE_JOB = "issues-reconcile";
  */
 export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
-  name: "Work Brief", name_text: { key: "work-brief.directory.name" },
+  name: WORK_BRIEF_NAME, name_text: { key: "work-brief.directory.name" },
   summary: "Review progress in this space, evidence or gaps for each claim, items needing your attention, and suggested next steps.", summary_text: { key: "work-brief.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
@@ -96,7 +96,7 @@ export const workBriefManifest: PluginManifest = {
     produces: [briefPublication.produces],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },
+  ui: { style_features: ["heading-index", "recurrence-editor"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "work-brief" },
     help: {
       default_topic: "page",
       topics: [{

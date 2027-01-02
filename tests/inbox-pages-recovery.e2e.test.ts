@@ -89,7 +89,7 @@ async function prepareInbox(t: TestContext) {
         const submit = dialog.querySelector("button[type=submit]").getBoundingClientRect();
         const box = dialog.querySelector("fieldset").getBoundingClientRect();
         const item = dialog.querySelector("input[name=entry_key]:checked").getBoundingClientRect();
-        const title = dialog.querySelector("input[name=title]").getBoundingClientRect();
+        const title = dialog.querySelector("[name=title]").getBoundingClientRect();
         const body = dialog.querySelector(".mw-form__body");
         return item.height > 0 && item.top >= box.top && item.bottom <= box.bottom && box.bottom <= title.top &&
           body.scrollWidth <= body.clientWidth + 1 && dialog.scrollWidth <= dialog.clientWidth + 1 && submit.width > 0 && submit.left >= 0 &&
@@ -173,9 +173,9 @@ async function prepareInbox(t: TestContext) {
   return { b, inbox, feed, source, entry, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls, holdReply, stored };
 }
 
-test("Inbox paging keeps the directory and restored tab on the entry even when its title exceeds the tab limit", async t => {
+test("IPRV-03 Inbox paging keeps the directory, restored tab and undo when the title exceeds the frame limits", async t => {
   const { b, inbox, feed, source } = await prepareInbox(t);
-  const title = "报".repeat(UI_ITEM_TITLE_LIMIT + 1);
+  const title = "报".repeat(4001);
   const { item } = feed.ingestItem({ source, externalId: "long-title", title, summary: "核对报价", body: null, occurredAt: new Date().toISOString(), attention: false });
   const { entry } = feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
   const key = attentionEntryKey(entry);
@@ -218,6 +218,13 @@ test("Inbox paging keeps the directory and restored tab on the entry even when i
   await b.reloadPage();
   await b.waitFor(listTab);
   await inbox.waitFor(list);
+  const row = '[data-inbox-row][data-inbox-entry-key="' + key + '"]';
+  await inbox.click(row + " [data-inbox-done]");
+  await b.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('" + row + "').hidden"), true);
+  await b.click("[data-toast-action]");
+  await inbox.waitFor("document.querySelector('" + row + "')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('" + row + " .inbox-title').textContent"), title);
 });
 
 test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
@@ -479,6 +486,49 @@ test("Inbox restores an unedited preset in the current language and retries the 
     { locale: "en", saved: original, task: verifyTask },
     { locale: "ja", saved: original, task: verifyTask },
   ]);
+});
+
+test("IPRV-02 Resuming an Inbox document keeps its long multiline title, instructions and original request", { timeout: 180_000 }, async t => {
+  const { b, inbox, open, restore, saveToPages, sent } = await prepareInbox(t);
+  const path = `/projects/${b.projectId}/api/plugins/${builtinPluginUuid("inbox")}`;
+  const { items } = await b.web.get<{ items: { entry_key: string }[] }>(path + "/entries");
+  const original = { entry_keys: [items[0]!.entry_key], request_id: "inbox-owner-text",
+    title: "行业简报\r\n販売数の変化" + "報".repeat(UI_ITEM_TITLE_LIMIT), instructions: "保持  两个空格\r\n\r\nVerify the source." };
+  await assert.rejects(b.web.post(path + "/pages", original), (error: { code?: string }) =>
+    error.code === "plugin.model_failed" || error.code === "pages.invalid");
+  const history = await b.web.get<{ items: Pick<PagesGenerationRecord, "title" | "instructions" | "status" | "request_hash">[] }>(path + "/pages");
+  assert.equal(history.items[0]?.status, "failed");
+  assert.equal(history.items[0]?.title, original.title);
+  assert.equal(history.items[0]?.instructions, original.instructions);
+  await open("en", 1024);
+  await restore(original.request_id);
+  const formTitle = "document.querySelector('[data-inbox-compose][open] [name=title]')";
+  assert.equal(await inbox.evaluate(formTitle + ".value"), original.title.replaceAll("\r\n", "\n"));
+  assert.equal(await inbox.evaluate(field + ".value"), original.instructions.replaceAll("\r\n", "\n"));
+  const records = await saveToPages("Check the published source.");
+  assert.equal(records.length, 1);
+  const [saved] = records;
+  assert.equal(saved?.request_id, original.request_id);
+  assert.equal(saved?.status, "completed");
+  assert.equal(saved?.title, original.title);
+  assert.equal(saved?.instructions, original.instructions);
+  assert.equal(saved?.request_hash, history.items[0]?.request_hash);
+  const tab = "document.querySelector('[data-tab-kind=item][aria-current] .tab-item-trigger')?.ariaLabel";
+  const named = tab + " === " + JSON.stringify(en("pages.doc.name"));
+  await b.waitFor(named);
+  await open("en", 1024);
+  const show = '[data-inbox-entry-results] [data-inbox-compose-request="' + original.request_id + '"] button';
+  await inbox.waitFor("document.querySelector('" + show + "')?.checkVisibility()");
+  await inbox.click(show);
+  await b.waitFor(named);
+  const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
+  await pages.waitFor("document.querySelector('[data-pages-title]')?.value === " + JSON.stringify(original.title.replaceAll("\r\n", "\n")));
+  assert.equal(sent.length, 2);
+  for (const request of sent) {
+    const body = wireText(request), materials = extractFencedMaterials(body);
+    assert.ok(materials && body.includes(original.instructions + "\n" + materials.block));
+    assert.deepEqual(materials.data, { source: "pages.generate-from-materials", title: original.title, inputs: saved.inputs });
+  }
 });
 
 test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 300_000 }, async t => {

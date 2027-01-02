@@ -44,7 +44,7 @@ function style() {
 .mw-carry-row [data-carry-more] span{display:none}
 .mw-carry-row [data-refused]{background:none;box-shadow:none;outline:1.5px dashed var(--line-strong,var(--line));outline-offset:-1.5px}
 .mw-carry-row [data-dropping]:not([data-refused]){background:var(--accent-soft,var(--surface));box-shadow:inset 0 0 0 1.5px var(--accent);color:var(--ink);font-weight:500}
-:is([data-carry-own],.is-carrying :is(.mw-disc-input,.tab-item,[data-side-plugin],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
+:is([data-carry-own],.is-carrying :is(.mw-disc-input,.tab-item,[data-side-tool],[data-side-block]))[data-dropping]{outline:1.5px solid var(--accent);outline-offset:-1.5px}
 .mw-carry-ways{position:fixed;inset:auto;margin:0;max-height:calc(100dvh - 16px);overflow-y:auto}
 .mw-carry-ways [aria-disabled]{color:var(--muted)}`);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, css];
@@ -145,7 +145,8 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   const carried: Carried = picture ? "files" : focus;
   const changed = (box: LightPlace) => { if (!held) return; row.change(box); if (place?.kind === "light" && place.place.id === box.id) place = { ...place, place: box }; say(); };
   const boxes = theBox(carried, ports, changed), choose = (label: string, choices: readonly Choice[], at: { readonly x: number; readonly y: number }) => pick(label, choices, at, () => focusOn(from));
-  let aside = picture ? null : discussionBehind(focus, ports, changed);
+  const behind = picture ? null : discussionBehind(focus, ports, changed);
+  let aside = behind;
   const row = picture ? placesRow(filePlaces(ports, boxes.places()), pluginFilePlaces(ports), ports, choose)
     : placesRow([...boxes.places(), ...(aside ? [aside.now()] : []), ...placesAtOnce(focus, ports, choose)], whole(focus) && !offShelf(focus) ? null : pluginPlaces(focus, ports), ports, choose);
   const placeAt = (x: number, y: number): Place | null => {
@@ -154,7 +155,10 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
     if (light) return from && light.element.contains(from) ? null : { kind: "light", ...light };
     const own = ownPlace(hit, carried, ports);
     if (own) return { kind: "light", element: own.element, place: own.place };
-    if (dock) return { kind: "light", element: [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock, place: (aside ??= theBox(carried, ports, changed, ASIDE, discussionBox)).now() };
+    // The preview and the discussion share a panel. The tool leads to the same draft as the visible input.
+    const discussion = dock ? [...dock.querySelectorAll("textarea")].find(field => field.checkVisibility()) ?? dock
+      : !picture && focus.granularity === "range" && hit?.closest<HTMLElement>("[data-side-tool=discussion]");
+    if (discussion) return { kind: "light", element: discussion, place: (aside ??= theBox(carried, ports, changed, ASIDE, discussionBox)).now() };
     if (box) return { kind: "light", element: box.querySelector<HTMLElement>(".mw-composer__box") ?? box, place: boxes.now() };
     const surface = hit?.closest<HTMLElement>("[data-work-surface], [data-carry-home]");
     return surface && hit ? { kind: "surface", element: surface, under: hit } : null;
@@ -220,8 +224,10 @@ function begin(focus: SurfaceFocus, from: Element | null, ports: CarryPorts, pic
   };
   const over = (x: number, y: number) => {
     boxes.look();
-    aside?.look();
+    behind?.look();
     const next = placeAt(x, y);
+    // The discussion in the row belongs to the entire drag. Only the visible input belongs to one hover.
+    if (!behind && aside && !(next?.kind === "light" && next.place.id === ASIDE)) { aside.end(); aside = null; }
     if (next?.element !== place?.element) {
       leave();
       place = next;
@@ -362,8 +368,8 @@ function theBox(carried: Carried, ports: CarryPorts, changed: (place: LightPlace
   const look = () => { if (box.current()) return; box = make(carried, ports); take(); tell(); };
   take();
   told = JSON.stringify([box.title, no || undefined]);
-  // A pointer held still says nothing, and the box can turn meanwhile.
-  const watch = setInterval(look, 250);
+  // A message box can change receiver. A discussion drop stays with the topic named when the pointer entered.
+  const watch = id === ASIDE ? undefined : setInterval(look, 250);
   return {
     now, look, end() { over = true; clearInterval(watch); },
     places(): LightPlace[] {

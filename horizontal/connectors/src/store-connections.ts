@@ -4,7 +4,7 @@ import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopb
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorAddressFacts, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionView, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeTransaction, runImmediateTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeTransaction, rollbackPreservingError, runImmediateTransaction, type openHomeSqliteDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { HOST_CORE_CONNECTION_SERVICES } from "./integration-declarations.js";
 
 export type ConnectorsDatabase = ReturnType<typeof openHomeSqliteDatabase>;
@@ -291,6 +291,11 @@ class ConnectorConnectionReadStore {
     this.onChange?.(id);
   }
 
+  /** Stable across display edits and automatic refresh, different after a new authorization. */
+  authorizationGeneration(id: string): string | null {
+    return connectionAuthorizationOf(this.db, id);
+  }
+
   state(connection: ConnectorConnectionRecord): ConnectorConnectionState {
     const state = this.configurationState(connection);
     return state === "connected" && connection.auth_method === "oauth" && this.refreshRefused?.(connection)
@@ -408,7 +413,7 @@ function bindConnectionSlot(
   store: ConnectorConnectionStore,
   db: ConnectorsDatabase,
   nowFn: () => Date,
-  input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string },
+  input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string; onlyIfUnbound?: boolean },
   onBindingChange?: (binding: ConnectorBindingKey) => void,
 ): void {
   const connection = store.require(input.connectionId, input.serviceId);
@@ -427,12 +432,14 @@ function bindConnectionSlot(
     const updated = db.prepare(`UPDATE connector_bindings SET connection_id=?, updated_at=?
       WHERE scope_id=? AND plugin_id=? AND slot_id=? AND connection_id=?`).run(connection.connection_id, now, scope, plugin, slot, input.expectedConnectionId);
     if (!updated.changes) throw pluginBindingErrors.account_bound("Bound account changed before the switch", { key: "workbench.connectors.error.binding-changed" });
-  } else if (target?.record_key !== undefined) {
+  } else if (target?.record_key !== undefined || input.onlyIfUnbound) {
+    // Two cards may have read the same empty slot. Only the original choice can be repeated.
     const inserted = inConnectorTransaction(db, () => {
       const result = db.prepare(`INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at)
         VALUES (?,?,?,?,?) ON CONFLICT(scope_id,plugin_id,slot_id) DO NOTHING`).run(scope, plugin, slot, connection.connection_id, now);
       if (!result.changes && store.binding(scope, plugin, slot)?.connection_id !== connection.connection_id)
-        throw pluginBindingErrors.account_bound("A record already has an account", { key: "workbench.connectors.error.already-bound" });
+        throw pluginBindingErrors.account_bound("A slot already has an account", { key: target?.record_key !== undefined
+          ? "workbench.connectors.error.already-bound" : "workbench.connectors.error.binding-changed" });
       return result.changes;
     });
     if (!inserted) return;
@@ -451,24 +458,40 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return this.db.prepare("SELECT 1 FROM connector_bindings WHERE connection_id = ? LIMIT 1").get(connectionId) !== undefined;
   }
 
-  createToken(input: ConnectorTokenInput): ConnectorConnectionRecord {
+  /** Keep the token and its authorization together. The vault is separate, so a failed final COMMIT needs its own undo. */
+  private saveToken(ref: string, token: string, writeConnection: () => void): void {
+    let undo: (() => void) | undefined;
+    try {
+      inConnectorTransaction(this.db, () => {
+        writeConnection();
+        const previous = this.secrets.get(ref);
+        // A durable write can fail after the vault file was already replaced.
+        undo = () => {
+          if (this.secrets.get(ref) !== token || previous === token) return;
+          if (previous === null) this.secrets.delete(ref);
+          else this.secrets.put(ref, previous);
+        };
+        this.secrets.put(ref, token);
+      });
+    } catch (error) {
+      if (undo) rollbackPreservingError(error, undo);
+      throw error;
+    }
+  }
+
+  createToken(input: ConnectorTokenInput, tenantOrigin?: string | null): ConnectorConnectionRecord {
     const { serviceId, displayName, token } = normalizeConnectorTokenInput(input);
     const connectionId = randomUUID();
     const ref = `connector-connection:${connectionId}:token`;
     const now = this.now().toISOString();
-    this.secrets.put(ref, token);
-    try {
-      inConnectorTransaction(this.db, () => {
-        this.db.prepare(`INSERT INTO connector_connections
-          (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
-          input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
-        rememberAddresses(this.db, connectionId, serviceId);
-      });
-    } catch (error) {
-      this.secrets.delete(ref);
-      throw error;
-    }
+    this.saveToken(ref, token, () => {
+      this.db.prepare(`INSERT INTO connector_connections
+        (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(connectionId, serviceId, displayName,
+        input.accountLabel?.trim() || null, input.authMethod ?? "token", ref, null, null, "managed", null, now, now, now);
+      rememberAddresses(this.db, connectionId, serviceId);
+      if (tenantOrigin) this.assertTarget(connectionId, serviceId, tenantOrigin);
+    });
     return this.require(connectionId);
   }
 
@@ -563,13 +586,18 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return this.require(connectionId);
   }
 
-  replaceToken(connectionId: string, token: string): ConnectorConnectionRecord {
+  replaceToken(connectionId: string, token: string, activation?: { displayName: string; expectedRevision: string | undefined; tenantOrigin: string | null }): ConnectorConnectionRecord {
     const connection = this.require(connectionId);
     if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("Connection does not support token updates", { key: "workbench.connectors.error.key-unsupported" });
-    this.secrets.put(connection.credential_ref, tokenValue(token));
-    if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
-    const now = nextChange(this.db, connectionId, this.now());
-    this.db.prepare("UPDATE connector_connections SET disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(now, now, connectionId);
+    const name = activation ? requiredText(activation.displayName, "name") : connection.display_name;
+    this.saveToken(connection.credential_ref, tokenValue(token), () => {
+      const revision = activation ? activation.expectedRevision : connection.updated_at;
+      if (this.require(connectionId).updated_at !== revision) throw connectorErrors["connector.connection.invalid"]("Connection changed before activation", { key: "workbench.connectors.error.setup-changed" });
+      if (activation?.tenantOrigin) this.assertTarget(connectionId, connection.service_id, activation.tenantOrigin);
+      if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
+      const now = nextChange(this.db, connectionId, this.now());
+      this.db.prepare("UPDATE connector_connections SET display_name = ?, disconnected_at = NULL, updated_at = ?, authorized_at = ? WHERE connection_id = ?").run(name, now, now, connectionId);
+    });
     this.onChange?.(connectionId);
     return this.require(connectionId);
   }
@@ -613,7 +641,7 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     return token;
   }
 
-  bind(input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string }): void {
+  bind(input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string; onlyIfUnbound?: boolean }): void {
     bindConnectionSlot(this, this.db, this.now, input, this.onBindingChange);
   }
 
@@ -621,6 +649,11 @@ export class ConnectorConnectionStore extends ConnectorConnectionReadStore {
     const row = this.db.prepare(`SELECT c.* FROM connector_bindings b JOIN connector_connections c USING(connection_id)
       WHERE b.scope_id = ? AND b.plugin_id = ? AND b.slot_id = ?`).get(scopeId, pluginId, slotId) as Row | undefined;
     return row ? connectionFromRow(row) : null;
+  }
+
+  /** A connection card must still refer to this exact installation slot or record, even if other records use the account too. */
+  isBoundHere(place: PluginBindingTarget, pluginId: string, slotId: string, connectionId: string): boolean {
+    return this.binding(pluginBindingScope(place), pluginId, slotId)?.connection_id === connectionId;
   }
 
   /** A deleted project's `per_record` bindings, of every plugin (S-71); the accounts themselves stay. */

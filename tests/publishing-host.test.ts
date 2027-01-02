@@ -15,6 +15,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
+import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
+import { publishingProject } from "./fixtures/published-object.js";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PACKAGE_NOTE_KIND, packageNotePermissions, packageNotes, publishingBundle } from "./fixtures/code-package-publishing.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -45,6 +47,39 @@ async function fixture(t: test.TestContext) {
   };
   return { home, host, origin, controlToken, a, b, at, me, personal, personalRef, subject, publish, edit, document };
 }
+
+test("restarting the host cannot retarget a copy request or relabel an existing copy", async t => {
+  const initial = await publishingProject(t, todoManifest);
+  const publish = async (title: string) => {
+    const { item } = await initial.personal.invoke(todoActions.create, { title, notes: "Notes for " + title });
+    const { here, version_uuid } = await initial.publish("todo_item", item.id);
+    return { ...here, version_uuid };
+  };
+  const first = await publish("First"), second = await publish("Second"), request_id = randomUUID();
+  const original = await initial.me.invoke(publishingActions.saveCopy, { ...first, request_id });
+  await assert.rejects(initial.me.invoke(publishingActions.saveCopy, { ...second, request_id }), { code: "actions.conflict" });
+  await initial.close();
+  await initial.host.close();
+
+  const { host } = await openTestHome(t, { homeDirectory: initial.home });
+  const person = await host.localPersonContext(initial.reference);
+  const permissions = [...new Set([...person.permissions, PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, ...todoManifest.permissions.map(p => p.permission)])];
+  const me = bindActionClient(host.homeActionClient(), () => ({ ...person, project_id: null, permissions }));
+  const project = bindActionClient(host.actionClient(initial.reference), () => ({ ...person, project_id: initial.project_id, permissions }));
+  await assert.rejects(me.invoke(publishingActions.saveCopy, { ...second, request_id }), { code: "actions.conflict" });
+  const check = async (object: typeof original.object, title: string, referenceId: string) => {
+    const { item } = await project.invoke(todoActions.get, { id: object.id });
+    const { associations } = await me.invoke(placementActions.describe, { object });
+    assert.deepEqual([item.title, item.notes], [title, "Notes for " + title]);
+    assert.deepEqual(associations.filter(link => link.type === "copied_from").map(link => link.target.kind === "object" && link.target.object.id), [referenceId]);
+  };
+  await check(original.object, "First", first.reference_id);
+  assert.deepEqual((await me.invoke(publishingActions.saveCopy, { ...first, request_id })).object, original.object);
+  const other = await me.invoke(publishingActions.saveCopy, { ...second, request_id: randomUUID() });
+  assert.notEqual(other.object.id, original.object.id);
+  await check(other.object, "Second", second.reference_id);
+  assert.equal((await project.invoke(todoActions.list, { view: "all" })).total, 2);
+});
 
 test("a document published to a project opens there, gets a new version, is saved as a copy and is withdrawn", async t => {
   const { a, b, at, me, personal, subject, publish, edit, document } = await fixture(t);
@@ -659,35 +694,37 @@ test("mountPublishWindow closing mid-send with a missing target awaits host.chan
   await startClosedMidSend("populate-unfinished");
 });
 
+function referencePageRoot() {
+  const partNodes = new Map<string, { innerHTML: string; contains: () => boolean; querySelector: (sel: string) => unknown }>();
+  for (const name of ["head", "strip", "text"]) {
+    partNodes.set(name, { innerHTML: "", contains: () => false, querySelector: () => null });
+  }
+  const h1 = { textContent: "" };
+  const problemNode = { textContent: "" };
+  const root = Object.assign(new EventTarget(), {
+    isConnected: true,
+    visible: true,
+    checkVisibility() { return this.visible; },
+    parentElement: {},
+    dataset: {} as Record<string, string>,
+    innerHTML: "",
+    querySelector: (selector: string) => {
+      const part = /^\[data-part="(\w+)"\]$/u.exec(selector);
+      if (part) return partNodes.get(part[1]!) ?? null;
+      if (selector === "h1") return h1;
+      if (selector === "[data-reference-problem]") return partNodes.get("text")!.innerHTML.includes("data-reference-problem") ? problemNode : null;
+      return null;
+    },
+  });
+  return { root, partNodes, problemNode };
+}
+
 test("mountReferencePages ignores stale async rejection when user switched to another version in look() or read()", async () => {
   const versions = [
     { version: { asset_uuid: "ver-1", number: 1, snapshot: { title: "方案" } }, published_at: "2026-12-17T00:00:00.000Z" },
     { version: { asset_uuid: "ver-2", number: 2, snapshot: { title: "方案" } }, published_at: "2026-12-17T01:00:00.000Z" },
     { version: { asset_uuid: "ver-3", number: 3, snapshot: { title: "方案" } }, published_at: "2026-12-17T02:00:00.000Z" },
   ];
-  const makeRoot = () => {
-    const partNodes = new Map<string, { innerHTML: string; contains: () => boolean; querySelector: (sel: string) => unknown }>();
-    for (const name of ["head", "strip", "text"]) {
-      partNodes.set(name, { innerHTML: "", contains: () => false, querySelector: () => null });
-    }
-    const h1 = { textContent: "" };
-    const problemNode = { textContent: "" };
-    const root = Object.assign(new EventTarget(), {
-      isConnected: true,
-      parentElement: {},
-      dataset: {} as Record<string, string>,
-      innerHTML: "",
-      querySelector: (selector: string) => {
-        const part = /^\[data-part="(\w+)"\]$/u.exec(selector);
-        if (part) return partNodes.get(part[1]!) ?? null;
-        if (selector === "h1") return h1;
-        if (selector === "[data-reference-problem]") return partNodes.get("text")!.innerHTML.includes("data-reference-problem") ? problemNode : null;
-        return null;
-      },
-    });
-    return { root, partNodes, problemNode };
-  };
-
   // Race 1: look(ver-2) is slow and rejects AFTER user switched to healthy ver-3.
   const openCalls = new Map<string, ReturnType<typeof Promise.withResolvers<unknown>>>();
   const shownProblems: unknown[] = [];
@@ -704,7 +741,7 @@ test("mountReferencePages ignores stale async rejection when user switched to an
     }),
   });
   const mod = browserModule("publishing/reference", realm);
-  const { root, partNodes } = makeRoot();
+  const { root, partNodes } = referencePageRoot();
   const pages = mod.mountReferencePages({
     ask: (path: string, body: { version_uuid?: string }) => {
       if (path === "reference") return Promise.resolve({ reference: { reference_id: "ref-1", state: "newer_available", version: versions[0]!.version }, versions });
@@ -750,7 +787,7 @@ test("mountReferencePages ignores stale async rejection when user switched to an
   assert.equal(shownProblems.length, 0);
 
   // Race 2: read() starts loading ver-1 slowly, user switches to ver-2 (succeeds), then read()'s ver-1 rejects.
-  const { root: root2, partNodes: partNodes2 } = makeRoot();
+  const { root: root2, partNodes: partNodes2 } = referencePageRoot();
   openCalls.clear();
   pages.sync([{ id: "ref-2", root: root2 }]);
   await flushTasks();
@@ -1171,4 +1208,315 @@ test("P1-36 publishing views ignore stale responses and rejections via latestRea
     assert.match(root.innerHTML, /Fresh Project/u, "late preview rejection must not overwrite fresh projects");
     assert.doesNotMatch(root.innerHTML, /data-publish-problem/u);
   }
+});
+
+function waitingPanel() {
+  const item = { kind: "pages_document", id: "a", title: "方案" }, next = { kind: "goal", id: "b", title: "另一个目标" };
+  const projects = ["p1", "p2"].map(project_id => ({ project_id, title: project_id, turns_on: [] }));
+  const calls: Array<{ path: string; body: unknown; answer: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+  const request = (path: string, body: unknown) => {
+    const answer = Promise.withResolvers<unknown>();
+    calls.push({ path, body, answer });
+    return answer.promise;
+  };
+  const found = { innerHTML: "", replaceChildren() { this.innerHTML = ""; } };
+  const input = () => ({ value: "", disabled: false, focus() {}, matches: (selector: string) => selector === "[data-publish-name] input" });
+  let showing = false, name: ReturnType<typeof input> | null = null, markup = "", state = "";
+  const root = Object.assign(new EventTarget(), {
+    isConnected: false, scrollTop: 0, contains: () => false,
+    querySelector(selector: string) {
+      if (selector === "[data-publish-name] input") return name;
+      if (selector === "[data-publish-found]" && markup.includes("data-publish-found")) return found;
+      return selector === "[data-publish-problem]" && markup.includes("data-publish-problem") ? {} : null;
+    },
+  });
+  Object.defineProperty(root, "innerHTML", { get: () => markup, set(value: string) {
+    markup = value;
+    name = value.includes("data-publish-name") ? input() : null;
+  } });
+  const { realm } = publishingRealm({
+    document: { activeElement: null, querySelector: () => null },
+    HTMLElement: class {}, CSS: { escape: (value: string) => value },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    molisWorkRequest: Object.assign(request, { show() {}, text: String }),
+    setTimeout: (run: () => void) => queueMicrotask(run), clearTimeout() {},
+  });
+  const toPublish = browserModule("publishing/ports", realm).createToPublish(() => { if (showing) win.draw(); });
+  toPublish.put(item);
+  const close = () => { showing = false; win.closed(); };
+  const reopen = () => { showing = true; win.opened(); };
+  const win = browserModule("publishing/window", realm).mountPublishWindow(root, {
+    route: (path: string) => path, kinds: () => [item.kind, next.kind], openObject() {}, showToast() {}, ask: request,
+    toPublish, sent: () => [], flow(flow: { state: string }) { state = flow.state; }, isOpen: () => showing, reopen, close, changed: async () => undefined,
+  });
+  const act = (type: string, target: unknown) => root.dispatchEvent(Object.defineProperty(new Event(type), "target", { value: target }));
+  const preview = async (existing = false) => {
+    const reply = calls.at(-1)!;
+    assert.equal(reply.path, "preview");
+    const items = toPublish.items().map((subject: typeof item) => ({ subject, newest: null, newest_in: [], changed: null }));
+    const ref = { state: "current", version: { asset_uuid: "earlier", snapshot: { ordinal: 1 } } };
+    reply.answer.resolve({ kinds: [item.kind, next.kind], items, projects: projects.map(p => ({ ...p, references: items.map(() => existing ? ref : null) })) });
+    await flushTasks();
+  };
+  reopen();
+  return {
+    item, next, toPublish, calls, close, reopen, preview, found, get name() { return name; },
+    click: (publish: string, at?: string) => act("click", { dataset: { publish, at }, closest() { return this; } }),
+    get state() { return state; }, get showsResume() { return markup.includes('data-publish="deliver"'); },
+    type: (value: string) => act("input", { value, matches: (s: string) => s === "[data-publish-find]" }),
+    enter: (value: string) => { name!.value = value; act("input", name); },
+    submit: () => act("submit", { closest() { return this; }, querySelector: () => name }),
+  };
+}
+
+test("waiting panel keeps the exact project draft across a failed preview, retry and reopen", async () => {
+  const w = waitingPanel(), typed = "  备选  甲　/ 乙  ";
+  w.click("name"); w.enter(typed);
+  w.calls[0]!.answer.reject(new Error("offline")); await flushTasks();
+  w.click("again"); await w.preview();
+  assert.equal(w.name?.value, typed);
+  w.close(); w.reopen(); await w.preview();
+  assert.equal(w.name?.value, typed);
+  w.submit();
+  const create = w.calls.at(-1)!;
+  assert.equal(create.path, "/api/settings/projects");
+  assert.deepEqual(JSON.parse(JSON.stringify(create.body)), { body: { display_name: typed.trim() } });
+  create.answer.reject(new Error("try creating again")); await flushTasks();
+  assert.equal(w.name?.value, typed);
+  assert.equal(w.name?.disabled, false);
+  w.submit(); w.calls.at(-1)!.answer.resolve({ project: { project_id: "p2" } }); await flushTasks();
+  await w.preview();
+  assert.equal(w.name, null);
+  assert.equal(w.toPublish.ticks().p2, true);
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+});
+
+test("waiting panel does not duplicate a project request when target changes redraw the name field", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.click("name"); w.enter("新项目"); w.submit();
+  w.toPublish.tick("p1", true);
+  w.submit();
+  assert.equal(w.calls.filter(call => call.path === "/api/settings/projects").length, 1);
+  assert.equal(w.name?.disabled, true);
+  w.calls.at(-1)!.answer.reject(new Error("failed")); await flushTasks();
+  assert.equal(w.name?.disabled, false);
+  assert.equal(w.name?.value, "新项目");
+});
+
+test("waiting panel cannot apply a late project receipt to the next draft", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.click("name"); w.enter("先前输入"); w.submit();
+  const create = w.calls.at(-1)!;
+  w.toPublish.take(w.item); w.toPublish.put(w.next); w.reopen(); await w.preview();
+  assert.equal(w.name?.value, undefined);
+  w.click("name"); w.enter("新输入");
+  create.answer.resolve({ project: { project_id: "p2" } }); await flushTasks();
+  assert.equal(w.toPublish.ticks().p2, undefined);
+  assert.equal(w.name?.value, "新输入");
+});
+
+test("waiting panel hides outdated candidates immediately and ignores replies from an earlier search", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  const query = async (value: string) => {
+    w.type(value); await flushTasks();
+    const last = w.calls.at(-1)!;
+    assert.equal(last.path, "/api/search/references");
+    return last.answer;
+  };
+  const result = (label: string) => ({ candidates: [{ ...w.next, label, plugin_title: "任务" }] });
+  w.click("find");
+  const early = await query("停留");
+  w.close(); w.reopen(); await w.preview(); w.click("find");
+  const recent = await query("当前");
+  recent.resolve(result("当前方案")); await flushTasks();
+  early.resolve(result("停留页面")); await flushTasks();
+  assert.ok(w.found.innerHTML.includes("当前方案"));
+  assert.ok(!w.found.innerHTML.includes("停留页面"));
+  const latest = await query("改字");
+  assert.ok(!w.found.innerHTML.includes("当前方案"));
+  latest.resolve(result("改字后")); await flushTasks();
+  assert.ok(w.found.innerHTML.includes("改字后"));
+});
+
+test("waiting panel keeps a manually excluded project when a refused publication is tried again", async () => {
+  const w = waitingPanel();
+  await w.preview(true);
+  w.toPublish.tick("p2", false); w.click("send");
+  w.calls.at(-1)!.answer.reject(new Error("refused")); await flushTasks();
+  w.click("done"); w.reopen(); await w.preview(true); w.click("send");
+  const sent = w.calls.filter(call => call.path === "publish");
+  assert.deepEqual(sent.map(call => Array.from((call.body as { to_partition_ids: string[] }).to_partition_ids)), [["p1"], ["p1"]]);
+});
+
+test("waiting panel waits for the changed selection's own preview and retries only the read", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.toPublish.tick("p1", true);
+  w.toPublish.put(w.next);
+  const preview = w.calls.at(-1)!;
+  w.click("send");
+  preview.answer.reject(new Error("read failed")); await flushTasks();
+  w.click("send");
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+  w.click("again"); await w.preview();
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 0);
+  w.click("send");
+  const version = { asset_uuid: "a", snapshot: { title: w.item.title, ordinal: 1 } };
+  w.calls.at(-1)!.answer.resolve({ publication: { version }, targets: [{ partition_id: "p1", reference_id: "r", error_code: null }] });
+  await flushTasks();
+  const sent = w.calls.filter(call => call.path === "publish");
+  assert.deepEqual(sent.map(call => (call.body as { subject: { id: string } }).subject.id), [w.item.id, w.next.id]);
+});
+
+test("waiting panel keeps recorded delivery after stale history and retries only the original version", async () => {
+  const w = waitingPanel();
+  await w.preview();
+  w.toPublish.tick("p1", true); w.click("send");
+  const version = { asset_uuid: "recorded", snapshot: { title: w.item.title, ordinal: 1 } };
+  const target = { partition_id: "p1", reference_id: "r", error_code: "placement.project_missing" };
+  w.calls.at(-1)!.answer.resolve({ publication: { version }, targets: [target] }); await flushTasks();
+  assert.ok(w.showsResume);
+  // The personal space kept its earlier empty history after a failed read. Close after that read has finished.
+  w.click("done"); w.reopen(); await flushTasks();
+  assert.ok(w.showsResume);
+  w.click("deliver", "0"); w.close(); await flushTasks();
+  assert.equal(w.state, "sending");
+  const retry = w.calls.at(-1)!;
+  assert.equal(retry.path, "resume");
+  assert.equal((retry.body as { version_uuid: string }).version_uuid, version.asset_uuid);
+  retry.answer.resolve({ targets: [target] }); await flushTasks();
+  w.reopen(); await flushTasks();
+  assert.ok(w.showsResume);
+  w.click("deliver", "0"); w.calls.at(-1)!.answer.resolve({ targets: [{ ...target, error_code: null }] }); await flushTasks();
+  assert.equal(w.showsResume, false);
+  w.click("done");
+  assert.equal(w.toPublish.items().length, 0);
+  assert.equal(w.calls.filter(call => call.path === "publish").length, 1);
+});
+
+async function publishedReferencePage() {
+  const { root, partNodes, problemNode } = referencePageRoot();
+  const versions = [3, 2, 1].map(ordinal => ({
+    version: { asset_uuid: "v" + ordinal, snapshot: { title: "稿件 " + ordinal, ordinal } },
+    published_at: "2026-12-17T00:00:00.000Z",
+  }));
+  const at = (n: number) => ({ reference: { reference_id: "r", state: n < 3 ? "newer_available" : "current", version: versions[3 - n]!.version }, versions });
+  const calls: Array<{ path: string; body: { version_uuid?: string; request_id?: string }; answer: ReturnType<typeof Promise.withResolvers<unknown>> }> = [];
+  const notices: Array<{ message: string; options?: { action?: { onClick(): void }; undo?: () => void } }> = [];
+  const copies: string[] = [];
+  const { realm } = publishingRealm({
+    document: { activeElement: null, createElement: () => ({ innerHTML: "" }) },
+    crypto: { randomUUID },
+    molisWorkRequest: { show(node: typeof problemNode, error: Error) { node.textContent = error.message; } },
+  });
+  const pages = browserModule("publishing/reference", realm).mountReferencePages({
+    ask(path: string, body: { version_uuid?: string; request_id?: string }) {
+      const answer = Promise.withResolvers<unknown>();
+      calls.push({ path, body, answer });
+      return answer.promise;
+    },
+    projectId: "p", renderFilePreview: ({ data }: { data: string }) => data, changed() {}, open() {},
+    showToast(message: string, options?: typeof notices[number]["options"]) { notices.push({ message, options }); },
+    openCopy: ({ id }: { id: string }) => copies.push(id),
+  });
+  const click = (reference: string, version?: string) => root.dispatchEvent(clickEvent({ dataset: { reference, version }, closest() { return this; } }));
+  const reply = async (path: string, value: unknown) => {
+    const call = calls.at(-1)!;
+    assert.equal(call.path, path); call.answer.resolve(value); await flushTasks();
+  };
+  const read = (n: number) => reply("open", { file: { data: "正文 " + n, media_type: "text/plain" } });
+  const preview = async (n: number) => { click("look", "v" + n); await read(n); };
+  pages.sync([{ root, id: "r" }]);
+  await reply("reference", at(1)); await read(1);
+  return { root, calls, click, reply, at, read, preview, notices, copies, pages, problemNode, html: (part: string) => partNodes.get(part)!.innerHTML };
+}
+
+test("project reference waits for a preview before switching and retries only the failed read", async () => {
+  const p = await publishedReferencePage();
+  p.click("look", "v2"); const open = p.calls.at(-1)!;
+  p.click("switch");
+  open.answer.reject(new Error("preview offline")); await flushTasks();
+  p.click("switch");
+  assert.equal(p.calls.filter(call => call.path === "choose").length, 0);
+  assert.equal(p.problemNode.textContent, "preview offline");
+  p.click("again"); await p.reply("reference", p.at(1)); await p.read(2);
+  p.click("switch");
+  assert.equal(p.calls.at(-1)!.body.version_uuid, "v2");
+  await p.reply("choose", { reference: p.at(2).reference });
+  await p.reply("reference", p.at(2));
+  assert.ok(p.html("text").includes("正文 2"));
+});
+
+test("project reference describes the version it switched to when the follow-up read fails", async () => {
+  const p = await publishedReferencePage();
+  await p.preview(2);
+  p.click("switch"); await p.reply("choose", { reference: p.at(2).reference });
+  p.calls.at(-1)!.answer.reject(new Error("refresh offline")); await flushTasks();
+  assert.equal(p.problemNode.textContent, "refresh offline");
+  assert.ok(p.notices[0]!.message.includes("2"));
+  assert.ok(p.html("head").includes("2"));
+  p.click("again"); await p.reply("reference", p.at(2));
+  assert.equal(p.calls.filter(call => call.path === "choose").length, 1);
+  assert.ok(p.html("text").includes("正文 2"));
+  p.notices[0]!.options!.undo!();
+  assert.equal(p.calls.at(-1)!.body.version_uuid, "v1");
+  await p.reply("choose", { reference: p.at(1).reference }); await p.reply("reference", p.at(1));
+  assert.ok(p.html("text").includes("正文 1"));
+});
+
+test("project reference leaves a newer preview open while an earlier switch completes", async () => {
+  const p = await publishedReferencePage();
+  await p.preview(2);
+  p.click("switch"); const switched = p.calls.at(-1)!;
+  await p.preview(3);
+  switched.answer.resolve({ reference: p.at(2).reference }); await flushTasks();
+  await p.reply("reference", p.at(2));
+  assert.ok(p.html("text").includes("正文 3"));
+  assert.ok(p.html("strip").includes("2"));
+  p.click("look");
+  assert.ok(p.html("text").includes("正文 2"));
+});
+
+test("project reference keeps the copy receipt without navigating away from a later page", async () => {
+  for (const move of ["close", "hide", "look", "stay"]) {
+    const p = await publishedReferencePage();
+    await p.preview(2);
+    p.click("copy");
+    const save = p.calls.at(-1)!;
+    assert.equal(save.path, "save-copy");
+    assert.equal(save.body.version_uuid, "v2");
+    if (move === "close") p.pages.sync([]);
+    if (move === "hide") p.root.visible = false;
+    if (move === "look") await p.preview(3);
+    save.answer.resolve({ open: { id: "copy" }, title: "副本" }); await flushTasks();
+    assert.equal(p.notices.length, 1);
+    if (move !== "stay") {
+      assert.equal(p.copies.length, 0, move);
+      p.notices[0]!.options!.action!.onClick();
+    }
+    assert.deepEqual(p.copies, ["copy"]);
+  }
+});
+
+test("project reference uses one copy request per version across refresh and a lost reply", async () => {
+  const p = await publishedReferencePage();
+  p.click("copy");
+  const first = p.calls.at(-1)!;
+  p.pages.read(); await p.reply("reference", p.at(1));
+  p.click("copy");
+  assert.equal(p.calls.filter(call => call.path === "save-copy").length, 1);
+  first.answer.reject(Object.assign(new Error("lost"), { code: "ui_host.outcome_unknown", recovery: "check_result" })); await flushTasks();
+  p.click("copy");
+  const retry = p.calls.at(-1)!;
+  assert.equal(retry.path, "save-copy"); assert.notEqual(first, retry);
+  assert.ok(first.body.request_id); assert.equal(retry.body.request_id, first.body.request_id);
+  assert.equal(retry.body.version_uuid, first.body.version_uuid);
+  retry.answer.reject(new Error("offline before retry")); await flushTasks();
+  p.click("copy");
+  assert.equal(p.calls.at(-1)!.body.request_id, first.body.request_id);
+  await p.reply("save-copy", { open: { id: "copy" }, title: "副本" });
+  assert.deepEqual(p.copies, ["copy"]);
 });

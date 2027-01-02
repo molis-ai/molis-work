@@ -194,6 +194,12 @@ async function settleCell(runtime: Runtime, ref: ExactRef<"task-board">, nodeId:
   }
 }
 
+/** The saved scope supplies display details, never the project that owns a conversation. */
+async function inProject(ctx: BoardRegistryContext, projectId: string, session: string) {
+  const saved = await ctx.index.read(session).catch(() => undefined);
+  return saved?.owner.project_id === projectId ? saved : undefined;
+}
+
 /** The project's board has a cell of its own for each followed session, for as long as a conversation there follows it. */
 async function mirrorFollowedCells(ctx: BoardRegistryContext, ref: ExactRef<"task-board">, board: Board) {
   for (const node of board.nodes) {
@@ -215,6 +221,7 @@ async function syncProjectCell(
   reserveWait: boolean,
 ): Promise<void> {
   const saved = await ctx.indexOf(session);
+  if (saved.owner.project_id !== projectId) throw agentErrors.history_scope("Project does not own this conversation", { key: "common.error.forbidden" });
   // A part is on the board of the conversation that handed it out, and that one is the project's. One another plugin took is a conversation of that plugin's as well.
   if (isPart(saved)) return;
   const mine = await ctx.conversation(saved), board = ctx.runtime.boards.get(mine);
@@ -248,7 +255,7 @@ async function readProjectConversations(
   const held = await ctx.scopesOf(projectId), cells = ctx.runtime.boards.get(await ctx.projectBoard(projectId)).nodes;
   const items: AgentProjectConversation[] = [], parts: Array<{ of: string | undefined; scope: ConversationScope }> = [];
   for (const [session, scope] of Object.entries(held)) {
-    const saved = await ctx.index.read(session).catch(() => undefined);
+    const saved = await inProject(ctx, projectId, session);
     if (!saved) continue;
     // A part a conversation handed out is that conversation's work, and so are the files it works on.
     if (isPart(saved)) { parts.push({ of: ctx.conversationOf(saved.handed_from!.board) ?? undefined, scope }); continue; }
@@ -316,7 +323,9 @@ async function releaseProjectQueue(
     const session = by.session ?? Object.keys(held).find(one => held[one]!.queue?.wait_id === (by as { wait_id: string }).wait_id);
     const queue = session === undefined ? undefined : held[session]?.queue;
     if (!session || !queue || ("cell" in by ? queue.cell !== by.cell : queue.wait_id !== by.wait_id)) return undefined;
-    const ref = await ctx.conversation(await ctx.indexOf(session));
+    const saved = await inProject(ctx, projectId, session);
+    if (!saved) return undefined;
+    const ref = await ctx.conversation(saved);
     let open = false;
     for (let tries = 0; ; tries++) {
       const board = ctx.runtime.boards.get(ref), node = board.nodes.find(one => one.id === queue.cell);
@@ -347,7 +356,8 @@ export function createProjectBoardProjection(
   const project = {
     /** The title supplied by the conversation's round for this project. */
     async title(projectId: string, session: string): Promise<string | undefined> {
-      return (await ctx.scopesOf(projectId))[session]?.title;
+      const title = (await ctx.scopesOf(projectId))[session]?.title;
+      return title !== undefined && await inProject(ctx, projectId, session) ? title : undefined;
     },
     sync,
     /** The sessions of the conversations that have a cell of their own on the project's board, read from that board alone. */
@@ -369,7 +379,7 @@ export function createProjectBoardProjection(
     async latest(projectId: string, plugins: readonly string[]): Promise<string | undefined> {
       const found: SessionIndex[] = [];
       for (const session of Object.keys(await ctx.scopesOf(projectId))) {
-        const saved = await ctx.index.read(session).catch(() => undefined);
+        const saved = await inProject(ctx, projectId, session);
         if (saved && !saved.continued_by && !isPart(saved) && plugins.includes(saved.owner.plugin_id)) found.push(saved);
       }
       const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;

@@ -185,6 +185,8 @@ function hideHostToast(): void {
   if (hostToastOwned) {
     hostToastNode.hidden = true;
   }
+  // A workbench toast fades with opacity. Its action must leave the tab order when the offer ends.
+  hostToastNode.querySelector("[data-toast-action]")?.remove();
   hostToastNode.style.pointerEvents = "";
   hostToastNode.classList.remove("is-visible", "is-error");
 }
@@ -272,6 +274,7 @@ function molisToast(message: string, options: boolean | MolisToastOptions = {}):
     btn.dataset.toastAction = "";
     btn.textContent = actionSpec.label;
     btn.addEventListener("click", () => {
+      if (!node.isConnected || !node.contains(btn) || !node.classList.contains("is-visible")) return;
       hideHostToast();
       actionSpec.onClick();
     }, { once: true });

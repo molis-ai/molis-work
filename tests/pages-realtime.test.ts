@@ -74,6 +74,34 @@ test("overlapping rewrites preserve both blocks with stable identities on replay
   assert.ok(combined.eq(applyPageEdits(current, operation, "edit")));
 });
 
+test("a missing room checkpoint cannot turn another person's blocks into local deletions", () => {
+  const prior = page(["a", "Notes"], ["b", "Teammate"]);
+  const result = (checkpoint: string) => {
+    const room = new PageReplica(page(["a", "Notes"]), checkpoint);
+    room.receive("seed", { seed: prior.toJSON() });
+    room.enqueue("local", { edits: room.recover() });
+    return room.document().textContent;
+  };
+  assert.equal(result("not-in-this-log"), "NotesTeammate");
+  assert.equal(result("seed"), "Notes", "the local deletion still applies against its actual checkpoint");
+});
+
+test("offline edits retain only the surviving characters at their actual paragraph positions", () => {
+  const pending = new PendingWords();
+  const initial = EditorState.create({ doc: page(["a", "开头"]) });
+  const pasted = initial.tr.replace(3, 3, new Slice(page(["a", "前段"], ["b", "后段"]).content, 1, 1));
+  const after = initial.apply(pasted);
+  const recover = (transaction: Transaction, typed?: string) =>
+    pending.body("local", [transaction], typed).flatMap(edit => edit.spans.map(span => span.text)).join("");
+  assert.equal(recover(pasted, "前段\r\n后段"), "前段\n后段");
+  const second = after.doc.child(0).nodeSize + 1;
+  const erased = after.tr.delete(second, second + 1);
+  assert.equal(recover(erased), "前段\n段");
+  assert.equal(recover(after.apply(erased).tr.delete(second - 2, second)), "前段段");
+  assert.deepEqual(pending.title("title", "🍐", { before: "🍏", end: 2, inserted: null }),
+    [{ id: "title", spans: [{ field: "title", from: 0, text: "🍐" }] }]);
+});
+
 test("a block-relative remote range follows reordering and displays the authenticated AI initiator", () => {
   const doc = page(["a", "one"], ["b", "two"]);
   const payload = { anchor: cursorAt(doc, 6), head: cursorAt(doc, 8) };

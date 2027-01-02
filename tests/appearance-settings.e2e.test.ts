@@ -9,6 +9,7 @@ import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
 import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
 import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
+import { assertNumberContrast, assertReadable, luminance } from "./fixtures/skin-contrast.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -84,20 +85,6 @@ function storedAppearance(home: string): { selection_json: string; updated_at: s
   const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try { return db.prepare("SELECT selection_json, updated_at FROM appearance_selection WHERE id = 1").get() as { selection_json: string; updated_at: string } | undefined; }
   finally { db.close(); }
-}
-
-function luminance(color: string | number[]): number {
-  const channels = typeof color === "string" ? color.match(/[\d.]+/gu)?.map(Number) ?? [] : color;
-  assert.ok(channels.length >= 3, JSON.stringify(color));
-  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
-    const value = channels[index]! / 255;
-    return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  }, 0);
-}
-
-function assertReadable(ink: string | number[], background: string | number[]) {
-  const a = luminance(ink), b = luminance(background);
-  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, JSON.stringify({ ink, background }));
 }
 
 test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
@@ -269,18 +256,37 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   await b.waitFor(`${pageSkin} === '${standard}' && document.querySelector('[data-appearance-notice]').hidden`);
   assert.equal(await b.evaluate("appearanceWrites"), 2, "restore is also acknowledged by the reread");
 
-  // A write that really failed says so and offers nothing it cannot do.
+  // Hold the read after an unsuccessful write. Only the stored choice can establish that the save failed.
   await b.evaluate(`(() => {
     const original = window.fetch;
+    const gate = new Promise(resolve => { window.resumeAppearanceRead = resolve; });
+    window.failedAppearanceWrites = 0;
+    window.checkingAppearance = false;
     window.fetch = async (input, options) => {
       const url = new URL(input, location.href);
-      if (url.pathname === '/api/ui/appearance' && options?.method === 'POST') throw new TypeError('the Home did not answer');
+      if (url.pathname === '/api/ui/appearance') {
+        if (options?.method === 'POST') {
+          failedAppearanceWrites++;
+          throw new TypeError('the Home did not answer');
+        }
+        if (failedAppearanceWrites) {
+          checkingAppearance = true;
+          await gate;
+        }
+      }
       return original(input, options);
     };
   })()`);
   await b.click(candidate);
-  await b.waitFor("document.querySelector('[data-appearance-notice]').hidden === false");
+  await b.waitFor("checkingAppearance && document.querySelector('[data-appearance-notice]').hidden === false");
+  const entry = "document.querySelector('[data-appearance-message]').textContent";
+  const checking = await b.evaluate(entry);
+  assert.equal(checking, await b.evaluate("globalThis.t.text('workbench.appearance-entry.checking-save')"));
+  assert.equal(await b.evaluate("document.querySelector('[data-appearance-read]').hidden"), true);
+  await b.evaluate("resumeAppearanceRead()");
+  await b.waitFor(`${entry} !== ${JSON.stringify(checking)} && !document.querySelector('[data-appearance-notice]').hidden`);
   assert.equal(await b.evaluate("document.querySelector('[data-appearance-message]').textContent"), "外观未保存，可以再试一次。");
+  assert.equal(await b.evaluate("failedAppearanceWrites"), 1, "rereading never submits another write");
   assert.equal(await b.evaluate(pageSkin), standard, "the page keeps what the Home holds");
   assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "garden-pottery");
 });
@@ -560,7 +566,8 @@ test("the project chooser shows a readable count for the tasks it opens", async 
   } finally { library.close(); }
   await b.setViewport(1800, 990);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/" }, b.sessionId));
-  const count = "document.querySelector('[data-side-tool=tasks] [data-background-tasks-count]')";
+  const selector = "[data-side-tool=tasks] [data-background-tasks-count]";
+  const count = `document.querySelector('${selector}')`;
   await b.waitFor(`${count}?.checkVisibility() && ${count}.textContent === "1"`);
   for (const theme of ["light", "dark"]) {
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
@@ -569,6 +576,7 @@ test("the project chooser shows a readable count for the tasks it opens", async 
     assert.ok(ground.startsWith("rgb("), ground);
     assertReadable(ink, ground);
   }
+  await assertNumberContrast(b.evaluate, b.origin, selector);
   await b.click("[data-side-tool=tasks]");
   const titles = "[data-background-tasks-list] .background-task-title";
   await b.waitFor(`document.querySelector("${titles}")?.checkVisibility()`);

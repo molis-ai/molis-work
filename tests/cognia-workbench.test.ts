@@ -2,6 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { buildSync } from "esbuild";
 import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
@@ -190,6 +191,172 @@ test("Cognia reader URL-encodes revision query values and localizes assistant su
   const context = JSON.parse(attrs["data-assistant-context"] ?? "{}") as { plugin_id?: string; surface_title?: string };
   assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
 });
+
+test("Cognia import preview in a second page keeps the choices and requires a fresh preview after the source changes", async t => {
+  let picks = 0, folder = "";
+  const f = await serveHomeRuntime(t, {}, { chooseDirectory: async () => { picks++; return { status: "picked", path: folder }; } });
+  const pluginId = builtinPluginUuid("cognia");
+  folder = join(f.home, "Notes");
+  await mkdir(folder);
+  const original = "# Index\nA  B\n";
+  await writeFile(join(folder, "index.md"), original);
+  const project = await f.project("Shared library", [pluginId]);
+  const prefix = "/projects/" + project.project_id, library = prefix + "/api/plugins/" + pluginId + "/library";
+  const { domain } = await f.web.post<{ domain: { id: string; name: string } }>(library + "/domains", { name: "Other" });
+  const read = () => f.web.get<{ items: { id: string; domain_id: string | null; role: string; revision: number }[] }>(library);
+  const open = (asWiki: boolean) => {
+    const selected = { value: "" }, wiki = { checked: asWiki }, failure = { hidden: true, textContent: "" };
+    const dialog = { innerHTML: "", open: true, focus() {}, classList: { toggle() {} },
+      querySelector: (key: string) => key === "[name=domain_id]" ? selected : key === "[name=wiki]" ? wiki : key === "[data-cognia-error]" ? failure : null };
+    const commands = pageModule<{
+      openImport(page: object): void;
+      chooseFolder(page: object): Promise<void>;
+      commitImport(page: object, button: object): Promise<void>;
+    }>('export { openImport, chooseFolder, commitImport } from "./importing.ts";', {
+      AbortController, AbortSignal, URLSearchParams, navigator: { platform: "Mac" },
+      molisWorkRequest: Object.assign((url: string, init: { body: unknown }) => f.web.post(url, init.body), {
+        show: (slot: typeof failure, error: Error) => { slot.textContent = error.message; },
+      }),
+    });
+    const page = {
+      dialog, state: { domains: [domain], sources: [] }, host: { route: (url: string) => prefix + url, pluginId, scope: { signal: new AbortController().signal, alive: true } },
+      root: { querySelector: () => ({ value: "" }) }, seq: 0, picks: new Set(), listSettled() {},
+      work: { press: (_button: object, action: () => Promise<unknown>) => action() },
+      async api(path: string, body?: unknown) {
+        const reply = await f.request(library + path, body ? { method: "POST", body } : {});
+        const result = await reply.json();
+        if (!reply.ok) throw Object.assign(new Error(result.error), { code: result.code, status: reply.status });
+        return result;
+      },
+    };
+    commands.openImport(page);
+    if (asWiki) selected.value = domain.id;
+    return { dialog, failure, selected, choose: () => commands.chooseFolder(page), commit: () => commands.commitImport(page, {}) };
+  };
+  const writer = open(false), other = open(true);
+  await writer.choose();
+  await writeFile(join(folder, "extra.md"), "Only in the later preview");
+  await other.choose();
+  assert.ok(other.dialog.innerHTML.includes("LLM Wiki"));
+  await writer.commit();
+  const before = await read();
+  assert.equal(before.items.length, 1);
+  await other.commit();
+  assert.deepEqual(await read(), before, "no files from the second preview were imported into the other domain");
+  assert.equal(other.failure.textContent, pageText("zh", "cognia")("cognia.error.preview-source-changed"));
+  assert.ok(other.dialog.innerHTML.includes("choose-folder"));
+  assert.equal(other.selected.value, domain.id);
+  assert.equal(picks, 2, "a conflict does not read the folder again");
+  await other.choose();
+  assert.ok(other.dialog.innerHTML.includes("Markdown") && other.dialog.innerHTML.includes("extra.md"));
+  assert.deepEqual(await read(), before, "previewing again does not commit");
+  await other.commit();
+  const saved = await read();
+  assert.deepEqual(saved.items.map(item => [item.domain_id, item.role, item.revision]), [[null, "material", 1], [null, "material", 1]]);
+  const { material } = await f.web.get<{ material: { body: string } }>(library + "/materials/" + before.items[0]!.id);
+  assert.equal(material.body, original);
+});
+
+for (const locale of ["zh", "en", "ja"] as const) {
+  test("Cognia import preview shows the destination and file roles from the preview in " + locale, async () => {
+    const word = pageText(locale, "cognia");
+    const { openImport, chooseFolder } = pageModule<{
+      openImport(page: object): void;
+      chooseFolder(page: object): Promise<void>;
+    }>('export { openImport, chooseFolder } from "./importing.ts";', {
+      AbortController, AbortSignal, t: Object.assign(word, { text: word }), navigator: { platform: "Mac" },
+      molisWorkRequest: async () => ({ status: "picked", grant_id: "picked", root: "/example" }),
+    });
+    const domain = { id: "next", name: "Chosen here" }, selected = { value: "" }, wiki = { checked: true };
+    const dialog = { innerHTML: "", open: true, focus() {}, classList: { toggle() {} },
+      querySelector: (key: string) => key === "[name=domain_id]" ? selected : key === "[name=wiki]" ? wiki : null };
+    const fields = { domain_name: "Original  资料", existing_source: true };
+    const source = { id: "old", name: "Example", locator: "local:/example", domain_id: "original", kind: "markdown" };
+    const entries = [{ path: "index.md", role: "material", status: "new" }, { path: "table.xls", status: "skipped", reason: "unsupported" }];
+    const page = {
+      dialog, state: { domains: [domain], sources: [] }, host: { route: (url: string) => url, scope: { signal: new AbortController().signal } },
+      root: { querySelector: () => ({ value: domain.id }) },
+      async api(path: string, body: { domain_id: string; kind: string }) {
+        assert.deepEqual([path, body.domain_id, body.kind], ["/import/preview", domain.id, "llm-wiki"]);
+        return { preview: { id: "preview", source, destination: fields, entries } };
+      },
+    };
+    openImport(page);
+    await chooseFolder(page);
+    assert.ok(dialog.innerHTML.includes(fields.domain_name));
+    assert.ok(!dialog.innerHTML.includes(domain.name));
+    assert.ok(dialog.innerHTML.includes("Markdown"));
+    assert.ok(dialog.innerHTML.includes(word("cognia.role.material")));
+    assert.ok(dialog.innerHTML.includes(word("cognia.skip.unsupported")));
+    Object.assign(source, { id: "new", domain_id: domain.id, kind: "llm-wiki" });
+    Object.assign(fields, { domain_name: domain.name, existing_source: false });
+    entries[0]!.role = "index";
+    openImport(page);
+    await chooseFolder(page);
+    assert.ok(dialog.innerHTML.includes(domain.name) && dialog.innerHTML.includes("LLM Wiki"));
+    assert.ok(dialog.innerHTML.includes(word("cognia.role.index")));
+  });
+
+  test("VUX-56 " + locale + " asking after setup and rechecking explain model use before a choice", () => {
+    const word = pageText(locale, "cognia");
+    const { renderAskLine, paintRechecks } = pageModule<{
+      renderAskLine(page: object): void;
+      paintRechecks(page: object): void;
+    }>('export { renderAskLine } from "./list.ts"; export { paintRechecks } from "./recheck.ts";', {
+      navigator: { platform: "Mac" }, document: { activeElement: null }, HTMLElement: class {}, t: Object.assign(word, { text: word }),
+    });
+    const slot = () => ({ querySelectorAll: () => [], dataset: {}, innerHTML: "" });
+    const note = { hidden: true, textContent: "" }, source = { value: "" };
+    const question = { value: "First  line\nSecond" }, ask = slot(), list = slot(), here = slot(), citing = slot();
+    const elements: Record<string, unknown> = {
+      "[data-cognia-scope]": note, "[data-cognia-source]": source, "[data-cognia-search]": question, "[data-cognia-ask-slot]": ask, "[data-cognia-domain]": { value: "" },
+      "[data-cognia-rechecks]": list, "[data-cognia-recheck-here]": here, "[data-cognia-recheck-citing]": citing,
+    };
+    const root = { querySelector: (key: string) => elements[key] };
+    elements["[data-cognia-reading]"] = root;
+    const rechecks = ["a", "b"].map(id => ({ id, title: id, sources: [{ material_id: "ref", title: "Ref", revision: 1, current_revision: 2 }] }));
+    const page = {
+      root, loaded: true, modelReady: false, listSettled: (draw: () => void) => draw(), cur: { material: { id: "a" } },
+      state: { ai_available: true, materials: [{}], domains: [], rechecks, drafts: [] as { replaces: string }[] },
+      asks: [] as { control: AbortController; input: { replaces: string } }[],
+    };
+    for (const ready of [false, true]) {
+      page.modelReady = ready;
+      source.value = ready ? "one" : "";
+      renderAskLine(page);
+      assert.equal(note.hidden, false);
+      assert.ok(note.textContent.includes(word("cognia.ask.hint")));
+      assert.equal(note.textContent.includes(word("cognia.ask.model-ready")), ready);
+      assert.equal(note.textContent.includes(word("cognia.ask.scope")), !!source.value);
+      assert.ok(ask.innerHTML.includes(word("cognia.ask.short")));
+      assert.equal(question.value, "First  line\nSecond");
+    }
+    page.state.ai_available = false;
+    renderAskLine(page);
+    assert.ok(note.textContent.includes(word("cognia.model.none")));
+    assert.ok(!note.textContent.includes(word("cognia.ask.hint")));
+    question.value = "";
+    const count = (place: typeof list) => place.innerHTML.split(word("cognia.recheck.usage")).length - 1;
+    paintRechecks(page);
+    assert.equal(count(list), 0);
+    page.state.ai_available = true;
+    paintRechecks(page);
+    assert.equal(count(list), 1, "one explanation for two recheck buttons");
+    assert.equal(count(here), 1);
+    page.cur.material.id = "ref";
+    paintRechecks(page);
+    assert.equal(count(citing), 1);
+    page.state.drafts.push({ replaces: "a" });
+    paintRechecks(page);
+    assert.equal(count(citing), 1, "the other conclusion can still be rechecked");
+    page.asks.push({ control: new AbortController(), input: { replaces: "b" } });
+    paintRechecks(page);
+    assert.equal(count(citing), 0);
+    assert.equal(count(list), 0);
+    assert.ok(citing.innerHTML.includes(word("cognia.recheck.see-draft")));
+    assert.ok(citing.innerHTML.includes(word("cognia.recheck.running")));
+  });
+}
 
 test("124-6 what changed in a source shows only the changed lines, with the changed words set apart, and nothing it says is run as markup", () => {
   const word = pageText("zh", "cognia");

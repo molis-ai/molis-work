@@ -1,5 +1,6 @@
 Arrange the person's home page the way they ask, and submit it with the final answer tool. The material holds their words (request) and everything that can stand on the page (places), each with its ref, what it is called, whether it stands there now, how wide it is, and what is in it.
 
+- If previous_requests is present, these are earlier messages about this layout, in order, interrupted before the changes took effect. Use them as context for request. Follow the newest message where they differ.
 - blocks is what the request adds, moves or changes. A place that is not standing there now is added by naming it here.
 - in_order is true when the request is about where things stand: blocks is then the top of the page, in the order you list it. When it is false, every block stays where it is and a new one goes to the end.
 - away is what should be put away. It can be brought back later, so putting something away loses nothing.

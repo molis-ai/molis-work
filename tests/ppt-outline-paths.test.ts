@@ -3,7 +3,10 @@ import test, { type TestContext } from "node:test";
 import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PPT_ACTION_PERMISSIONS, PPT_PLUGIN_ID, pptActions } from "@molis-ai/molis-work-plugin-ppt";
+import { PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, PptStore, createPptActionHandlers, pptActions, pptManifest } from "@molis-ai/molis-work-plugin-ppt";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -30,6 +33,52 @@ function pauseOutlineWrite(t: TestContext, sent: () => boolean) {
   });
   return { ready: ready.promise, release: release.resolve };
 }
+
+test("a deleted presentation cannot send text to the model, even with a read version", async t => {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, () => JSON.stringify(outline), env.withCatalog);
+  const { reference, project_id } = await env.createProject("Outline", [PPT_PLUGIN_ID]);
+  const bound = bindActionClient(env.host.actionClient(reference), () => ({ actor_id: "web-user", project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS }));
+  const { presentation } = await bound.invoke(pptActions.create, { title: "Original" });
+  await bound.invoke(pptActions.delete, { id: presentation.id });
+  await assert.rejects(bound.invoke(pptActions.outlineAi, { id: presentation.id, read_version: presentation.version, text: "Private notes" }), { code: "ppt.not_found" });
+  assert.equal(requests.length, 0);
+});
+
+test("a presentation deleted while reading its source or checking access cannot dispatch an outline", async t => {
+  const db = memoryPluginDatabase(PPT_DATABASE.schema);
+  t.after(() => db.close());
+  const project = "isolated-test-project";
+  const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, project);
+  const action = pptManifest.actions!.find(item => item.capability_id === pptActions.outlineAi.capability_id)!;
+  for (const when of ["reading", "checking"]) {
+    const deck = store.create({ title: "Slides" });
+    let checks = 0;
+    const handlers = createPptActionHandlers({
+      ...ownPartitionStores<PptStore>(run => run(store)),
+      async readPage() {
+        if (when === "reading") store.delete(deck.id);
+        return { title: "Page", body: "Notes" };
+      },
+      async complete(_prompt, options) {
+        await options.beforeDispatch?.();
+        assert.fail("the model must not receive material for a deleted presentation");
+      },
+    });
+    const { boundActions } = createIsolatedPluginHarness({
+      defaultCaller: { actor_id: "user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS },
+      plugins: [{
+        id: PPT_PLUGIN_ID,
+        actions: [{ ...action, provider: { provider_id: PPT_PLUGIN_ID, kind: "plugin", title: pptManifest.name }, availability: { available: true } }],
+        invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!
+          .handle({ ...caller, beforeEffect: async () => { ++checks; if (when === "checking") store.delete(deck.id); } }, input),
+      }],
+    });
+    await assert.rejects(boundActions.invoke(pptActions.outlineAi, { id: deck.id, read_version: deck.version, page_id: "page" }), { code: "ppt.not_found" });
+    assert.equal(checks, 1);
+  }
+});
 
 for (const edit of [true, false]) {
   test(`104-1b T1 PPT outline ${edit ? "appends after an edit between answer and commit" : "replaces the unchanged deck"}`, { timeout: 60_000 }, async t => {

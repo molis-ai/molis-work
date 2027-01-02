@@ -7,7 +7,7 @@ import type {
   IngestFeedItemInput,
 } from "../contract/feed.js";
 import { isHandInSource } from "../constants.js";
-import { feedSourceUiKind } from "../helpers.js";
+import { feedSourceUiKind, journalReason } from "../helpers.js";
 import { mapFeedItem, mapFeedMaterial, type FeedAttentionPort, type Row } from "./items-model.js";
 import type { FeedRecords } from "./items-records.js";
 
@@ -84,7 +84,7 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
         writeFeedAttachments(db, existing.item_id, input.attachments ?? []);
         records.appendEvent(
           input.project_id, existing.item_id, "feed_item.updated", "feed_item.updated",
-          input.signal ? "Signal revision updated the feed item" : "Source content revision updated the feed item",
+          journalReason("feed.journal.item-updated", { source: input.source_label }),
           input.signal ? { signal_id: input.signal.signal_id, signal_revision: input.signal.revision } : { refreshed: true },
           at,
         );
@@ -120,7 +120,7 @@ export function ingestFeedItem(records: FeedRecords, attentionPort: FeedAttentio
     }
     records.appendEvent(
       input.project_id, itemId, "feed_item.created", "feed_source.item_ingested",
-      `Imported feed item from ${input.source_label}`,
+      journalReason("feed.journal.item-imported", { source: input.source_label }),
       { source_id: input.source_id, signal_id: input.signal?.signal_id ?? null },
       at,
     );

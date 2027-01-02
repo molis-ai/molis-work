@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "discord.connection.auth-help": "Use a Discord bot token. Molis Work adds the Bot prefix automatically. The bot must belong to every server you want to read.",
-    "discord.connection.inbound": "Feed reads the server list",
+    "discord.connection.inbound": "Sync the list of servers the connected account has joined.",
     "discord.connection.summary": "Servers and channels.",
     "discord.connection.token-label": "Discord bot token",
     "discord.guide.oauth-link": "View Discord OAuth2",

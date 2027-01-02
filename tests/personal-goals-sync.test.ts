@@ -12,7 +12,11 @@ test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, histor
   const f = await fixture(t), p = f.project.project_id;
   f.edit(0, (app, _db, goalsDb) => {
     work(app, p);
+    // Only the sender has this event. Cursors after it must be remapped to the recipient's event positions.
+    goalsDb.appendEvent({ eventId: 'sender-only-gap', projectId: p, actorId: 'alice', type: 'artifact.local_note', objectType: 'artifact', objectId: 'private', reason: 'not Goal', payload: {}, at: new Date().toISOString() });
     app.goalEvents.createIntent({ project_id: p, goal_id: 'child', title: '子目标', actor_id: 'runtime-1', actor_kind: 'runtime', idempotency_key: 'child' });
+    app.goalEvents.recordProgress({ project_id: p, goal_id: 'child', actor_id: 'runtime-1', actor_kind: 'runtime', idempotency_key: 'child-progress',
+      based_on_cursor: app.goalEvents.readState(p, 'child').goal_event_cursor, summary: '子目标已有初稿' });
     app.goals.commands.addRelation(p, { from_goal_id: 'child', to_goal_id: 'goal-main', type: 'part_of', reason: '包含' }, { actor_id: 'alice', idempotency_key: 'relation' });
     app.setActiveGoal(p, { goal_id: 'child', reason: '定位' }, { actor_id: 'alice', idempotency_key: 'active' });
     app.saveProjectApproval(p, 'alice', true, 'Reviewed project rule');
@@ -27,8 +31,12 @@ test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, histor
   await f.clients[0]!.save({...f.clients[0]!.policy(),selections:approvalSelections});
   assert.ok(f.replica(0,replica=>replica.counts().pending)>0,'real user facts always create a local upload');
   await f.run();
-  const conflicts = f.clients[1]!.status().collections[0]!.conflicts;
-  assert.deepEqual(conflicts, []);
+  const collections = f.clients[1]!.status().collections;
+  for (const expected of approvalSelections) {
+    const collection = collections.find(row => syncNamespace(row.selection) === syncNamespace(expected));
+    assert.ok(collection);
+    assert.deepEqual(collection.conflicts, []);
+  }
   const source = f.edit(0, app => app.goalEvents.readState(p, 'goal-main'));
   const restored = f.edit(1, (app, db, goalsDb) => {
     const applied = app.goalEvents.readState(p, 'goal-main').applied_decisions[0]!;
@@ -36,7 +44,12 @@ test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, histor
     assert.equal(projectApprovalRules(db.db, p).read().rules[0]?.requires_person, true);
     assert.equal(app.goalInputs.list()[0]!.source_ref, 'feed-item:missing-feed');
     assert.equal(app.snapshot(p).goals.some(g => g.goal_id === 'proposed'), false, 'receiving a proposal does not execute it');
-    assert.equal(goalsDb.readEventsDescending(p).some(e => e.event_id === 'local-only-source'), false);
+    assert.equal(goalsDb.readEventsDescending(p).some(e => e.event_id === 'local-only-source' || e.event_id === 'sender-only-gap'), false);
+    const receipt = app.goalEvents.readProgressReceipt(p, 'child', 'runtime-1', 'child-progress');
+    assert.ok(receipt?.replayed);
+    const initial = app.goalEvents.listEvents(p, 'child', { limit: 1 }).events[0]!;
+    assert.equal(receipt.previous_cursor, initial.journal_seq);
+    assert.equal(receipt.progress_summary.based_on_cursor, initial.journal_seq);
     const ledger = createContextLedger(goalsDb.db, { authorize: () => true });
     assert.deepEqual(ledger.query.history({ actor_id: 'alice', scope: { kind: 'personal', id: p } }, 'output').map(e => [e.revision, e.state]), [[1, 'active'], [2, 'removed']]);
     return app.goalEvents.readState(p, 'goal-main');

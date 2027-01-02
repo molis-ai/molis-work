@@ -140,6 +140,10 @@ test("FSS-39 zoned dates preserve the original place through the DST boundary", 
     assert.match(fill("Due at {at}", { at: dateArg(after, "time", options) }), /^Due at 3:00\sAM$/u);
     assert.equal(formatDate("2026-03-08", "datetime", "en", options), "Mar 8, 2026");
     assert.equal(formatDate(before, "relative", "en", { ...options, now: Date.parse(after) }), "1 minute ago");
+    const now = Date.parse("2026-03-09T06:59:00Z");
+    assert.equal(formatDate("2026-03-09", "relative", "en", { ...options, now }), "tomorrow");
+    assert.equal(formatDate("2026-03-09", "relative", "en", { ...options, now: now + 60_000 }), "today");
+    assert.equal(formatDate("2026-03-09", "relative", "en", { time_zone: "Asia/Tokyo", now }), "today");
     const problems: string[] = [];
     const invalid = { time_zone: "Unsupported/Place" };
     assert.equal(formatDate(after, "time", "en", { ...invalid, problem: code => problems.push(code) }), after);

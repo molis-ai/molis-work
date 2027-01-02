@@ -34,11 +34,28 @@ test("the directory opens a table beyond the first page, saves before switching 
   await browser.waitFor(`document.querySelector('${row(oldest.id)}')?.checkVisibility()`);
   await browser.click(row(oldest.id));
   await opened(oldest);
+  const pending = ["报价,数量\n20,2", "预计付款时间", "第一轮核价"];
+  const tools = ["[data-dataset-csv]", "[data-dataset-ai-prompt]", "[data-dataset-version-note]"];
+  const drafts = `${JSON.stringify(tools)}.map(selector => document.querySelector(selector).value)`;
+  const back = () => frame.click(".dataset-head [data-panel-back]");
+  await frame.click(".dataset-starter [data-dataset-paste-open]");
+  await frame.frameCommand("Input.insertText", { text: pending[0] });
+  await back();
+  await frame.click("#dataset-sheet-more-button");
+  await frame.click("[data-open-assist]");
+  await frame.frameCommand("Input.insertText", { text: pending[1] });
+  await back();
+  await frame.click("[data-open-history]");
+  await frame.click(tools[2]!);
+  await frame.frameCommand("Input.insertText", { text: pending[2] });
+  await back();
+  assert.deepEqual(await frame.evaluate(drafts), pending);
   await frame.click("[data-dataset-title]");
   await frame.evaluate("document.querySelector('[data-dataset-title]').select()");
   await frame.frameCommand("Input.insertText", { text: "Reviewed estimates" });
   await browser.click(row(latest.id));
   await opened(latest);
+  assert.deepEqual(await frame.evaluate(drafts), ["", "", ""]);
   assert.equal((await web.get<{ dataset: DatasetRecord }>(tables + "/" + oldest.id)).dataset.title, "Reviewed estimates");
 
   // Deliver the real earlier reply only once the more recent choice is visible.
@@ -62,6 +79,10 @@ test("the directory opens a table beyond the first page, saves before switching 
   } finally { await frame.evaluate("window.releaseTable()"); }
   await frame.waitFor("window.delivered");
   assert.equal(await frame.evaluate(selected), oldest.id);
+  assert.deepEqual(await frame.evaluate(drafts), pending);
+  await browser.reloadPage();
+  await opened({ ...oldest, title: "Reviewed estimates" });
+  assert.deepEqual(await frame.evaluate(drafts), pending, "the platform keeps the drafts across a reload");
   await frame.click("[data-dataset-back]");
   await frame.waitFor(`!document.querySelector('[data-dataset-back]').checkVisibility() && !${selected}
     && document.querySelector('[data-dataset-id="${latest.id}"]')?.checkVisibility()`);

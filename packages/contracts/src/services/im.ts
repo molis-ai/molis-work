@@ -38,7 +38,7 @@
  * conversation, holding the first version of a conclusion or the next one. Search,
  * quotes, read cursors, events and `share` treat it as any other message. A version saved meanwhile
  * from another window never refuses this one: both stay. It takes no object references and no excerpts, and a blank body is
- * refused. `source_ids` are messages of the same room, at least one, duplicates keeping their first position; one that holds or
+ * refused. `source_ids` are 1 to 100 messages from the same room, counted before removing duplicates. Duplicates keep their first position. One that holds or
  * shares a conclusion is refused: a conclusion rests on what was said. `revises_id` is the message whose version this one revises,
  * in the same conversation, by the person who recorded it; it need not be the newest, which the new version still follows.
  * GET /rooms/:room/conclusions?page_size=n&cursor=c -> ImConclusionPage: the newest
@@ -67,8 +67,9 @@
  * message views on ready/reset/change; events never substitute message history.
  * Errors return { code, error, text_key }: `error` is the sentence in the reader's language, `text_key` the dictionary words it
  * was read from (decision 97). POST success status is 200, including replays.
- * Other mutation receipts replay their original result; invitation receipts
- * cannot report an old token as current, so that route rereads the safe state.
+ * Replays check current access and omit deleted words, including in quotes,
+ * shares and room previews. Invitation receipts report the current safe state
+ * so an older token cannot appear current. Other results replay as recorded.
  */
 import type { ActionSubject } from "../platform/actions.js";
 import type { Page } from "../platform/refresh.js";

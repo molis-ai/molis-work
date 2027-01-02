@@ -33,9 +33,10 @@ type CommandAttempt =
   | { state: "succeeded"; after: number }
   | { state: "failed"; error: unknown };
 interface PersonalAccessRequest {
+  request_id: string;
   client_id: string;
   client_title: string;
-  conversation_id?: string;
+  conversation_id: string | null;
   asked_at: string;
 }
 
@@ -81,8 +82,7 @@ function hrefForTask(task: HomeBackgroundTaskRow) {
 export const mountPersonalAccessCard = () => {
   if (globalThis.molisWorkPersonalAccessCard || window.top !== window) return;
   globalThis.molisWorkPersonalAccessCard = true;
-  const keyOf = (request: PersonalAccessRequest) =>
-    JSON.stringify([request.client_id, request.conversation_id, request.asked_at]);
+  const keyOf = (request: PersonalAccessRequest) => request.request_id;
   const setAside = new Set<string>();
   let shown: { key: string; dialog: HTMLDialogElement } | null = null;
   const close = () => {
@@ -130,13 +130,14 @@ export const mountPersonalAccessCard = () => {
         event.target instanceof Element
           ? (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-answer]")
           : null;
-      if (!target || !event.isTrusted) return;
+      if (!target || !event.isTrusted || target.disabled || shown?.dialog !== dialog) return;
       for (const item of buttons) item.disabled = true;
       status.hidden = true;
       try {
         await molisWorkRequest("/api/settings/mcp/personal-access", {
           body: {
             client_id: request.client_id,
+            request_id: request.request_id,
             answer: target.dataset.answer,
             ...(request.conversation_id ? { conversation_id: request.conversation_id } : {}),
           },
@@ -144,8 +145,9 @@ export const mountPersonalAccessCard = () => {
         });
         if (shown?.dialog === dialog) close();
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      } catch {
-        status.textContent = globalThis.t.text("workbench.personal-access.could-not-save");
+      } catch (failure) {
+        if (shown?.dialog !== dialog) return;
+        molisWorkRequest.show(status, failure, globalThis.t.text("workbench.personal-access.could-not-save"));
         status.hidden = false;
         for (const item of buttons) item.disabled = false;
       } finally {
@@ -375,7 +377,7 @@ function createBackgroundTasksView(opts: {
   };
 }
 
-export function mergeLineSlice(
+function mergeLineSlice(
   base: AttentionRead,
   reply: AttentionRead,
   frame: { plugin_uuid: string; partition_id?: string | null },
@@ -413,7 +415,7 @@ export function mergeLineSlice(
 }
 
 /** What the page is told of a read. The read itself is kept as it came, so that a part read of one source goes into the whole of it. */
-export function told<Read extends Partial<AttentionRead>>(read: Read): Read {
+function told(read: AttentionRead): AttentionRead {
   if (!read.line) return read;
   const { tasks, events } = toldOnce({ tasks: read.line.table.tasks, events: read.line.events });
   return {
@@ -485,18 +487,16 @@ const markUnreachable = (s: AttentionState) => {
   }
 };
 
-function createLinePatcher(s: AttentionState) {
-  const pending = new Map<string, { plugin_uuid: string; partition_id?: string | null; revision?: string | number }>();
+function createLinePatcher(s: AttentionState): LinePatcher {
+  const pending: LinePatcher["pending"] = new Map();
   const dirty = new Set<string>();
-  let patching = false,
-    controller: AbortController | undefined;
+  let controller: AbortController | undefined;
   const patch = async () => {
-    if (patching || s.req || document.hidden || !s.last) return;
-    patching = true;
-    try {
-      while (!s.req && s.last && !document.hidden && pending.size) {
-        const [key, frame] = pending.entries().next().value!;
-        pending.delete(key);
+    if (controller) return;
+    while (!s.req && s.last && !document.hidden && pending.size) {
+      const [key, frame] = pending.entries().next().value!;
+      pending.delete(key);
+      try {
         const base: AttentionRead = s.last,
           address = attentionAddress(s);
         const rows =
@@ -531,12 +531,11 @@ function createLinePatcher(s: AttentionState) {
         const shown = told(updated);
         attentionStore().keep(shown);
         document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: shown }));
+      } catch {
+        /* Keep the last read of this source and continue with the others already waiting. */
+      } finally {
+        controller = undefined;
       }
-    } catch {
-      /* A closed or revoked slice leaves the other providers' display alone. */
-    } finally {
-      patching = false;
-      controller = undefined;
     }
   };
   return {

@@ -372,7 +372,10 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const html = withGoalLocale("en", () => renderGoalHistory(page));
     assert.ok(html.includes(`read your note “${reference.title}” at record position ${note.observed_event_cursor}`), html);
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
-    assert.ok(html.includes("How it will be handled:") && html.includes(english("goals.event-acknowledgement-body.locate-record-answers")) && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
+    const treatment = withGoalLocale("en", () => t.text("goals.event-acknowledgement-body.how-will-be-handled-treatment", {
+      treatment: t.text("goals.event-acknowledgement-body.treatment.later-step"),
+    }));
+    assert.ok(html.includes(treatment) && html.includes(english("goals.event-acknowledgement-body.locate-record-answers")) && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
     assert.notEqual(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"));
     // The meta line's type word is in the reader's language too (plugins-10), so the whole card is checked.
     const body = html.replaceAll(reference.title, "").replaceAll(SAID, "");

@@ -1,5 +1,6 @@
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
-import { element as el } from "../elements.js";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { actionButton, element as el } from "../elements.js";
 import { assistantRows, bindComputer, bindPreferences, readMemorySummary, refreshUsage } from "./sections.js";
 
 interface Capability {
@@ -9,13 +10,18 @@ interface Capability {
   provider: string;
   description?: string;
   effect: string;
-  expected: unknown;
+  expected: string;
   enabled: boolean;
   reversible: boolean;
   confirm_always?: boolean;
 }
+type Policy = Pick<Capability, "enabled" | "confirm_always" | "expected">;
+type Change = { control: "enabled" | "confirm_always"; checked: boolean };
+// The catalog is scoped, but the two switches share one policy version for this exact action.
+const actionKey = (row: Capability) => JSON.stringify([row.capability_id, row.provider_id]);
+
 function restoreConflict(row: Capability, failure: unknown) {
-  const { status, body } = failure as { status: number; body?: { details?: { current?: Capability } } };
+  const { status, body } = failure as { status: number; body?: { details?: { current?: Policy } } };
   if (status === 409 && body?.details?.current) Object.assign(row, body.details.current);
 }
 
@@ -119,9 +125,8 @@ function paintCapabilities(
   search: HTMLInputElement,
   rows: Capability[],
   helpers: ReturnType<typeof assistantRows>,
-  api: <T>(path: string, payload?: object) => Promise<T>,
-  showCapError: (failure: unknown) => void,
-  repaint: () => void,
+  pending: ReadonlyMap<string, Change>,
+  save: (row: Capability, change: Change) => void,
 ) {
   const { settingRow, switchOf } = helpers;
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
@@ -160,58 +165,26 @@ function paintCapabilities(
       const item = el("li", "assistant-capability");
       item.dataset.capabilityId = row.capability_id;
       item.dataset.providerId = row.provider_id;
-      const { control, toggle } = switchOf(row.enabled, row.title);
-      toggle.dataset.capabilityControl = "enabled";
-      const save = async (patch: { enabled: boolean } | { confirm_always: boolean }) => {
-        const saved = await api<Capability>("/capabilities", {
-          capability_id: row.capability_id,
-          provider_id: row.provider_id,
-          expected: row.expected,
-          ...patch,
+      const saving = pending.get(actionKey(row));
+      const policySwitch = (name: Change["control"], label?: string) => {
+        const { control, toggle } = switchOf(saving?.control === name ? saving.checked : !!row[name], label);
+        toggle.dataset.capabilityControl = name;
+        toggle.disabled = !!saving;
+        toggle.addEventListener("change", () => {
+          if (toggle.disabled || !item.isConnected) return;
+          for (const input of item.querySelectorAll("input")) input.disabled = true;
+          save(row, { control: name, checked: toggle.checked });
         });
-        window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-        return saved;
+        return control;
       };
-      toggle.addEventListener("change", async () => {
-        toggle.disabled = true;
-        showCapError(null);
-        try {
-          Object.assign(row, await save({ enabled: toggle.checked }));
-          if (body.contains(item)) repaint();
-        } catch (failure) {
-          restoreConflict(row, failure);
-          if (body.contains(item)) {
-            repaint();
-            showCapError(failure);
-          }
-        }
-      });
       item.append(
         settingRow(row.title, row.description || "", [
           el("span", "assistant-capability-effect", EFFECT[row.effect] ? globalThis.t.text(EFFECT[row.effect]) : row.effect),
-          control,
+          policySwitch("enabled", row.title),
         ]),
       );
       if (row.reversible && row.enabled) {
-        const ask = switchOf(Boolean(row.confirm_always));
-        const box = ask.toggle;
-        box.dataset.capabilityControl = "confirm_always";
-        box.addEventListener("change", async () => {
-          box.disabled = true;
-          showCapError(null);
-          try {
-            Object.assign(row, await save({ confirm_always: box.checked }));
-          } catch (failure) {
-            restoreConflict(row, failure);
-            if (body.contains(item)) {
-              repaint();
-              showCapError(failure);
-            }
-          } finally {
-            box.disabled = false;
-          }
-        });
-        item.append(settingRow(globalThis.t.text("workbench.settings-assistant.ask-me-before-each-run-can-be-undone"), "", [ask.control], "label", "mw-setting-row--sub"));
+        item.append(settingRow(globalThis.t.text("workbench.settings-assistant.ask-me-before-each-run-can-be-undone"), "", [policySwitch("confirm_always")], "label", "mw-setting-row--sub"));
       }
       list.append(item);
     });
@@ -234,7 +207,8 @@ export function mount(root: HTMLElement) {
   const search = root.querySelector<HTMLInputElement>("[data-assistant-capability-search]")!;
   const helpers = assistantRows(root);
   let scope = project ? "project" : "personal";
-  let rows: Capability[] = [];
+  const pending = new Map<string, Change>();
+  let rows: Capability[] | undefined;
   let loadSeq = 0;
   let contribSeq = 0;
   const showCapError = (failure: unknown) => {
@@ -253,20 +227,69 @@ export function mount(root: HTMLElement) {
   }
   const base = () => (scope === "project" && project ? "/projects/" + encodeURIComponent(project) : "") + "/api/assistant";
   const api = <T>(path: string, payload?: object) => molisWorkRequest<T>(base() + path, { body: payload });
-  const paint = () => paintCapabilities(body, search, rows, helpers, api, showCapError, paint);
-  const load = async () => {
+  const paint = () => {
+    if (rows) paintCapabilities(body, search, rows, helpers, pending, save);
+  };
+  const notify = () => window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+  const save = async (row: Capability, change: Change) => {
+    const key = actionKey(row);
+    pending.set(key, change);
+    showCapError(null);
+    let failure: unknown;
+    try {
+      const { capability_id, provider_id, expected } = row;
+      Object.assign(row, await api<Policy>("/capabilities", {
+        capability_id, provider_id, expected, [change.control]: change.checked,
+      }));
+    } catch (cause) {
+      failure = cause;
+    }
+    pending.delete(key);
+    if (!failure) notify();
+    if (!root.isConnected || !rows) return;
+    if (!rows.includes(row)) {
+      if (rows.some(item => actionKey(item) === key)) void load();
+      return;
+    }
+    if (stepOf(failure) === "check_result") {
+      return void load(latest => {
+        const actual = latest.find(item => actionKey(item) === key);
+        if (actual?.[change.control] !== change.checked) showCapError(failure);
+        if (actual && actual.expected !== row.expected) notify();
+      });
+    }
+    if (failure) {
+      restoreConflict(row, failure);
+      showCapError(failure);
+    }
+    paint();
+  };
+  const load = async (verify?: (latest: Capability[]) => void) => {
     const seq = ++loadSeq;
-    const currentScope = scope;
+    const current = () => seq === loadSeq && root.isConnected;
+    const inFlight = [...pending.keys()];
+    rows = undefined;
     showCapError(null);
     body.replaceChildren(helpers.note(globalThis.t.text("workbench.settings-assistant.loading")));
     try {
       const data = await api<{ capabilities: Capability[] }>("/capabilities");
-      if (seq !== loadSeq || scope !== currentScope || !root.isConnected) return;
+      if (!current()) return;
+      // A change may have finished after this catalog was read, before its reply reached this page.
+      if (inFlight.some(key => !pending.has(key) && data.capabilities.some(row => actionKey(row) === key))) return void load(verify);
       rows = data.capabilities;
+      verify?.(rows);
       paint();
     } catch (failure) {
-      if (seq !== loadSeq || scope !== currentScope || !root.isConnected) return;
-      body.replaceChildren(helpers.problem(failure));
+      if (!current()) return;
+      const retry = () => { if (current()) void load(verify); };
+      const note = el("p", "settings-form-error");
+      molisWorkRequest.show(note, failure, undefined, { retry });
+      if (!stepOf(failure)) {
+        const button = actionButton(globalThis.t.text("common.control.retry"));
+        button.addEventListener("click", retry);
+        note.append(" ", button);
+      }
+      body.replaceChildren(note);
     }
   };
   bindOffers(root, project);

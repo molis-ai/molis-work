@@ -2,6 +2,7 @@ import type { SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/a
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { searchHitCaption } from "@molis-ai/molis-work-design-system/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { matchInOriginal } from "@molis-ai/molis-work-design-system/workspace-frame";
 import type { SearchHost } from "./ports.js";
 
 export type SearchDestination = SearchOpenTarget & { owner: string };
@@ -17,7 +18,7 @@ export type PaletteItem = { id: string; title: string; plugin: string } & (
 export type PaletteGroup = { label: string; items: PaletteItem[] };
 export interface SearchResults extends Pick<SearchQueryResponse, "hits" | "sources"> {
   /** The person's memories with these words in them, asked of their owner each time: the search index keeps no copy of a memory. */
-  memories: readonly PaletteItem[] | "failed";
+  memories: readonly PaletteItem[] | "loading" | "failed";
   projects: NonNullable<SearchQueryResponse["projects"]>;
   next: string | null;
   query: string;
@@ -45,7 +46,7 @@ export function buildRemoteGroups(remote: SearchResults): PaletteGroup[] {
     byPlugin.get(label)!.push({ kind: "hit", id: hit.subject.id, title: hit.title, plugin: label, hit });
   }
   const groups = [...byPlugin.entries()].map(([label, items]) => ({ label, items }));
-  return remote.memories.length && remote.memories !== "failed"
+  return typeof remote.memories !== "string" && remote.memories.length
     ? [...groups, { label: globalThis.t.text("workbench.memory-page.title"), items: [...remote.memories] }]
     : groups;
 }
@@ -106,6 +107,7 @@ export function formatSearchStatus(
         ),
       }),
     ];
+  if (remote.memories === "loading") return ["running", globalThis.t.text("workbench.global-search.searching")];
   // A project that is not open is not woken for a keystroke: say which ones were left out, so opening one is the person's choice.
   const closed = (remote.projects || []).filter((project) => !project.searched).map((project) => project.title);
   if (closed.length)
@@ -138,8 +140,8 @@ export function renderPaletteResultsHtml(
   selected: number,
   retryButton: string,
   next: string | null,
-  widen: string,
-  ask: string,
+  emptyActions: string,
+  create: string,
 ) {
   let index = 0;
   return (
@@ -197,13 +199,13 @@ export function renderPaletteResultsHtml(
         "</button>"
       : "") +
     // Tools matched but content did not: say so about content only, not as if nothing matched.
-    (ask || widen
+    (emptyActions
       ? '<p class="global-search-empty">' +
         escapeHtml(globalThis.t.text("workbench.global-search.no-content-matches")) +
         "</p>" +
-        widen +
-        ask
-      : "")
+        emptyActions
+      : "") +
+    create
   );
 }
 
@@ -249,20 +251,18 @@ const claimHighlight = (state: LocatorState, owner: number) => {
 function highlightMatchInRoot(state: LocatorState, root: HTMLElement, needle: string, mine: number): boolean {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const at = String(node.nodeValue || "")
-      .toLowerCase()
-      .indexOf(needle);
+    const match = matchInOriginal(node.nodeValue || "", needle);
     const parent = node.parentElement;
     if (
-      at < 0 ||
+      !match ||
       !parent ||
       !parent.getClientRects().length ||
       parent.closest<HTMLDialogElement>("[data-global-search-dialog], script, style, [hidden]")
     )
       continue;
     const range = document.createRange();
-    range.setStart(node, at);
-    range.setEnd(node, at + needle.length);
+    range.setStart(node, match[0]);
+    range.setEnd(node, match[1]);
     parent.scrollIntoView({ block: "center", behavior: "instant" });
     const view = document.defaultView;
     if (view?.CSS?.highlights && view.Highlight) {
@@ -458,13 +458,12 @@ export function createSearchLocator(
   mobileDocument: () => void,
   getDir: () => { rows: string[]; views: Record<string, Readonly<Record<string, string>>> },
 ) {
-  const { openTabItem, openPlugin, openPluginRecord, expandDirectory, showToast, route, projectId, itemTabs, records } =
+  const { openTabItem, openPlugin, openPluginRecord, showToast, route, projectId, itemTabs, records } =
     host;
   const state: LocatorState = { seq: 0, owner: 0, stop: null, host };
-  const openTarget = (target: SearchOpenTarget, _kind: string, title?: string) => {
+  const openTarget = (target: SearchOpenTarget, title: string) => {
     const surface = target.surface,
       id = target.id;
-    expandDirectory?.(surface);
     if (surface === "artifacts") openTabItem?.("artifacts", id.startsWith("/projects/") ? id : route(id), title);
     else if (itemTabs.includes(surface)) openTabItem?.(surface, id, title);
     else if (getDir().rows.includes(surface)) openPluginRecord?.(surface, id);
@@ -485,11 +484,10 @@ export function createSearchLocator(
     const view =
       Object.hasOwn(recordViews, owner) && Object.hasOwn(recordViews[owner], kind) ? recordViews[owner][kind] : "";
     if (!view) {
-      openTarget(target, kind, title);
+      openTarget(target, title);
       locateTextOnSurface(state, target.surface, text, report);
       return;
     }
-    expandDirectory?.(owner);
     if (itemTabs.includes(owner)) openTabItem?.(owner, id, title);
     else openPlugin?.(owner, view);
     mobileDocument();

@@ -137,31 +137,33 @@ export function defineObjectRemoveAction(capabilityId: string, kinds: readonly s
     input_type: PLACEMENT_REMOVE_INPUT_TYPE, output_type: PLACEMENT_REMOVE_OUTPUT_TYPE, input_schema: inputSchemaFor<PlacementRemoveInput>()(PLACEMENT_REMOVE_INPUT_SCHEMA), output_schema: PLACEMENT_REMOVED_SCHEMA } };
 }
 
-/**
- * Whether a carried record already stands at the target as itself. A move's `put` that finds its object already there (an earlier attempt of
- * the same move, cut before the original went) accepts only an exact replay and writes nothing; anything else is a conflict, so what was
- * written there since is never replaced. Key order does not count, also inside a field that holds JSON text (`slides_json`); a list of strings
- * directly on the record (comments, submissions, saved versions) is compared as a set, since the owner may read them back in another order.
- */
-export function sameCarriedRecord(here: PlacementRecord, carried: PlacementRecord): boolean {
-  return canonicalRecord(here, true) === canonicalRecord(carried, true);
+/** Only the owner knows which fields encode data and which strings are the person's exact words. */
+interface CarriedEncoding {
+  readonly json?: readonly string[];
+  /** Unordered lists of encoded rows, each with its own JSON fields. Duplicates still count. */
+  readonly rows?: Readonly<Record<string, readonly string[]>>;
 }
 
-function canonicalRecord(value: unknown, top = false, field = false): string {
-  if (typeof value === "string") {
-    if (/^\s*[[{]/u.test(value)) {
-      try { return `json:${canonicalRecord(JSON.parse(value))}`; } catch { /* plain text that starts like JSON */ }
+/** A second put may reuse only the same object. Keep text, array order and every nested value unless explicitly encoded. */
+export function sameCarriedRecord(here: PlacementRecord, carried: PlacementRecord, encoding?: CarriedEncoding): boolean {
+  try { return canonicalRecord(here, encoding) === canonicalRecord(carried, encoding); }
+  catch { return false; } // A damaged encoded field cannot prove a replay.
+}
+
+function canonicalRecord(value: unknown, encoding?: CarriedEncoding): string {
+  if (Array.isArray(value)) return `[${value.map(item => canonicalRecord(item)).join(",")}]`;
+  if (!value || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  const field = (key: string): string => {
+    const item = (value as Record<string, unknown>)[key];
+    if (encoding?.json?.includes(key) && typeof item === "string") return `json:${canonicalRecord(JSON.parse(item))}`;
+    const rows = encoding?.rows;
+    if (rows && Object.hasOwn(rows, key) && Array.isArray(item) && item.every(row => typeof row === "string")) {
+      const row = { json: rows[key]! };
+      return `rows:[${item.map(text => canonicalRecord(JSON.parse(text), row)).sort().join(",")}]`;
     }
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    const items = value.map(item => canonicalRecord(item));
-    return `[${field && value.every(item => typeof item === "string") ? items.sort().join(",") : items.join(",")}]`;
-  }
-  if (value && typeof value === "object") {
-    return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalRecord((value as Record<string, unknown>)[key], false, top)}`).join(",")}}`;
-  }
-  return JSON.stringify(value) ?? "null";
+    return canonicalRecord(item);
+  };
+  return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${field(key)}`).join(",")}}`;
 }
 
 export function isObjectExporter(action: { input_type?: string; output_type?: string }): boolean {

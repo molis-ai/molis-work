@@ -5,7 +5,9 @@ export const TAB_GROUP_COLORS = [...CATEGORY_COLOR_IDS];
 
 export const tabUid = () => "t" + Math.random().toString(36).slice(2, 10);
 
-const itemTab = (plugin, itemId, title) => ({ id: tabUid(), plugin, kind: "item", itemId, title });
+const itemTab = (plugin, itemId, title, view) => ({
+  id: tabUid(), plugin, kind: "item", itemId, title: title || itemId, ...(typeof view === "string" ? { view } : {}),
+});
 const pluginViewKey = (plugin) => "plugin:" + plugin;
 
 export const tabKey = (tab) => tab.kind === "system"
@@ -124,19 +126,24 @@ const insertIndex = (pane) => {
   return activeIndex + 1;
 };
 
-const insertNew = (pane, tab) => {
-  pane.tabs.splice(insertIndex(pane), 0, tab);
-  orderPinned(pane);
-  activateInPane(pane, tab);
-  return tab;
-};
-
-export const openInPane = (state, pane, tab) => {
+export const openInPane = (state, pane, tab, behind = false) => {
+  const key = tabKey(tab);
+  const matches = candidate => tabKey(candidate) === key;
+  const explicit = tab.kind === "item" && tab.view !== undefined;
+  // A directory view can point to a different object with the same ID. Reuse its own tab first.
+  const sameView = explicit && pane.tabs.find(candidate => matches(candidate) && candidate.view === tab.view);
+  const existing = sameView || pane.tabs.find(candidate =>
+    matches(candidate) && !(behind && explicit && candidate.id === pane.activeTabId));
+  if (existing) {
+    if (explicit) existing.view = tab.view;
+    if (tab.kind === "item" && tab.title && (explicit || tab.title !== tab.itemId)) existing.title = tab.title;
+  } else {
+    pane.tabs.splice(insertIndex(pane), 0, tab);
+    orderPinned(pane);
+  }
+  if (behind) return existing || tab;
   state.exclusive = null;
-  const existing = pane.tabs.find((candidate) => tabKey(candidate) === tabKey(tab));
-  if (existing && tab.kind === "item" && tab.title && tab.title !== tab.itemId) existing.title = tab.title;
-  if (existing) return activateInPane(pane, existing);
-  return insertNew(pane, tab);
+  return activateInPane(pane, existing || tab);
 };
 
 // Answers the plugin's page view; the project home has no tab and no view to write to, so it answers null.
@@ -153,11 +160,12 @@ export const openPlugin = (state, plugin) => {
   return { id: pluginViewKey(plugin), plugin, kind: "view" };
 };
 
-export const openItem = (state, plugin, itemId, title) => {
-  state.exclusive = null;
-  const pane = focusedPane(state);
-  pane.viewPlugin = plugin;
-  return openInPane(state, pane, itemTab(plugin, itemId, title || itemId));
+export const openItem = (state, plugin, itemId, title, view = undefined) =>
+  openInPane(state, focusedPane(state), itemTab(plugin, itemId, title, view));
+
+export const openBehind = (state, plugin, itemId, title, paneId, view) => {
+  const pane = state.panes.find(candidate => candidate.id === paneId) || focusedPane(state);
+  return openInPane(state, pane, itemTab(plugin, itemId, title, view), true);
 };
 
 const nextGroupColor = (pane) => {
@@ -360,7 +368,7 @@ export const splitPane = (state, paneId, edge, mode, sourcePaneId = paneId, sour
  * what it showed, so two items of one plugin (two Coding sessions, say) can sit side by side. The project home has no
  * tab and no items (口径 3): as in openPlugin, the pane beside shows it by showing nothing else.
  */
-export const openBeside = (state, plugin, itemId = null, title = undefined) => {
+export const openBeside = (state, plugin, itemId = null, title = undefined, view = undefined) => {
   state.exclusive = null;
   const home = plugin === "home", viewPlugin = home ? null : plugin;
   normalizeLayout(state);
@@ -379,7 +387,7 @@ export const openBeside = (state, plugin, itemId = null, title = undefined) => {
   state.focusedPaneId = pane.id;
   pane.viewPlugin = viewPlugin;
   if (home || itemId === null) pane.activeTabId = null;
-  else openInPane(state, pane, itemTab(plugin, itemId, title || itemId));
+  else openInPane(state, pane, itemTab(plugin, itemId, title, view));
   return normalizeLayout(state);
 };
 

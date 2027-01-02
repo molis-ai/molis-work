@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PlacementConvertResponse, PlacementConvertTargetView, PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -51,7 +51,14 @@ test("a plugin that declares once that it takes text is a place in every list, t
   assert.deepEqual([todo?.kind, note?.to], ["intake", { intake: { provider_id: note!.id.split("/")[0], intake_id: "note" } }]);
   for (const kind of ["station:pages", "station:lingguang"]) assert.equal(targets.filter(target => `${target.kind}:${target.id}` === kind).length, 1);
   assert.ok(!targets.some(target => target.kind === "intake" && (target.title === "文档" || target.title === "灵光")), "a station and an entry for the same kind of object are one place");
-  const { targets: places } = await home.web.post<{ targets: { place: string; title: string }[] }>(`${prefix}/mainline/receive/targets`, {});
+  const destinations = () => home.web.post<{ targets: { place: string; title: string }[] }>(`${prefix}/mainline/receive/targets`, {});
+  const client = home.host.actionClient.bind(home.host);
+  const offline = t.mock.method(home.host, "actionClient", (...args: Parameters<typeof client>) => ({
+    ...client(...args), async discover() { throw new ActionError("catalog.unavailable", "Catalog unavailable", { text_key: "common.error.unavailable" }); },
+  }));
+  await assert.rejects(destinations(), { code: "catalog.unavailable" }, "the failure is distinct from Shelf only");
+  offline.mock.restore();
+  const { targets: places } = await destinations();
   assert.deepEqual(places.slice(1).map(({ place, title }) => [place, title]), targets.filter(({ kind }) => kind !== "attach").map(({ kind, id, title }) => [`${kind}:${id}`, title]),
     "the card of something done offers the same places, after the Shelf, but nothing whose own words it would become");
 
@@ -64,6 +71,15 @@ test("a plugin that declares once that it takes text is a place in every list, t
   assert.deepEqual(items.map(item => [item.title, item.notes, item.sources[0]!.subject]), [["露台放映", "露台放映\n周六先试一次。\n带延长线。", { kind: "lingguang_spark", id: spark.id }]]);
   const described = await home.web.post<PlacementDescription>(`${prefix}/placement/describe`, { object: made.object });
   assert.ok(described.associations.some(one => one.type === "derived_from"), "and its own bar says where it came from");
+
+  const receive = (text: string) => home.web.post<PlacementConvertResponse>(`${prefix}/mainline/receive`, {
+    place: `${todo!.kind}:${todo!.id}`, source, title: "放映结果", text, request_id: "c1",
+  });
+  const placed = await receive("放映结果\n带回延长线");
+  assert.notEqual(placed.object.id, made.object.id, "the card and Convert have independent requests");
+  assert.equal((await receive("放映结果\n新版")).object.id, placed.object.id);
+  const listed = await invoke<{ items: { id: string; notes: string }[] }>("todo.items.list", { view: "all" });
+  assert.deepEqual(listed.items.filter(item => item.id !== made.object.id).map(item => item.notes), ["放映结果\n带回延长线"]);
 
   await convert(note!.to, "c2");
   await home.web.post(`${prefix}/mainline/receive`, { place: `${note!.kind}:${note!.id}`, source, title: "放映结果", text: "放映结果\n来了 12 人" });

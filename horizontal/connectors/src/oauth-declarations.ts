@@ -339,11 +339,18 @@ function oauthCredentialHeader(entry: ConnectorRequestService | undefined, token
   return credentialHeader(scheme, { token });
 }
 
+/** A required copy of the list's stable ID is a route for this account, not a label or the full user identity. */
+export function oauthListKey(identity: OAuthIdentityDeclaration): string | undefined {
+  const min = identity.list?.min_by;
+  if (!min || !identity.account_id.some(segment => segment.some(source => source === `identity:${min}`))) return undefined;
+  return identity.keep?.find(keep => keep.required && keep.pointer === min)?.key;
+}
+
 /** The account read from the identity response and the connection's context. */
 export function oauthAccount(service: ConnectorRequestService | undefined, identity: OAuthIdentityDeclaration, responses: {
   identity?: unknown; context: Readonly<Record<string, string>>;
 }): { account_id: string; label: string; kept: Record<string, string> } {
-  const entry = identity.list ? listEntry(identity.list.min_by, responses.identity) : responses.identity;
+  const entry = identity.list ? listEntry(identity.list.min_by, responses.identity, oauthListKey(identity), responses.context) : responses.identity;
   const read = (source: OAuthValueSource) => sourceValue(source, entry, responses.context);
   const segments = identity.account_id.map(segment => segment.map(read).find(Boolean) ?? "");
   segments.forEach((value, index) => {
@@ -378,8 +385,14 @@ export function oauthEndpointFingerprint(method: PluginOAuthMethodDeclaration): 
   return createHash("sha256").update(canonical).digest("hex");
 }
 
-function listEntry(minBy: string, response: unknown): unknown {
+function listEntry(minBy: string, response: unknown, key: string | undefined, context: Readonly<Record<string, string>>): unknown {
   const rows = Array.isArray(response) ? response : [];
+  if (key && context.account_id) {
+    const id = context[key];
+    const matches = id ? rows.filter(row => textAt(row, minBy) === id) : [];
+    if (matches.length !== 1) throw oauthDeclarationErrors.account_missing("Cannot confirm the selected OAuth account", { key: "workbench.connectors.error.account-unreadable" });
+    return matches[0];
+  }
   return rows.slice().sort((a, b) => oauthCodePointOrder(textAt(a, minBy), textAt(b, minBy)))[0];
 }
 
@@ -577,10 +590,11 @@ export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfigu
 export function mcpAuthentication(input: StartMcpConnectionInput, server: McpServerConfiguration): "none" | "bearer" | "oauth" {
   const token = input.token?.trim();
   if (input.authentication !== undefined && !["none", "bearer", "oauth"].includes(input.authentication)) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
-  const expected = server.stdio ? (token ? "bearer" : "none") : server.auth === "none" ? "none" : token ? "bearer" : "oauth";
+  const expected = server.stdio ? (token ? "bearer" : "none") : server.auth === "none" ? "none"
+    : token || server.auth === "bearer" || (server.auth === "either" && input.authentication === "bearer") ? "bearer" : "oauth";
   const mode = input.serviceId === CUSTOM_MCP_SERVICE ? input.authentication ?? expected : expected;
   if (input.authentication !== undefined && input.authentication !== mode) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
   if (token && (mode !== "bearer" || server.auth === "oauth" || server.auth === "none")) throw connectorErrors["connector.mcp.configuration"]("Bearer token supplied for an incompatible method", { key: "workbench.connectors.error.token-unsupported" });
-  if (mode === "bearer" && !token) throw connectorErrors["connector.mcp.configuration"]("Missing MCP bearer token", { key: "workbench.connectors.error.token-required" });
+  if (mode === "bearer" && !token) throw connectorErrors["connector.mcp.configuration"]("Missing MCP bearer token", { key: "workbench.connectors.error.mcp-token-required" });
   return mode;
 }

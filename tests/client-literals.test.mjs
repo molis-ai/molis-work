@@ -48,20 +48,6 @@ test('independent client modules preserve public methods, optional chains, write
   assert.equal(compactPluginModule(withNamedExport), withNamedExport);
 });
 
-test('a packaged client shares a namespace while passing each distinct key intact', async () => {
-  const keys = Array.from({ length: 48 }, (_, i) => 'example.recurrence.display.option-' + i);
-  const rows = keys.map(key => 'host.read(' + JSON.stringify(key) + ')');
-  const source = 'export default host=>[' + rows.join(',') + '];';
-  const code = compactPluginModule(source);
-  const baseline = transformSync(source, { format: 'esm', minify: true, target: 'es2022' }).code;
-  assert.ok(Buffer.byteLength(code) < Buffer.byteLength(baseline));
-  const { default: read } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
-  const seen = [];
-  const labels = read({ read(key) { seen.push(key); return key; } });
-  assert.deepEqual(seen, keys);
-  assert.deepEqual(labels, keys);
-});
-
 test('packaged local initializers keep each data attribute intact', async () => {
   const attributes = Array.from({ length: 32 }, (_, i) => 'data-calendar-recurrence-option-' + i);
   const locals = attributes.map((key, i) => 'const field' + i + '=' + JSON.stringify(key) + ';');
@@ -110,14 +96,19 @@ test('a packaged page preserves markup, interpolation order, escapes and tagged 
 test('an installed client shares dictionary prefixes and passes each complete key and value', async () => {
   const keys = Array.from({ length: 16 }, (_, i) => `documents.confirmation.action-${i}`);
   const calls = keys.map(key => `words?.t("${key}", text)`).join(',');
-  const source = transformSync(`export default (words, text) => [${calls}];`, { format: 'esm', target: 'es2022', minify: true }).code;
+  const source = transformSync(`export default (words, text) => {
+    const labels = [${calls}];
+    return { "documents.confirmation.first": labels[0], labels };
+  };`, { format: 'esm', target: 'es2022', minify: true }).code;
   const code = compactPluginModule(source);
   assert.ok(Buffer.byteLength(code) < Buffer.byteLength(source));
   const { default: draw } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
   const text = '  文件 / 記録 🙂\nnext.line  ';
-  const words = { t(key, value) { assert.equal(this, words); return [key, value]; } };
-  assert.deepEqual(draw(words, text), keys.map(key => [key, text]));
-  assert.deepEqual(draw(null, text), keys.map(() => undefined));
+  const seen = [];
+  const words = { t(key, value) { assert.equal(this, words); seen.push([key, value]); return key; } };
+  assert.deepEqual(draw(null, text).labels, keys.map(() => undefined));
+  assert.deepEqual(draw(words, text), { "documents.confirmation.first": keys[0], labels: keys });
+  assert.deepEqual(seen, keys.map(key => [key, text]));
 });
 
 test('a packaged client keeps local bindings and receiver methods that share builtin names', async () => {
@@ -229,5 +220,27 @@ test('a packaged page keeps public object keys and prototype setters even when o
   for (const [i, row] of result.entries()) {
     assert.equal(Object.getPrototypeOf(row), parent);
     assert.deepEqual({ ...row }, { savedDocumentSelectionTitle: i, savedDocumentSelectionIndex: 20 - i });
+  }
+});
+
+test('compacting installed and page selectors preserves attribute names and values', async () => {
+  // Installed modules also pool hyphenated attributes. Pages share dotted namespaces, leaving other selectors intact.
+  const selectors = Array.from({ length: 36 }, (_, i) => `[data-workspace-picked-document-row="${i}"]`);
+  selectors.push(...Array.from({ length: 48 }, (_, i) => `[data-key="example.recurrence.display.option-${i}"]`));
+  const lookups = selectors.map(s => `find?.(${JSON.stringify(s)})`).join(',');
+  const page = `globalThis.draw = function(find) { return [${lookups}]; };`;
+  const plugin = `export default find => [${lookups}];`;
+  const script = compactClientScript(page), module = compactPluginModule(plugin);
+  const context = {};
+  vm.runInNewContext(script, context);
+  const installed = await import('data:text/javascript;base64,' + Buffer.from(module).toString('base64'));
+  const elements = new Map(selectors.map((selector, index) => [selector, { index }]));
+  for (const read of [context.draw, installed.default]) {
+    assert.deepEqual(Array.from(read(s => elements.get(s))), [...elements.values()]);
+    assert.deepEqual(Array.from(read(null)), selectors.map(() => undefined));
+  }
+  for (const [source, built] of [[page, script], [plugin, module]]) {
+    const baseline = transformSync(source, { minify: true, target: 'es2022' }).code;
+    assert.ok(Buffer.byteLength(built) < Buffer.byteLength(baseline));
   }
 });

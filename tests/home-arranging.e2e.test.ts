@@ -8,6 +8,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openProject } from "./fixtures/project-browser.js";
 import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import { saveImageService } from "./fixtures/image-services.js";
+import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // Arranging the home as a person does it: with real presses and keys. What a script dispatches skips the order a browser gives a press, the
@@ -51,6 +52,9 @@ test("a press right after typing does what it says and keeps the words; the keyb
     await until(async () => (await order()).indexOf("first") === at, `one press, one block: ${(await order()).join(" ")}`);
   }
 
+  const moved = async () => (await saved()).filter(block => block.id === "first" || block.id === "second").map(block => block.id);
+  await until(async () => (await moved()).join(" ") === "second first", "the new order of the text blocks is saved");
+
   // Put away, the next one has the focus; brought back, it has it itself.
   await b.evaluate(`document.querySelector('[data-home-control="cell:hide:second"]').focus()`);
   await b.evaluate(`document.activeElement.click()`);
@@ -74,24 +78,30 @@ test("a press right after typing does what it says and keeps the words; the keyb
   await b.waitFor(`${step}?.textContent.trim() === "撤销"`, 5_000);
   await b.click('.home-edit [data-home-control="layout:undo"]');
   await b.waitFor(`!document.querySelector('[data-home-cell="second"]') && ${step}?.textContent.trim() === "重做"`, 10_000);
+  assert.equal((await saved()).find(block => block.id === "second")?.hidden, true);
   await b.click('.home-edit [data-home-control="layout:undo"]');
   await b.waitFor(`document.querySelector('[data-home-cell="second"]') && ${step}?.textContent.trim() === "撤销" && document.querySelector('[data-home-status]').textContent.includes("已重做")`, 10_000);
+  assert.ok((await saved()).some(block => block.id === "second" && !block.hidden));
 
-  // A change that could not be saved is the last one: taking it back leaves what was saved before it.
+  // A failed save offers to discard the local changes and read back the last saved layout.
   await b.evaluate(`(() => { const send = globalThis.fetch; globalThis.restoreFetch = () => { globalThis.fetch = send; }; globalThis.fetch = async (address, init) => typeof init?.body === "string" && init.body.includes('"change":"save"') ? new Response(JSON.stringify({ error: "x", code: "actions.unavailable" }), { status: 503, headers: { "content-type": "application/json" } }) : send(address, init); })()`);
   const before = JSON.stringify(await saved());
   await b.click('[data-home-control="cell:hide:second"]');
   await b.waitFor(`document.querySelector('[data-home-control="layout:save-again"]') && !document.querySelector('[data-home-cell="second"]')`, 10_000);
-  await b.click('.home-edit [data-home-control="layout:undo"]');
+  const abandon = '.home-edit [data-home-control="layout:abandon"]';
+  assert.equal(await b.evaluate(`${step} === null`), true, "ordinary undo would take back a saved change");
+  assert.equal(await b.evaluate(`document.querySelector('${abandon}')?.textContent.trim()`), pageText("zh")("workbench.home.layout.abandon"));
+  await b.click(abandon);
   await b.waitFor(`document.querySelector('[data-home-cell="second"]') && !document.querySelector('[data-home-control="layout:save-again"]')`, 10_000);
   // Done with customizing, the page still says that something was not saved, and saves it on a press.
   await b.click('[data-home-control="cell:hide:second"]');
   await b.waitFor(`document.querySelector('.home-edit [data-home-control="layout:save-again"]')`, 10_000);
   await b.click('[data-home-control="layout:done"]');
-  await b.waitFor(`document.querySelector('[data-home-status] [data-home-unsaved]')?.textContent.trim() && document.querySelector('[data-home-status] [data-home-control="layout:save-again"]')`, 5_000);
+  await b.waitFor(`document.querySelector('[data-home-status] [data-home-unsaved]')?.textContent.trim() && document.querySelector('[data-home-status] [data-home-control="layout:retry"]')`, 5_000);
   await b.evaluate("globalThis.restoreFetch()");
   assert.equal(JSON.stringify(await saved()), before, "nothing that was saved was taken back");
-  await b.click('[data-home-status] [data-home-control="layout:save-again"]');
+  assert.deepEqual(await moved(), ["second", "first"]);
+  await b.click('[data-home-status] [data-home-control="layout:retry"]');
   await b.waitFor(`!document.querySelector('[data-home-unsaved]')`, 10_000);
   assert.equal((await saved()).find(block => block.id === "second")?.hidden, true);
   await b.click('[data-home-control="adjust"]');

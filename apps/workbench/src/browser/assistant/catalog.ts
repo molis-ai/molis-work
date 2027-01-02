@@ -58,12 +58,12 @@ export function createStarters({ signal, readText, tray, heading, materials, inp
     if (items === undefined) return [];
     if (!items.length) return plainStarters();
     const objectKey = offered.answer!.object_key;
-    return items.map((item) => ({ label: item.label, hint: item.hint, kind: item.kind, key: item.key, object_key: objectKey }));
+    return items.map((item) => ({ label: item.label, hint: item.hint, kind: item.kind, key: item.key, metered: item.metered, object_key: objectKey }));
   };
   const setWords = (text: string) => { input.value = text; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); };
   const useStarter = (starter: Starter) => {
     if (starter.key) {
-      if (!startersFor().some(item => item.object_key === starter.object_key && item.key === starter.key)) return unavailable();
+      if (!startersFor().some(item => item.object_key === starter.object_key && item.key === starter.key && item.metered === starter.metered)) return unavailable();
       emit(new CustomEvent("molis:assistant-starter-choose", { detail: { object_key: starter.object_key, key: starter.key } }));
     } else addQuestion(starter.prompt!);
   };
@@ -155,7 +155,8 @@ export function createCatalog({ choices, compose, tray, materials, starters, inp
   const commands = (): ComposerCommand[] => [
     ...(session.project ? Array.from(document.querySelectorAll<HTMLElement>("[data-side-tools] :is([data-side-tool='files'],[data-side-tool][data-side-plugin]:not([data-side-context-owner]):not([data-side-keys]))")).map((tab) => ({ slash: readText("workbench.work-line.at-hand"), icon: "sidebar" as const,
       label: tab.getAttribute("aria-label") || "", hint: readText("workbench.work-line.at-hand-hint"), run: () => document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: tab.dataset.sideTool } })) })) : []),
-    ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label + (starter.kind ? " · " + starter.kind : ""), ...(starter.hint ? { hint: starter.hint } : {}),
+    ...starters.startersFor().map((starter) => ({ slash: readText("workbench.context-onboarding.begin"), icon: "sparkles" as const, label: starter.label,
+      hint: [starter.kind, starter.hint].filter(Boolean).join(" · "),
       run: () => starters.useStarter(starter) })),
     ...(catalogReady() ? rows : []).filter((row) => row.kind !== "skill" || selectable(row.skill)).map((row) => {
       if (row.kind === "skill") return skillCommand(row.skill);

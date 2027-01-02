@@ -9,6 +9,7 @@ import { createContext, runInContext } from "node:vm";
 import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { renderTextDirectory } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -21,10 +22,34 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { MiniElement } from "./fixtures/mini-element.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const rows = (...ids: string[]) => ids.map(id => ({ id, title: id }));
+
+test("the directory highlights the match in the original title even when earlier letters expand", () => {
+  const render = (query: string, title: string) => renderTextDirectory({
+    label: "Items", top: [], groups: [{
+      label: "Plans", icon: "search", controls: {
+        owner: "plan", tools: { search: "Find" }, query, selected: new Map(),
+        filterLabel: "Filter", clearLabel: "Clear", closeLabel: "Close",
+      },
+      rows: [{ label: title, as: "heading" }, { label: title }],
+    }],
+  });
+  for (const [term, title, shown] of [
+    ["  dRaFt ", "İstanbul draft", "İstanbul <mark>draft</mark>"],
+    ["📄", "İ📄draft", "İ<mark>📄</mark>draft"],
+    ["İ", "i\u0307 & <next>", "<mark>i\u0307</mark> &amp; &lt;next&gt;"],
+    ["draft", "明日 Draft", "明日 <mark>Draft</mark>"],
+  ] as const) {
+    const html = render(term, title);
+    assert.ok(html.includes("<span>" + shown + "</span>"), title);
+    assert.ok(html.includes(">" + shown + "</p>"), title);
+  }
+  assert.ok(!render("missing", "İ📄draft").includes("<mark>"));
+});
 
 test("a directory keeps the plugin's order, stops where its room ends and says how many rows are left", () => {
   assert.deepEqual(directoryList([{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c", "d") }, { title: "Last", rows: rows("e") }], 3),
@@ -135,7 +160,8 @@ test("the platform's own pages answer under the ids the shell names them by", { 
 
 test("workbench-directory-http returns localized 405 without hardcoded Chinese and routes ActionError through sendLocalWebRefusal", async t => {
   const source = defineDirectoryListAction("notes.directory.list", []);
-  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: rows("One", "Two") }], partial: true }));
+  const first = { id: "a", title: "One", view: "notes" };
+  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: [first, ...rows("Two")] }], partial: true }));
   const id = PACKAGE_PLUGIN_ID;
   const { boundActions } = createIsolatedPluginHarness({ plugins: [{
     id, actions: [{ ...source, provider: { kind: "plugin", plugin_id: id, provider_id: id, title: "Notes" }, availability: { available: true } }],
@@ -171,7 +197,7 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   await t.test("a plain group can report a partial read through the SDK and Host even when clipped", async () => {
     const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ plugins: [id], limit: 1 }) });
-    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: rows("One") }], more: 1, partial: true }] });
+    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: [first] }], more: 1, partial: true }] });
   });
 
   throwError = new ActionError("actions.forbidden", "Directory access denied", { text_key: "common.error.forbidden" });
@@ -182,14 +208,14 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   assert.ok(refusedBody.error && !/[\u4e00-\u9fff]/u.test(refusedBody.error));
 });
 
-function directoryReader() {
+function directoryReader(view?: string) {
   class DirectoryElement extends EventTarget {}
   const list = Object.assign(new DirectoryElement(), {
     innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
     closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
   });
   const document = Object.assign(new EventTarget(), {
-    activeElement: null, body: { dataset: {} }, documentElement: {},
+    activeElement: null, body: { dataset: {} }, documentElement: {}, querySelectorAll: () => [],
     querySelector: (s: string) => s === "[data-directory-list]" ? list : s.startsWith("meta[name=\"molis-work-page-session") ? { content: "a.b.session" } : null,
   });
   const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout });
@@ -205,7 +231,7 @@ function directoryReader() {
     molisWorkRequest: (_url: string, { body }: { body: { queries: Query[] } }) => {
       const request = Promise.withResolvers<{ groups: unknown[] }>();
       const answer = async (ids: string[], partial: boolean) => {
-        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0, partial }] });
+        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids).map(row => view ? { ...row, view } : row) }], more: 0, partial }] });
         await new Promise<void>(resolve => setImmediate(resolve));
       };
       requests.push({ query: body.queries[0]!, reply: (...ids) => answer(ids, false), partial: (...ids) => answer(ids, true) });
@@ -216,11 +242,20 @@ function directoryReader() {
   const dir = browserModule("shell/directory", realm);
   let item: string | null = null;
   const opened: string[] = [];
+  const destinations: [string, string | undefined, string][] = [];
   const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
-  const handle = dir.mountDirectoryList({
-    route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
-    places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
-    openRow: (_plugin: string, row: { id: string }) => { opened.push(row.id); visit(row.id); }, chosen() {},
+  const handle = dir.mountDirectory({
+    route: (path: string) => path, workspace: { dataset: {} }, treePane: { dataset: { desktopDirectory: "root" } },
+    tabWorkspace: {
+      front: () => ({ plugin: "notes", item }), homeName: () => "Home", shownPlugins: () => ["notes"],
+      openItem: (_plugin: string, id: string, _title: string, target?: string) => {
+        destinations.push([id, target, "here"]);
+        opened.push(id); visit(id);
+      },
+      openBeside: (_plugin: string, id: string, _title: string, target?: string) => destinations.push([id, target, "beside"]),
+      openBehind: (_plugin: string, id: string, _title: string, _pane?: string, target?: string) => destinations.push([id, target, "behind"]),
+      dragFromDirectory: (_event: unknown, _node: unknown, row: { itemId: string; view?: string }) => destinations.push([row.itemId, row.view, "drag"]),
+    },
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
     const target = Object.assign(new DirectoryElement(), {
@@ -234,8 +269,25 @@ function directoryReader() {
     return event;
   };
   handle.refresh();
-  return { list, requests, visit, send, opened, refresh: () => handle.refresh(true) };
+  return { list, requests, visit, send, opened, destinations, refresh: () => handle.refresh(true) };
 }
+
+test("JPRV-07 a directory row keeps its destination view through each way of opening it", async () => {
+  for (const view of ["notes", undefined]) {
+    const { list, requests, destinations, send } = directoryReader(view);
+    await requests.shift()!.reply("One");
+    const button = list.innerHTML.split("<button").find(part => part.includes('data-directory-row="One"'));
+    assert.ok(button);
+    const row = Object.fromEntries([...button.matchAll(/data-directory-(\w+)="([^"]+)"/g)].map(([, key, value]) =>
+      ["directory" + key![0]!.toUpperCase() + key!.slice(1), value!]));
+    send("pointerdown", row);
+    send("pointerup", row);
+    send("click", row);
+    send("click", row, "", { altKey: true });
+    send("auxclick", row, "", { button: 1 });
+    assert.deepEqual(destinations, ["drag", "here", "beside", "behind"].map(how => ["One", view, how]));
+  }
+});
 
 // DGT-01
 test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {
@@ -344,101 +396,55 @@ test("directory refresh waits for committed IME text and candidate confirmation 
 });
 
 test("#3329 floating directory reopen keeps stagger without synchronous data-redrawn, and leaving Settings refreshes after closed invalidation", async () => {
-  type DirEl = EventTarget & {
-    dataset: Record<string, string>;
-    attrs: Record<string, string>;
-    style: { setProperty(k: string, v: string): void; getPropertyValue(k: string): string };
-    classList: { contains(c: string): boolean };
-    hidden: boolean;
-    inert: boolean;
-    title: string;
-    ariaLabel: string;
-    scrollTop: number;
-    innerHTML: string;
-    toggleAttribute(name: string, force?: boolean): boolean;
-    hasAttribute(name: string): boolean;
-    removeAttribute(name: string): void;
-    setAttribute(name: string, value: string): void;
-    closest(sel: string): DirEl | null;
-    contains(node: unknown): boolean;
-    querySelector(sel: string): DirEl | null;
-    querySelectorAll(sel: string): DirEl[];
-    focus(): void;
-  };
-  const makeDirEl = (extra: Partial<DirEl> = {}): DirEl => {
-    const styleMap = new Map<string, string>();
-    const attrs: Record<string, string> = {};
-    const el: DirEl = Object.assign(new EventTarget(), {
-      attrs,
-      dataset: {} as Record<string, string>,
-      style: { setProperty: (k: string, v: string) => styleMap.set(k, v), getPropertyValue: (k: string) => styleMap.get(k) ?? "" },
-      classList: { contains: () => false },
-      hidden: false, inert: false, title: "", ariaLabel: "", scrollTop: 0, innerHTML: "",
-      toggleAttribute(name: string, force?: boolean): boolean {
-        const on = force ?? !Object.hasOwn(attrs, name);
-        if (on) attrs[name] = "";
-        else delete attrs[name];
-        return on;
-      },
-      hasAttribute(name: string) { return Object.hasOwn(attrs, name); },
-      removeAttribute(name: string) { delete attrs[name]; },
-      setAttribute(name: string, value: string) { attrs[name] = value; },
-      closest: () => null,
-      contains: () => false,
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      focus() {},
-      ...extra,
-    });
-    return el;
-  };
-
   let viewportWidth = 700;
   let activeSurface = "pages";
-  let rowsByPlugin: Record<string, Array<{ id: string; title: string }>> = {
+  const rowsByPlugin: Record<string, Array<{ id: string; title: string }>> = {
     pages: [{ id: "p1", title: "Page One" }],
     todo: [{ id: "t1", title: "Task One" }],
   };
-  const workspace = makeDirEl({ dataset: { mobileView: "document", directory: "closed" } });
-  const list = makeDirEl({
-    closest: (sel: string) => sel === '[data-directory="over"]' && workspace.dataset.directory === "over" ? workspace : null,
-  });
-  const treePane = makeDirEl({
-    dataset: { desktopDirectory: "root" },
-    querySelector: (sel: string) => sel === "[data-directory-list]" ? list : sel === "[data-redrawn]" && list.hasAttribute("data-redrawn") ? list : null,
-  });
-  const stage = makeDirEl();
-  const scrim = makeDirEl({ hidden: true });
-  const toggle = makeDirEl();
-  const body = makeDirEl({ dataset: { projectId: "proj-1" }, classList: { contains: (c: string) => c === "immersive-workbench" } });
+  const workspace = new MiniElement("main"), treePane = new MiniElement("aside"), list = new MiniElement("div");
+  Object.assign(workspace.dataset, { mobileView: "document", directory: "closed" });
+  Object.assign(workspace.style, { getPropertyValue: () => "" });
+  treePane.dataset.desktopDirectory = "root";
+  list.dataset.directoryList = "";
+  const body = new MiniElement("body"), toggle = new MiniElement("button");
+  body.className = "immersive-workbench";
+  body.dataset.projectId = "proj-1";
+  toggle.dataset.directoryToggle = "";
+  treePane.append(list);
+  workspace.append(treePane, toggle);
+  body.append(workspace);
+  for (const attr of ["data-plugin-stage", "data-directory-dismiss"]) {
+    const node = new MiniElement("div");
+    node.setAttribute(attr, "");
+    workspace.append(node);
+  }
   const doc = Object.assign(new EventTarget(), {
-    body,
-    activeElement: null,
-    querySelector: (sel: string) =>
-      sel === "[data-directory-list]" ? list
-        : sel === "[data-plugin-stage]" ? stage
-          : sel === "[data-directory-dismiss]" ? scrim
-            : sel === "[data-directory-toggle]" ? toggle
-              : sel === 'meta[name="molis-work-page-session"]' ? { content: "a.b." + "x".repeat(40) } : null,
-    querySelectorAll: () => [],
-    getElementById: () => null,
+    body, activeElement: body,
+    querySelector: (sel: string) => sel === 'meta[name="molis-work-page-session"]' ? { content: "a.b." + "x".repeat(40) } : body.querySelector(sel),
+    querySelectorAll: () => [], getElementById: () => null,
   });
+  toggle.focus = () => { doc.activeElement = toggle; };
   let shellFrameHandler: ((frame: { kind: string; seq: number; plugin_uuid?: string }) => void) | undefined;
   const pendingReads: Array<{ plugins: string[]; resolve(): void }> = [];
+  async function finishRead() {
+    const read = pendingReads.shift()!;
+    assert.deepEqual(Array.from(read.plugins), [activeSurface]);
+    read.resolve();
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
   const win = Object.assign(new EventTarget(), {
-    get innerWidth() { return viewportWidth; },
     document: doc,
     Event,
     CustomEvent,
     AbortController,
-    HTMLElement: class {},
+    HTMLElement: MiniElement,
     navigator: { locks: { request: () => new Promise(() => {}) } },
     CSS: { escape: (s: string) => s },
     localStorage: { map: new Map<string, string>(), getItem(k: string) { return this.map.get(k) ?? null; }, setItem(k: string, v: string) { this.map.set(k, v); }, removeItem(k: string) { this.map.delete(k); } },
     requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
     setTimeout, clearTimeout,
     ResizeObserver: class { observe() {} },
-    BroadcastChannel: class { addEventListener() {} postMessage() {} close() {} },
     t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
     molisWorkRequest: (_path: string, { body: reqBody }: { body: { plugins: string[] } }) => {
       const p = Promise.withResolvers<{ groups: unknown[] }>();
@@ -447,7 +453,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
         resolve: () => p.resolve({
           groups: reqBody.plugins
             .filter(id => Object.hasOwn(rowsByPlugin, id))
-            .map(id => ({ plugin: id, sections: [{ rows: rowsByPlugin[id]! }], more: 0 })),
+            .map(id => ({ plugin: id, tools: { search: "Find" }, sections: [{ rows: rowsByPlugin[id]! }], more: 0 })),
         }),
       });
       return p.promise;
@@ -501,19 +507,31 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "over");
   assert.equal(list.hasAttribute("data-redrawn"), false, "first open has no data-redrawn so stagger plays");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.equal(list.hasAttribute("data-redrawn"), true, "async redraw while already floating sets data-redrawn");
 
-  nav.hideDirectory();
+  list.querySelector("[data-dir-search]")!.click();
+  const input = list.querySelector("[data-dir-query]")!;
+  assert.ok(input);
+  doc.activeElement = input;
+  const escape = (ime = {}) => doc.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape" }, ime));
+  for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.ok(escape(ime), "the input method can dismiss its candidate");
+    assert.equal(workspace.dataset.directory, "over");
+    assert.equal(doc.activeElement, input);
+    assert.ok(input.isConnected);
+  }
+  list.querySelector("[data-dir-close]")!.click();
+  doc.activeElement = list;
+  assert.equal(escape(), false);
+  assert.equal(doc.activeElement, toggle);
   assert.equal(workspace.dataset.directory, "closed");
   activeSurface = "todo";
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "over");
   assert.equal(list.hasAttribute("data-redrawn"), false, "reopening on another page must NOT synchronously re-add data-redrawn");
-  assert.equal("directoryOpening" in list.dataset, false, "temporary opening marker cleaned up after synchronous draw");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(list.hasAttribute("data-directory-opening"), false, "temporary opening marker cleaned up after synchronous draw");
+  await finishRead();
   assert.equal(list.hasAttribute("data-redrawn"), true, "async rows arriving after reopen set data-redrawn");
 
   // 2. Wide desktop: directory open on "todo", enter project-settings, revoke "todo" via plugins-changed, leave settings.
@@ -521,8 +539,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   viewportWidth = 1440;
   nav.showDirectory();
   assert.equal(workspace.dataset.directory, "open");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task One"));
 
   // Enter Settings cover: directory stays "open" in margin while treePane switches to project-settings (host.open() === false).
@@ -542,15 +559,13 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   assert.equal(list.hidden, false);
   assert.equal(list.innerHTML.includes("Task One"), false, "revoked row cleared from known cache before refresh finishes");
   assert.equal(pendingReads.length, 1, "leaving Settings triggers a fresh directory read");
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.equal(list.innerHTML.includes("Task One"), false, "revoked plugin rows do not persist after leaving Settings");
 
   // Also verify SSE invalidate while covered clears cached rows for that plugin.
   rowsByPlugin.todo = [{ id: "t2", title: "Task Two" }];
   dirHandle.refresh(true);
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task Two"));
   treePane.dataset.desktopDirectory = "project-settings";
   nav.sync();
@@ -561,8 +576,7 @@ test("#3329 floating directory reopen keeps stagger without synchronous data-red
   nav.sync();
   assert.equal(list.innerHTML.includes("Task Two"), false, "SSE invalidate while covered drops stale rows for that plugin");
   assert.equal(pendingReads.length, 1);
-  pendingReads.shift()!.resolve();
-  await new Promise<void>(resolve => setImmediate(resolve));
+  await finishRead();
   assert.ok(list.innerHTML.includes("Task Three"));
 });
 
@@ -654,7 +668,7 @@ test("R1 external-plugin parity: disabled external installed plugin stays in Mar
   }
 });
 
-test("jot.ts preserves the visible destination plugin when Enter submits before personal space plugins finish loading", async () => {
+const jotBeforeLoad = async (changed?: "same words" | "different words") => {
   const flush = () => new Promise<void>(resolve => setImmediate(resolve));
   const extPlugin = "ext-notes-plugin", todoPlugin = "builtin-todo-plugin";
   const dirJson = JSON.stringify([
@@ -667,6 +681,7 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
   const requests: Array<{ path: string; method?: string; body?: Record<string, unknown> }> = [];
   const cards: Array<unknown[]> = [];
 
+  let hold: Promise<void> | undefined, loseReceipt = false;
   class FakeOption {
     text: string;
     value: string;
@@ -741,7 +756,11 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
           return { projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] };
         }
         if (path === "/api/settings/projects/personal/plugins") return {};
-        if (path === "/projects/personal/api/contextual/create") return { created: true, draft: {} };
+        if (path === "/projects/personal/api/contextual/create") {
+          await hold;
+          if (loseReceipt) throw Object.assign(new Error("Offline"), { recovery: "check_result" });
+          return { created: true, draft: {} };
+        }
         return {};
       },
       { show(node: { textContent: string }, error: unknown) { node.textContent = String(error); } },
@@ -751,19 +770,34 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
 
   const mod = browserModule("jot", realm);
   const dispose = mod.bindJotLine(rootEl);
+  const enter = () => textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", keyCode: 13 }));
+  const type = (value: string) => { textEl.value = value; textEl.dispatchEvent(new Event("input")); };
+  const key = "molis.jot-draft";
+  const anotherWindow = (words: string, notify: boolean) => {
+    const next = { text: words, sent: { id: crypto.randomUUID(), words, plugin: todoPlugin } };
+    storage.set(key, JSON.stringify(next));
+    if (notify) winTarget.dispatchEvent(Object.assign(new Event("storage"), { key }));
+    return next;
+  };
   try {
     assert.equal(toEl.value, extPlugin, "initial visible select target before load is extPlugin");
     // Focus triggers load(), user types and hits Enter before spacePlugins resolves.
     formEl.dispatchEvent(new Event("focusin"));
-    textEl.value = "买放映机灯泡";
-    textEl.dispatchEvent(new Event("input"));
-    textEl.dispatchEvent(Object.assign(new Event("keydown"), { key: "Enter", shiftKey: false, isComposing: false, keyCode: 13, preventDefault() {} }));
+    type("买放映机灯泡");
+    enter();
+    const next = changed && anotherWindow(changed === "same words" ? "买放映机灯泡" : "买明天的票", changed === "same words");
 
     // spacePlugins finishes reporting only todoPlugin enabled in personal space.
     spaceDeferred.resolve({ projects: [{ project_id: "personal", revision: "rev-1", plugins: [todoPlugin] }] });
     await flush();
     await flush();
 
+    if (next) {
+      assert.deepEqual([textEl.value, toEl.value], [next.text, todoPlugin]);
+      assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), next);
+      assert.equal(requests.filter(req => req.path.endsWith("/create") || req.path.endsWith("/plugins")).length, 0);
+      return;
+    }
     assert.equal(toEl.value, extPlugin, "submitting before load finishes must keep the visible target instead of jumping to todoPlugin");
     const enableCall = requests.find(req => req.path === "/api/settings/projects/personal/plugins");
     assert.deepEqual({ ...enableCall?.body }, { plugin_id: extPlugin, expected_revision: "rev-1" }, "off visible target is enabled in personal space");
@@ -771,10 +805,42 @@ test("jot.ts preserves the visible destination plugin when Enter submits before 
     assert.equal(createCall?.body?.plugin_id, extPlugin, "sentence is saved into the visible target plugin, not jumped");
     assert.equal(createCall?.body?.intake_id, "ext.note");
     assert.equal(cards.length, 1);
-  } finally {
-    dispose();
-  }
-});
+    for (const words of ["约会场", "订椅子"]) {
+      const reply = Promise.withResolvers<void>();
+      hold = reply.promise;
+      toEl.value = extPlugin;
+      type("订椅子");
+      enter();
+      await flush();
+      assert.equal(requests.at(-1)?.body?.plugin_id, extPlugin);
+      const later = anotherWindow(words, words === "约会场");
+      reply.resolve();
+      await flush();
+      assert.deepEqual([textEl.value, toEl.value], [words, todoPlugin]);
+      assert.deepEqual(JSON.parse(storage.get(key) ?? "null"), later);
+      enter();
+      await flush();
+      assert.equal(requests.at(-1)?.body?.request_id, later.sent.id);
+      assert.equal(storage.has(key), false);
+    }
+    const submit = async (words: string) => {
+      type(words); enter(); await flush();
+      assert.ok(requests.at(-1)?.path.endsWith("/create"));
+      assert.ok(requests.at(-1)?.body?.request_id);
+      return requests.at(-1)?.body?.request_id;
+    };
+    loseReceipt = true;
+    const first = await submit("订车");
+    assert.notEqual(await submit("订房"), first);
+    loseReceipt = false;
+    assert.equal(await submit("订车"), first);
+    assert.notEqual(await submit("订车"), first, "confirmed receipt starts a fresh note");
+  } finally { dispose(); }
+};
+test("jot.ts preserves the visible destination and retries only the same unconfirmed submission", () => jotBeforeLoad());
+for (const change of ["same words", "different words"] as const) {
+  test("jot.ts preserves another window's pending note before the directory loads: " + change, () => jotBeforeLoad(change));
+}
 
 test("attachmentFilesByOwner returns empty without creating home.db on an uninitialized Home", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-attachments-readonly-"));

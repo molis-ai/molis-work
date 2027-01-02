@@ -1,7 +1,8 @@
-import { Fragment, type Node } from "prosemirror-model";
+import { Fragment, type Node, type Slice } from "prosemirror-model";
 import { NodeSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
+import { inlineLeafText } from "./schema-attrs.js";
 import { wholeEnds } from "./whole-characters.js";
 
 /**
@@ -10,7 +11,7 @@ import { wholeEnds } from "./whole-characters.js";
  * The editor reports its focus whenever it changes. When the person clicks something outside the editor — the bar, an
  * Assistant card, the writing menu — the range is *frozen*: it is mapped through every later edit and stays
  * highlighted, and anything applied afterwards goes to that frozen range, never to wherever the caret is by then. If
- * the frozen text itself was changed in the meantime, applying is refused rather than written somewhere else.
+ * the selected content itself was changed in the meantime, applying is refused rather than written somewhere else.
  */
 
 type PagesFocusRole = "heading" | "paragraph" | "list" | "task" | "table" | "quote" | "code";
@@ -34,7 +35,7 @@ export interface PagesFocus {
   readonly surroundings: { readonly heading_path: readonly string[]; readonly before?: string; readonly after?: string };
 }
 
-interface FrozenRange { readonly token: string; readonly from: number; readonly to: number; readonly text: string; readonly quiet?: boolean; readonly missing?: boolean }
+interface FrozenRange { readonly token: string; readonly from: number; readonly to: number; readonly slice: Slice; readonly quiet?: boolean; readonly missing?: boolean }
 interface FocusPluginState {
   readonly frozen: readonly FrozenRange[];
   /** A second range the person set aside to compare with the current selection (Alt + select). */
@@ -114,6 +115,11 @@ function roleOfNode(node: Node): PagesFocusRole {
   return "paragraph";
 }
 
+/** A paragraph separator alone would omit the line breaks and document references within a paragraph. */
+export function pagesRangeText(doc: Node, from: number, to: number, separator = "\n"): string {
+  return doc.textBetween(from, to, separator, leaf => inlineLeafText(leaf.type.name, leaf.attrs));
+}
+
 /** The headings above a position, outermost first, as the reader sees them (the focus and the landing both name a place by them). */
 export function headingPath(doc: Node, pos: number): string[] {
   const stack: { level: number; text: string }[] = [];
@@ -121,7 +127,7 @@ export function headingPath(doc: Node, pos: number): string[] {
     if (offset >= pos || node.type.name !== "heading") return;
     const level = Number(node.attrs.level) || 1;
     while (stack.length && stack[stack.length - 1]!.level >= level) stack.pop();
-    stack.push({ level, text: node.textContent.trim() });
+    stack.push({ level, text: pagesRangeText(node, 0, node.content.size).trim() });
   });
   return stack.map(item => item.text).filter(Boolean);
 }
@@ -132,7 +138,7 @@ function blocksIn(doc: Node, from: number, to: number): { from: number; to: numb
   doc.nodesBetween(from, to, (node, pos) => {
     if (!node.isTextblock) return true;
     const start = Math.max(from, pos + 1), end = Math.min(to, pos + node.nodeSize - 1);
-    if (end > start) out.push({ from: start, to: end, text: doc.textBetween(start, end, "\n"), role: "paragraph" });
+    if (end > start) out.push({ from: start, to: end, text: pagesRangeText(doc, start, end), role: "paragraph" });
     return false;
   });
   return out;
@@ -150,18 +156,19 @@ export function readPagesFocus(state: EditorState, now = Date.now()): PagesFocus
   const selection = state.selection;
   const around = (from: number, to: number) => ({
     heading_path: headingPath(state.doc, from),
-    before: wholeEnds(state.doc.textBetween(Math.max(0, from - AROUND), from, "\n").slice(-AROUND)) || undefined,
-    after: wholeEnds(state.doc.textBetween(to, Math.min(state.doc.content.size, to + AROUND), "\n").slice(0, AROUND)) || undefined,
+    before: wholeEnds(pagesRangeText(state.doc, Math.max(0, from - AROUND), from).slice(-AROUND)) || undefined,
+    after: wholeEnds(pagesRangeText(state.doc, to, Math.min(state.doc.content.size, to + AROUND)).slice(0, AROUND)) || undefined,
   });
   let focus: Omit<PagesFocus, "local_id"> | null = null;
   const done = plugin?.completed && now - plugin.completed.at < COMPLETED_WINDOW_MS ? plugin.completed : null;
   if (done && done.to > done.from) {
-    const text = state.doc.textBetween(done.from, done.to, "\n");
+    const text = pagesRangeText(state.doc, done.from, done.to);
     focus = { activity: "completed", granularity: "block", targets: [{ kind: "block", role: "task", text, anchor: done.from, head: done.to }], surroundings: around(done.from, done.to) };
   } else if (selection instanceof NodeSelection && selection.node.isBlock) {
     const node = selection.node;
-    focus = { activity: "selecting", granularity: "block", targets: [{ kind: "block", role: roleOfNode(node), text: node.textContent, anchor: selection.from, head: selection.to }], surroundings: around(selection.from, selection.to) };
-  } else if (selection instanceof TextSelection && !selection.empty) {
+    const text = pagesRangeText(node, 0, node.content.size);
+    focus = { activity: "selecting", granularity: "block", targets: [{ kind: "block", role: roleOfNode(node), text, anchor: selection.from, head: selection.to }], surroundings: around(selection.from, selection.to) };
+  } else if ((selection instanceof TextSelection || selection instanceof NodeSelection) && !selection.empty) {
     const { from, to } = selection;
     const blocks = blocksIn(state.doc, from, to).filter(block => block.text.trim());
     if (blocks.length > 1) {
@@ -169,22 +176,23 @@ export function readPagesFocus(state: EditorState, now = Date.now()): PagesFocus
         targets: blocks.map(block => ({ kind: "text_range" as const, role: roleAt(state, block.from), text: block.text, anchor: block.from, head: block.to })),
         surroundings: around(from, to) };
     } else {
-      const text = state.doc.textBetween(from, to, "\n");
+      const text = pagesRangeText(state.doc, from, to);
       if (!text.trim()) return null;
       focus = { activity: "selecting", granularity: isWord(text) ? "word" : "range",
         targets: [{ kind: "text_range", role: roleAt(state, from), text, anchor: from, head: to }], surroundings: around(from, to) };
     }
   } else if (selection.empty && plugin && now - plugin.lastEditAt < EDITING_WINDOW_MS) {
     const $pos = selection.$from;
-    if ($pos.parent.isTextblock && $pos.parent.textContent.trim()) {
+    const text = $pos.parent.isTextblock ? pagesRangeText($pos.parent, 0, $pos.parent.content.size) : "";
+    if (text.trim()) {
       const from = $pos.start(), to = $pos.end();
       focus = { activity: "editing", granularity: "block",
-        targets: [{ kind: "text_range", role: roleAt(state, from), text: $pos.parent.textContent, anchor: from, head: to }], surroundings: around(from, to) };
+        targets: [{ kind: "text_range", role: roleAt(state, from), text, anchor: from, head: to }], surroundings: around(from, to) };
     }
   }
   if (plugin?.compare && focus && focus.activity === "selecting") {
     const { from, to } = plugin.compare;
-    const text = state.doc.textBetween(from, to, "\n");
+    const text = pagesRangeText(state.doc, from, to);
     if (text.trim()) {
       focus = { ...focus, activity: "comparing", granularity: "blocks",
         targets: [{ kind: "text_range" as const, role: roleAt(state, from), text, anchor: from, head: to }, ...focus.targets] };
@@ -268,8 +276,8 @@ export function pagesFocusPlugin(options: PagesFocusPluginOptions = {}): Plugin<
             || pagesFocusKey.getState(current.state)?.compare !== pagesFocusKey.getState(previous)?.compare) {
             report(current);
             // Editing ends when typing pauses; report again so the focus drops back to the page.
-            if (editTimer) clearTimeout(editTimer);
             if (current.state.doc !== previous.doc) {
+              if (editTimer) clearTimeout(editTimer);
               const window = pagesFocusKey.getState(current.state)?.completed ? COMPLETED_WINDOW_MS : EDITING_WINDOW_MS;
               editTimer = setTimeout(() => report(current), window + 50);
             }
@@ -293,17 +301,20 @@ export function freezePagesFocus(view: EditorView, token: string, range?: { from
     from = $pos.start(); to = $pos.end();
   }
   if (to < from || (to === from && !quiet)) return null;
-  const frozen = { token, from, to, text: view.state.doc.textBetween(from, to, "\n"), ...(quiet ? { quiet } : {}) };
-  view.dispatch(view.state.tr.setMeta(pagesFocusKey, { freeze: frozen } satisfies FocusMeta).setMeta("addToHistory", false));
-  return frozen;
+  // Only plain words leave the editor. Keep the selected slice here so a new link, comment or namesake reference counts as a change.
+  const { doc } = view.state;
+  const freeze = { token, from, to, slice: doc.slice(from, to), quiet };
+  view.dispatch(view.state.tr.setMeta(pagesFocusKey, { freeze } satisfies FocusMeta).setMeta("addToHistory", false));
+  return { token, from, to, text: pagesRangeText(doc, from, to) };
 }
 
-/** Where a frozen range is now, and whether its text is still what the person acted on. */
+/** Where a frozen range is now, and whether its contents are still what the person acted on. */
 export function resolvePagesFrozen(view: EditorView, token: string): { from: number; to: number; text: string; intact: boolean } | null {
   const range = pagesFocusKey.getState(view.state)?.frozen.find(item => item.token === token);
   if (!range) return null;
-  const text = range.to > range.from ? view.state.doc.textBetween(range.from, range.to, "\n") : "";
-  return { from: range.from, to: range.to, text, intact: !range.missing && text === range.text };
+  const text = range.to > range.from ? pagesRangeText(view.state.doc, range.from, range.to) : "";
+  const intact = !range.missing && range.slice.eq(view.state.doc.slice(range.from, range.to));
+  return { from: range.from, to: range.to, text, intact };
 }
 
 export function releasePagesFrozen(view: EditorView, token: string): void {
@@ -316,7 +327,7 @@ function paragraph(text: string): Node {
 }
 
 /**
- * Write text for a frozen range: replace it, or insert after it. Refuses when the frozen text was changed meanwhile,
+ * Write text for a frozen range: replace it, or insert after it. Refuses when the frozen contents changed meanwhile,
  * so a late result can never land on another part of the document. Within one paragraph the text replaces inline;
  * across paragraphs it becomes paragraphs.
  */
@@ -327,10 +338,10 @@ export function applyToPagesFrozen(view: EditorView, token: string, text: string
   if (!at.intact) return { ok: false, reason: "changed" };
   const $from = view.state.doc.resolve(at.from), $to = view.state.doc.resolve(at.to);
   const clean = text.trim();
-  const inline = $from.sameParent($to) && $from.parent.isTextblock && !/\n/.test(clean);
+  const inline = $from.sameParent($to) && $from.parent.isTextblock && !/[\r\n]/u.test(clean);
   const blocks = () => {
-    const parts = text.split(/\n+/).map(part => part.trim()).filter(Boolean).map(paragraph);
-    return Fragment.from(parts.length ? parts : [paragraph(clean)]);
+    const parts = clean.split(/\r\n?|\n/u).map(paragraph);
+    return Fragment.from(parts);
   };
   let tr = view.state.tr.setMeta(pagesFocusKey, { release: token } satisfies FocusMeta);
   let from: number, to: number;

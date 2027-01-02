@@ -1,5 +1,5 @@
 import { paintVoiceLevel, renderVoiceCard, renderVoiceLine, renderVoiceRow, type VoiceView } from "../voice-parts.js";
-import { voiceField, type VoiceField } from "../voice-field.js";
+import { canDictateInto, voiceField, type VoiceField } from "../voice-field.js";
 import type { Composer } from "./composer-state.js";
 import { bindVoiceActs, createDictation, focusVoiceAct, voicePort } from "./voice.js";
 
@@ -53,6 +53,7 @@ export function composerVoice(c: Composer): { press(): void; escape(): boolean }
 
   return {
     press() {
+      if (!dictation.view && !canDictateInto(field)) return;
       if (!dictation.view) { begun?.abort(); begun = new AbortController(); at = voiceField(field, begun.signal, leave); }
       dictation.press();
     },

@@ -9,7 +9,7 @@ import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/
 import { taskStopped } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import {
-  activeUiLocale, escapeHtml as e, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin,
+  activeUiLocale, escapeHtml as e, format, icon, PLUGIN_ICON_NAMES, renderBadge, renderButton, renderFirstPageMargin,
   renderFirstPageSection, renderFirstPageSource, renderMenu, renderMenuItem, renderPresentationForm,
   renderProgressSegments, say, stateRingFamily, type FirstPageTurn, type PresentationFormValues,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -134,7 +134,7 @@ export const BLOCK_ROWS = { going: 5, sessions: 5, since: 6, recent: 4, lede: 3,
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */
 export const textHtml = (body: string): string =>
-  body.trim() ? `<div class="home-text-block">${body.split(/\n{2,}/u).map(part => `<p>${e(part).replaceAll("\n", "<br>")}</p>`).join("")}</div>` : "";
+  body.trim() ? `<div class="home-text-block"><p>${e(body)}</p></div>` : "";
 
 // ---- home & position surface rendering ---------------------------------------------------------------------------------------------
 
@@ -177,7 +177,7 @@ export const presentationWord = common;
 export { correctionText as surfaceCorrectionWord };
 
 function ownerOf(data: SurfaceHomeDisplay, owner: string): PresentationFormValues["ownerDisplay"] {
-  return { ...data.display.owners[owner], name: data.display.owners[owner]?.name ?? owner, hue: data.display.owners[owner]?.hue ?? "gray" };
+  return { ...data.display.owners[owner], name: data.display.owners[owner]?.name || home("workbench.home.plugin-name-unavailable"), hue: data.display.owners[owner]?.hue ?? "gray" };
 }
 
 export const isPlacementControl = (kind: string) => kind === "place" || kind === "hand_off";
@@ -186,13 +186,15 @@ function objectControl(row: SurfaceHomeRowDisplay, action: "open" | "peek" | "pl
     ...(isPlacementControl(action) && row.read.state === "ok" && "revision" in row.read ? { revision: row.read.revision } : {}) } };
 }
 
-type RowPlace = { page?: boolean; node?: SurfaceOutlineNode; overrides?: ReadonlyMap<string, HomeRowOverride> };
+type RowPlace = { page?: boolean; pin?: boolean; node?: SurfaceOutlineNode; overrides?: ReadonlyMap<string, HomeRowOverride> };
 
-function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | undefined): PresentationAction[] {
+function homeRowOverrideChoices(item: SurfaceItem, override: HomeRowOverride | undefined, pin?: boolean): PresentationAction[] {
   const encoded = `${encodeURIComponent(item.subject.kind)}:${encodeURIComponent(item.subject.id)}`;
   const choices: PresentationAction[] = [];
   const otherForm = item.form === "card" ? "row" : "card";
   choices.push({ key: `layout:row-form:${otherForm}:${encoded}`, label: correctionText(otherForm), primary: false });
+  if (pin && item.state === "ok" && override?.pinned_position !== 0)
+    choices.push({ key: `layout:row-pin:${encoded}`, label: correctionText("pin"), primary: false });
   choices.push({ key: `layout:row-hide:${encoded}`, label: correctionText("remove"), primary: false });
   if (override) choices.push({ key: `layout:row-restore:${encoded}`, label: correctionText("restore"), primary: false });
   return choices;
@@ -214,7 +216,7 @@ function rowHtml(row: SurfaceHomeRowDisplay, item: SurfaceItem, group: SurfaceGr
   const read = "values" in row.read && !mixed ? { ...row.read, values: Object.fromEntries(Object.entries(row.read.values ?? {}).filter(([key]) =>
     row.declaration.fields.find(field => field.key === key)?.role !== "held_in")) } : row.read;
   const corrections = read.state === "ok" && !row.fallback
-    ? place.page ? homeRowOverrideChoices(effectiveItem, override) : objectCorrections(data, group, effectiveItem, fix?.controls)
+    ? place.page ? homeRowOverrideChoices(effectiveItem, override, place.pin) : objectCorrections(data, group, effectiveItem, fix?.controls)
     : [];
   const peek = actions.some(action => action.key.endsWith(":peek")) && (read.state === "ok" || read.state === "stale") ? controlKey(key, "peek") : "";
   const open = actions.find(action => action.key.endsWith(":open"))?.key ?? "";
@@ -255,7 +257,7 @@ export interface HomePageView {
   /** The outside sessions with something new in them, while the project is followed. */
   sessions?: SessionNews;
   /** What can be put on the page, while it is being customized. */
-  add?: Pick<AddView, "offers" | "picking" | "said">; unsaved?: boolean; undone?: boolean;
+  add?: Pick<AddView, "offers" | "picking" | "said">; pending?: EditBarView["pending"]; undone?: boolean;
   /** Where the page's facts were read from is unfolded. */
   sourcesOpen?: boolean;
   asking?: EditBarView["asking"];
@@ -320,13 +322,13 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
       event: { window: recent.window, source: event.source, event_id: event.event_id, target: event.open } } });
     const title = event.open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(key)}">${e(event.title)}</button>` : e(event.title);
     const summary = event.summary && event.summary !== event.title ? `<small>${e(event.summary)}</small>` : "";
-    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(globalThis.format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
+    return `<div class="home-recent-row" data-home-recent="${e(event.id)}"><time datetime="${e(event.occurred_at)}">${e(format.date(event.occurred_at, sameDay(event.occurred_at) ? "time" : thisYear(event.occurred_at) ? "month-day" : "date"))}</time><div>${title}${summary}</div></div>`;
   }).join("");
   const fold = !more ? null : view.showAll ? { key: "less", label: home("workbench.home.show-less") } : { key: "more", label: home("workbench.home.since-more", more) };
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
   const body = renderFirstPageSection({ title: name ?? home(onlySince ? "workbench.home.since" : "workbench.home.recent"), note: onlySince ? homeAt("workbench.home.since-after", view.since!) : undefined,
-    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`}</div>` + quiet });
+    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || (recent.issues.length ? "" : `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`)}</div>` + quiet });
   return { body, defaultRows };
 }
 
@@ -401,13 +403,17 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   // What waits for the person is composed apart from the rest and stands first among its plugin's own: the page has one place for a thing.
   const waiting = data.groups.flatMap(from => from.kind === "attention" ? from.items.filter(item => item.owner_plugin_id === block.plugin_id) : []);
   let said = 0;
-  const items = [...waiting, ...group.items].flatMap(item => {
+  // A local pin takes effect while the Host is still saving. Keep the position's order for ties and for everything asking for attention.
+  const canPin = data.position?.kind === "home" && data.position.pin && data.position.forms.length > 0;
+  const rank = (item: SurfaceItem) => overrides.get(rowOverrideKey(item.subject))?.pinned_position ?? Number.POSITIVE_INFINITY;
+  const regular = canPin && overrides.size ? [...group.items].sort((a, b) => rank(a) - rank(b)) : group.items;
+  const items = [...waiting, ...regular].flatMap((item, index) => {
     if (overrides.get(rowOverrideKey(item.subject))?.hidden) return [];
     const key = subjectKey(item.owner_plugin_id, item.subject);
     if (above.has(key)) { said++; return []; }
     if (outlined?.has(key)) return [];
     const row = byKey.get(key);
-    return row ? [{ item: block.form ? { ...item, form: block.form } : item, row }] : [];
+    return row ? [{ item: block.form ? { ...item, form: block.form } : item, row, pin: canPin && index >= waiting.length }] : [];
   });
   const key = block.id, opened = view.opened?.has(key) ?? false, rows = opened ? items : items.slice(0, block.count ?? BLOCK_ROWS.plugin);
   const more = items.length - rows.length, unread = group.state === "unreadable" || group.state === "reading" ? group.state : null;
@@ -419,7 +425,7 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
   // Said once: the line at the top of the page has it already.
   const summary = group.plugin_card?.summary && !told.has(block.plugin_id) ? say.text(group.plugin_card.summary) : undefined;
   return renderFirstPageSection({ title: block.name ?? ownerOf(data, block.plugin_id).name, ...(summary ? { note: summary } : {}), attrs: { "data-home-group": "plugin:" + block.plugin_id },
-    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, overrides })).join("")}</div>`
+    body: `<div class="home-rows mw-first-page__rows">${rows.map(({ item, row, pin }) => rowHtml(row, item, group, data, controls, false, undefined, fix, { page: true, pin, overrides })).join("")}</div>`
       + (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${e(fold.key)}" aria-expanded="${fold.key.startsWith("less:")}">${e(fold.label)}</button></p>` : "")
       + (rest && !more ? `<p class="mw-first-page__quiet">${open ? `<button type="button" class="mw-first-page__link" data-home-control="${e(restKey)}">${e(home("workbench.home.since-more", rest))}</button>` : e(home("workbench.home.since-more", rest))}</p>` : "")
       + (said ? `<p class="mw-first-page__quiet">${e(home("workbench.home.hidden-above", said))}</p>` : "")
@@ -473,9 +479,16 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
   }).join("");
   const add = written ? "" : `<div class="mw-first-page__add" data-home-write>${e(home("workbench.home.write-hint"))} <button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.write-link"))}</button></div>`;
   return renderFirstPageMargin({ title: home("workbench.home.sources"), note: sources ? homeReadAt(view.readAt) : undefined, ...(unread ? { more: home("workbench.home.sources-unread", unread) } : {}), open: view.sourcesOpen ?? false, sources,
-    rest: sources ? quiet ? home("workbench.home.rest", quiet) : undefined : home("workbench.home.no-sources"),
+    rest: quiet ? home(sources ? "workbench.home.rest" : "workbench.home.quiet-sources", quiet)
+      : sources ? undefined : home("workbench.home.no-sources"),
     foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.all-plugins"))}</button></div>`,
     attrs: { "data-home-sources": "" } });
+}
+
+function waitingStatus(group: SurfaceGroup | undefined, where: "home" | "position"): string {
+  if (group?.kind !== "attention" || group.state !== "unreadable") return "";
+  const retry = where === "home" ? 'data-home-control="refresh"' : "data-home-position-retry";
+  return `<p class="mw-first-page__quiet" role="status" data-home-waiting-status>${e(home("workbench.home.waiting-incomplete"))} <button type="button" class="mw-first-page__link" ${retry}>${e(home("workbench.home.word.reread"))}</button></p>`;
 }
 
 export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeControl>, view: HomePageView, fix?: CorrectionRender) {
@@ -489,7 +502,8 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const lede = pageLede(data), groups = new Set(data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
-  const going = view.going ?? [], filled = Boolean(going.length || view.sessions?.rows.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || lede?.lede.latest || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const status = waitingStatus(data.groups.find(group => group.kind === "attention"), "home");
+  const going = view.going ?? [], filled = Boolean(status || going.length || view.sessions?.rows.length || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || lede?.lede.latest || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
   const proposal = view.cells.editing ? view.proposal : undefined, look: CellView = proposal ? { ...view.cells, editing: false, suggested: true } : view.cells;
   const blocks = proposal ? [...proposal.blocks] : homeBlocks(view.layout, [...groups]);
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
@@ -545,7 +559,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const cells = standing.filter(({ block, content }) => content.body || content.beside || view.cells.editing && isTheirs(block));
   const drawn = cells.map(({ block, content }) => cellHtml(block, blocks, content, look)).join("");
   const isOwn = cells.some(({ block }) => isTheirs(block));
-  const over: EditBarView | null = view.cells.editing ? { canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, unsaved: Boolean(view.unsaved), undone: Boolean(view.undone), asking: view.asking ?? { busy: false },
+  const over: EditBarView | null = view.cells.editing ? { canUndo: Boolean(view.canUndo), custom: Boolean(view.layout), hiddenRows: hiddenRowCount, pending: view.pending ?? null, undone: Boolean(view.undone), asking: view.asking ?? { busy: false },
     ...(proposal ? { proposal: { why: proposal.why, changes: proposal.changes.map(change => change.kind === "moved" ? layoutWord(CHANGE_KEYS.moved) : layoutWord(CHANGE_KEYS[change.kind], { name: content(proposal.blocks.find(block => block.id === change.id)!).title })) } } : {}) } : null;
   const body = over
     ? overPage(over) + drawn
@@ -568,7 +582,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   });
   /** What stands where and how wide: the page moves things to their places when this is not what it was. */
   const shape = JSON.stringify([cells.map(({ block }) => [block.id, widthOf(block)]), view.cells.editing && view.cells.open, Boolean(over), Boolean(proposal)]);
-  return { column: body, bar: over ? editBar(over) : "", shape, margin, version, customizable, standings };
+  return { column: status + body, bar: over ? editBar(over) : "", shape, margin, version, customizable, standings };
 }
 
 export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, controls: Map<string, HomeControl>, framed?: readonly FramedSurfaceControl[]) {
@@ -592,5 +606,5 @@ export function renderPositionGroup(data: SurfaceHomeDisplay, index: number, con
   const head = correctionHeader(data, index, fix);
   if (fix?.headerOnly) return { html: head, count: 0 };
   const rows = rowList(data, group, controls, new Map(data.display.rows.map(row => [subjectKey(row.owner, row.subject), row])), framed, fix);
-  return { html: head + rows.html, count: rows.count, overflow: group.overflow?.count };
+  return { html: head + waitingStatus(group, "position") + rows.html, count: rows.count, overflow: group.overflow?.count };
 }

@@ -1,15 +1,17 @@
 import { OWN_SOURCES, ownSource, UNFILED } from "./filters.js";
 import { ActionError, actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, modelReadsAction, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems, errorCode } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import { excerptOf } from "./content.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
-import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Source, type SourceKind } from "./types.js";
+import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, SOURCE_FORMAT, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type MaterialVersion, type Preview, type Receipt, type Recheck, type Source, type SourceKind } from "./types.js";
 
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 500 } as const;
@@ -36,7 +38,8 @@ const skipReason = { enum: Object.values(SKIP_REASON) } as const;
 const fileSchema = object({ path: { ...id, maxLength: 1000 }, data: text, reason: skipReason }, ["path"]);
 const filesSchema = { ...array(fileSchema), maxItems: 1000 } as const;
 const entrySchema = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
-const previewSchema = object({ id, source: sourceSchema, entries: array(entrySchema), expires_at: integer });
+const previewSchema = object({ id, source: sourceSchema, entries: array(entrySchema), expires_at: integer,
+  destination: object({ existing_source: { type: "boolean" }, domain_name: nullable(text) }) }, ["id", "source", "entries", "expires_at"]);
 const receiptSchema = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entrySchema) });
 const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, description: `Full material text, up to ${COGNIA_LIMITS.text_bytes} bytes in UTF-8.` }, domain_id: nullable(text) } as const;
 const importFields = { kind: kindSchema, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) } as const;
@@ -90,7 +93,7 @@ function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaSto
     }),
     ...sourcePub.bind(fixed, {
       snapshot: id => stores.read(store => { const record = store.userSource(id); return { title: record.name, kind: record.kind }; }),
-      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),
+      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + SOURCE_FORMAT[value.kind] }),
       save: (value, _caller, id) => stores.write(store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
     }),
     ...materialPub.bind(fixed, {
@@ -188,7 +191,7 @@ export const cogniaActions = {
   updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", object({ id, name: { ...text, minLength: 1 } }), object({ source: sourceSchema })),
   deleteSource: define<{ deleted: true; title: string }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations. cognia.restore takes this back within 30 days, without the previews.", "local_write", object({ id }), deleted),
   createMaterial: define<{ material: Material; version: string }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", createMaterialInput, object({ material: materialSchema, version: text })),
-  updateMaterial: define<{ material: Material; previous: Material; version: string }>()("material.update", "修改知识资料", "Save the supplied text and return the previous version. An undo with nothing to restore keeps the current version. Pass read with what you started from, and changes saved since then are merged: where both sides changed the same lines of the body, both are kept, and a title or domain you did not change stays as stored. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema, version: text })),
+  updateMaterial: define<{ material: Material; previous: Material; version: string }>()("material.update", "修改知识资料", "Save the supplied text and return the previous version. With read, changes saved since then are merged. Where both sides changed the same lines, both are kept. An unchanged title or domain stays as stored. Set read.undo_merge only to undo a merge while keeping later renames. An undo that changes nothing returns the current version. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema, version: text })),
   deleteMaterial: define<{ deleted: true; title: string }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid. cognia.restore takes this back within 30 days.", "local_write", object({ id }), deleted),
   preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", previewInput, object({ preview: previewSchema })),
   scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 } }, ["grant_id", "path"]), object({ locator: text, name: text, files: filesSchema }), ["directory:read"], true, undefined, undefined, ["user"]),
@@ -231,7 +234,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
   };
   const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, model());
   const change = <T extends object>(run: (store: CogniaStore) => T) => ports.write(store => store.undoable(() => run(store)));
-  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : excerptOf(material, query) }; };
+  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? cutCharacters(body, 600) : excerptOf(material, query) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
     bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {
@@ -259,7 +262,9 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
       return { ...versioned(store.updateMaterial(input.id, input)), previous };
     })),
     bindActionHandler(cogniaActions.deleteMaterial, (input) => change(store => { const { title } = store.read(input.id); store.deleteMaterial(input.id); return { deleted: true as const, title }; })),
-    bindActionHandler(cogniaActions.preview, (input) => ports.write(store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
+    bindActionHandler(cogniaActions.preview, (input, caller) => ports.write(store => ({
+      preview: store.preview({ ...input, locator: input.locator ?? "upload" }, caller.audience === "user" && isDirectHuman(caller)),
+    }))),
     bindActionHandler(cogniaActions.scan, (input, caller) => ports.scan(input.grant_id, input.path, caller.signal)),
     bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => {
       const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller);

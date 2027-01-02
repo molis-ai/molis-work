@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError, defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -93,6 +94,8 @@ export function personalDocumentOptions(home: string, pluginUuid: string, relati
  * so every open page reads `/api/attention` again and shows (or drops) the card. It lives in memory and ends with the Host.
  */
 export interface PersonalAccessRequest {
+  /** A second request from the same client and conversation is still a different decision. */
+  readonly request_id: string;
   readonly client_id: string;
   /** The Runtime session the request came from; the "this conversation only" answer holds for it. Null when the client names no session. */
   readonly conversation_id: string | null;
@@ -108,7 +111,7 @@ export interface PersonalAccessRequests {
    * Takes this client's waiting request for the person's answer, or null when none is waiting. With `conversationId`, only a request from that
    * conversation is taken: "this conversation only" holds for the conversation the card named, never one the answer names on its own.
    */
-  take(clientId: string, conversationId?: string): PersonalAccessRequest | null;
+  take(clientId: string, requestId: string, conversationId?: string): PersonalAccessRequest | null;
   /** Puts a taken request back when the answer could not be stored, so the card shows again. */
   restore(request: PersonalAccessRequest): void;
   close(): void;
@@ -142,13 +145,13 @@ export function createPersonalAccessRequests(now: () => Date = () => new Date())
   return {
     ask(clientId, conversationId) {
       prune();
-      if (!waiting.has(clientId)) put({ client_id: clientId, conversation_id: conversationId, asked_at: now().toISOString() });
+      if (!waiting.has(clientId)) put({ request_id: randomUUID(), client_id: clientId, conversation_id: conversationId, asked_at: now().toISOString() });
     },
     pending: () => { prune(); return oldestFirst(); },
-    take(clientId, conversationId) {
+    take(clientId, requestId, conversationId) {
       prune();
       const request = waiting.get(clientId);
-      if (!request || (conversationId !== undefined && request.conversation_id !== conversationId)) return null;
+      if (!request || request.request_id !== requestId || (conversationId !== undefined && request.conversation_id !== conversationId)) return null;
       waiting.delete(clientId);
       scheduleExpiry();
       attentionChanged(null);

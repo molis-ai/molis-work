@@ -1,5 +1,16 @@
+import type { WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
+
 // Pure, DOM-independent settings form and authorization monitor helpers shared between browser settings controllers
 // (bundled into settings scripts) and Node tests (exported via `@molis-ai/molis-work-app-workbench/testing`).
+
+/** Use the same account and source labels on first render and after a change in another window. */
+export function webSearchSourceLabel(source: WebSearchSourceView, text: (key: string, args?: Record<string, string>) => string) {
+  if (source.kind === "builtin") return text(source.state === "quota_exhausted"
+    ? "workbench.connection-lines.builtin-search-used-up" : "workbench.connection-lines.builtin-search");
+  const name = source.account_label
+    ? text("workbench.connection-lines.source-account", { source: source.title, account: source.account_label }) : source.title;
+  return source.state === "needs_attention" ? text("workbench.connection-lines.source-attention", { source: name }) : name;
+}
 
 // ---- Remote MCP connector replacement & authorization polling (spec assistant-service-connections §13.2, ASC-59) ------------
 
@@ -47,7 +58,6 @@ export function createConnectorAuthorizationMonitor(ports: {
     async check() {
       if (stopped || checking || !ports.alive()) return;
       if (timer !== undefined) ports.unschedule(timer);
-      if (ports.now() > ports.expires) { controller.stop(); ports.ended("expired"); return; }
       checking = true;
       let status: Awaited<ReturnType<typeof ports.read>> = "pending";
       try { status = await ports.read(); }
@@ -60,6 +70,8 @@ export function createConnectorAuthorizationMonitor(ports: {
         return;
       }
       if (status !== "pending") { controller.stop(); ports.ended(status); return; }
+      // The tab may have been suspended after the service recorded a result but before we read it.
+      if (ports.now() > ports.expires) { controller.stop(); ports.ended("expired"); return; }
       timer = ports.schedule(() => { void controller.check(); }, 1800);
     },
   };

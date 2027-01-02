@@ -69,6 +69,11 @@ test("RAC-617 PG-088 a part Pages refuses as too large is halved until each part
   limit.chars = 0;
   await assert.rejects(importOnboardingDocuments({ request_id: "j2:sources:S1", request_hash: "h", title: "[S1] Refused", markdown: "A short note, refused all the same.\n" },
     { convert: refusing, importPart: importing().importPart }), /too large/);
+  const attempted: string[] = [];
+  await assert.rejects(importOnboardingDocuments({ request_id: "j3:sources:S1", request_hash: "h", title: "Emoji", markdown: "🟢" }, {
+    convert: text => { attempted.push(text); return refusing(text); }, importPart: target.importPart,
+  }), { code: "pages.body_too_large" });
+  assert.deepEqual(attempted, ["🟢"], "one character cannot be split or retried as an empty string");
 });
 
 test("a long material name is each part's whole title, before which part it is", async t => {

@@ -328,6 +328,28 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   assert.equal(holdCount(fx.db(), "project_id = 'p2'"), 0);
 });
 
+test("evaluation holds recheck both the chosen and the records’ projects after authorization", async t => {
+  for (const explicit of [true, false]) {
+    let seen = false, open = true;
+    const fx = createFixture(t, "2026-11-15T12:00:00.000Z", async () => { seen = true; return open ? ["p1", "p2"] : ["p2"]; });
+    fx.layer.sink("assistant").bind({ kind: "background", entry: "host", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
+      .record({ fact: "assistant.work", outcome: "succeeded" });
+    fx.layer.flush();
+    const [record] = readRecords(fx.db());
+    assert.ok(record);
+    const hold = { hold_id: "kept", sample_id: "sample", record_ids: [record.record_id], expires_at: null };
+    const before = await fx.service.invoke(person(), observationActions.holdsPut, { ...hold, project_id: "p1" });
+    seen = false;
+    const caller = person({ project_id: null, validate_authority: () => { if (seen) open = false; } });
+    await assert.rejects(fx.service.invoke(caller, observationActions.holdsPut, {
+      ...hold, ...(explicit ? { project_id: "p1" } : {}), note: "late change",
+    }), { code: "observation.forbidden" });
+    open = true;
+    const after = await fx.service.invoke(person(), observationActions.holdsList, { project_id: "p1" });
+    assert.deepEqual(after.holds, [before.hold]);
+  }
+});
+
 test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and revocation before mutating evaluation_holds", async t => {
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();

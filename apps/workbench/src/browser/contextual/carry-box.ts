@@ -106,8 +106,8 @@ export const DOCK = "[data-discussion-form]";
 
 /** The conversation open in the discussion. */
 export function discussionBox(carried: Carried, ports: CarryPorts): MessageBox {
-  const mine = () => Boolean(document.querySelector(DOCK)?.checkVisibility());
   const text = globalThis.t.text, room = globalThis.molisWorkDiscussion, name = room?.activeTitle() || text("workbench.discussion.main-title");
+  const mine = () => room === globalThis.molisWorkDiscussion;
   const files = carried === "files" || Boolean(objectsOf(carried)?.some(object => FILES.includes(object.kind))), shelf = offShelf(carried);
   const quotes = shelf && (async () => {
     const taken = await Promise.all((await shelf()).map(async item => item.why || await quotable(item) ? [] : [{ text: await item.text(), source: { kind: "object" as const, subject: shelfSubject(item.id) } }]));
@@ -116,16 +116,22 @@ export function discussionBox(carried: Carried, ports: CarryPorts): MessageBox {
   const what: DiscussionBrings | null = files ? null : quotes ?? given(carried as SurfaceFocus), box = what && room && givenTo(room.intake)(what);
   if (!box) return refusing(name, giveTo(name), files ? text("workbench.carry.no-files") : text("workbench.carry.not-taken", { name }), mine, ports);
   // While a conclusion is written in its place, what is put there would not be seen. Gone to look something up, or with the panel away, the box is there.
-  const covered = () => room!.intake.state.note && !document.querySelector("[data-discussion-input]")?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
   const plain = { assistant: false, name, title: giveTo(name), current: () => mine() && box.current() };
+  const covered = () => !plain.current() || document.querySelector("[data-discussion-pane][data-stepping]") ? text("workbench.carry.not-taken", { name })
+    : room!.intake.state.note && !document.querySelector("[data-discussion-input]")?.checkVisibility() ? text("workbench.carry.writing-conclusion") : null;
   if (shelf) return shelfBox(plain, shelf, { why: quotable, ready: async () => covered() ?? box.refuses(),
     take: async () => { const why = covered(); return why ? { added: 0, refused: why, undo: () => undefined } : box.put(); } }, ports);
   return { ...plain, checks: true, refuses: async () => covered() ?? box.refuses(),
     async put() {
       const why = covered();
       if (why) { ports.refused(why, ""); return; }
+      const side = document.querySelector("[data-side-block]:not([hidden])");
       const { added, refused, undo } = await box.put();
-      if (added) said(name, undo, ports); else ports.refused(refused || text("workbench.carry.already-there"), "");
+      if (!added) return ports.refused(refused || text("workbench.carry.already-there"), "");
+      if (plain.current() && !document.querySelector(DOCK)?.checkVisibility() && side === document.querySelector("[data-side-block]:not([hidden])")) {
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      }
+      said(name, undo, ports);
     } };
 }
 

@@ -39,7 +39,9 @@ export function editedInputs(root: ParentNode): boolean {
 
 /** Whether a view declares an edit it has not saved (`unsaved` in its assistant context, the same declaration an account change asks about). */
 export function declaredUnsaved(root: ParentNode): boolean {
-  return [...root.querySelectorAll("[data-assistant-context]")].some(node => {
+  const contexts = [...root.querySelectorAll("[data-assistant-context]")];
+  if ("getAttribute" in root) contexts.push(root as Element);
+  return contexts.some(node => {
     try { return JSON.parse(node.getAttribute("data-assistant-context") ?? "{}").unsaved === true; } catch { return false; }
   });
 }

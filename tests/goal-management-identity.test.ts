@@ -46,10 +46,9 @@ const formerDoors = (goal_id: string, cursor: number): FormerDoor[] => [
 ];
 
 /**
- * The CLI and the management MCP are the management door. They have no caller identity of their own, so they record the person on
- * this machine; an actor_id or actor_kind carried in the arguments is dropped before the handler (batch 113 W1-b), never trusted.
- * Goals management writes are actions. The action caller supplies the project and identity,
- * so a foreign project stays a scope mismatch and an input cannot supply the writer.
+ * These tests invoke actions with a management caller. Since 44B the CLI and management MCP expose platform reviews only.
+ * The caller supplies the project and identity. A foreign project is a scope mismatch, and the handler never receives an actor_id
+ * or actor_kind from the input (batch 113 W1-b).
  */
 test("every management write records the person on this machine and never an identity in its arguments", async () => {
   const home = await mkdtemp(join(tmpdir(), "goal-management-identity-"));
@@ -135,7 +134,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Plugin", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const writer = callerPlugin("goalwriter", { "goals:read": true, "goals:write": true });
-  // A plugin whose Manifest still lists every retired literal: listing one does not bring it back.
+  // A plugin without Goals dependencies cannot reach the retired entries through its SDK.
   const retired = callerPlugin("goalretired", {});
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, pluginFixtures: { project: [writer.definition, retired.definition] } });
   const typed = host.client(ref), project_id = project.project_id, goal_id = "PLUGIN-GOAL";
@@ -197,9 +196,8 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
 });
 
 /**
- * A project on a fresh Home, with the callers the approval rule is tried through: the management MCP, the person's Web
- * action client and a runtime's. `supported` makes a Goal whose one requirement the work supports and, unless `accepted` is false, the
- * person accepts through the Web (a report alone meets nothing, PWA-144), so the project's approval rule is the only thing left to
+ * A project on a fresh Home with a management caller, a Web action client and a runtime. The fixture records acceptance
+ * directly on the platform unless `accepted` is false (a report alone meets nothing, PWA-144). The project approval rule is left to
  * satisfy. The acceptance is not that approval (user decision 2026-11-05: accepting requirements and approving completion are separate).
  */
 async function approvalProject(name: string) {
@@ -311,7 +309,7 @@ test("under the project approval rule a close from the management door, the Web 
  * releases nothing in any round or for any agreement. The three flows are the ones the review reproduced, on a real Host with the Web's
  * decision button.
  */
-test("under the project approval rule a plain acceptance of a requirement from the Web is not the approval, in any round or for any agreement (user decision 2026-11-05: accepting requirements and approving completion are separate)", async () => {
+test("under the project approval rule accepting a requirement on the platform does not approve completion, in any round or for any agreement (user decision 2026-11-05: accepting requirements and approving completion are separate)", async () => {
   const { runtime, decide, accept: acceptOnPlatform, addRequirement, personOn, rule, requirement, supported, closeInput, done } = await approvalProject("accepted");
   const APPROVAL_REQUIRED = "goals.event_closure.human_approval_required";
   const accept = (goal_id: string, _key: string, requirement_ids: string[]) => acceptOnPlatform(goal_id, requirement_ids);
@@ -431,10 +429,8 @@ const proposalEntry = (key: string, name = "child") => ({ summary: "拆一个子
   payload: { goal_id: `${name}-goal`, title: "子目标", outcome: "结果" }, source_refs: ["runtime"], reason: "需要", confidence: 0.9 }] });
 
 /**
- * Project guidance, a planning method and a structure proposal are written through the same management door as the event writes
- * (the CLI and the management MCP), so they follow the same rule: the person on this machine is recorded, and an identity in the
- * arguments is refused instead of trusted. A Runtime writes them through the registered actions, which take the identity from the
- * call context.
+ * A structure proposal uses the same caller identity as an event write. A management caller records the person on this
+ * machine. The runtime records its own identity and session, even with the same idempotency key.
  */
 test("a structure proposal written through the management door records the person on this machine", async () => {
   const home = await mkdtemp(join(tmpdir(), "goal-management-entries-"));

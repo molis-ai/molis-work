@@ -1,7 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl, AgentSubagentRequestResult, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { answerablePhase, queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantPendingReview, AssistantRequestResult, AssistantSendInput, AssistantSendResult, AssistantSubtaskBinding, AssistantSubtaskCommand, AssistantSubtaskRef, AssistantSubtaskReview, AssistantSubtaskView, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";

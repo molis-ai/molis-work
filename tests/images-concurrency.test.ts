@@ -103,7 +103,7 @@ test("Images Web and the standard MCP launcher share live jobs through the resid
     const bytes = await fetch(`${origin}/projects/${project.project_id}/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs/${race.id}/images/${finished.images[0].id}`);
     assert.deepEqual(Buffer.from(await bytes.arrayBuffer()), Buffer.from(PNG, "base64"));
 
-    // The Home-wide cap applies across entries, and either entry cancels the other's job.
+    // The partition cap applies across entries, and either entry cancels the other's job.
     const webJob = (await http("POST", "/jobs", input("web-owner"), 202)).job;
     const remoteJob = (await mcp(client, imagesActions.start, input("remote-cancel"))).job;
     await until(() => requests.has("web-owner") && requests.has("remote-cancel"));

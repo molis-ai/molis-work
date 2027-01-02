@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { blocksFromMarkdown, nodesToMarkdown, pagesNodeJSON, pagesSchema } from "@molis-ai/molis-work-plugin-pages";
 import { toMarkdown } from "../plugins/native/pages/dist/editor-browser.js";
+import { convertImportContent } from "../plugins/native/pages/dist/import-content.js";
+import { documentMarkdown } from "../plugins/native/pages/dist/markdown.js";
 
 // Text pasted, drafted by a model or handed over by a workflow goes through the converter a file import uses, with nothing in it dropped.
 
@@ -22,6 +24,11 @@ test("a numbered line keeps its number, and nested items stay nested", () => {
   assert.deepEqual(read("3. 三\n4. 四"), [only("ordered_list", [item(p("三")), item(p("四"))], { order: 3 })]);
   assert.deepEqual(read("1. 甲\n   - 子\n2. 乙"), [only("ordered_list", [item(p("甲"), only("bullet_list", [item(p("子"))])), item(p("乙"))], { order: 1 })]);
   assert.deepEqual(read("- [x] 甲\n  - [ ] 子"), [only("task_list", [only("task_item", [p("甲"), only("task_list", [only("task_item", [p("子")], { checked: false })])], { checked: true })])]);
+});
+
+test("a deliberately blank last line in a fenced block remains in its code", () => {
+  const source = ["```ts", "const value = 1;", "", "```"].join("\n");
+  assert.equal(blocksFromMarkdown(source)?.[0].textContent, "const value = 1;\n");
 });
 
 test("what is not Markdown structure stays as it was written", () => {
@@ -49,6 +56,55 @@ test("the Markdown file a person downloads holds the pictures kept in the docume
   assert.equal(text, "![封面]\n\n> ![封面]\n\n- 甲\n  ![封面]");
 });
 
+test("table cell breaks survive Markdown download, draft sharing and file import without splitting rows", () => {
+  const body = only("doc", [only("table", [
+    only("table_row", [only("table_header", [p({ type: "text", text: "记录" })]), only("table_header", [p({ type: "text", text: "日期" })])]),
+    only("table_row", [
+      only("table_cell", [
+        p({ type: "text", text: "甲|乙" }, { type: "hard_break" }, { type: "text", text: "丙\r\n\r丁\n戊" }),
+        p({ type: "text", text: "末行" }),
+      ]),
+      only("table_cell", [p({ type: "text", text: "周一" })]),
+    ]),
+  ])]);
+  const expected = "| 记录 | 日期 |\n| --- | --- |\n| 甲\\|乙<br>丙<br><br>丁<br>戊<br>末行 | 周一 |";
+  const file = toMarkdown(body);
+  assert.equal(file, expected + "\n");
+  assert.equal(documentMarkdown(body, { draft: true }), expected);
+  const imported = convertImportContent({ name: "记录.md", format: "markdown", content: file });
+  const table = pagesSchema.nodeFromJSON(imported.body).child(0);
+  assert.equal(table.childCount, 2);
+  const row = table.child(1), cell = row.child(0);
+  assert.equal(row.childCount, 2);
+  assert.equal(row.child(1).textContent, "周一");
+  assert.equal(cell.textBetween(0, cell.content.size, "\n", "\n"), "甲|乙\n丙\n\n丁\n戊\n末行");
+});
+
+for (const code of [false, true]) test(`Markdown tables keep literal breaks and backslashes before pipes in ${code ? "inline code" : "text"}`, () => {
+  const original = ["a\\|b", "c\\\\|d", "<br>", "e<br/>f", "g<BR />h", "i\\<br>j", "k\\"];
+  const text = (value: string) => pagesSchema.text(value, code ? [pagesSchema.mark("code")] : []);
+  const row = (value: string, index: number) => {
+    const cell = index ? "table_cell" : "table_header";
+    return pagesSchema.node("table_row", null, [
+      pagesSchema.node(cell, null, [pagesSchema.node("paragraph", null, [text(value), pagesSchema.node("hard_break"), text("末行")])]),
+      pagesSchema.node(cell, null, [pagesSchema.node("paragraph", null, [pagesSchema.text("相邻列" + index)])]),
+    ]);
+  };
+  const body = pagesNodeJSON(pagesSchema.node("doc", null, [pagesSchema.node("table", null, original.map(row))]));
+  const file = toMarkdown(body);
+  assert.equal(documentMarkdown(body, { draft: true }), file.trimEnd());
+  const imported = convertImportContent({ name: "表格.md", format: "markdown", content: file });
+  const table = pagesSchema.nodeFromJSON(imported.body).child(0);
+  assert.equal(table.childCount, original.length);
+  table.forEach((tr, _, index) => {
+    assert.equal(tr.childCount, 2);
+    const cell = tr.child(0);
+    assert.equal(tr.child(1).textContent, "相邻列" + index);
+    assert.equal(cell.textBetween(0, cell.content.size, "\n", "\n"), original[index] + "\n末行");
+    assert.equal(cell.firstChild!.firstChild!.marks.some(mark => mark.type.name === "code"), code);
+  });
+});
+
 test("toMarkdown strips internal links, comment marks and internal attributes while keeping external links and pictures", () => {
   const src = "data:image/png;base64,iVBORw0KGgo=";
   const body = {
@@ -68,9 +124,12 @@ test("toMarkdown strips internal links, comment marks and internal attributes wh
         ],
       },
       { type: "image", attrs: { src, alt: "封面" } },
+      { type: "paragraph" },
+      { type: "bookmark", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x", title: "项目内资料" } },
+      { type: "image", attrs: { src: "picture:" + "0".repeat(64), alt: "图", caption: "北门\n  朝南" } },
     ],
   };
   const exported = toMarkdown(body);
-  assert.equal(exported, `正文 内部 锚点 [外链](https://example.com/public) @Venue\n\n![封面](${src})\n`);
+  assert.equal(exported, `正文 内部 锚点 [外链](https://example.com/public) @Venue\n\n![封面](${src})\n\n\n\n项目内资料\n\n![图]\n\n北门\n  朝南\n`);
   assert.doesNotMatch(exported, /PRIVATE|openPlugin/u);
 });

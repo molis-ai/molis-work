@@ -2,7 +2,7 @@ import { TRANSCRIPTION_MAX_BYTES } from "@molis-ai/molis-work-service-agent-host
 import { voiceErrors, type VoiceChoice } from "@molis-ai/molis-work-service-voice";
 import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/services/models";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
+import { sameVoiceChoice, type VoiceServiceChoice } from "@molis-ai/molis-work-contracts/services/voice";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { configuredTranscriptionModels, modelSendBinding, recordingModelUsage, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { homePermissionServiceFor, onHomePermissionRevoked } from "../permission-host.js";
@@ -33,21 +33,19 @@ const asChoice = ({ provider, model }: Usable): VoiceServiceChoice => ({
   provider_id: provider.provider_id, model_id: model.model_id, origin: new URL(provider.base_url).origin,
   title: `${provider.display_name} · ${model.display_name ?? model.model_id}`,
 });
-const matches = (choice: VoiceServiceChoice, wanted: Pick<VoiceServiceChoice, "provider_id" | "model_id" | "origin">) =>
-  choice.provider_id === wanted.provider_id && choice.model_id === wanted.model_id && choice.origin === wanted.origin;
 
 export const voiceServices = (home: string): readonly VoiceServiceChoice[] => configuredTranscriptionModels(home).map(asChoice);
 
 export function chosenVoiceService(home: string): VoiceServiceChoice | null {
   const choice = agreed(home);
-  return choice && (voiceServices(home).find(row => matches(row, choice)) ?? null);
+  return choice && (voiceServices(home).find(row => sameVoiceChoice(row, choice)) ?? null);
 }
 
 /** The person chooses a service at the address they were shown, or with null this computer. */
 export function chooseVoiceService(home: string, caller: PermissionCaller, wanted: Pick<VoiceServiceChoice, "provider_id" | "model_id" | "origin"> | null): void {
   const service = homePermissionServiceFor(home), current = agreed(home);
   if (!wanted) { if (current) service.applySync(caller, [{ kind: "revoke", grantId: current.grant_id }]); return; }
-  const choice = voiceServices(home).find(row => matches(row, wanted));
+  const choice = voiceServices(home).find(row => sameVoiceChoice(row, wanted));
   if (!choice) throw voiceErrors.service_unavailable("The service to choose is gone or has moved", { key: "common.voice.problem-service-unavailable" });
   const { provider_id, model_id, origin, title } = choice;
   // Another service is another agreement: the old one ends first, which also stops what is being sent to it.
@@ -58,7 +56,7 @@ export function chooseVoiceService(home: string, caller: PermissionCaller, wante
 
 /** What the recording is sent by: the agreement, the address, and the key and connection it goes with. Any change ends the send. */
 function binding(home: string): { readonly grant_id: string; readonly key: string; readonly target: Usable } | null {
-  const choice = agreed(home), target = choice && configuredTranscriptionModels(home).find(row => matches(asChoice(row), choice));
+  const choice = agreed(home), target = choice && configuredTranscriptionModels(home).find(row => sameVoiceChoice(asChoice(row), choice));
   if (!choice || !target) return null;
   return { grant_id: choice.grant_id, target, key: JSON.stringify([choice.grant_id, modelSendBinding(home, { ...target, model_id: target.model.model_id })]) };
 }
@@ -67,11 +65,11 @@ function binding(home: string): { readonly grant_id: string; readonly key: strin
 export function voiceChoice(home: string): VoiceChoice {
   const agreement = agreed(home);
   if (!agreement) return "device";
-  const choice = chosenVoiceService(home);
+  const choice = voiceServices(home).find(row => sameVoiceChoice(row, agreement));
   if (!choice) return "unavailable";
   // One recording keeps this object through every try: once it was on its way, no later refusal may say that it was not sent.
   const recorded = { sending: false };
-  return { title: choice.title, host: new URL(choice.origin).host, max_bytes: TRANSCRIPTION_MAX_BYTES,
+  return { choice, max_bytes: TRANSCRIPTION_MAX_BYTES,
     stillAgreed: () => agreed(home)?.grant_id === agreement.grant_id,
     transcribe: (recording, language, signal) => transcribe(home, agreement.grant_id, recorded, recording, language, signal) };
 }

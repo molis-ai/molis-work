@@ -213,8 +213,22 @@ fn admit_by_name_with<F>(
 where
     F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
 {
-    let refused = match admit_file_with(path, molis_home, &mut send) {
+    // A lost response can mean the Host already saved the file. Only a local failure
+    // to prepare a copy is a reason to offer a name instead.
+    let mut submitted = false;
+    let refused = match admit_file_with(path, molis_home, |target, body, original| {
+        if body["bytes_base64"] == ""
+            || body["entries"]
+                .as_array()
+                .is_some_and(|entries| entries.is_empty() || entries.len() > 10_000)
+        {
+            return Err(read_file_err());
+        }
+        submitted = true;
+        send(target, body, original)
+    }) {
         Ok(receipt) => return Ok(receipt),
+        Err(error) if submitted => return Err(error),
         Err(refused) => refused,
     };
     let (Ok(real), Some(name)) = (
@@ -596,10 +610,19 @@ where
     send(&format!("{SHELF_API}/folders"), &body)
 }
 
-/// A dropped link is captured as a page; other text lands as text.
-pub fn admit_text(text: &str) -> Result<AdmitReceipt, String> {
-    let body = serde_json::json!({ "text": text });
+/// A link dropped directly onto Shelf can be captured. Text kept for a missing
+/// Assistant input must stay local, even when it is a single URL.
+pub fn admit_text(text: &str, capture: bool) -> Result<AdmitReceipt, String> {
+    let body = text_body(text, capture);
     post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_admit_receipt)
+}
+
+fn text_body(text: &str, capture: bool) -> serde_json::Value {
+    if capture {
+        serde_json::json!({ "text": text })
+    } else {
+        serde_json::json!({ "text": text, "capture": false })
+    }
 }
 
 /// Takes back a copy the shell just made.
@@ -1251,6 +1274,36 @@ mod tests {
             kept(&temp.0).0,
             Err(super::blocked_home_err()),
             "a folder that holds Molis Work Home"
+        );
+    }
+
+    #[test]
+    fn lost_response_does_not_create_a_second_name_only_item() {
+        let temp = TestDirectory::new();
+        let file = temp.0.join("notes.txt");
+        fs::write(&file, b"meeting notes").unwrap();
+        let mut named = Vec::new();
+        let mut sent = Vec::new();
+        let result = admit_by_name_with(&file, &temp.0.join("home"), &mut named, |_, body, _| {
+            sent.push(body.clone());
+            Err("response lost".into())
+        });
+        assert_eq!(result.unwrap_err(), "response lost");
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0]["bytes_base64"].is_string());
+        assert!(named.is_empty());
+    }
+
+    #[test]
+    fn a_link_kept_for_the_assistant_explicitly_opts_out_of_capture() {
+        let url = "https://example.com/draft";
+        assert_eq!(
+            super::text_body(url, false),
+            serde_json::json!({ "text": url, "capture": false })
+        );
+        assert_eq!(
+            super::text_body(url, true),
+            serde_json::json!({ "text": url })
         );
     }
 

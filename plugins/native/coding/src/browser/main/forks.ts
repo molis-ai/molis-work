@@ -4,7 +4,7 @@ import { readStoredText, svgIcon, writeStoredText } from "@molis-ai/molis-work-p
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import type { CodingWorktree } from "../../git-actions.js";
 import { el, sessionTitle, showFailure } from "../dom.js";
-import { noteCreatedSession, refreshState, rememberConfiguration } from "./configuration.js";
+import { noteSessionChange, refreshState, rememberConfiguration } from "./configuration.js";
 import { api, roundActive, sessionPath, sessionSending, status, type ClickRule } from "./helpers.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -35,8 +35,7 @@ export async function fork(page: Page, run_id?: string): Promise<void> {
   s.forking = true;
   try {
     const { session } = await api<{ session: SessionRecord }>(page, sessionPath(id) + "/fork", "POST", run_id === undefined ? {} : { run_id });
-    noteCreatedSession(page, session);
-    s.state = { ...s.state, sessions: [session, ...s.state.sessions.filter(item => item.session_id !== session.session_id)] };
+    noteSessionChange(page, session);
     drawForkLines(page);
     openBeside(page, session);
     await refreshState(page);
@@ -133,7 +132,7 @@ export async function ownFolder(page: Page, place: HTMLElement): Promise<NonNull
     });
     if (!made || s.current !== id || s.workspaceId !== parent) return null;
     await workIn(page, { worktree_id: made.worktree_id, canonical_path: made.canonical_path });
-    return s.worktree;
+    return s.current === id && s.workspaceId === parent && s.worktree?.worktree_id === made.worktree_id ? s.worktree : null;
   } finally {
     gone();
     over.abort();

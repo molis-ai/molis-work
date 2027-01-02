@@ -34,7 +34,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-more__facts > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; }
   .connection-more__facts dt { color: var(--muted); }
   .connection-more__facts dd { margin: 0; overflow-wrap: anywhere; }
-  .connection-more__remove { display: grid; gap: 6px; padding: 10px; }
+  .connection-more__remove { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 10px; overflow-wrap: anywhere; }
   .connection-more__remove p { margin: 0 0 6px; color: var(--muted); font-size: 13px; line-height: 1.65; }
   .connection-more__answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .connection-more__answers > :first-child { margin-right: auto; }
@@ -48,6 +48,7 @@ export const CONNECTION_PAGE_STYLES = `
   .connection-say select.mw-select:not([hidden]) { display: inline-block; width: auto; height: 28px; min-height: 28px; margin: 0 2px; padding-block: 0; font-size: inherit; }
   .connection-say__key { display: flex; flex-wrap: wrap; gap: 6px; max-width: 360px; margin: 6px 0 4px; }
   .connection-say__key[hidden] { display: none; }
+  .connection-say__key p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
   .connection-say__key .mw-input { flex: 1 1 160px; min-width: 0; }
   .connection-say__result { margin: 2px 0 6px; color: var(--muted); font-size: 13px; }
 

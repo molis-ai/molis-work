@@ -1,5 +1,5 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { createRecordList, isAbort, showListFailure } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRecordList, isAbort, showListFailure, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -13,6 +13,11 @@ const DECK_FIELDS = ["title", "description", "color_primary", "color_background"
 const content = (slide: Slide) => JSON.stringify([slide.title.trim(), slide.bullets, slide.notes, slide.image ?? null, slide.chart ?? null, slide.copy_of ?? null]);
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const sameSlide = (a: Slide, b: Slide) => content(a) === content(b);
+
+/** What the person reviewed before an outline, independent of the save stamps and the outer spaces the Host trims. */
+export const sameDeckContent = (a: Ppt, b: Ppt) => a.id === b.id &&
+  DECK_FIELDS.every(field => field === "title" ? a.title.trim() === b.title.trim() : a[field] === b[field]) &&
+  a.slides.length === b.slides.length && a.slides.every((slide, index) => slide.id === b.slides[index]!.id && sameSlide(slide, b.slides[index]!));
 
 async function readListPage(page: PptPage, more: boolean, signal: AbortSignal): Promise<void> {
   const { directory } = page.s;
@@ -129,7 +134,7 @@ export function installList(page: PptPage): void {
   page.loadList = (more = false) => s.directory.read(() => readListPage(page, more, page.host.scope.signal));
   page.refresh = event => s.directory.read(() => refreshDirectory(page, event)).then(page.checkCharts);
 
-  // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
+  // A list that cannot be read says so where the list is, with a way to try again.
   page.listFailed = error => showListFailure(el.rowsEl, error, {
     empty: el.empty, title: uiText.text("ppt.list.failed-title"), hint: uiText.text("ppt.list.failed-hint"), signal: page.host.scope.signal, load: () => page.loadList(),
   });
@@ -170,6 +175,7 @@ function resetEditorState(page: PptPage): void {
   const { s } = page;
   clearTimeout(s.saveTimer);
   s.editRev = s.savedRev = 0;
+  delete s.unconfirmed;
   s.saveError = null;
   s.saveRun = null;
   s.removedId = null;
@@ -187,11 +193,13 @@ function applyColors(page: PptPage, record: Ppt): void {
 /** Puts the Host's answer on the page, with what the person typed since `sent` drawn over it. */
 function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const { el, s } = page;
-  const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
+  const before = page.liveRecord(), merged = afterSave(read, sent, before, saved);
+  // A removal during this save can conflict with another window's. Keep the saved slides and any other pending edits.
+  const next = merged.slides.length ? merged : { ...merged, slides: saved.slides };
   // Pictures and charts can be saved without first editing a text field.
   el.bench.removeAttribute("data-stage-new");
   // What the save kept from elsewhere reaches the fields the person is not typing in.
-  if (next.title !== before.title) el.titleInput.value = next.title;
+  if (next.title !== before.title) { el.titleInput.value = next.title; window.molisFit?.(el.titleInput); }
   if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
   applyColors(page, next);
   // The slide in the fields is redrawn when the save brought another writer's version of it, or it is gone.
@@ -201,7 +209,8 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   page.remember(next);
   const listed = (deck: Ppt) => JSON.stringify(deck.slides.map(slide => [slide.id, slide.title, slide.copy_of ?? null]));
   if (listed(next) !== listed(before)) page.renderSlideList(next);
-  if (s.saveNote) page.showNote("", false);
+  if (!merged.slides.length) page.showNote(uiText.text("ppt.slide.removal-conflict"), true);
+  else if (s.noteOwner === "save") page.showNote("", false);
   // Taken off elsewhere while the person was writing on that slide: the words stay, and what is gone is said.
   const lost = sent.slides.find(slide => {
     const was = read.slides.find(({ id }) => id === slide.id), theirs = saved.slides.find(({ id }) => id === slide.id);
@@ -231,18 +240,45 @@ async function drainSaves(page: PptPage): Promise<Ppt | null> {
   while (s.selected && s.savedRev < s.editRev) {
     if (seq !== s.editorSeq) return null;
     const savingId = s.selected.id;
-    const revision = s.editRev;
-    const draft = page.liveRecord(), read = s.read ?? s.selected;
+    let read = s.read ?? s.selected;
     try {
+      const attempt = s.unconfirmed;
+      if (attempt) {
+        const { presentation } = await page.request<{ presentation: Ppt }>("GET", deckUrl(page, savingId));
+        if (seq !== s.editorSeq || s.selected?.id !== savingId || s.removedId === savingId) return null;
+        // Reapply what the lost write asked for, then what was typed since, including a change back to the old value.
+        const pending = afterSave(read, read, attempt, presentation);
+        adopt(page, read, attempt, pending);
+        read = presentation;
+      }
+      const revision = s.editRev, draft = page.liveRecord();
       // Sent with the version this page read and the slides changed since: what another writer added or changed meanwhile stays.
       // A deck field goes only when the person changed it, so a page that read earlier does not put back what another writer changed.
       const changed = Object.fromEntries(DECK_FIELDS.filter(field => (field === "title" ? draft.title.trim() : draft[field]) !== read[field]).map(field => [field, draft[field]]));
       const edited = editedSlides(read.slides, draft.slides);
-      const slides = itemsForSave(read.slides, draft.slides, new Set(edited));
+      const touched = new Set(edited), slides = itemsForSave(read.slides, draft.slides, touched);
+      if (!slides && !Object.keys(changed).length) {
+        s.read = read;
+        delete s.unconfirmed;
+        s.savedRev = revision;
+        if (s.noteOwner === "save") page.showNote("", false);
+        continue;
+      }
+      // Reading to check a lost reply did not show the person a conflicting slide. Keep both versions in that case.
+      const version = attempt && editedSlides(attempt.slides, read.slides).some(id => touched.has(id)) ? attempt.version : read.version;
       const payload = await page.request<{ presentation: Ppt }>("POST", deckUrl(page, savingId),
-        { ...changed, slides: sentVisuals(read.slides, slides), read_version: read.version, edited });
+        { ...changed, slides: sentVisuals(read.slides, slides), read_version: version, edited }).catch((error: unknown) => {
+          if (seq === s.editorSeq && (attempt || stepOf(error) === "check_result")) {
+            // Pair a failed retry with its own read. Fields adopted during the check are not our edits,
+            // and a conflicting slide must keep its earlier version even when the retry was refused.
+            s.read = read;
+            s.unconfirmed = { ...draft, version };
+          }
+          throw error;
+        });
       if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
       s.savedRev = revision;
+      delete s.unconfirmed;
       s.read = payload.presentation;
       if (s.removedId === savingId) {
         if (s.savedRev === s.editRev) return null;
@@ -286,13 +322,14 @@ export function installEditor(page: PptPage): void {
     return run;
   }
 
-  page.change = async (run) => {
+  page.change = async (run, signal) => {
+    const seq = s.editorSeq;
     await page.save();
-    const seq = s.editorSeq, read = s.read;
-    if (!s.selected || !read) return;
+    const read = s.read;
+    if (!s.selected || !read || seq !== s.editorSeq || page.host.scope.signal.aborted || signal?.aborted) return;
     const sent = page.liveRecord();
     const answered = run(deckUrl(page, sent.id)).then(({ presentation }) => {
-      if (seq !== s.editorSeq || s.selected?.id !== sent.id) return;
+      if (seq !== s.editorSeq || s.selected?.id !== sent.id || s.removedId === sent.id || page.host.scope.signal.aborted) return;
       s.read = presentation;
       adopt(page, read, sent, presentation);
     });
@@ -313,8 +350,10 @@ export function installEditor(page: PptPage): void {
   };
 
   page.fillEditor = (record, createdVersion) => {
-    if (createdVersion !== undefined && record.version === createdVersion) page.el.bench.setAttribute("data-stage-new", "");
-    else page.el.bench.removeAttribute("data-stage-new");
+    el.directoryError.hidden = true;
+    if (s.selected && s.selected.id !== record.id) { s.closePicker?.(); page.closeOutline(); }
+    if (createdVersion !== undefined && record.version === createdVersion) el.bench.setAttribute("data-stage-new", "");
+    else el.bench.removeAttribute("data-stage-new");
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
@@ -324,6 +363,7 @@ export function installEditor(page: PptPage): void {
     el.titleEl.textContent = deckTitle(record.title);
     page.paintStatus(record);
     el.titleInput.value = record.title;
+    window.molisFit?.(el.titleInput);
     el.descriptionInput.value = record.description || "";
     window.molisFit?.(el.descriptionInput);
     applyColors(page, record);
@@ -337,6 +377,8 @@ export function installEditor(page: PptPage): void {
   };
 
   page.closeEditor = () => {
+    s.closePicker?.();
+    page.closeOutline();
     resetEditorState(page);
     s.selected = s.read = null;
     saveWatcher.dispose();

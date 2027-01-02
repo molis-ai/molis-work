@@ -230,7 +230,7 @@ export const pptActions = {
   get: define<{ presentation: PptRecord; fixed_ordinal: number }>()("get", "读取演示稿", "Read a presentation’s slides, colors and edit version. The separate fixed_ordinal identifies the latest fixed version, or zero if none.", "query", object({ id }), object({ presentation: record, fixed_ordinal: fixedOrdinal })),
   create: define<Changed>()("create", "新建演示稿", "Create a presentation with one blank slide.", "local_write", createInput, changed),
   update: define<Changed>()("update", "编辑演示稿", "Update specific fields or replace the slides. A slide keeps its picture and chart when image and chart are left out; null removes them. Supply read_version and the IDs of edited slides to keep concurrent changes. When both sides edited a slide, keep both copies. With read_version alone, every difference counts as an edit.", "local_write", updateInput, changed),
-  delete: define<{ ok: true; presentation_id: string; version: number; title: string }>()("delete", "删除演示稿", "Delete the editable presentation. ppt.restore brings it back within 30 days, with the presentation_id and version returned here. Its fixed versions remain in Artifacts. For a new presentation, pass discard_version from creation to refuse deletion after changes.", "local_write", object({ ...identity, discard_version: version }, ["id"]), object({ ok: { const: true }, presentation_id: id, version, title: text })),
+  delete: define<{ ok: true; presentation_id: string; version: number; title: string }>()("delete", "删除演示稿", "Delete the editable presentation. ppt.restore brings it back within 30 days, with the presentation_id and version returned here. Its fixed versions remain in Artifacts. For a new presentation, pass discard_version from creation to refuse deletion after changes.", "local_write", object({ ...identity, discard_version: { ...version, description: "Use the presentation.version returned by ppt.create. Never substitute a later read." } }, ["id"]), object({ ok: { const: true }, presentation_id: id, version, title: text })),
   restore: onlyTakesBack(define<{ presentation?: PptRecord }>()("restore", "撤销对演示稿的改动", "Take back the last change of a presentation, its creation or its deletion, with its id and the version that change returned. Refused when the presentation changed since. Without version, only a creation is taken back. Returns nothing when taking back its creation deleted it.", "local_write", object({ ...identity, version }, ["id"]), object({ presentation: record }, []))),
   export: define<{ filename: string; mime_type: "application/json"; content: string }>()("export", "导出演示稿 JSON", "Return the saved presentation as JSON with its filename and MIME type. Use ppt.pptx for a PowerPoint file.", "query", object(identity, ["id"]), object({ filename: text, mime_type: { const: "application/json" }, content: text })),
   pptx: define<{ filename: string; mime_type: typeof PPTX_MIME_TYPE; content_base64: string; slide_count: number }>()("pptx", "导出 PowerPoint 文件",
@@ -359,10 +359,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
-  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => ({
-    asked: input.read_version ?? ports.read(store => store.get(input.id)).version,
-    source: await outlineSource(input, caller),
-  });
+  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => {
+    // A version supplied by the page does not mean the deck still exists. Check before reading or sending any material.
+    const current = ports.read(store => store.get(input.id)).version;
+    return { asked: input.read_version ?? current, source: await outlineSource(input, caller) };
+  };
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? modelAvailabilityOf(undefined, "No text model for the slide outline");
   const withAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
@@ -463,7 +464,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         if (!sameFigures(now, chart)) fresh.set(id, { chart: titled(now, chart.title), expected: chart });
       }
       // A chart changed while its figures were read keeps that change, so nothing may be written.
-      return fresh.size ? changedWrite(store => written(store, store.setCharts(deckId, fresh))) : { presentation: deck };
+      return fresh.size ? changedWrite(store => written(store, store.setCharts(deckId, fresh))) : { presentation: ports.read(store => store.get(deckId)) };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);
@@ -477,8 +478,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const { asked, source } = await prepareOutline(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
+      const beforeDispatch = async () => {
+        await caller.beforeEffect();
+        caller.signal?.throwIfAborted();
+        // The presentation could have been deleted while the document or the caller's access was being read.
+        ports.read(store => store.get(input.id));
+      };
       const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
-        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(store => {
         result.validateResult();

@@ -85,10 +85,15 @@ function messageTimes(text: string): { from: number; at: string }[] {
   return times;
 }
 
+/** The body available to a call is only its own piece. A cut retains the original clock and mailbox boundaries. */
+interface EvidenceMaterial extends TodoOrganizeMaterial {
+  readonly cut?: { readonly start: number; readonly stamps: ReturnType<typeof messageTimes>; readonly before: string; readonly after: string };
+}
+
 /** Count from the message containing the verified quote. Identical quotes may belong to different days. */
-function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at">, phrase: string, quotes: readonly string[]): (string | null)[] {
+function writtenTimes(material: Pick<EvidenceMaterial, "text" | "received_at" | "cut">, phrase: string, quotes: readonly string[]): (string | null)[] {
   if (material.received_at) return [material.received_at];
-  const { text } = material, stamps = messageTimes(text);
+  const { text, cut } = material, stamps = cut?.stamps ?? messageTimes(text), base = cut?.start ?? 0;
   if (!stamps.length || !phrase) return [null];
   const times = new Set<string | null>();
   for (const quote of quotes.length ? new Set(quotes) : [phrase]) {
@@ -96,7 +101,7 @@ function writtenTimes(material: Pick<TodoOrganizeMaterial, "text" | "received_at
     let next = 0;
     for (let start = text.indexOf(quote); start >= 0; start = text.indexOf(quote, start + quote.length)) {
       for (let offset = quote.indexOf(phrase); offset >= 0; offset = quote.indexOf(phrase, offset + phrase.length)) {
-        while (next < stamps.length && stamps[next]!.from <= start + offset) next++;
+        while (next < stamps.length && stamps[next]!.from <= base + start + offset) next++;
         times.add(stamps[next - 1]?.at ?? null);
       }
     }
@@ -161,6 +166,27 @@ export function organizeParts(materials: readonly TodoOrganizeMaterial[]): TodoO
   return parts;
 }
 
+/** Pair each call with the exact text it can cite, retaining the original material numbers. A split material goes alone,
+ * in order. String offsets count UTF-16 units as indexOf does, including when the split fell after an emoji or a newline. */
+export function organizeCalls(materials: readonly TodoOrganizeMaterial[]) {
+  let start = 0, stamps: ReturnType<typeof messageTimes> = [];
+  return organizeParts(materials).map(pieces => {
+    const first = pieces[0]!;
+    if (!first.piece) return { pieces, evidence: materials };
+    const material = materials[first.index]!;
+    if (first.piece.at === 1) {
+      start = 0;
+      stamps = material.received_at ? [] : messageTimes(material.text);
+    }
+    const end = start + first.text.length, evidence: EvidenceMaterial[] = [...materials];
+    // Preserve just enough context for the mailbox lookbehind and lookahead, including a domain that continues with ".x".
+    const cut = { start, stamps, before: material.text.slice(Math.max(0, start - 1), start), after: material.text.slice(end, end + 2) };
+    evidence[first.index] = { ...material, text: first.text, cut };
+    start = end;
+    return { pieces, evidence };
+  });
+}
+
 export function organizePrompt(prompt_id: string, input: {
   materials: readonly TodoOrganizeMaterial[]; pieces: readonly TodoOrganizePiece[]; existing: readonly TodoItem[]; today: string; request?: string; me?: readonly string[];
 }): { prompt: PromptCall; text_materials?: PluginModelRequest["text_materials"] } {
@@ -191,12 +217,22 @@ export function organizePrompt(prompt_id: string, input: {
   return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 
+const escapeMailbox = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
 /** What the cited materials say of a wait: an address one of them has word for word, and the earliest day it was written. */
-function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly TodoOrganizeMaterial[], address: string, today: string): { address: string | null; since: string | null } {
+function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly EvidenceMaterial[], address: string, today: string): { address: string | null; since: string | null } {
   const cited = evidence.map(entry => ({ material: materials[entry.material - 1]!, excerpt: entry.excerpt }));
   const days = cited.flatMap(({ material, excerpt }) => writtenTimes(material, excerpt, []))
     .flatMap(time => { const at = wallClock(time); return at ? [localDate(at)] : []; }).sort();
-  return { address: isMailAddress(address) && cited.some(({ material }) => material.text.toLowerCase().includes(address.toLowerCase())) ? address : null,
+  // Check the boundaries of the supplied mailbox. A suffix of another local part or a prefix of a longer domain is not that address.
+  const mailbox = isMailAddress(address) ? new RegExp(String.raw`(?<![a-z0-9.!#$%&'*+/=?^_\x60{|}~@-])${escapeMailbox(address)}(?![a-z0-9_@-]|\.[a-z0-9])`, "giu") : null;
+  const found = mailbox && cited.some(({ material: { text, cut } }) => {
+    // Only the address itself counts. A neighbor can rule out a partial address, never supply a missing letter.
+    mailbox.lastIndex = cut?.before.length ?? 0;
+    const end = mailbox.lastIndex + text.length;
+    return mailbox.test(cut ? cut.before + text + cut.after : text) && mailbox.lastIndex <= end;
+  });
+  return { address: found ? address : null,
     since: days[0] && days[0] <= today ? days[0] : null };
 }
 
@@ -207,19 +243,20 @@ const cleanText = (value: unknown): string => typeof value === "string" ? value.
  * passage's material, known todos only, edited fields protected. A candidate whose passage is not found word for word
  * is still listed, marked unverified, for the person to judge; what cannot be checked is marked uncertain.
  */
-export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
+export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate(), visible?: ReadonlySet<number>): TodoOrganizeParse {
   const candidates: TodoCandidateDraft[] = [];
   // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
   const names = reply.candidates.map((value, position) => value.ref?.trim() || `c${position + 1}`);
   // Two of one name are still two things to do; only what waits on that name can no longer say on which of them.
-  const shared = new Set(names.filter((name, position) => names.indexOf(name) !== position));
+  const reserved = new Set<string>(), shared = new Set<string>();
+  for (const name of names) { if (reserved.has(name)) shared.add(name); reserved.add(name); }
   for (const [position, value] of reply.candidates.entries()) {
     const { kind } = value;
     const title = cleanText(value.title);
     if (!title) continue;
     const cited = (value.evidence ?? []).flatMap(entry => {
       const material = materials[entry.material - 1], excerpt = entry.excerpt.trim();
-      if (!material || !excerpt) return [];
+      if (!material || !excerpt || (visible && !visible.has(entry.material))) return [];
       const original = sourcePassage(excerpt, material.text);
       return [{ material: entry.material, excerpt: original ?? excerpt, found: original !== null }];
     });
@@ -231,7 +268,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const due = value.due ?? {};
     const phrase = due.phrase?.trim() || null;
     const when = todoDateExpression(due.when ? { ...due.when, ambiguity: due.ambiguity } : null);
-    // A citation about another part of the task need not be about the deadline. Use material-wide dates only
+    // A citation about another part of the task need not be about the deadline. Use a phrase elsewhere in the same visible text only
     // when none of the verified quotes contains the phrase (for instance, a shared deadline in a mail header).
     const dated = phrase ? cited.filter(entry => entry.found && entry.excerpt.includes(phrase)) : [];
     const sources = phrase ? [...new Set((dated.length ? dated : evidence).map(entry => entry.material))]
@@ -298,6 +335,8 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
         const dueField = field === "due_date" || field === "due_time";
         if (dueField ? !dueDate : !match.changes || !(field in match.changes)) continue;
         const next = dueField ? field === "due_date" ? dueDate : dueTime : match.changes?.[field];
+        // The model can leave text null. Only date and time fields accept null as an edit.
+        if (next === null && (field === "title" || field === "notes")) continue;
         const valid = next === null || (field.endsWith("date") ? isTodoDate(next) : field === "due_time" ? isTodoTime(next) : typeof next === "string" && next.trim().length > 0);
         if (!valid && field === "planned_date" && cleanText(next)) { unread = true; uncertain.push(todoNote("todo.organize.day-unread", { phrase: cleanText(next) })); }
         if (!valid || JSON.stringify(item[field]) === JSON.stringify(next)) continue;
@@ -314,7 +353,12 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: cleanText(match.reason) };
     }
-    const ref = shared.has(names[position]!) ? `${names[position]}#${position + 1}` : names[position]!;
+    let ref = names[position]!;
+    if (shared.has(ref)) {
+      ref += `#${position + 1}`;
+      while (reserved.has(ref)) ref += "#";
+      reserved.add(ref);
+    }
     candidates.push({
       ref, kind, title, why: cleanText(value.why), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
@@ -326,7 +370,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
   }
   const reference_only = reply.reference_only.flatMap(entry => {
     const summary = cleanText(entry.summary), index = entry.material;
-    return summary && index <= materials.length ? [{ summary, material: index }] : [];
+    return summary && index >= 1 && index <= materials.length && (!visible || visible.has(index)) ? [{ summary, material: index }] : [];
   });
   return { candidates, reference_only };
 }

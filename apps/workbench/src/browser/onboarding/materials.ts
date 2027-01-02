@@ -1,6 +1,6 @@
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
-import { bar, btn, chip, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
-import { folderInput, folderName, selectedLabel, sourceLabel, type AskHost } from "./ask.js";
+import { bar, btn, chip, costNote, errorLine, esc, glyph, pick, picks, primary, say, secondary, size, spoken, token, type Step } from "./parts.js";
+import { folderInput, folderName, selectedLabel, sessionCountIssue, sessionNotice, sessionsNote, sourceLabel, type AskHost } from "./ask.js";
 import { directory, included, invalidateSourceForEdit, sourceIcons } from "./selection.js";
 import { failureText, type Source, type SourceFile, type SourceKind } from "./state.js";
 
@@ -40,11 +40,13 @@ function materials(host: AskHost) {
   }
   for (const source of all) if (!filed(source).length) {
     const label = source.kind === "mail" ? say("workbench.arrange.kind.mail", { n: source.days === 7 ? 7 : 30 })
-      : source.kind === "sessions" ? say("workbench.context-onboarding.sessions-n", { n: host.selection.sessions?.readable ?? 0 }) : sourceLabel(host, source);
+      : source.kind === "sessions" ? sessionsNote(host.selection) : sourceLabel(host, source);
     groups.push({ key: "source:" + source.kind, icon: sourceIcons[source.kind], label, on: source.selected && (!source.metadata || source.metadata.files.some(file => kept.has(file))) });
   }
   return { all, groups, kept };
 }
+
+export const groupsOf = (host: AskHost) => materials(host).groups;
 
 /** Ticks or unticks a whole group; the person's own picks of single files in it give way to it. */
 export function toggleGroup(host: AskHost, key: string) {
@@ -99,6 +101,7 @@ export function materialsView(host: AskHost, before: string): Step {
   if (page.folder) return folderFailure(host);
   if (heldOf(host).length) return heldView(host);
   const { all, groups, kept } = materials(host);
+  const selected = groups.some(group => group.on), issue = sessionCountIssue(host);
   const folders = all.filter(source => directory(source) || source.kind === "directory"), name = folders.length === 1 && all.length === 1 ? folderName(selection, folders[0]!) : "";
   const secrets = all.reduce((sum, source) => sum + (source.metadata?.skipped_reasons?.secret ?? 0), 0), skipped = all.reduce((sum, source) => sum + (source.metadata?.skipped ?? 0), 0) - secrets;
   const range = folders.find(directory), days = range?.days ?? 30;
@@ -107,11 +110,12 @@ export function materialsView(host: AskHost, before: string): Step {
   if (secrets) rows.push(`<li class="is-off">${glyph("shield")}<span>${esc(say("workbench.arrange.materials.secret", { n: secrets }))}</span><small>${esc(say("workbench.arrange.materials.left"))}</small></li>`);
   return { id: "materials", view: "materials", back: true, deco: true,
     left: before + spoken(esc(heading), say("workbench.arrange.materials.sub"), picks(heading, groups.map(group => pick({ label: group.label, icon: group.icon, on: group.on, attrs: { "data-group": group.key } })))
-      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all, kept) + errorLine(page.error ? failureText(page.error) : "")),
+      + (secrets ? `<p class="ob-quiet">${esc(say("workbench.arrange.materials.secret-note", { n: secrets }))}</p>` : "") + fileList(host, all, kept)
+      + (issue ? sessionNotice(issue) : selected ? costNote() : `<p class="ob-quiet" role="status">${esc(say("workbench.arrange.materials.choose"))}</p>`) + errorLine(page.error ? failureText(page.error) : "")),
     right: `<section class="ob-folder"><h2>${glyph(folders.length ? "folder" : groups[0]?.icon ?? "file")}<span>${esc(name || say("workbench.arrange.materials.places", { n: all.length }))}</span><small>${
       range ? token(days === 0 ? say("workbench.context-onboarding.any-time") : say("workbench.context-onboarding.last-n-n", { n: days }), { "data-folder-days": true, title: say("workbench.arrange.press-to-change") }) : ""}</small></h2><ul>${rows.join("")}</ul>${
       skipped > 0 ? `<p class="ob-quiet">${esc(say("workbench.context-onboarding.n-n-left-out-time-type-access", { n: skipped }))}</p>` : ""}</section>`,
-    actions: primary(say("workbench.arrange.materials.go"), "read", { disabled: !groups.some(group => group.on) || page.busy }) };
+    actions: primary(say("workbench.arrange.materials.go"), "read", { disabled: !selected || !!issue || page.busy }) };
 }
 
 /** One by one, for whoever wants it: closed until asked for, and only as many rows as were asked for. */

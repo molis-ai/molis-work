@@ -150,6 +150,7 @@ export {
 export {
   applySqliteBaseline,
   assertExistingHomeSpace,
+  assertExistingHomeSpacePreflight,
   assertSqliteBaselineTriggers,
   declaredSqliteObjects,
   describeSqliteBaseline,

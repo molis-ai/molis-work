@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineSubjectContextAction, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type SelfRunningCollection, type WorkEventCollection, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderPort, PluginBackgroundClient, PluginDatabase, PluginDatabaseTransaction, PluginDefinition, PluginJobControl, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ATTENTION_ENTRIES_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_CONNECTION_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin-events";
@@ -24,11 +24,10 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { homeIntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -43,6 +42,9 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
+import { accountSourceRecord } from "./fixtures/feed-account-source.js";
+import { withFeedText } from "./fixtures/feed-goal-promotion.js";
 import { createLocalFeedApplication, endedFeedRuns, feedDatabaseOf, storedFeedRuns } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
@@ -647,7 +649,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
     { code: "actions.execution_failed" },
   );
   const fakeFeed = standIn<FeedApplication>({
-    getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "unread" }),
+    getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "inbox", read_at: null }),
     manualEntry: () => undefined,
     ensureInboxEntryForFeedItem: () => {
       write("ensure");
@@ -867,7 +869,7 @@ test("new mail: a source pointed at another address, or connected again after a 
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: false });
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
   assert.ok(lastPull(), "a pause keeps its place");
-  // The settings form sends the address along with a new name.
+  // A client can send the same address along with a new name.
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, name: "Renamed", description: "", values: { feed_url: f.entry.feed_url } });
   assert.ok(lastPull(), "so does a new name");
   // One synced from another device comes without its address, and takes the one the person gives it here.
@@ -946,7 +948,7 @@ test("BL-feed-precise-wakeup keeps one entry for each source that is pulled on i
   assert.equal(f.due!.next(), null);
 });
 
-test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connector rate-limit backoff, account disconnect, and missed-run decisions", async t => {
+test("BL-feed-precise-wakeup updates the exact wake time on pull failure and missed-run decisions", async t => {
   const f = await syncing(t, { clock: true });
   // 1) RSS failure consumes the slot and advances the wake entry to the next interval rather than polling every 30s.
   f.feeds.delete(f.entry.feed_url);
@@ -1277,6 +1279,39 @@ test("an account source deleted with its messages kept and added again starts ov
   assert.deepEqual([again.source_id, again.last_sync_at], [source_id, null]);
 });
 
+test("account delivery: a real account binding and grant must still match before retry, a new label does not matter", async t => {
+  const f = await connecting(t), first = f.connect(), other = f.connect();
+  f.bind(first.connection_id);
+  const retry = (permissions: string[] = SYNC) => f.client.invoke(caller(permissions).context, feedSourceActions.retry, { source_id: f.sourceId });
+  const pending = () => f.feedDb.prepare("SELECT * FROM listener_deliveries WHERE source_id = ?").all(f.sourceId);
+  const interrupt = async (pull: () => Promise<unknown>) => {
+    f.feedDb.exec("CREATE TRIGGER refuse_item BEFORE INSERT ON feed_items BEGIN SELECT RAISE(ABORT, 'test interruption'); END");
+    try { await assert.rejects(pull(), { code: "feed.source_sync_interrupted" }); }
+    finally { f.feedDb.exec("DROP TRIGGER refuse_item"); }
+  };
+  await interrupt(() => f.sync());
+  const before = pending();
+  assert.equal(before.length, 1);
+  assert.equal(f.items(), 0);
+  await assert.rejects(retry(SYNC.filter(permission => permission !== "connections:use")), { code: "actions.forbidden" });
+  f.bind(other.connection_id, first.connection_id);
+  assert.deepEqual(await retry(), { recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+  assert.deepEqual(pending(), before);
+  assert.equal(f.items(), 0);
+  f.bind(first.connection_id, other.connection_id);
+  withConnectorConnections(f.home, store => store.rename(first.connection_id, "New name"));
+  assert.deepEqual(await retry(), { recovered: 1, blocked: 0, conflicts: 0, set_aside: 0 });
+  assert.equal(f.items(), 1);
+  const second = f.of("feed-another-source");
+  second.bind(first.connection_id);
+  await interrupt(() => second.sync());
+  withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, SECRET + "-new"));
+  const result = await f.client.invoke(caller(SYNC).context, feedSourceActions.retry, { source_id: second.sourceId });
+  assert.deepEqual(result, { recovered: 0, blocked: 1, conflicts: 0, set_aside: 0 });
+  assert.equal(second.items(), 0);
+  assert.equal(f.calls.length, 2, "only the two explicit syncs went to the provider");
+});
+
 test("RAC-1026 an account the person changes while a pull is running ends the pull refused: nothing is written, not even the bookkeeping", async t => {
   let swap = () => {};
   const f = await connecting(t, { sync: () => swap() }), account = f.connect(), other = f.connect("Other");
@@ -1334,18 +1369,20 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
 test("RAC-1025 each Runtime Feed action that uses an account declares what it needs", () => {
   for (const permission of ["connections:use", "sources:pull_connector"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), `${permission} is declared`);
   const declared = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
-  for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(feedSourceActions.sync).includes(permission), `a sync declares ${permission}`);
+  for (const action of [feedSourceActions.sync, feedSourceActions.retry]) {
+    for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(action).includes(permission), `${action.capability_id} declares ${permission}`);
+  }
   for (const releases of [feedSourceActions.disconnect, feedSourceActions.delete]) assert.ok(declared(releases).includes("connections:use"), `${releases.capability_id} releases the binding`);
   assert.ok(declared(feedInboxActions.material).includes("connections:use"));
   // 4e-2f: the actions that give an item's retained text, and those that judge a new item by it, declare evidence:read; the status of accounts does not.
   for (const definition of [feedQueryActions.snapshot, feedQueryActions.item, feedInboxActions.material, feedInboxActions.content, feedContentActions.read, feedRuleActions.previewJudgment,
-    feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
+    feedSourceActions.sync, feedSourceActions.retry, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate,
     // FI-C-03: the Goal's linked material is the item's text, and a recommendation holds only for the text judged.
     feedQueryActions.linkedContext, feedRuleActions.recommendations]) assert.ok(declared(definition).includes("evidence:read"), definition.capability_id);
   for (const definition of [feedQueryActions.connections, feedItemActions.promote]) assert.ok(!declared(definition).includes("evidence:read"), definition.capability_id);
   // The actions that wait for a scene's judgment are concurrent, and the scene is declared with what its callbacks write.
   const scheduling = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.scheduling;
-  for (const definition of [feedSourceActions.sync, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
+  for (const definition of [feedSourceActions.sync, feedSourceActions.retry, feedSourceActions.wake, feedContentActions.receive, feedRuleActions.evaluate]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.judgment_uses!.map(use => use.use_id), ["feed.capture"]);
   for (const permission of ["judgments:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   // The status is a pure read, asked of the permission service as one (总规范 §5.9 统筹口径二十四): it names no pull permission, no source and nothing of an account.
@@ -1379,6 +1416,16 @@ test("RAC-1030 a Runtime Feed gives an item's retained text through the platform
   assert.ok(retained.length > 0 && retained.every(material => material.content_available === true && typeof material.content === "string" && material.content.length > 0), JSON.stringify(retained));
   // A caller who may read Feed but not decrypt its bodies is refused by the action, before any body is read.
   await assert.rejects(read(READ), { code: "actions.forbidden" });
+  const secrets = createLazyFileSecretStore(f.home), ref = "system:evidence:content-key:v1";
+  const key = secrets.get(ref);
+  assert.ok(key);
+  secrets.delete(ref);
+  const locked = (await read(BODIES)).item.materials.filter(material => material.content_ref);
+  assert.equal(locked.length, retained.length);
+  assert.ok(locked.every(material => material.content_available === false && material.content === null));
+  await assert.rejects(read(READ), { code: "actions.forbidden" });
+  secrets.put(ref, key);
+  assert.deepEqual((await read(BODIES)).item.materials.filter(material => material.content_ref), retained);
   // A body the platform no longer has makes the material unavailable, not the item unreadable.
   for (const material of retained) f.bodies().delete(material.content_ref!);
   const gone = (await read(BODIES)).item.materials.filter(material => material.content_ref);
@@ -1442,7 +1489,7 @@ test("RAC-1031 a hand-in item is judged by the capture rule as the caller: the j
   assert.equal(f.seen.judged.length, 1);
 });
 
-test("RAC-1032 a sync judges what it brought in by the retained bodies, which only the action can read; a rule changed meanwhile records nothing", async t => {
+test("RAC-1032 a sync judges retained bodies and records the result after a rename but skips a disabled rule", async t => {
   const f = await judging(t);
   const rule = await f.rule({ source_id: f.sourceId });
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
@@ -1595,6 +1642,9 @@ test("124-3a a message no model could judge waits in Feed's library, through a r
   const written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, receive("judge-waits")).then(itemOf);
   assert.equal(waiting(), 1, "the message is kept, and so is what it is still to be asked");
   assert.deepEqual(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id), [], "nothing is recorded as judged");
+  await f.running.runtime.stop(f.installId());
+  await f.running.runtime.start(f.installId());
+  assert.equal(waiting(), 1, "the pending judgment is still in the library after the plugin restarts");
   model = true;
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   assert.equal(waiting(), 0);
@@ -2347,12 +2397,27 @@ test("F-pm3-09 feed.items.inbox flushes the exact manual Inbox entry rather than
   assert.deepEqual(f.seen.inbox.flat(), [feedKey(manualEntry.entry_id)], "manual admission judges the manual entry, not the older source_rule entry");
 });
 
-test("F-pm3-09 a judged step whose write is undone leaves neither its item nor anything to judge", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-judgeown-rollback-"));
+/** A real project for direct handlers, without the Runtime and its background jobs. */
+function feedProject(t: TestContext) {
+  const directory = mkdtempSync(join(tmpdir(), "feed-project-"));
   const file = join(directory, "project.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  return store;
+}
+
+function manualSource(feed: FeedApplication, sourceId: string, now: string) {
+  return feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: sourceId, kind: "manual", definition_id: null, sync_kind: "manual",
+    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+}
+
+test("F-pm3-09 a judged step whose write is undone leaves neither its item nor anything to judge", async t => {
+  const store = feedProject(t);
 
   const judgedItems: string[] = [];
   const judgedEntries: string[] = [];
@@ -2361,29 +2426,7 @@ test("F-pm3-09 a judged step whose write is undone leaves neither its item nor a
     inboxJudgment: async entry => { judgedEntries.push(entry.entry_id); },
   });
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID,
-    source_id: "src-judgeown-rollback",
-    kind: "manual",
-    definition_id: null,
-    sync_kind: "manual",
-    name: "Manual",
-    description: "",
-    status: "active",
-    enabled: true,
-    item_count: 0,
-    origin: "molis_work",
-    config: {},
-    schedule: { mode: "manual" },
-    cursor: {},
-    credential_ref: null,
-    account_label: null,
-    last_sync_at: null,
-    last_outcome: null,
-    last_error_code: null,
-    imported_at: now,
-    updated_at: now,
-  });
+  const source = manualSource(feed, "src-judgeown-rollback", now);
   let pending: Promise<unknown> | undefined;
   assert.throws(() => feedDatabaseOf(store.db, DEMO_PROJECT_ID).transaction(() => {
     pending = feed.ingestItemJudged({
@@ -2405,37 +2448,14 @@ test("F-pm3-09 a judged step whose write is undone leaves neither its item nor a
 });
 
 test("F-pm3-10 account reconciliation never resurrects a source retired while connections.describe is suspended", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-reconcile-retired-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID,
-    source_id: "src-reconcile-retired",
-    kind: "github",
-    definition_id: "github",
-    sync_kind: "github",
-    name: "Work GitHub",
-    description: "",
-    status: "disconnected",
-    enabled: true,
-    item_count: 0,
-    origin: "molis_work",
-    config: {},
-    schedule: { mode: "manual" },
-    cursor: {},
-    credential_ref: null,
-    account_label: null,
-    last_sync_at: null,
-    last_outcome: null,
-    last_error_code: "sources.connector_disconnected",
-    imported_at: now,
-    updated_at: now,
-  });
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "src-reconcile-retired", name: "Work GitHub", status: "disconnected",
+    last_error_code: "sources.connector_disconnected", imported_at: now, updated_at: now,
+  }));
 
   const describeEntered = Promise.withResolvers<void>();
   const describeRelease = Promise.withResolvers<void>();
@@ -2491,12 +2511,14 @@ test("F-pm3-10 account reconciliation never resurrects a source retired while co
   assert.ok((persisted.config._molis_work_lifecycle as { deleted_at?: string } | undefined)?.deleted_at);
 });
 
+function eventRequest(now: string) {
+  const { context } = caller(["feed:read", "inbox:read"]);
+  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
+  return { baseCaller: { ...context, beforeEffect: async () => {} }, window };
+}
+
 test("P1-64: C-09 refusals propagate from completeFailure and work-events while missing Goal keeps fallback label", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-p164-refusals-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   // (a) completeFailure must rethrow cancellations and forbidden refusals instead of swallowing them.
   let attentionError: unknown;
@@ -2523,17 +2545,11 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
   // (b) work-events checks caller.signal before iterating and only swallows not_found when reading Goal titles.
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "src-work-events", kind: "manual", definition_id: null, sync_kind: "manual",
-    name: "Manual", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  });
+  const source = manualSource(feed, "src-work-events", now);
   const { item } = feed.ingestItem({ source, externalId: "we-1", title: "Linked item", summary: "s", occurredAt: now, attention: false });
   feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "goal-missing", "promoted");
   installHostUiText();
-  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
-  const baseCaller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
+  const { baseCaller, window } = eventRequest(now);
 
   let readCalls = 0;
   const eventsFor = (readSubject: NonNullable<Parameters<typeof createFeedContentHandlers>[3]>) =>
@@ -2558,13 +2574,73 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
     { name: "AbortError" },
   );
 
-  const words = pluginPackageText(feedManifest);
-  assert.ok(words);
-  const missingResult = await runWithLocale("zh", () => runWithRegisteredText(words, () => eventsFor(async () => {
+  const missing = (locale: "zh" | "en" | "ja") => withFeedText(locale, () => eventsFor(async () => {
     throw new ActionError("actions.subject_unavailable", "missing goal", { text_key: "common.error.not-found" });
-  }).handle(baseCaller, window))) as { events: Array<{ facts: Array<[string, string]> }> };
-  assert.equal(missingResult.events.length, 1);
-  assert.ok(missingResult.events[0]!.facts.some(([, value]) => value.includes("goal-missing")));
+  }).handle(baseCaller, window)) as Promise<WorkEventCollection>;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const result = await missing(locale), text = pageText(locale, "feed");
+    assert.equal(result.source.title, text("feed.directory.name"));
+    assert.equal(result.events.length, 1);
+    const facts = result.events[0]!.facts;
+    assert.equal(new Map(facts).get(text("feed.work-event.fact-attached")), text("feed.work-event.linked-goal"));
+    assert.equal(facts.some(([, value]) => value.includes("goal-missing")), false, "no internal goal id in visible labels");
+  }
+  const subject = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+    return current;
+  }).find(binding => binding.capability_id === feedSubjectAction.capability_id)!;
+  await assert.rejects(async () => subject.handle(baseCaller, { subject_id: item.item_id }),
+    { code: "actions.subject_unavailable", text_key: "feed.error.material-archived" });
+  assert.deepEqual((await missing("zh")).events, [], "an ignored message no longer appears in project activity");
+});
+
+for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the ${ignore} item ignored while the other body loads`, async t => {
+  const store = feedProject(t);
+  const feed = createLocalFeedApplication(store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "event-source", name: "Reviews", status: "active", imported_at: now, updated_at: now,
+  }));
+  for (const title of ["First", "Second"]) {
+    feed.ingestItem({ source, externalId: title, title, summary: title, body: title + "  body\nend", occurredAt: now, attention: false });
+  }
+  const batch = [...feed.reads.items(DEMO_PROJECT_ID, source.source_id)];
+  assert.equal(batch.length, 2);
+  const removed = batch[ignore === "later" ? 1 : 0]!, kept = batch[ignore === "later" ? 0 : 1]!;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const loaded: string[] = [];
+  const binding = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+    loaded.push(current.item_id);
+    if (current.item_id === kept.item_id) {
+      entered.resolve();
+      await release.promise;
+    }
+    return current;
+  }, undefined, async () => new Map([["github", "organization" as const]]))[0]!;
+  const { baseCaller, window } = eventRequest(now);
+  const read = () => withFeedText("zh", () => binding.handle(baseCaller, window)) as Promise<WorkEventCollection>;
+  const pending = read();
+  await entered.promise;
+  feed.setDisposition(DEMO_PROJECT_ID, removed.item_id, "archived");
+  release.resolve();
+  const result = await pending;
+  assert.deepEqual(result.events.map(event => [event.subject.id, event.category, event.content]),
+    [[kept.item_id, "organization", kept.title + "  body\nend"]]);
+  assert.deepEqual(loaded, ignore === "later" ? [kept.item_id] : [removed.item_id, kept.item_id]);
+  feed.undoIgnore(DEMO_PROJECT_ID, removed.item_id);
+  assert.deepEqual((await read()).events.map(event => event.subject.id), batch.map(item => item.item_id));
+  if (ignore === "earlier") {
+    let revoked = false;
+    const stop = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+      revoked = current.item_id === kept.item_id;
+      return current;
+    })[0]!;
+    await assert.rejects(async () => withFeedText("zh", () => stop.handle({
+      ...baseCaller, assert_authority_current() {
+        if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" });
+      },
+    }, window)), { code: "actions.forbidden" });
+  }
 });
 
 test("P1-64: what a rolled-back write would have had judged is never judged; the committed one is judged once", async t => {
@@ -2584,23 +2660,16 @@ test("P1-64: what a rolled-back write would have had judged is never judged; the
 });
 
 test("P1-64: runtime connector sync holding single-process lease takes over stale DB lease left by a cancelled pull", async t => {
-  const directory = mkdtempSync(join(tmpdir(), "feed-p164-lease-"));
-  const file = join(directory, "project.db");
-  seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file);
-  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const store = feedProject(t);
 
   const { createRuntimeConnectorSync } = await import("../plugins/native/feed/dist/runtime-connector.js");
   const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
   const sql = fromProjectConnection(feedDb);
   const feed = createLocalFeedApplication(store.db);
   const now = new Date().toISOString();
-  const source = feed.sources.upsert({
-    project_id: DEMO_PROJECT_ID, source_id: "src-lease-takeover", kind: "github", definition_id: "github", sync_kind: "github",
-    name: "GitHub", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
-    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
-    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
-  });
+  const source = feed.sources.upsert(accountSourceRecord("github", {
+    source_id: "src-lease-takeover", status: "active", imported_at: now, updated_at: now,
+  }));
   let firstAttempt = true;
   const controller = new AbortController();
   const sync = createRuntimeConnectorSync({

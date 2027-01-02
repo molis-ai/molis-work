@@ -14,7 +14,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { OPENS_UNFILED } from "./fixtures/memory-card-opening.js";
+import { OPENS_UNFILED, recalledMemories } from "./fixtures/memory-card-opening.js";
 import { isKnowledgeOrganize } from "./fixtures/knowledge-organize.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { compactionAnswer, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -186,10 +186,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, wa
     assert.ok(!materialText(request).includes(RULE), "Coding receives rules only from the Goals project layer");
     assert.ok(materialText(request).includes("memory-recall")); assert.ok(!carries(instructionText(request), wanted));
     if (absent) assert.ok(!carries(materialText(request), absent));
-    const recalled = request.messages.flatMap(message => {
-      const texts = typeof message.content === "string" ? [message.content] : message.content.filter(block => block.type === "text").map(block => block.text ?? "");
-      return texts.flatMap(text => text.split("\n").filter(line => line.startsWith('{"source":"memory-recall"')).map(line => JSON.parse(line)));
-    }).filter(item => item.text === wanted);
+    const recalled = recalledMemories(request).filter(item => item.text === wanted);
     assert.equal(recalled.length, 1, "one canonical reference supplies this background fact");
     // A gateway round can address a memory (the Memory actions are in its directory), so the value arrives with its identity (BL-1073).
     assert.ok(JSON.stringify(recalled[0].memory).includes(reference.memory_id), "the identity is the canonical one");

@@ -1,7 +1,8 @@
+import { toastText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml as esc, icon, listArg, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { filterValue, q, type CogniaPage, type Detail, type Recheck } from "./page.js";
+import { filterValue, noticeFailure, q, type CogniaPage, type Detail, type Recheck } from "./page.js";
 
 const uiText = globalThis.t;
 /** More than this many open on request, so the library stays in sight under them. */
@@ -22,7 +23,7 @@ type Where = "list" | "material" | "here";
 const versions = ({ revision, current_revision }: Recheck["sources"][number]) => ({ from: revision, to: current_revision });
 
 /** One conclusion and what can be done about it. On the material's own page only that material counts; on its own page it needs no name. */
-function recheckRow(page: CogniaPage, item: Recheck, where: Where): string {
+function recheckRow(page: CogniaPage, item: Recheck, where: Where) {
   const sources = where === "material" ? item.sources.filter(source => source.material_id === page.cur?.material.id) : item.sources;
   const draft = page.state.drafts.find(one => one.replaces === item.id && !one.saved_id);
   const running = page.asks.some(ask => ask.control && "replaces" in ask.input && ask.input.replaces === item.id);
@@ -30,13 +31,21 @@ function recheckRow(page: CogniaPage, item: Recheck, where: Where): string {
     renderButton({ label: uiText.text(label), variant: "secondary", size: "sm", disabled, attrs: { "data-cognia-action": action, "data-id": item.id, ...attrs } });
   const facts = where === "material" ? uiText.text("cognia.recheck.versions", versions(sources[0]!))
     : uiText.text("cognia.recheck.sources", { sources: listArg(sources.map(source => uiText.text("cognia.recheck.source", { title: source.title, ...versions(source) }))) });
-  return `<article class="cognia-recheck" data-cognia-recheck="${esc(item.id)}" data-seen="${esc(JSON.stringify(sources.map(source => ({ material_id: source.material_id, revision: source.current_revision, cited: source.revision, title: source.title }))))}">`
+  const html = `<article class="cognia-recheck" data-cognia-recheck="${esc(item.id)}" data-seen="${esc(JSON.stringify(sources.map(source => ({ material_id: source.material_id, revision: source.current_revision, cited: source.revision, title: source.title }))))}">`
     + `<span class="cognia-lead">${icon("history")}</span><div class="cognia-recheck-about">${where === "here" ? `<strong>${uiText("cognia.recheck.here")}</strong>`
       : `<button type="button" class="cognia-link" data-cognia-action="link" data-id="${esc(item.id)}">${esc(item.title)}</button>`}<small>${esc(facts)}</small></div>`
     + `<div class="cognia-recheck-does">${button("see-change", "cognia.recheck.see", { "aria-expanded": "false" })}${
       draft ? button("draft", "cognia.recheck.see-draft", { "data-id": draft.id }) : running ? `<span class="cognia-ask-say" role="status">${uiText("cognia.recheck.running")}</span>`
-        : button("recheck", "cognia.recheck.again", page.state.ai_available ? {} : { title: page.state.ai_unavailable_reason || uiText.text("cognia.model.none") }, !page.state.ai_available)}${
+        : button("recheck", "cognia.recheck.again", page.state.ai_available ? { "aria-describedby": "cognia-usage-" + where } : { title: page.state.ai_unavailable_reason || uiText.text("cognia.model.none") }, !page.state.ai_available)}${
       button("settle-recheck", "cognia.recheck.settle")}</div><div class="cognia-changes" data-cognia-changes hidden></div></article>`;
+  return { html, canAsk: page.state.ai_available && !running && !draft };
+}
+
+/** One explanation for the group, only while at least one action can send materials to the model. */
+function recheckRows(page: CogniaPage, items: readonly Recheck[], where: Where): string {
+  const rows = items.map(item => recheckRow(page, item, where));
+  const usage = rows.some(row => row.canAsk) ? `<p class="cognia-recheck-usage" id="cognia-usage-${where}">${uiText("cognia.recheck.usage")}</p>` : "";
+  return usage + rows.map(row => row.html).join("");
 }
 
 const drawn = new WeakMap<HTMLElement, string>();
@@ -57,7 +66,7 @@ function fill(slot: HTMLElement | null, html: string): void {
 /** Above the library, whatever it is filtered to; words in the search box are for materials, so they put these aside. */
 function drawListed(page: CogniaPage): void {
   const all = page.state.rechecks, listed = filterValue(page, "search").trim() ? [] : page.allRechecks ? all : all.slice(0, FEW), more = listed.length ? all.length - listed.length : 0;
-  fill(q(page, "[data-cognia-rechecks]"), listed.length ? `<h2 class="cognia-group">${uiText("cognia.recheck.group")}<span>${all.length}</span></h2>${listed.map(item => recheckRow(page, item, "list")).join("")}${
+  fill(q(page, "[data-cognia-rechecks]"), listed.length ? `<h2 class="cognia-group">${uiText("cognia.recheck.group")}<span>${all.length}</span></h2>${recheckRows(page, listed, "list")}${
     more ? renderButton({ label: uiText.text("cognia.recheck.more", { count: more }), variant: "ghost", size: "sm", attrs: { "data-cognia-action": "all-rechecks" } }) : ""}` : "");
 }
 
@@ -67,17 +76,25 @@ export function paintRechecks(page: CogniaPage): void {
   const all = page.state.rechecks;
   const reading = q(page, "[data-cognia-reading]"), open = page.fixedRevision === undefined ? page.cur?.material.id : undefined;
   const here = all.find(item => item.id === open), citing = open === undefined ? [] : all.filter(item => item.sources.some(source => source.material_id === open));
-  fill(reading.querySelector<HTMLElement>("[data-cognia-recheck-here]"), here ? recheckRow(page, here, "here") : "");
-  fill(reading.querySelector<HTMLElement>("[data-cognia-recheck-citing]"), citing.length ? `<h2 class="cognia-group">${uiText("cognia.recheck.citing")}<span>${citing.length}</span></h2>${citing.map(item => recheckRow(page, item, "material")).join("")}` : "");
+  fill(reading.querySelector<HTMLElement>("[data-cognia-recheck-here]"), here ? recheckRows(page, [here], "here") : "");
+  fill(reading.querySelector<HTMLElement>("[data-cognia-recheck-citing]"), citing.length ? `<h2 class="cognia-group">${uiText("cognia.recheck.citing")}<span>${citing.length}</span></h2>${recheckRows(page, citing, "material")}` : "");
 }
 
 interface Seen { material_id: string; revision: number; cited: number; title: string }
 const seenIn = (row: HTMLElement): Seen[] => JSON.parse(row.dataset.seen ?? "[]") as Seen[];
 
 /** Says that the conclusion stands with the versions this row showed, or takes that back. */
-export function settleRecheck(page: CogniaPage, row: HTMLElement): (settled: boolean) => Promise<unknown> {
-  const seen = seenIn(row).map(({ material_id, revision }) => ({ material_id, revision })), id = row.dataset.cogniaRecheck ?? "";
-  return settled => page.api(`/rechecks/${encodeURIComponent(id)}/settle`, { seen, settled });
+export async function settleRecheck(page: CogniaPage, button: HTMLElement, refresh: () => Promise<void>): Promise<void> {
+  const row = button.closest<HTMLElement>("[data-cognia-recheck]"), item = page.state.rechecks.find(one => one.id === row?.dataset.cogniaRecheck);
+  if (!row || !item) return;
+  const seen = seenIn(row).map(({ material_id, revision }) => ({ material_id, revision }));
+  const say = (settled: boolean) => page.api(`/rechecks/${encodeURIComponent(item.id)}/settle`, { seen, settled });
+  await say(true);
+  const message = uiText.text("cognia.recheck.settled", { title: item.title });
+  page.host.showToast(toastText(message, () => uiText.text("cognia.recheck.settled-short")), {
+    undo: () => void say(false).then(refresh, (error: unknown) => noticeFailure(page, error)),
+  });
+  await refresh();
 }
 
 /** A number and a word written in letters stay whole: 120 against 100 is not the same from its first digit on. */

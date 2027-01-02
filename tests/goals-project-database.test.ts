@@ -8,7 +8,7 @@ import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-
 import { ActionError, actionPermissionDeclarations } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { materializeGoalEventHistory } from "./goal-event-history-fixture.js";
+import { goalEventHistoryKinds, materializeGoalEventHistory } from "./goal-event-history-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { goalReplicationDefinition } from "./fixtures/goals-modules.js";
 import { inspectPluginHomeSchema, type PluginProjectSchemaInspector } from "@molis-ai/molis-work-plugin-runtime";
@@ -88,6 +88,25 @@ test("PLIB-12 opening the same declaration again opens normally and changes noth
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("loading each historical board leaves its event sequence intact and queues no replica writes", () => {
+  for (const kind of goalEventHistoryKinds) {
+    const loaded = materializeGoalEventHistory(kind);
+    const db = new DatabaseSync(loaded.path, { readOnly: true });
+    try {
+      assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), [], kind);
+      assert.deepEqual(db.prepare("SELECT name FROM sqlite_sequence GROUP BY name HAVING count(*) > 1").all(), [], kind);
+      assert.deepEqual(db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'events'").all(),
+        db.prepare("SELECT max(seq) AS seq FROM events").all(), kind);
+      for (const table of tableNames(db).filter(name => name.endsWith("_replica_changes"))) {
+        assert.deepEqual(db.prepare(`SELECT key FROM "${table}" LIMIT 1`).all(), [], `${kind} / ${table}`);
+      }
+    } finally {
+      db.close();
+      rmSync(loaded.directory, { recursive: true, force: true });
+    }
+  }
+});
+
 test("RAC-2362 PLIB-13 Goals' complete current declaration matches the business fixture and its board is the library's one row", () => {
   const home = mkdtempSync(join(tmpdir(), "goals-own-db-fixture-"));
   const opened = openGoalsLibrary(home);
@@ -142,6 +161,17 @@ test("F-goals-04 & F-goals-06: replication includes acknowledge_goal_event and a
       actor_kind: "runtime",
       idempotency_key: "create-g2",
     });
+    // Neither platform reading contains the shared id. Resolve it against each goal's own local links.
+    for (const goal_id of ["G1", "G2"]) {
+      const input = { project_id: projectId, goal_id, actor_id: "runtime-1", actor_kind: "runtime" as const,
+        acceptance: { ...app.acceptanceView(projectId, goal_id), requirements: [] },
+        idempotency_key: "shared-" + goal_id,
+        types: [{ type_id: "delivery", version: 1, name: "Delivery", purpose: "Confirm",
+          fields: [{ field_id: "note", name: "Note", purpose: "Details", format: "text" as const, required: true }] }],
+        requirement_bindings: [{ type_id: "delivery", requirement_id: "shared-req" }] };
+      app.goalEvents.configure(input);
+      assert.deepEqual(app.goalEvents.readState(projectId, goal_id).config.requirement_bindings, input.requirement_bindings);
+    }
     // Add a platform-only requirement not present in goal_requirement_links, bind a type to it, and cite it in a concern.
     app.setRequirements(projectId, "G1", [
       { requirement_id: "shared-req", statement: "Shared in G1" },
@@ -180,6 +210,25 @@ test("F-goals-04 & F-goals-06: replication includes acknowledge_goal_event and a
       ]),
     );
     assert.doesNotThrow(() => def.validate?.(readReplicaRows(), projectId));
+
+    const other = app.goalEvents.applyConcern({
+      project_id: projectId, goal_id: "G2", actor_id: "runtime-1", actor_kind: "runtime",
+      idempotency_key: "concern-g2", action: "open", title: "Another goal", statement: "Review G2", scope: { action: "complete" },
+    });
+    assert.doesNotThrow(() => def.validate?.(readReplicaRows(), projectId));
+    for (const change of [{ event_id: other.event_id }, { resolution_event_id: other.event_id }, { scope_json: "" },
+      { scope_json: JSON.stringify({ concern_ids: [other.concern.concern_id] }) }]) {
+      const rows = readReplicaRows();
+      const row = rows.goal_event_concerns!.find(item => item.goal_id === "G1")!;
+      Object.assign(row, change);
+      assert.throws(() => def.validate?.(rows, projectId), { code: "goals.replica_invalid" });
+    }
+    const badOperation = readReplicaRows();
+    badOperation.goal_work_events!.find(row => row.kind === "system")!.payload_json = JSON.stringify({ operation: "constructor" });
+    assert.throws(() => def.validate?.(badOperation, projectId), { code: "goals.replica_invalid" });
+    const mismatchedConfig = readReplicaRows();
+    mismatchedConfig.goal_event_config_versions!.find(item => item.goal_id === "G1")!.config_event_id = other.event_id;
+    assert.throws(() => def.validate?.(mismatchedConfig, projectId), { code: "goals.replica_invalid" });
 
     // Malformed scope_json must fail with goals.replica_invalid instead of raw SyntaxError.
     store.db.prepare("UPDATE goal_event_concerns SET scope_json = ? WHERE concern_id = ?").run("{invalid-json", concern.concern.concern_id);

@@ -37,7 +37,11 @@ export function parseAcceptanceRequestId(requestId: string): AcceptanceSubject |
 export interface AcceptanceSubject { provider_id: string; subject: ActionSubject }
 
 /** One requirement as its writer states it. `part` names the part of the deliverable it is about, in the deliverable's own words. */
-export interface AcceptanceRequirementInput { id: string; statement: string; expected?: string; part?: string; requires_person: boolean }
+export interface AcceptanceRequirementInput {
+  id: string; statement: string; expected?: string; part?: string; requires_person: boolean;
+  /** An observed revision for merging edits. Saving does not depend on it still being current. */
+  base_version?: number;
+}
 
 /** A reference only: the record stays with its owner (the 成果库, the Agent Host) and is read there. */
 export type AcceptanceEvidenceRef =
@@ -218,7 +222,7 @@ const EVIDENCE = { oneOf: [
   { type: "object", properties: { kind: { const: "artifact_version" }, version_uuid: ARTIFACT_REFERENCE_SCHEMA.properties.version_uuid }, required: ["kind", "version_uuid"] },
   { type: "object", properties: { kind: { const: "command_receipt" }, run_id: id, call_id: id }, required: ["kind", "run_id", "call_id"] },
 ] } as const;
-const REQUIREMENT = { type: "object", properties: { id, statement: text, expected: text, part: text, requires_person: { type: "boolean" } },
+const REQUIREMENT = { type: "object", properties: { id, base_version: { type: "integer", minimum: 1 }, statement: text, expected: text, part: text, requires_person: { type: "boolean" } },
   required: ["id", "statement", "requires_person"] } as const;
 const REPORT = { type: "object", properties: { requirement_id: id, verdict: { enum: ["supports", "contradicts"] }, kind: { enum: ["engineering", "hands_on"] },
   checked: { type: "object", properties: { version: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["version"] },
@@ -232,7 +236,7 @@ const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
   set: { capability_id: "acceptance.requirements.set", operation: "command", action: { ...metadata,
-    title: "Set delivery requirements", description: "Set requirements on a work subject. Give each a sentence, optional expected outcome and target part, and whether personal acceptance is needed. Changing the description for an ID creates a revision and invalidates its checks and acceptance. Omitted requirements are withdrawn unless merge is true. With merge, update only the listed requirements. After first delivery only the person may change requirements.",
+    title: "Set delivery requirements", description: "Set requirements on a work subject. Give each a sentence, optional expected outcome and target part, and whether personal acceptance is needed. When editing a listed requirement, send its base_version from the read so independent changes can be merged. Changing the description creates a revision and invalidates its checks and acceptance. Omitted requirements are withdrawn unless merge is true. With merge, update only the listed requirements. After first delivery only the person may change requirements.",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { initialize_only: { type: "boolean" }, merge: { type: "boolean" }, subject: SUBJECT, requirements: { type: "array", minItems: 1, items: REQUIREMENT } },
       required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,

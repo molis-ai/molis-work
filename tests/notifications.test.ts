@@ -2,6 +2,7 @@
 // has, and gone when it is over.
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { setImmediate as flush } from "node:timers/promises";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,6 +123,8 @@ test("the earlier ones come newest first, a page at a time, without what was put
   assert.deepEqual(first.items.map(row => row.content.text), ["4", "2"]);
   const second = all.earlier(first.next_cursor, 2);
   assert.deepEqual([second.items.map(row => row.content.text), second.next_cursor], [["1"], null]);
+  assert.deepEqual(all.earlier(null, 2, ids[0]!).items.map(row => row.content.text), ["1"], "a direct lookup reaches a later page");
+  assert.deepEqual(all.earlier(null, 2, ids[2]!).items, [], "a removed notification stays out of a direct lookup");
   all.putBack(ids[2]!);
   assert.deepEqual(all.earlier(null, 2).items.map(row => row.content.text), ["4", "3"]);
 });
@@ -171,6 +174,122 @@ test("something put off where it waits hides what its owner said about it, says 
     back();
     assert.deepEqual([texts().sort(), all.putOffs()], [["No reply yet", "Other"], []]);
   }
+});
+
+async function waitingLine(t: TestContext) {
+  const { createPutOffs, waitingOf } = await import("../apps/workbench/src/browser/notifications/put-offs.js");
+  const { all, clock, open } = setup(t);
+  const of = { owner_id: OWNER, partition_id: "project-a" };
+  const old = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.assign(globalThis, { document: { body: { dataset: { projectId: of.partition_id } }, querySelector: () => null } });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, "document", old);
+    else Reflect.deleteProperty(globalThis, "document");
+  });
+  type Written = Parameters<typeof all.putOff>[1];
+  const calls: { object_id: string; until: string | null; save(): void; fail(): void }[] = [], failures: unknown[] = [];
+  const request = Object.assign((path: string, { body }: { body: Omit<Written, "until"> & { until: string | null } }) => {
+    assert.equal(path, "/api/notifications");
+    assert.equal(body.partition_id, of.partition_id);
+    const held = Promise.withResolvers<void>();
+    calls.push({ object_id: body.object_id, until: body.until, fail: () => held.reject(new Error("Not saved")), save() {
+      if (body.until === null) all.takeBack(of, body.object_id);
+      else all.putOff(of, { ...body, until: body.until });
+      held.resolve();
+    } });
+    return held.promise;
+  }, { toast: (_target: unknown, reason: unknown) => failures.push(reason) });
+  const a = waitingOf({ kind: "work_item", id: "a" }, "Agenda", []);
+  const b = waitingOf({ kind: "work_item", id: "b" }, "Agenda", []);
+  const refreshes: number[] = [];
+  const page = createPutOffs(request as never, () => [a, b], () => {}, () => refreshes.push(performance.now()));
+  const until = new Date(clock.at + HOUR).toISOString();
+  return { a, b, page, all, clock, open, calls, failures, refreshes, until };
+}
+
+test("IUI-34 a late failed put-off cannot roll back another matter that was saved", async t => {
+  const { a, b, page, all, clock, calls, failures, refreshes, until } = await waitingLine(t);
+  page.put(a, until);
+  page.put(b, until);
+  assert.deepEqual(calls.map(call => call.object_id), ["a", "b"]);
+  calls[1]!.save();
+  await flush();
+  page.take({ items: [], put_off: all.putOffs() }, performance.now());
+  const previous = refreshes.length;
+  calls[0]!.fail();
+  await flush();
+  assert.deepEqual([page.has(a), page.has(b)], [false, true]);
+  assert.deepEqual(page.all(), all.putOffs());
+  assert.equal(failures.length, 1);
+  assert.ok(refreshes.length > previous);
+  clock.at += HOUR;
+  assert.equal(all.comeBackDue(), true);
+  assert.equal(page.take({ items: [], put_off: all.putOffs() }, performance.now()), true);
+  assert.equal(page.has(b), false);
+});
+
+test("IUI-34 changing a time and taking a matter back keep their order through a failed write and a stale read", async t => {
+  const { a, page, all, open, calls, failures, until } = await waitingLine(t);
+  page.put(a, until);
+  page.put(a, "changed");
+  assert.equal(page.all()[0]?.until, "changed");
+  calls[0]!.save();
+  await flush();
+  const late = { items: [], put_off: all.putOffs() }, started = performance.now();
+  page.back(a.subject.id);
+  assert.equal(page.has(a), false);
+  calls[1]!.fail();
+  await flush();
+  assert.equal(page.has(a), false);
+  assert.deepEqual(calls.map(call => call.until), [until, "changed", null]);
+  calls[2]!.save();
+  await flush();
+  assert.equal(failures.length, 1);
+  assert.deepEqual(open().putOffs(), []);
+  assert.equal(page.take(null, performance.now()), false);
+  assert.equal(page.take(late, started), false);
+  assert.equal(page.has(a), false);
+});
+
+test("IUI-34 taking a matter back waits for the put-off, and a refusal restores only the last saved time", async t => {
+  const { a, page, all, calls, until } = await waitingLine(t);
+  page.put(a, until);
+  page.put(a, "changed");
+  page.back(a.subject.id);
+  assert.equal(page.has(a), false);
+  assert.equal(calls.length, 1);
+  calls[0]!.save();
+  await flush();
+  calls[1]!.fail();
+  await flush();
+  calls[2]!.fail();
+  await flush();
+  assert.deepEqual(page.all(), all.putOffs());
+  assert.equal(page.all()[0]?.until, until);
+});
+
+test("IUI-34 a change in what waits can release an earlier reminder without erasing a new choice", async t => {
+  const { a, page, all, calls, failures, refreshes, until } = await waitingLine(t);
+  page.put({ ...a, mark: "previous" }, "changed");
+  calls[0]!.save();
+  await flush();
+  const readCount = refreshes.length;
+  page.release(true, []);
+  calls[1]!.fail();
+  await flush();
+  assert.equal(refreshes.length, readCount);
+  assert.deepEqual(failures, []);
+  page.release(true, []);
+  page.put(a, until);
+  assert.equal(page.has(a), true);
+  assert.equal(calls.length, 3);
+  calls[2]!.save();
+  await flush();
+  assert.deepEqual(calls.map(call => call.until), ["changed", null, null, until]);
+  calls[3]!.save();
+  await flush();
+  assert.deepEqual(page.all(), all.putOffs());
+  assert.equal(page.has(a), true);
 });
 
 test("an owner's kind of any name is a kind like others: none is taken for what the person put off", t => {
@@ -290,6 +409,35 @@ test("after 30 days only the mark of its words stays: the same words are not tol
   all.close({ notification_id: off }, "over");
   clock.at += 31 * DAY;
   assert.equal(all.prune(), 2);
+});
+
+test("waiting for a change survives pruning and reopening, until the person takes it back or the task changes", t => {
+  const { all, open, clock } = setup(t), partition_id = "project-a", owner = { owner_id: OWNER, partition_id };
+  const waiting = { partition_id, object_id: "event", mark: JSON.stringify(["waiting", "Review draft"]), until: "changed" };
+  const approval = occurrence({ key: "approve", object_id: "review", waits: true, content: { text: "Approve the draft?" } });
+  all.post(approval);
+  all.post(occurrence({ key: "ordinary", object_id: "other" }));
+  const id = all.putOff(owner, waiting, ["review"]);
+  clock.at += 31 * DAY;
+  const restarted = open();
+  assert.equal(restarted.prune(), 1, "only the ordinary notification expires");
+  assert.deepEqual(restarted.earlier(null, 10).items, []);
+  assert.deepEqual(restarted.putOffs(), [waiting]);
+  assert.deepEqual(restarted.current(), []);
+  assert.deepEqual(restarted.takeBack(owner, "event"), [id]);
+  assert.deepEqual(restarted.putOffs(), []);
+  assert.deepEqual(restarted.current().map(row => row.content.text), ["Approve the draft?"]);
+
+  restarted.putOff(owner, waiting, ["review"]);
+  clock.at += 31 * DAY;
+  const again = open();
+  assert.equal(again.prune(), 0);
+  assert.equal(again.post(approval).outcome, "same");
+  assert.deepEqual(again.putOffs(), [waiting]);
+  assert.deepEqual(again.current(), []);
+  again.post({ ...approval, content: { text: "Approve the revised draft?" } });
+  assert.deepEqual(again.putOffs(), []);
+  assert.deepEqual(again.current().map(row => row.content.text), ["Approve the revised draft?"]);
 });
 
 test("a deleted project and a removed installation take their notifications with them, and nothing else", t => {

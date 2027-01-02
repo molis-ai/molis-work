@@ -22,7 +22,7 @@ function normalizeConfirmInput(input: unknown): UiConfirmOptions | null {
 }
 
 /** Ordinary dialogs stay inside the page. Host confirmations additionally require a real submission while visible. */
-export function pageDialogs(scope: FrameScope, _L: Translate, trusted = false): UiPageDialogs {
+export function pageDialogs(scope: FrameScope, _L: Translate, trusted = false, prompt?: { multiline: boolean }): UiPageDialogs {
   let pending: Promise<unknown> = Promise.resolve();
   const show = (input: string | UiConfirmOptions, initial?: string): Promise<string | boolean | null> => {
     const options = normalizeConfirmInput(input);
@@ -34,7 +34,7 @@ export function pageDialogs(scope: FrameScope, _L: Translate, trusted = false): 
         return null;
       }
       return openPageDialog(options, {
-        initial, outermost: trusted,
+        initial, outermost: trusted, multiline: prompt?.multiline,
         hold: dismiss => {
           const dispose = scope.own(dismiss);
           const visibility = trusted ? scope.whenVisible(() => dismiss) : undefined;

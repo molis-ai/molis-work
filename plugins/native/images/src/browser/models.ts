@@ -3,7 +3,6 @@ import { paintEmpty } from "./history.js";
 import { parseDimensions, sameModel, type ImageModel, type ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
-const painted = new WeakMap<ImagesPage, string>();
 
 /** The little frame beside a size, in its proportions. A model takes either `1024x1024` or `3:2`; a value like `auto` has none. */
 const shapeOf = (size: string): string => {
@@ -38,6 +37,7 @@ function syncSizes(page: ImagesPage, model: ImageModel | undefined): void {
 const OWN_SIZE = "own";
 export function pickSize(page: ImagesPage, value: string): void {
   const { s, el } = page;
+  s.draftVersion++;
   const input = page.pickedModel()?.api_format === "gemini-images" ? el.ratio : el.size;
   s.ownSize = value === OWN_SIZE;
   if (!s.ownSize) input.value = value;
@@ -55,8 +55,13 @@ export function syncModel(page: ImagesPage): void {
   paintEmpty(page);
   // A pick that is gone keeps its place in the list, so nothing else is taken instead of it.
   el.model.querySelector("[data-images-model-gone]")?.remove();
-  if (!none && !model) {
-    const gone = new Option(uiText.text("images.service.unavailable"), "", true, true);
+  const missing = !none && !model;
+  const reselect = page.field("model-reselect");
+  reselect.hidden = !missing;
+  if (missing) {
+    const changed = s.models.some(item => sameModel(item, s.model ?? s.pending?.model));
+    reselect.textContent = changed ? uiText.text("images.service.size-changed") : uiText.text("images.service.choose-another");
+    const gone = new Option(uiText.text("images.service.option-unavailable"), "", true, true);
     gone.disabled = true;
     gone.dataset.imagesModelGone = "";
     el.model.prepend(gone);
@@ -78,7 +83,10 @@ function paintModels(page: ImagesPage): void {
 /** The person picks another model: kept with the draft, and sent by its own ids. */
 export function pickModel(page: ImagesPage): void {
   const [provider_id, model_id] = JSON.parse(page.el.model.value) as [string, string];
-  page.s.model = { provider_id, model_id };
+  const model = page.s.models.find(item => sameModel(item, { provider_id, model_id }));
+  if (!model) return;
+  page.s.draftVersion++;
+  page.s.model = { provider_id, model_id, api_format: model.api_format };
   page.s.ownSize = false;
   syncModel(page);
   page.saveDraft();
@@ -90,10 +98,8 @@ export async function loadModels(page: ImagesPage, signal = page.life.signal): P
   try {
     const { models } = await page.request<{ models: readonly ImageModel[] }>("GET", "/models", undefined, signal);
     if (!current()) return;
+    if (s.modelsRead === "read" && JSON.stringify(s.models) === JSON.stringify(models)) return;
     s.modelsRead = "read";
-    const signature = JSON.stringify(models);
-    if (painted.get(page) === signature) return;
-    painted.set(page, signature);
     // The words written for one model's size are not another's: a default that moved starts with its own choices.
     const before = page.pickedModel();
     s.models = models;

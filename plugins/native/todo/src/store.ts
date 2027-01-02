@@ -61,9 +61,16 @@ function readActivePage(db: TodoSql, day: string, request: PageRequest) {
   return { ...page, items: page.items.map(entry => entry.item), persons: page.items.map(entry => entry.person), total: counts.all, counts };
 }
 
-/** The items of these ids, in the order asked for. */
-const rowsOf = (db: TodoSql, ids: readonly string[]): TodoItem[] => typedRows<ItemRow>(db.all(`SELECT todo_items.* FROM json_each(?) AS picked
-  JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids)])).map(fromRow);
+// Sync can renumber the history when adopting a version from another device. The change IDs stay with that version.
+const latestWaitChange = `SELECT change_id FROM todo_changes WHERE item_id = todo_items.id
+  AND (kind = 'create' OR json_type(after_json, '$.status') IS NOT NULL OR json_type(after_json, '$.waiting') IS NOT NULL)
+  ORDER BY revision_after DESC, change_id DESC LIMIT 1`;
+
+/** The items of these ids, in the order asked for. Only a person's follow-up list needs to identify each wait. */
+const rowsOf = (db: TodoSql, ids: readonly string[], forLetter = false) =>
+  typedRows<ItemRow & { wait_change_id?: string | null }>(db.all(`SELECT todo_items.*${forLetter ? `, (${latestWaitChange}) AS wait_change_id` : ""}
+    FROM json_each(?) AS picked JOIN todo_items ON todo_items.id = picked.value ORDER BY picked.key`, [JSON.stringify(ids)]))
+    .map(row => row.wait_change_id ? { ...fromRow(row), wait_change_id: row.wait_change_id } : fromRow(row));
 
 /** The todo store's connection and plumbing: reading, transactions, and the statements every write shares. */
 export abstract class TodoStoreBase {
@@ -101,7 +108,7 @@ export abstract class TodoStoreBase {
 
   listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest, person?: string) {
     const words = query.trim().toLocaleLowerCase();
-    if (view === "all" && !words) return readActivePage(this.db, day, request);
+    if (view === "all" && !words && person === undefined) return readActivePage(this.db, day, request);
     const rows = this.db.all(`SELECT ${VIEW_COLUMNS}
       ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as readonly (ViewRow | SearchRow)[];
     const candidates: ViewItem[] = [];
@@ -115,13 +122,20 @@ export abstract class TodoStoreBase {
       candidates.push(candidate);
     }
     const ids = viewPage(candidates, view, day, request, person);
-    return { ...ids, items: rowsOf(this.db, ids.items), counts: viewCounts(candidates, day) };
+    return { ...ids, items: rowsOf(this.db, ids.items, person !== undefined), counts: viewCounts(candidates, day) };
   }
 
   get(id: string, _access: TodoAccess): TodoItem {
     const row = this.db.get("SELECT * FROM todo_items WHERE id = ?", [id]) as ItemRow | undefined;
     if (!row) throw todoErrors.not_found("To-do not found", { key: "todo.error.not-found" });
     return fromRow(row);
+  }
+
+  /** A receipt belongs to the wait seen before sending. Editing an unrelated field such as notes does not start a new wait. */
+  sameWaitSince(id: string, waitChangeId: string | undefined): boolean {
+    if (!waitChangeId) return false;
+    const row = this.db.get(`SELECT (${latestWaitChange}) AS wait_change_id FROM todo_items WHERE id = ?`, [id]);
+    return row?.wait_change_id === waitChangeId;
   }
 
   /** What the same nudge asked about and is still waited on until the same day, `item` included, the oldest first. */
@@ -389,9 +403,11 @@ export class TodoStore extends TodoStoreBase {
   }
 
   /** Taken out of every list with its history, and kept to be put back by the id answered. */
-  delete(id: string, access: TodoAccess): string {
-    const current = this.get(id, access), removalId = crypto.randomUUID(), now = this.now();
+  delete(id: string, access: TodoAccess, readRevision?: number): string {
+    const removalId = crypto.randomUUID(), now = this.now();
     this.atomically(() => {
+      const current = this.get(id, access);
+      if (readRevision !== undefined && readRevision !== current.revision) throw todoErrors.conflict("To-do changed since confirmation", { key: "todo.error.changed" });
       this.db.run("DELETE FROM todo_removals WHERE at < ?", [new Date(now.getTime() - REMOVAL_RETENTION_DAYS * 86_400_000).toISOString()]);
       const rows = (sql: string) => JSON.stringify(this.db.all(sql, [id]));
       this.db.run("INSERT INTO todo_removals (removal_id, item_id, item_json, changes_json, requests_json, at) VALUES (?, ?, ?, ?, ?, ?)", [removalId, id, JSON.stringify(current),
@@ -552,7 +568,7 @@ export class TodoStore extends TodoStoreBase {
         }
         const at = this.now().toISOString();
         let next = current;
-        for (const change of [...group].reverse()) next = restore(next, change, at);
+        for (const change of [...group].reverse()) next = restore(next, change, at, access);
         this.write(current, next);
         const revertId = crypto.randomUUID();
         this.record({ change_id: revertId, item_id: current.id, batch_id: null, kind: "revert", actor: access.actor, at,
@@ -582,7 +598,8 @@ export class TodoStore extends TodoStoreBase {
     return this.atomically(() => {
       const here = this.find(targetId);
       if (here) {
-        if (sameCarriedRecord(this.exportRecord(targetId).record, todoRecord(carried.item, carried.changes))) return here;
+        if (sameCarriedRecord(this.exportRecord(targetId).record, todoRecord(carried.item, carried.changes),
+          { json: ["waiting_json", "repeat_json", "sources_json", "links_json", "edited_fields_json", "notes_marks_json", "changes_json"] })) return here;
         throw todoErrors.conflict("Destination has a different version of the to-do", { key: "todo.error.destination-conflict" });
       }
       this.insert(carried.item);

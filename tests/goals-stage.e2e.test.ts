@@ -373,6 +373,56 @@ test("a restored Goal frame expands the pinned artifact version with a scoped st
   assert.ok(reads.every(path => path === prefix + "/artifacts/versions/" + version));
 });
 
+test("GREV-09 long readings scroll inside a restored Goal frame without moving the canvas or covering the close button", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals"], chrome, requireChrome: true });
+  assert.ok(b, "A dedicated Chrome is required");
+  const { goals } = b;
+  const project_id = b.projectId!;
+  goalApplicationFor(b.store, project_id).goalEvents.createIntent({
+    project_id, goal_id: "OFFER", actor_kind: "user", actor_id: "web-user", title: "确定报价", outcome: "签收报价单", idempotency_key: "offer",
+  });
+  const url = b.origin + "/projects/" + project_id + "/?openPlugin=" + GOALS_PLUGIN_ID;
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await goals.clientReady();
+  const reason = "已核对的报价包括运费和安装费。".repeat(100) + "已签收";
+  const frame = { camera: { x: 0, y: 0, z: 1 }, expanded: "quote", blocks: [
+    { id: "quote", kind: "inbox", itemId: "offer", title: "Quotation".repeat(8), caption: reason, reading: { reason }, x: 18, y: 16 },
+  ] };
+  const key = "molis-work-frame-container:" + project_id + ":goal:OFFER";
+  await goals.evaluate(`localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(frame))})`);
+  await b.openGoalFrame('.tree-node[data-select-goal="OFFER"]');
+  const card = '[data-frame-block="quote"]';
+  for (const narrow of [false, true]) {
+    if (narrow) {
+      await b.setViewport(390, 844);
+      await goals.waitFor("innerWidth <= 390");
+    }
+    await goals.waitFor(`document.querySelector('${card} [data-frame-reading]')?.checkVisibility()`);
+    assert.deepEqual(await goals.evaluate(`(() => {
+      const block = document.querySelector('${card}');
+      const body = block.querySelector("[data-frame-block-body]");
+      const world = block.closest("[data-frame-world]");
+      const camera = world.style.transform;
+      const close = block.querySelector("[data-frame-block-close]").getBoundingClientRect();
+      const title = block.querySelector("strong").getBoundingClientRect();
+      body.scrollTop = body.scrollHeight;
+      const text = body.querySelector("[data-frame-reading] p").firstChild;
+      const range = document.createRange();
+      range.setStart(text, text.length - 3);
+      range.setEnd(text, text.length);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      const end = range.getBoundingClientRect(), visible = body.getBoundingClientRect();
+      return [title.right <= close.left && close.right <= block.getBoundingClientRect().right,
+        body.scrollTop > 0, end.top >= visible.top - 1 && end.bottom <= visible.bottom + 1,
+        getComputedStyle(body).userSelect, selection.toString(), camera === world.style.transform];
+    })()`), [true, true, true, "text", "已签收", true]);
+  }
+  await goals.click(card + " [data-frame-block-close]");
+  await goals.waitFor(`!document.querySelector('${card} [data-frame-block-body]').checkVisibility()`);
+});
+
 test("long titles on a Goal keep the original progress link and the fixed version usable", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["goals", "pages"], chrome, requireChrome: true });
   assert.ok(b, "A dedicated Chrome is required");
@@ -493,8 +543,10 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
   const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
   assert.deepEqual(await tags(kept), ["固定版本 v1", "移除"]);
-  assert.deepEqual(await tags(wanted), ["固定版本 v1", "待确认", "认可这条输入", "移除"]);
-  assert.deepEqual(await tags(unwanted), ["固定版本 v1", "待确认", "认可这条输入", "移除"]);
+  const acceptInput = await goals.evaluate<string>('globalThis.t.text("goals.inputs.accept-input")');
+  assert.deepEqual(await tags(wanted), ["固定版本 v1", "待确认", acceptInput, "移除"]);
+  assert.deepEqual(await tags(unwanted), ["固定版本 v1", "待确认", acceptInput, "移除"]);
+  await goals.waitFor(`${row(wanted)}.textContent.includes("合同要引用它")`);
   assert.equal(await goals.evaluate(`document.querySelector('[data-goal-inputs] [data-workbench-item-id="/artifacts/versions/${handedIn}"]')`), null);
 
   const removeEdge = () => goals.evaluate<number>(`${row(wanted)}.querySelector("[data-placement-input-release]").getBoundingClientRect().right`);
@@ -503,6 +555,7 @@ test("library versions an agent proposes as a Goal's inputs wait beside the othe
   await closedRow("输入3 份，1 份待确认");
   assert.equal(await removeEdge(), edge, "the button beside the one that went stays where it was");
   assert.deepEqual(await tags(wanted), ["固定版本 v1", "已确认", "移除"]);
+  assert.equal(await goals.evaluate(`${row(wanted)}.textContent.includes("合同要引用它")`), false);
   assert.deepEqual(await links(), ([[kept, false], [wanted, false], [unwanted, true]] as const).toSorted());
 
   await goals.click(`[data-event-reader-root] article:has([data-workbench-item-id="/artifacts/versions/${unwanted}"]) [data-placement-input-release]`);
@@ -576,6 +629,7 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   const row = (version_uuid: string) => `document.querySelector('${link(version_uuid)}')?.closest("article")`;
   await goals.waitFor(`${row(wanted)}?.checkVisibility()`);
   const tags = (version_uuid: string) => goals.evaluate<string[]>(`[...${row(version_uuid)}.querySelectorAll(".goal-input-mode, button")].map(node => node.textContent)`);
+  await goals.waitFor(`${row(wanted)}.textContent.includes("合同写好了")`);
   for (const version_uuid of [wanted, unwanted]) assert.deepEqual(await tags(version_uuid), ["固定版本 v1", "待确认", "认可这份交付物", "移除"]);
   assert.equal(await goals.evaluate("document.querySelector('.artifact-embed')"), null, "a proposal is not drawn as handed in");
 
@@ -589,6 +643,7 @@ test("library versions an agent proposes as a Goal's deliverables wait for the p
   await closedRow("交付物已交付 1 份，1 份待确认");
   assert.equal(await removeEdge(), edge);
   assert.deepEqual(await tags(wanted), ["固定版本 v1", "已确认", "移除"]);
+  assert.equal(await goals.evaluate(`${row(wanted)}.textContent.includes("合同写好了")`), false);
   assert.deepEqual(await links(), ([[wanted, false], [unwanted, true]] as const).toSorted());
 
   await press(unwanted, "release");
@@ -692,6 +747,7 @@ for (const retryRead of [false, true]) test("the Goals frame confirms a tree and
           assert.equal(await goals.evaluate(`document.querySelector('${form} [data-form-status]').innerText.includes(
             globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))`), true);
           assert.equal(await goals.evaluate(`document.querySelector('${form} textarea[name=conclusion]').value`), conclusion);
+          assert.equal(await goals.evaluate(`document.querySelector('${submit}').disabled`), true);
           assert.deepEqual(reviews, ["request", "decide", "request", "decide"]);
           // What arrives meanwhile leaves the way to read again where it is.
           await goals.evaluate("document.activeElement?.blur(), window.refreshPage('self')");
@@ -857,6 +913,10 @@ test("words left in a folded form outlive what is new on the Goal and the saving
   await goals.click("[data-event-form=progress] button[type=submit]");
   await goals.waitFor("document.querySelector('[data-goal-decision-panel]:not([data-before])')");
   assert.equal(await goals.evaluate(`${reason}.value`), "先别拆");
+  await goals.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await goals.waitFor("matchMedia('(pointer: coarse)').matches");
+  const heights = await goals.evaluate<number[]>("[...document.querySelectorAll('[data-goal-tree-decision-form] button[name=decision]')].filter(b => b.checkVisibility()).map(b => b.offsetHeight)");
+  assert.ok(heights.length && heights.every(h => h >= 44), JSON.stringify(heights));
 });
 
 test("what a form of a Goal holds comes back after another Goal and after a reload, and goes once it is sent or cleared", { timeout: 120_000 }, async t => {
@@ -898,10 +958,10 @@ test("what a form of a Goal holds comes back after another Goal and after a relo
   await open("note");
   await goals.evaluate("void (window.draftsRefused = true)");
   await type(on("note", "textarea"), "还没写完的一段 <稍后再说>");
-  const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === '重新保存')";
+  const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === t.text('common.recovery.retry-save'))";
   const marked = "document.querySelector('[data-event-form=note]').hasAttribute('data-draft-kept')";
   const told = "document.querySelector('[data-failure-toast]').checkVisibility()";
-  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('草稿保存失败，请先不要离开当前页面。') && !${marked}`);
+  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes(t.text('goals.form-drafts.not-kept')) && !${marked}`);
   // Tried again in vain it is said again; kept after all, nothing is left lying over the form.
   await goals.evaluate(`void (window.firstTold = ${unkept})`);
   await goals.click("[data-failure-toast] [data-molis-failure-step]");

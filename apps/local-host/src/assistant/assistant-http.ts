@@ -636,9 +636,14 @@ export const assistantPanelActions = {
     if (entry.page) throw assistantErrors.scope("Only the workbench can check a handoff", { key: "common.error.forbidden" });
     return of(entry).service.handoff.check(input.work_id, (await pagePartition(entry)).project_id, input.body.index, assistantPermissionCaller(caller));
   }),
-  recovery: panel("works.recovery", "local_write", "Close an interrupted turn", ofWork, async (entry, input, caller): Promise<object> => typeof input.body.check === "string"
-    ? of(entry).service.checkSteps(input.work_id, input.body.check, assistantPermissionCaller(caller, entry.page)) : typeof input.body.run_id === "string"
-    ? of(entry).service.closeInterrupted(input.work_id, { run_id: input.body.run_id, version: Number(input.body.version) }) : of(entry).service.recovery(input.work_id)),
+  recovery: panel("works.recovery", "local_write", "Check execution records or close an interrupted turn", ofWork, async (entry, { work_id, body }, caller): Promise<object> => {
+    const { service } = of(entry), control = assistantPermissionCaller(caller, entry.page);
+    if (typeof body.check === "string") return service.checkSteps(work_id, body.check, control);
+    if (body.run_id === undefined && body.version === undefined) return service.recovery(work_id);
+    if (typeof body.run_id !== "string" || typeof body.version !== "number")
+      throw assistantErrors.invalid("Invalid interrupted turn reference", { key: "common.error.invalid" });
+    return service.closeInterrupted(work_id, { run_id: body.run_id, version: body.version }, control);
+  }),
   // A closed request aborts this action's signal; archive checks it around its own remaining writes, as send/answer/redo do.
   archive: panel("works.archive", "local_write", "Archive or restore a conversation", ofWork,
     async (entry, input, caller) => ({ work: await of(entry).service.archive(input.work_id, input.body.archived !== false, assistantPermissionCaller(caller, entry.page)) })),
@@ -681,7 +686,14 @@ export const assistantPanelActions = {
     return { ok: true };
   }, false, true),
   runCard: panel("works.cards.run", "local_write", "Run an action card", ofItem,
-    async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
+    async (entry, input, caller) => {
+      const { revision, values } = input.body;
+      if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 1 ||
+          values !== undefined && (!values || typeof values !== "object" || Array.isArray(values))) {
+        throw assistantErrors.invalid("Invalid card confirmation", { key: "workbench.assistant.error.card-refresh" });
+      }
+      return of(entry).service.offers.runCard(input.work_id, input.item, { revision, values }, cardDecision(entry, caller));
+    }),
   dismissCard: panel("works.cards.dismiss", "local_write", "Dismiss an action card", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),
   arrangeWorkCard: panel("works.work-cards.arrange", "local_write", "Change what a card holds", ofItem, (entry, input) => of(entry).service.offers.arrangeWorkCard(input.work_id, input.item, { revision: Number(input.body.revision), items: input.body.items })),
   /** Onto the home of the space the work is in, as the person: the same references, and each action by what it would do. */

@@ -112,7 +112,15 @@ export function fillGoalSelect(page: PagesPage) {
     option.textContent = goal.title;
     goalSelect.append(option);
   });
-  goalSelect.value = page.goals.some((goal) => goal.id === current) ? current : "";
+  if (page.goalsUnread) {
+    // It stands for the goal the document has; with none it only says why there is nothing to choose.
+    const unread = document.createElement("option");
+    unread.value = current;
+    unread.disabled = !current;
+    unread.textContent = uiText.text("pages.goal.unread");
+    goalSelect.append(unread);
+  }
+  goalSelect.value = page.goalsUnread || page.goals.some((goal) => goal.id === current) ? current : "";
 }
 
 interface GoalsAnswer { readonly goals?: readonly { readonly goal?: { readonly goal_id?: string; readonly title?: string }; readonly goal_id?: string; readonly title?: string }[] }
@@ -130,8 +138,10 @@ export async function loadGoals(page: PagesPage, onLoaded?: () => void) {
       id: item.goal?.goal_id || item.goal_id || "",
       title: item.goal?.title || item.title || "",
     })).filter((item) => item.id);
+    page.goalsUnread = false;
   } catch {
     page.goals = [];
+    page.goalsUnread = true;
   }
   fillGoalSelect(page);
   onLoaded?.();

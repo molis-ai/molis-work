@@ -37,6 +37,6 @@
     "outlook.permission.secret.reason": "安全に保存された Outlook の接続認証情報を使用します",
     "outlook.does.things": "メールと予定",
     "outlook.does.writes": "メールの下書き保存・送信・返信や予定の作成",
-    "outlook.does.watches": "受信トレイのメールと、アシスタントが待っている新着メールや返信"
+    "outlook.does.watches": "受信トレイのメールと、{assistant}が待っている新着メールや返信"
   }
 }

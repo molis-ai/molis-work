@@ -1,78 +1,20 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { icon, mountPluginStage, renderButton, renderPageHead, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountImagesWorkbench } from "./view.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../constants.js";
-import { listFailure, paintList, paintResult, showCompose } from "./history.js";
+import { paintResult } from "./result.js";
+import { clearOutput, listFailure, paintEmpty, paintList, showCompose } from "./history.js";
 import { ensureContext, loadJobs, readJob, rememberJob } from "./jobs.js";
 import { loadModels, pickModel, pickSize, syncModel } from "./models.js";
 import { createPage, firstCharacters, type ImageJob, type ImagesHost, type ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
 
-/** One optional parameter: the values the picked model takes as choices (drawn by models.ts), or words of the person's own. */
-const parameterField = (name: "size" | "ratio", labelKey: string, placeholderKey: string): string => `
-              <div class="images-field" data-images-${name}-field hidden><span id="images-${name}-label">${uiText(labelKey)}</span>
-                <div class="mw-choice-group images-choices" role="radiogroup" aria-labelledby="images-${name}-label" data-images-${name}-options hidden></div>
-                <input class="mw-input" data-images-${name} autocomplete="off" aria-labelledby="images-${name}-label" placeholder="${uiText(placeholderKey)}"><small data-images-${name}-help>${uiText("images.compose.size-help")}</small></div>`;
-
-/** Where an image service is set up, once for everything that makes pictures. */
-const modelSettings = (labelKey: string, variant: "primary" | "secondary"): string => renderButton({ href: "/settings/models", label: uiText.text(labelKey), variant });
-
-function mountImagesWorkbench(root: HTMLElement): void {
-  mountPluginStage(root, {
-    label: uiText.text("images.page.title"), dataset: "images",
-    body: `
-      <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-images="directory">
-        ${renderPageHead({ directory: true, title: uiText.text("images.directory.name"), more: { id: "images-page-more", help: true },
-          actions: renderButton({ label: uiText.text("images.history.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", attrs: { "data-images-refresh": "", title: uiText.text("images.history.refresh") } })
-            + renderButton({ label: uiText.text("images.compose.new"), icon: "plus", variant: "primary", attrs: { "data-images-new": "" } }) })}
-        <div class="mw-empty" data-images-history-empty hidden><span class="mw-empty__mark">${icon("image")}</span><strong>${uiText("images.history.empty")}</strong><p>${uiText("images.history.empty-help")}</p><p data-placement-target></p></div>
-        <div class="mw-empty" data-images-directory-model-empty hidden><span class="mw-empty__mark">${icon("link")}</span><strong>${uiText("images.service.connect-title")}</strong><p>${uiText("images.service.connect-help")}</p><p data-placement-target></p>${modelSettings("images.service.connect", "primary")}</div>
-        <div class="images-history-failed" role="alert" data-images-history-failed hidden><span class="mw-empty__mark">${icon("circle-alert")}</span><p class="images-note" data-images-list-note hidden></p></div>
-        <div data-images-rows></div>
-        <button type="button" class="mw-btn mw-btn--ghost" data-images-older hidden>${uiText("images.history.older")}</button>
-      </div>
-      <div class="plugin-stage-workspace" data-images-workspace hidden>
-        <header class="plugin-stage-detail-bar">
-          <button class="plugin-stage-back" type="button" data-images-back aria-label="${uiText("images.history.back")}" title="${uiText("images.history.back")}">${icon("chevron-right")}</button>
-          <div class="plugin-stage-about">
-            <h1 data-images-title>${uiText("images.compose.new")}</h1>
-            <span data-placement-slot data-placement-saved="off"></span>
-          </div>
-          <span data-images-manage>${modelSettings("images.service.manage", "secondary")}</span>
-          <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-images-refresh aria-label="${uiText("images.history.refresh")}" title="${uiText("images.history.refresh")}">${icon("refresh")}</button>
-        </header>
-        <p class="images-note images-status-note" role="status" aria-live="polite" data-images-note hidden></p>
-        <div class="images-workspace-body">
-          <form class="images-compose" data-images-compose>
-            <div class="images-model-empty" data-images-model-empty hidden><strong>${uiText("images.service.connect-title")}</strong><p>${uiText("images.service.connect-help")}</p>${modelSettings("images.service.connect", "primary")}</div>
-            <label class="images-field" data-images-model-field hidden><span>${uiText("images.service.model")}</span>
-              <select class="mw-select" data-images-model></select>
-              <small class="images-note is-error" role="status" data-images-model-unavailable hidden>${uiText("images.error.connection-unavailable")}</small></label>
-            <label class="images-field"><span>${uiText("images.compose.prompt")}</span><textarea class="mw-textarea images-prompt" data-images-prompt data-fit rows="7" required placeholder="${uiText("images.compose.example")}"></textarea></label>
-            <div class="images-parameters">
-              ${parameterField("size", "images.compose.size", "images.compose.size-placeholder")}
-              ${parameterField("ratio", "images.compose.ratio", "images.compose.ratio-placeholder")}
-            </div>
-            ${renderPreActionFacts({
-              heading: uiText.text("images.compose.before-action"),
-              attrs: { "data-images-submit-facts": true, hidden: true },
-              rows: [{ tone: "warn", icon: "sparkles", text: uiText.text("images.compose.cost") }],
-            })}
-            <div class="images-submit-row" data-images-submit-row><button class="mw-btn mw-btn--primary" type="submit" data-images-generate disabled>${uiText("images.compose.generate")}</button></div>
-            <p class="images-note" data-images-project-note hidden>${uiText("images.compose.project")}</p>
-          </form>
-          <section class="images-result" aria-label="${uiText("images.result.title")}" data-images-result hidden></section>
-        </div>
-      </div>`,
-  });
-}
-
 async function submit(page: ImagesPage): Promise<void> {
   const { s, el } = page;
   ensureContext(page);
   const model = page.pickedModel();
-  if (s.submitting || !s.context || !model?.available || !el.compose.reportValidity()) return;
+  if (s.submitting || !s.context || !model?.available || el.compose.hidden || !el.prompt.value.trim() || !el.compose.reportValidity()) return;
   const currentContext = s.context;
   const body: Record<string, unknown> = { model: { provider_id: model.provider_id, model_id: model.model_id }, prompt: el.prompt.value.trim() };
   if (model.api_format === "gemini-images" && el.ratio.value.trim()) body.aspect_ratio = el.ratio.value.trim();
@@ -88,9 +30,12 @@ async function submit(page: ImagesPage): Promise<void> {
     // Asked again with the same `request_id`, Images answers with the job it made. The Host would refuse a key it has already served.
     const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
     if (!page.life.alive || currentContext !== page.projectId()) return;
-    s.pending = null;
-    s.jobId = payload.job.id;
-    page.expand();
+    // A receipt must not open over another record or erase words written while it was in flight.
+    if (s.pending?.request_id === body.request_id) {
+      s.pending = null;
+      if (el.prompt.value.trim() === body.prompt) el.prompt.value = "";
+      if (!el.compose.hidden && !page.field("workspace").hidden && !s.jobId) s.jobId = payload.job.id;
+    }
     rememberJob(page, payload.job);
     page.saveDraft();
     // A fast generation may already have settled during the originating page's command.
@@ -128,13 +73,18 @@ const whileBusy = (page: ImagesPage, target: HTMLButtonElement, work: () => Prom
 async function deleteJob(page: ImagesPage, target: HTMLButtonElement, id: string): Promise<void> {
   const { s } = page;
   const currentContext = s.context;
-  if (!await page.host.confirm({ title: uiText.text("images.result.delete-confirm"), confirmLabel: uiText.text("images.result.delete"), tone: "danger" })) return;
+  const pictures = s.selectedJob?.images.length;
+  if (!await page.host.confirm({
+    title: uiText.text("images.result.delete-record"),
+    body: pictures ? uiText.text("images.result.delete-confirm", { count: pictures }) : uiText.text("images.result.delete-empty"),
+    confirmLabel: pictures ? uiText.text("images.result.delete") : uiText.text("images.result.delete-record"), tone: "danger",
+  }) || !page.life.alive || currentContext !== page.projectId() || s.jobId !== id) return;
   await whileBusy(page, target, async () => {
     await page.request("DELETE", `/jobs/${encodeURIComponent(id)}`);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.listSeq++;
     s.jobs = s.jobs.filter((item) => item.id !== id);
-    if (s.jobId === id) showCompose(page);
+    if (s.jobId === id) back(page);
     paintList(page);
     page.saveDraft();
     await loadJobs(page);
@@ -145,7 +95,10 @@ async function cancelJob(page: ImagesPage, id: string): Promise<void> {
   const { s } = page;
   if (s.cancelling) return;
   const currentContext = s.context;
-  const shown = () => paintResult(page, s.selectedJob ?? undefined);
+  if (!await page.host.confirm({
+    title: uiText.text("images.status.cancel"), body: uiText.text("images.status.cancel-warning"), confirmLabel: uiText.text("images.status.cancel"),
+  }) || !page.life.alive || currentContext !== page.projectId() || s.jobId !== id || s.selectedJob?.status !== "running") return;
+  const shown = () => { if (s.jobId === id) paintResult(page, s.selectedJob ?? undefined); };
   s.cancelling = true;
   shown();
   try {
@@ -186,19 +139,28 @@ async function editCopy(page: ImagesPage, target: HTMLButtonElement, id: string)
   });
 }
 
-function reuse(page: ImagesPage, id: string): void {
+async function reuse(page: ImagesPage, id: string): Promise<void> {
   const { s, el } = page;
-  const job = s.selectedJob?.id === id ? s.selectedJob : s.jobs.find((item) => item.id === id);
-  if (!job) return;
-  el.prompt.value = job.status === "saved" ? page.field<HTMLTextAreaElement>("copy-text").value : job.prompt;
+  const job = s.selectedJob;
+  if (!job || job.id !== id || s.submitting) return;
+  const prompt = s.copyDraft?.field.value ?? job.prompt;
+  const model = page.pickedModel();
+  const differs = el.prompt.value !== prompt || el.size.value !== (job.size || "") || el.ratio.value !== (job.aspect_ratio || "")
+    || model?.provider_id !== job.connection_id || model?.model_id !== job.model;
+  if (el.prompt.value.trim() && (differs || s.pending) && !await page.host.confirm({
+    title: uiText.text("images.compose.replace-title"), body: uiText.text("images.compose.replace-help"),
+    confirmLabel: uiText.text("images.compose.replace"), tone: "danger",
+  })) return;
+  if (!page.life.alive || s.selectedJob !== job || s.context !== page.projectId()) return;
+  el.prompt.value = prompt;
   el.size.value = job.size || "";
   el.ratio.value = job.aspect_ratio || "";
   s.model = job.connection_id ? { provider_id: job.connection_id, model_id: job.model } : null;
-  s.pending = null;
+  // Keep an unconfirmed id. Submit compares the full request before reusing it.
   s.ownSize = false;
   syncModel(page);
   page.say("");
-  showCompose(page, true);
+  showCompose(page, true, job);
 }
 
 async function openJob(page: ImagesPage, id: string, quiet = false): Promise<void> {
@@ -225,7 +187,6 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
   }
   page.say("");
   page.expand();
-  paintList(page);
   paintResult(page, job);
   page.saveDraft();
 }
@@ -233,8 +194,9 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
 /** Back to the list, whoever asks: the page's own arrow, or the workbench showing the plugin's list tab. */
 function leaveJob(page: ImagesPage): void {
   page.s.jobId = "";
-  page.s.selectedJob = null;
-  page.publishContext(null);
+  page.s.returnTo = undefined;
+  clearOutput(page);
+  paintEmpty(page);
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
   page.saveDraft();
@@ -253,10 +215,11 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-pick-size", run: (page, _target, value) => pickSize(page, value) },
   { attr: "data-images-enlarge", run: (page, target) => {
     const image = target.querySelector("img"), job = page.s.selectedJob;
-    if (image && job) window.molisPicture?.(target, { src: image.currentSrc || image.src, title: firstCharacters(job.prompt, 60) });
+    if (image?.naturalWidth && job) window.molisPicture?.(target, { src: image.currentSrc || image.src, title: firstCharacters(job.prompt, 60) });
   } },
   { attr: "data-images-new", run: (page) => { page.s.openerJobId = undefined; page.say(""); showCompose(page, true); } },
-  { attr: "data-images-back", run: (page) => back(page) },
+  { attr: "data-images-create", run: (page) => { page.say(""); showCompose(page, true); } },
+  { attr: "data-images-back", run: (page) => page.s.returnTo ? openJob(page, page.s.returnTo.jobId) : back(page) },
   { attr: "data-images-refresh", run: (page, target) => whileBusy(page, target, async () => {
     page.say("");
     await Promise.all([loadModels(page), loadJobs(page)]);

@@ -25,18 +25,18 @@ export function wordsOf(row: unknown): string {
   const of = asRecord(row), type = text(of?.msg_type), names = named(of?.mentions), raw = nestedText(of, ["body", "content"]);
   let content: unknown;
   try { content = JSON.parse(raw); } catch { return raw; }
-  const put = (words: string) => words.replace(/@_user_\d+/gu, key => names.get(key) ?? key);
-  if (type === "text") return put(text(asRecord(content)?.text));
+  const put = (words: unknown) => typeof words === "string" ? words.replace(/@_user_\d+/gu, key => names.get(key) ?? key) : "";
+  if (type === "text") return put(asRecord(content)?.text);
   if (type === "post") {
-    const rows = asList(asRecord(content)?.content).map(line => asList(line).filter(isRecord).map(part => part.tag === "at" ? names.get(text(part.user_id)) ?? `@${text(part.user_name) || "somebody"}` : part.tag === "img" ? "[image]" : text(part.text)).join(""));
-    return put([text(asRecord(content)?.title), ...rows].filter(Boolean).join("\n"));
+    const rows = asList(asRecord(content)?.content).map(line => asList(line).filter(isRecord).map(part => part.tag === "at" ? names.get(text(part.user_id)) ?? `@${text(part.user_name) || "somebody"}` : part.tag === "img" ? "[image]" : put(part.text)).join(""));
+    return [put(asRecord(content)?.title), ...rows].filter(Boolean).join("\n");
   }
   const name = inLine(text(asRecord(content)?.file_name));
   return `[${inLine(type) || "message"}${name ? `: ${name}` : ""}]`;
 }
 
-const LATE_MS = 60 * 60_000, PAGE = 30, DEEPEST = 6;
-const SEARCH = (service: Service) => `${originOf(service)}/open-apis/im/v1/messages/search?page_size=${PAGE}&user_id_type=open_id`;
+const LATE_MS = 60 * 60_000, DEEPEST = 5;
+const SEARCH = (service: Service) => `${originOf(service)}/open-apis/im/v1/messages/search`;
 const time_range = closed({ start_time: { type: "string" }, end_time: { type: "string" } });
 /** None there, or none that the account is shown: an app has to be in the group. */
 const NOT_THERE = new Set(["230001", "230002", "230073", "231203"]), NOT_LET = new Set(["230027", "99991672", "99991679"]);
@@ -45,7 +45,7 @@ interface Cursor { /** Who signed in; empty for an app. */ readonly me: string; 
 const readCursor = (value: unknown): Cursor | undefined => isRecord(value) && typeof value.me === "string" && typeof value.at === "number" ? value as unknown as Cursor : undefined;
 const madeAt = (row: Row): number => Number(text(row.create_time)) || 0;
 
-/** Direct messages to the person and messages that mention them or everybody, between two moments. The search says neither in which order it answers nor may a page be named, so a time with too many is asked for in halves. */
+/** Direct messages to the person and messages that mention them or everybody, between two moments. A reading POST has one address, which names no page, so a time with too many of them is asked for in halves. */
 async function toThePerson(ctx: CatalogAuthContext, http: CatalogHttp, service: Service, from: number, until: number, whose: { readonly chat_type: "p2p" } | { readonly is_at_me: true }, depth = 0): Promise<Row[]> {
   const iso = (at: number) => new Date(at).toISOString().replace(/\.\d+Z$/u, "Z"), data = asRecord(asRecord((await http.json(post(SEARCH(service), bearer(ctx), { filter: { ...whose, time_range: { start_time: iso(from), end_time: iso(until) } } }))).json)?.data);
   if (data?.has_more !== true || depth === DEEPEST || until - from < 4_000) return asList(data?.items).filter(isRecord);

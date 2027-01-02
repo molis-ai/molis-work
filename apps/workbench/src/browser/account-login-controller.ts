@@ -1,4 +1,4 @@
-import { openAccountManagement, openAccountTenants } from "./account-tenants.js";
+import { openAccountManagement, openAccountTenants, type AccountUi } from "./account-tenants.js";
 import { accountReloadHref } from "./account-desktop-nav.js";
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
 import {
@@ -305,7 +305,9 @@ export function mountAccount(client: AccountClient, trigger: HTMLElement, onClos
     modes.replaceChildren(); social.replaceChildren(); form.replaceChildren(); form.hidden = false;
     if (client.nonce && account.state === "AUTHENTICATED") { completeNonceLogin(client, dialog, form); return; }
     if (!(dialog instanceof HTMLDialogElement)) return;
-    const ui = [form, dialog, message, node, field, button, request, perform] as const;
+    const sendAccount: AccountUi[6] = (path, body, headers, method, signal) =>
+      client.send(path, body, { ...(headers ? { headers } : {}), ...(method ? { method } : {}), ...(signal ? { signal } : {}) });
+    const ui = [form, dialog, message, node, field, button, sendAccount, perform] as const;
     const back = async () => {
       const view = await request<AccountView>("/session");
       if (isOpen() && (view.state === "AUTHENTICATED" || view.state === "OFFLINE_CACHED")) showAccount(view);

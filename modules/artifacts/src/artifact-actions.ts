@@ -96,7 +96,7 @@ export const artifactsActions = {
   pluginInputs: ofVersion(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs", "可以接这一版的插件输入",
     "List input ports of enabled plugins that accept this revision's type and what each currently reads. Do not change bindings.", "query", object({ reference }), pluginInputsOutput)),
   bindPluginInput: onlyPeople(define<{ inputs: ArtifactPluginInput[] }>()("plugin_inputs.bind",
-    "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
+    "把这一版交给插件的输入", "Pin a plugin input port to read this fixed version until restored; set restore to true to return to the original source.", "local_write",
     bindInput, pluginInputsOutput, write)),
   projectReference: define<{ filename: string; content_base64: string }>()("references.open", "打开项目结果引用", "Use the restricted reader to open a project:// or relative reference within the current workspace. A caller-supplied root directory is not accepted.", "query",
     projectReferenceInput, object({ filename: text, content_base64: text }), [...read, "workspace:read"]),

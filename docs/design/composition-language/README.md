@@ -1,23 +1,11 @@
 # 组装层设计语言对照稿
 
 > [!NOTE]
-> 本目录静态原型代码（HTML/JS/CSS）已从工作树移除并保留在 Git 历史（`a45ddf09fc`）中，仅保留本说明供设计追溯。
+> [原型源码与操作说明](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/composition-language)保存在 Git 历史中。下文记录定样时的选择与验证范围。
 
 这份原型保留三种排法和当时的比较过程。简约现代方向已写入[组件板任务](../../../specs/archive/catalog-consolidation/spec.md)。通用设计与预算用途见[设计指南](../DESIGN.md#composition)。
 
 用户 2026-12-04 的要求：单个控件貌似精致，组装成整页就普通、吵、不齐、字多、动线不连续，数据图和控件没有现代感。这份样稿不改单个控件，只定**怎样把它们拼成一页**。
-
-## 怎么看
-
-```bash
-python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 `http://127.0.0.1:4461/composition-language/`。右上角是原型控制（不是产品界面）：三张页（工作页、设置、数据）、三种拼法（现在 / 素 / 简约现代）、深浅、X 光。顶上中间一行是这一屏的读数，超出预算的变红。
-
-地址参数：`?page=work|settings|data`、`&mode=rich|new|now`、`&theme=dark`、`&xray`、`&open=t1`（直接打开一件事）。
-
-能点的：工作页点一行在同一张纸上展开详情，`J`/`K` 上下换、`Enter` 打开、`Esc` 收起；「等你」那件点「同意并发出」，行自己走到「已完成」，底栏右边同时变成「没有等你的事」；行上指过去才出现动作。设置页点皮肤，右边预览跟着变。数据页指到线上有十字线和读数，指到分段条和日历格会高亮。
 
 ## 这份原型展示了什么
 
@@ -43,7 +31,7 @@ python3 -m http.server 4461 --bind 127.0.0.1 --directory docs/design
 
 ## 不在这次范围
 
-窗口顶部和底部照现行稿简画（底栏以 [`screen-polish/helm.html`](../screen-polish/README.md) 为准）。数据全是样例。只有中文；深浅两套都能看；窄窗口还没做。
+窗口顶部和底部照现行稿简画（底栏以 [第 34 屏定稿](../screen-polish/README.md) 为准）。数据全是样例。只有中文；深浅两套都能看；窄窗口还没做。
 
 ## 文件
 

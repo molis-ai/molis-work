@@ -192,7 +192,7 @@ export class GoalProjectApplication {
     this.governanceQuery = governanceModule.query;
     this.governance = { provenance: governanceModule.provenance, query: governanceModule.query, records: governanceModule.records,
       decisions: governanceModule.decisions, eventDecisions: governanceModule.eventDecisions };
-    this.goalInputs = new GoalInputBindings(withLibraryPartition(this.goalsStore.db, this.store.db));
+    this.goalInputs = new GoalInputBindings(withLibraryPartition(this.goalsStore.db, this.store.db), () => undefined);
     let goalsModule!: GoalsModule;
     goalsModule = new GoalsModule(withLibraryPartition(goalsSqlite(this.goalsStore.db), this.store.db), journal,
       { validateRelationGraph: (projectId, input) => goalsModule.planning.validateRelationAddition(projectId, input) },

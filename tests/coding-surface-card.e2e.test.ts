@@ -16,6 +16,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { heard, list, look, page as sidePage } from "./fixtures/coding-side-panel.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -87,7 +88,7 @@ test("the person gives the page back, or turns the network on and has the page c
     // Offline, the round reads how to check a page and finds no browser. Its reply says so; the way on stands under it.
     assert.equal((await home.call(project, "/api/agent/network?session=" + run.session_id, { conversation_open: false })).status, 200);
     script = [() => ({ name: "read-round-text", input: { id: "methods", offset: 0 } }), request => {
-      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查改过的页面)/u.exec(heard(request))?.[1];
+      const handle = /\\*"handle\\*":\\*"(s\d+)\\*",\\*"name\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1] ?? /\\*"(s\d+)\\*":\\*"(?:Check the changed page|检查修改后的页面)/u.exec(heard(request))?.[1];
       assert.ok(handle, "the Skill for checking a page is offered");
       return { name: "read-capability", input: { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [handle] } } };
     }];
@@ -121,9 +122,10 @@ test("the person gives the page back, or turns the network on and has the page c
     await page.wait(`!document.querySelector('${card("not-checked")}')`, { timeoutMs: 15_000 });
     assert.equal((await adapter.conversation!.read({ runtime_id: "prologue", session_id: run.session_id })).network, "on");
     // The page asked its AI to look, as the person's own words, and that round has the browser.
-    const asked = /打开改过的页面看一遍|Open the page you changed/u;
-    for (const until = Date.now() + 30_000; !home.requests.slice(before).some(request => asked.test(heard(request))); await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < until, "nobody was asked to look");
-    assert.ok(home.requests.slice(before).find(request => asked.test(heard(request)))!.tools?.some(tool => tool.name === "surface-observe"));
+    const lookPrompt = pageText(lang, "coding")("coding.round.look-prompt");
+    const asked = (request: CodingProviderRequest) => heard(request).includes(JSON.stringify(lookPrompt).slice(1, -1));
+    for (const until = Date.now() + 30_000; !home.requests.slice(before).some(asked); await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < until, "nobody was asked to look");
+    assert.ok(home.requests.slice(before).find(asked)!.tools?.some(tool => tool.name === "surface-observe"));
   } finally { await browser.close(); }
 });
 

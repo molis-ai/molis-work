@@ -94,7 +94,7 @@
 | Toolbar | `mw-toolbar` | 工具条 |
 | Tooltip | `mw-tooltip` | 悬停说明 |
 
-产品第二栏列表不是 Coss 表项，用 `mw-dir` / `mw-dir-row`（compact 28px / meta 36px）。Sidebar 是目录栏外壳；Directory 是栏内列表。合同见 [`specs/archive/directory-list-primitive/spec.md`](../directory-list-primitive/spec.md)。
+产品第二栏列表不是 Coss 表项，用 `mw-dir` / `mw-dir-row`（compact 28px / meta 36px）。Sidebar 是目录栏外壳；Directory 是栏内列表。合同见 [`specs/archive/directory-list-primitive/spec.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/directory-list-primitive/spec.md)。
 
 不做 Coss hooks（`useMediaQuery`、`useCopyToClipboard`）。
 

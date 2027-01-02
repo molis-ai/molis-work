@@ -423,7 +423,7 @@ export async function readConnectorAccount(home: string, connectionId: string, c
 export function connectorAccountActionProvider(home: string, remember: ConnectorMcpDirectory["remember"], projectMcp: ProjectMcpManagementPort = noProjectMcp, inspect?: ConnectorActionInspector, clientFor?: (caller: ActionCallContext) => ActionClient, pluginSlots?: PluginSlotDirectory,
   permissions?: Pick<UnifiedPermissionService, "check">): ActionProviderRegistration {
   return {
-    provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "服务连接", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
+    provider: { provider_id: CONNECTOR_PROVIDER_ID, title: "Service connections", title_text: { owner: "workbench", key: "workbench.provider.connectors" }, kind: "system" },
     definitions: [connectorUsagesAction, projectMcpUsages, connectorPluginSlotUsages, connectorUsagesSwitchAction, connectorPluginSlotSwitch, ...Object.values(connectorAccountActions), ...Object.values(connectorManagementActions), ...Object.values(connectorRecordActions), connectorSetupAction, connectorSetupExecuteAction, ...Object.values(connectorLocalActions), ...Object.values(connectorCliActions), ...Object.values(connectorPluginSlotActions)],
     handlers: [connectorUsagesHandler(home, clientFor), projectMcpUsagesHandler(home, projectMcp, pluginSlots?.projectNames.bind(pluginSlots)), connectorPluginSlotUsagesHandler(home, pluginSlots), connectorUsagesSwitchHandler(home, clientFor), connectorPluginSlotSwitchHandler(home, pluginSlots),
       bindActionHandler(connectorAccountActions.list, (input, caller) => listActionAccounts(home, caller, input, permissions)),

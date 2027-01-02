@@ -73,8 +73,8 @@ export interface StudioAgentPort {
   carries(buildUuid: string): boolean;
   /** Whether the person stopped the conversation after its latest round, while it waited for its members. */
   stoppedBetween(sessionId: string): Promise<boolean>;
-  /** The person's stop between rounds: whoever the conversation waits for stops, and it goes on by itself no more. */
-  stopWaiting(buildUuid: string, sessionId: string, call: Pick<StudioCall, "beforeEffect" | "signal">): Promise<void>;
+  /** Stops the work between rounds: whoever of the team is at it stops, and the conversation goes on by itself no more. `runId`: so does the round that is on, this one or one begun since. */
+  stopWork(buildUuid: string, sessionId: string, call: Pick<StudioCall, "beforeEffect" | "signal">, runId?: string): Promise<void>;
   /** The person's answer to a member, brought by the round that handed the part out; false when the question is closed. */
   answerMember(draft: StudioDraftWork, sessionId: string, subagentId: string, answer: AgentAnswerControl, call: StudioCall): Promise<boolean>;
   /** Goes on with an answer that was kept over a restart: the round that asked has ended, so the next one takes it. */

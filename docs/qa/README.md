@@ -16,7 +16,10 @@
 - `2026-12-12/`：
   - [双字段集合合同下的团队同步实测](2026-12-12/team-sync.md)
 
-## 早期复验截图
+## 历史截图
+
+- [2026-12-26 第一至第五轮的 20 张截图](https://github.com/molis-ai/molis-work/tree/28912ab82ac1a46d7a96c98df4efac20809bfc3c/docs/qa/2026-12-26)随当时的验收记录保存在 Git 历史里。各轮正文的图片链接指向同一提交，便于对照修复前后的表现。离线取图可用 `git show 28912ab82a:docs/qa/2026-12-26/qa5-project-home.png > /tmp/qa5-project-home.png`。
+- 当前工作台界面见[产品介绍](../../README.zh.md#现在的工作台)。
 
 - `bug-revalidation/2026-08-30/`：原 36 张早期复验截图（对应已移入 Git 历史 `a45ddf09fc` 的 0.1.x Bug 卡台账与总览）已移出当前工作树，保留在 Git 历史（可用 `git ls-tree -r --name-only a45ddf09fc -- docs/qa/bug-revalidation/2026-08-30` 与 `git show a45ddf09fc:<path>` 取回）；卡片原状态截至 2026-08-31，后续以 `specs/`、`docs/reviews/` 与 [统一待办](../../specs/BACKLOG.md) 为准。
 - 新增 QA 证据按日期建子目录；能在测试里断言的结论不只用截图证明。

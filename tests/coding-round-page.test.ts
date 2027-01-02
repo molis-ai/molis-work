@@ -72,6 +72,24 @@ test("a late priority reply cannot retarget the next conversation's menu", async
   assert.equal(message.textContent, pageText("zh", "coding")("coding.priority.no-one") + " session list unavailable");
 });
 
+test("a check that only a sub-task's change made old can be looked at again by the button under it", async () => {
+  const ctx = page(), sent: object[] = [], shown: unknown[] = [];
+  Object.assign(ctx, { structuredClone: (value: unknown) => value, crypto });
+  ctx.molisWorkRequest = Object.assign(async () => ({}), { show: (_place: unknown, error: unknown) => { shown.push(error); }, text: String });
+  const at = (minute: number) => `2026-09-21T00:0${minute}:00Z`, done = (call_id: string, name: string, activity_kind: string, target: string, more: object = {}) => ({ call_id, name, activity_kind, target, state: "completed", ...more });
+  const run = { ref: { session_id: "s", run_id: "r" }, phase: "completed", turns: [], frozen: { directory: { canonical_path: "/repo" } }, activity: [done("w", "write", "file-change", "a.ts", { at: at(1) }), done("t", "run-command", "command", "pnpm test", { command_end: 0, at: at(2) }), done("s", "subagent", "tool", "改", { child_run: { session_id: "c", run_id: "c1" }, at: at(3) })] };
+  const own = { current: "slides", aside: null, record: "", records: [], planEntries: [], state: new Proxy({}, { get: () => [] }), allRuns: [run], lastRun: run, sendingSessions: new Set(), subagentGroups: [{ run_id: "r", children: [{ child_run: { session_id: "c", run_id: "c1" }, workspace_path: "/repo", activity: [done("x", "write", "file-change", "b.ts")] }] }] };
+  // The session's other choices are none.
+  const s = new Proxy(own, { get: (held, key) => key in held ? held[key as keyof typeof own] : new Map() });
+  const { ROUND_CLICKS } = runInContext(codingModule("main/click-round"), ctx) as { ROUND_CLICKS: [string, (page: object, target: object) => unknown][] };
+  const press = ROUND_CLICKS.find(([selector]) => selector === "[data-coding-read-check]")![1], words: string[] = [];
+  const beside = (held: object) => new Proxy(held, { get: (one, key) => Reflect.get(one, key) ?? rest });
+  const refs = { composerModels: beside({ value: () => JSON.stringify(["p", "m"]), effort: () => undefined }), inputReceipts: { start: async (_id: string, body: object) => { sent.push(body); return {}; } } };
+  void press({ s, refs: beside(refs), host: { pluginRoute: String }, readText: String, lifetime: { alive: true }, q: () => node({ set textContent(value: string) { words.push(value); } }), root: node(), turns: node(), input: node() }, { dataset: { codingReadCheck: "r", codingCheckCall: "t" } });
+  for (let turn = 0; turn < 5 && !sent.length; turn++) await tick();
+  assert.deepEqual([words.includes(pageText("zh", "coding")("coding.round.card.check-changed")), (sent[0] as { read_check?: { call_id: string } } | undefined)?.read_check?.call_id], [false, "t"], String(shown[0]));
+});
+
 test("selecting a session closes its old reader but leaves one opened during refresh in place", async () => {
   const { openCodingItem } = runInContext(codingModule("main/select"), page()) as { openCodingItem(page: object, id: string): Promise<void> };
   const loading = Promise.withResolvers<void>();
@@ -92,7 +110,7 @@ test("a delayed review read keeps checks refreshed while waiting and still reads
   context.molisWorkRequest = () => reply.promise;
   const { mountFileReview } = runInContext(codingModule("main/file-review"), context) as { mountFileReview(page: object): (data: object) => void };
   const run = { ref: { run_id: "r" }, phase: "completed", activity: [], checks: { runs: [], unseen: 1 } };
-  const state = { current: "s", allRuns: [run], olderViews: new Map([["r", run]]), windowRuns: [] };
+  const state = { current: "s", allRuns: [run], olderViews: new Map([["r", run]]), windowRuns: [], subagentGroups: [] };
   const footer = node(), refs = node();
   Object.defineProperty(footer, "innerHTML", { set: rendered.resolve });
   const open = mountFileReview({ refs, s: state, host: { pluginRoute: (path: string) => path }, lifetime: node({ alive: true, visible: false }),
@@ -101,7 +119,7 @@ test("a delayed review read keeps checks refreshed while waiting and still reads
   refs.refreshFileChecks([{ ...run, checks: { runs: [{ when: "after-changes", check_id: "rules", display_name: "Page rules", files: ["cap.ts"], state: "failed", exit_code: 1 }] } }]);
   reply.resolve({ runs: [{ ...run, file_review: { revision: 1, status: "accepted" } }] });
   const html = await rendered.promise;
-  assert.match(html, /「Page rules」没过/);
+  assert.match(html, /「Page rules」未通过/);
   assert.doesNotMatch(html, /等你看过/);
   assert.match(html, /已验收/);
 });

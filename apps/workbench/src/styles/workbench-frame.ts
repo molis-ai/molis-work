@@ -211,8 +211,6 @@ ${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-mov
 ${PAGE} .immersive-workspace[data-directory="closed"] [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
 ${PAGE} [data-directory-toggle]{position:relative}
 ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 var(--frame-gap) var(--capsule-pad) 10px}
-.mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
-.mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
@@ -299,7 +297,7 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility
 const SHEET_2 = /* @__PURE__ */ (() => `html body.immersive-workbench[data-writing]:not(.arrival-page) [data-directory]:not([data-directory=over]) :is(.workbench-header.immersive-titlebar,.workbench-directory:not([data-lent-to-line]),.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
-.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left}
+.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);max-height:calc(100dvh - var(--bar-h) - 24px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:16px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left}
 .bar-panel[hidden]{display:none}
 /* What rises from the bar goes back the way it came, on the short clock, and takes no press while it goes (DESIGN「Motion」).
    Both ways are one transition (the keyframes craft-rise-from-bar, as a starting style), so closing a panel that is still rising turns it round where it is. */
@@ -326,7 +324,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .jot__hint:not([hidden]){display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
-.bar-panel[data-project-panel=matters]{width:584px;height:382px;display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;padding:10px 10px 0}
+.bar-panel[data-project-panel=matters]{width:584px;height:382px;max-height:calc(100dvh - var(--bar-h) - 24px);display:flex;flex-direction:column;overflow:hidden;container:project/inline-size;padding:10px 10px 0}
 .bar-panel[data-project-panel=matters][hidden],.bar-panel--projects [hidden]{display:none!important}
 .bar-panel[data-project-panel=matters] .project-panel-list,.project-picker{display:flex;flex:1;flex-direction:column;min-height:0}
 .project-strip{display:grid;flex:none;grid-template-columns:minmax(0,1fr) fit-content(58%) minmax(0,1fr);align-items:stretch;min-height:46px;padding:5px;box-sizing:border-box;border-radius:12px;background:var(--surface-soft);touch-action:pan-y;user-select:none;-webkit-user-select:none}
@@ -613,6 +611,9 @@ export const GLOBAL_SEARCH_CONTENT_STYLES = `
 
 /** The background tasks running or waiting, listed in their tab of the right side (side-panel.ts `.side-tasks`). */
 export const BACKGROUND_TASKS_STYLES = `
+.mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;line-height:16px;text-align:center}
+.mw-bar-tool__count[hidden]{display:none}
+.side-tasks-list{display:flex;flex-direction:column;gap:4px;min-height:100%}
 .side-tasks-list h3{margin:6px 0 2px;color:var(--ink);font-size:15px;line-height:1.6}
 .side-tasks-list h3~h3{margin-top:16px;color:var(--muted);font-size:12px}
 .background-task{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px 10px;padding:12px 0;line-height:1.6;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}

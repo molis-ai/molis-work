@@ -1,9 +1,11 @@
+import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { readInstalledManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readInstalledManifest, readPluginRuntimeRecords, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { isHomePluginStoreRefusal, openHomelessInstallStore, openReadOnlyHomePluginStore, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 
 const sharedRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
@@ -198,3 +200,40 @@ export function withInstallArchive<T>(db: PluginRuntimeDatabase, read: (archive:
 export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest">) {
   return withInstallArchive(db, archive => readInstalledManifest(archive, record));
 }
+
+const NONE: ReadonlySet<string> = new Set();
+/** Read again only once the install table changed. */
+const onTrial = new WeakMap<object, { readonly stamp: string; readonly ids: ReadonlySet<string> }>();
+
+/**
+ * The plugins this Home holds back in a partition (`ProjectPluginRegistry.heldBack`): one the person is only trying runs in the personal space and
+ * nowhere else (S-plugin-trial). A project that lists it keeps it in its list, and has it again once it is kept.
+ */
+export function pluginsHeldBack(home: string, partitionId: string): ReadonlySet<string> {
+  if (partitionId === PERSONAL_SPACE_PROJECT_ID) return NONE;
+  try {
+    return withReadOnlyHomePluginStore(home, (db, stamp) => {
+      let known = onTrial.get(db);
+      if (known?.stamp !== stamp) onTrial.set(db, known = { stamp, ids: new Set(readPluginRuntimeRecords(db).flatMap(({ plugin_id, trial }) => trial ? [plugin_id] : [])) });
+      return known.ids;
+    }) ?? NONE;
+  } catch (error) {
+    // The table is another space's: nothing in it is installed here, on trial or not.
+    if (isHomePluginStoreRefusal(error)) return NONE;
+    throw error;
+  }
+}
+
+/** A space's members as they are told outside: one held back there is off like one the person switched off. What is stored, and goes along with a copy of the project, is theirs alone. */
+export function membershipTold<T extends Pick<VersionedProjectPluginMembership, "plugins" | "switched_off">>(home: string, partitionId: string, membership: T): T {
+  const held = pluginsHeldBack(home, partitionId), switched_off = membership.plugins.filter(id => held.has(id) || membership.switched_off?.includes(id));
+  return switched_off.length ? { ...membership, switched_off } : membership;
+}
+
+type PluginOff = Extract<ActionAvailability, { available: false }>;
+export const DISABLED_IN_PROJECT: PluginOff = { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled in this project", text_key: "common.error.plugin-disabled" };
+/** The same refusal in its own words: nothing has to be switched on, it is back by itself once the person keeps it. */
+const ON_TRIAL: PluginOff = { ...DISABLED_IN_PROJECT, reason: "A plugin on trial runs in the personal space only", text_key: "workbench.plugin-trial.off-here" };
+
+/** What a plugin that is off in a partition answers there. */
+export const pluginOffHere = (home: string, partitionId: string, pluginId: string): PluginOff => pluginsHeldBack(home, partitionId).has(pluginId) ? ON_TRIAL : DISABLED_IN_PROJECT;

@@ -4,6 +4,7 @@ import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { askUnpressed, gitEditor, chooseConflict, edit, decide, toList } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { setTouchInput } from "./fixtures/touch-input.js";
 
 const chrome = sharedGoalChrome();
 import test from "node:test";
@@ -175,10 +176,7 @@ test("91B-3 Git reads on from file to file, and goes to the next one once a file
   await at("a.txt", "1 / 4");
   assert.deepEqual(await frame.evaluate("[-1, 1].map(step => document.querySelector(`[data-git-step=\"${step}\"]`).disabled)"), [true, false]);
   for (const touch of [true, false]) {
-    const input = { enabled: touch, maxTouchPoints: 1 };
-    await browser.command("Emulation.setTouchEmulationEnabled", input, browser.sessionId);
-    await frame.frameCommand("Emulation.setTouchEmulationEnabled", input);
-    await frame.waitFor(`matchMedia('(pointer: coarse)').matches === ${touch}`);
+    await setTouchInput(browser, touch, frame);
     const sizes = await frame.evaluate<[number, number, number][]>(`Array.from(document.querySelectorAll('[data-git-pager] button'), button => {
       const { width, height } = button.getBoundingClientRect();
       return [width, height, button.clientHeight];
@@ -468,4 +466,32 @@ test("a file opened while Git still looks for an earlier pick among many changes
   } finally { await frame.evaluate("window.openPages()"); }
   await readAgain(ctx);
   assert.equal(await frame.evaluate(onShow("n11.txt")), true);
+});
+
+test("the changes, the picks and the draft stay when Git cannot be read again, and a retry reads it", { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, root, frame } = ctx;
+  for (const name of ["one.txt", "two.txt"]) await writeFile(join(root, name), "changed\n");
+  await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    const send = window.fetch;
+    window.fetch = (url, init) => window.gitLost && /\\/state(?:\\?|$)/.test(String(url?.url ?? url)) ? Promise.reject(new TypeError('Lost')) : send(url, init);
+  })()` }, browser.sessionId);
+  await browser.reloadPage();
+  await ctx.show();
+  await frame.waitFor("document.querySelectorAll('[data-git-path]').length === 2");
+  await frame.evaluate("document.querySelector('[data-git-group=changes] [title=\"one.txt\"] .mw-check').click()");
+  await edit(ctx, "commit-message", "Keep my draft");
+  const shown = () => frame.evaluate(`({ rows: [...document.querySelectorAll('[data-git-path]')].map(row => [row.title, row.getAttribute('aria-selected')]),
+    draft: document.querySelector('[data-git-commit-message]').value, quiet: document.querySelector('[data-git-quiet]').checkVisibility() })`);
+  const before = { rows: [["one.txt", "true"], ["two.txt", "false"]], draft: "Keep my draft", quiet: false };
+  assert.deepEqual(await shown(), before);
+  const retry = "[data-git-unread] [data-molis-failure-step=retry]";
+  await browser.evaluate("window.gitLost = true");
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
+  assert.deepEqual(await shown(), before);
+  await browser.evaluate("window.gitLost = false");
+  await frame.click(retry);
+  await frame.waitFor("!document.querySelector('[data-git-unread]') && !document.querySelector('[data-git-refresh]').disabled");
+  assert.deepEqual(await shown(), before);
 });

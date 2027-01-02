@@ -44,6 +44,21 @@ test('only the exact complete-baseline trigger can write a technical journal; CT
   } finally { db.close(); }
 });
 
+test('a closed table is refused to the text that names it, a declared trigger included, and not to what SQLite looks up for a reference', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('PRAGMA foreign_keys = ON; CREATE TABLE trips(id TEXT PRIMARY KEY); CREATE TABLE entries(id TEXT PRIMARY KEY, trip TEXT REFERENCES trips(id)); CREATE TABLE entries_2(id TEXT PRIMARY KEY); CREATE TRIGGER both_ways AFTER INSERT ON entries_2 BEGIN INSERT INTO entries(id) VALUES(NEW.id); END; INSERT INTO trips VALUES(\'one\'); INSERT INTO entries VALUES(\'a\', NULL);');
+    const asked: string[] = [], closed = (table: string, sql: string) => { if (table !== 'entries') return undefined; asked.push(sql); return /\bentries\b/u.test(sql) ? new Error('closed') : undefined; };
+    const trigger = String(db.prepare("SELECT sql FROM sqlite_schema WHERE name='both_ways'").get()!.sql), boundary = nativeSqliteOwnerBoundary(db, new Set(['trips','entries','entries_2']), new Map(), new Map([['both_ways', trigger]]), closed);
+    const run = (sql: string) => boundary(sql, [], /^SELECT/u.test(sql) ? 'read' : 'write', () => db.prepare(sql).all());
+    for (const sql of ['SELECT count(*) FROM entries', 'SELECT trips.id FROM trips JOIN entries ON entries.trip = trips.id', "DELETE FROM entries WHERE id = 'a'"]) assert.throws(() => run(sql), { message: 'closed' }, sql);
+    assert.throws(() => run("INSERT INTO entries_2 VALUES('b')"), { message: 'closed' });
+    assert.equal(asked.at(-1), trigger);
+    run("DELETE FROM trips WHERE id = 'one'");
+    assert.deepEqual([asked.at(-1), db.prepare('SELECT count(*) AS n FROM trips').get()!.n, db.prepare('SELECT count(*) AS n FROM entries').get()!.n], ["DELETE FROM trips WHERE id = 'one'", 0, 1]);
+  } finally { db.close(); }
+});
+
 test('declared business triggers retain owner access without acquiring technical-table privileges', () => {
   const db = new DatabaseSync(':memory:');
   try {

@@ -16,7 +16,7 @@
     "jira.credential.site-domain": "站点域名",
     "jira.credential.atlassian-email": "Atlassian 邮箱",
     "jira.credential.api-token": "API 令牌",
-    "jira.guide.cli-link": "Jira ACLI",
+    "jira.guide.cli-link": "查看 Jira ACLI",
     "jira.guide.mcp-link": "查看 Atlassian Rovo MCP",
     "jira.guide.oauth-link": "查看 Atlassian OAuth 2.0",
     "jira.oauth.site-url": "Atlassian 站点",

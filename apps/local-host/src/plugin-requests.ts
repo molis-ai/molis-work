@@ -17,9 +17,9 @@ const hashOf = (input: unknown) => sha256CanonicalJson(JSON.parse(JSON.stringify
  * (`idempotency_records`), which no statement of a plugin reaches. Names are kept under the plugin's UUID as those of its journal are, and apart from
  * them: an operation that a plugin's journal takes to other computers is declared, without a colon, so none of these is ever taken along.
  * `check` is what the handle asks before each call; `savepoint` is its transaction's, and `statements` are the handle's own reads and writes, each with
- * all that is asked of a statement of the plugin's.
+ * all that is asked of a statement of the plugin's. `asked`: told of each operation whose records a transaction asks for.
  */
-export function pluginRequests({ project_id, owner, reader, writer }: { readonly project_id: string; readonly owner: string; readonly reader: Journal; readonly writer: Journal }) {
+export function pluginRequests({ project_id, owner, reader, writer, asked }: { readonly project_id: string; readonly owner: string; readonly reader: Journal; readonly writer: Journal; asked?(operation: string): void }) {
   const reads = (journal: Journal, check: () => void): PluginRequestReader => ({
     done<T>(operation: string, key: string) { check(); const found = journal.getIdempotency(project_id, NOBODY, nameOf(owner, operation), key); return found && { value: found.outcome as T }; },
     doneOf(operation, keys) { check(); return journal.recordedKeys(project_id, NOBODY, nameOf(owner, operation), keys); },
@@ -45,8 +45,10 @@ export function pluginRequests({ project_id, owner, reader, writer }: { readonly
         });
         return { value, again: false };
       };
+      const own = reads(writer, check);
       return Object.freeze({
-        ...reads(writer, check), once,
+        ...own, once,
+        doneOf(operation: string, keys: readonly string[]) { const done = own.doneOf(operation, keys); asked?.(operation); return done; },
         onceEach: (requests => requests.map(({ operation, key, input, statements: work, finds }) => {
           try {
             const { again } = once({ operation, key, input }, () => {

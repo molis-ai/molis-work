@@ -26,7 +26,7 @@ export function settingsPage(root: HTMLElement, call: StudioCalls, signal: Abort
   };
   // settings.save replaces the entire record. Compose edits on the newest draft and send one snapshot at a time.
   const write = async () => {
-    status(t.text("plugin-builder.settings.saving"));
+    status(t("plugin-builder.settings.saving"));
     try {
       while (pending && !signal.aborted) {
         const sent = pending;
@@ -37,39 +37,39 @@ export function settingsPage(root: HTMLElement, call: StudioCalls, signal: Abort
           if (signal.aborted) return;
           if (pending !== sent) continue;
           leaving = false;
-          status(t.text("plugin-builder.settings.unsaved"), true);
+          status(t("plugin-builder.settings.unsaved"), true);
           failed(error, t("plugin-builder.page.failed.act"));
           return;
         }
       }
       if (signal.aborted) return;
-      status(editing ? t.text("plugin-builder.settings.unsaved") : t.text("plugin-builder.settings.saved"));
+      status(editing ? t("plugin-builder.settings.unsaved") : t("plugin-builder.settings.saved"));
       if (leaving) done();
     } finally { saving = undefined; }
   };
   const reset = async () => {
-    if (!await confirm({ title: t.text("plugin-builder.settings.reset.title"), body: t.text("plugin-builder.settings.reset.note"),
-      confirmLabel: t.text("plugin-builder.settings.reset"), tone: "danger" }) || signal.aborted) return;
+    if (!await confirm({ title: t("plugin-builder.settings.reset.title"), body: t("plugin-builder.settings.reset.note"),
+      confirmLabel: t("plugin-builder.settings.reset"), tone: "danger" }) || signal.aborted) return;
     root.inert = true;
     try {
       await saving;
       if (signal.aborted) return;
-      status(t.text("plugin-builder.settings.saving"));
+      status(t("plugin-builder.settings.saving"));
       view = await call<StudioSettingsView>("settings.reset", {});
       if (signal.aborted) return;
       pending = undefined;
       draw();
-      status(t.text("plugin-builder.settings.saved"));
+      status(t("plugin-builder.settings.saved"));
     } catch (error) {
-      status(pending ? t.text("plugin-builder.settings.unsaved") : "", !!pending);
+      status(pending ? t("plugin-builder.settings.unsaved") : "", !!pending);
       throw error;
     } finally { root.inert = false; }
   };
   const back = async () => {
     if (saving) { leaving = true; return; }
     if (pending) {
-      if (!await confirm({ title: t.text("plugin-builder.settings.discard.title"), body: t.text("plugin-builder.settings.discard.note"),
-        confirmLabel: t.text("plugin-builder.settings.discard"), tone: "danger" }) || signal.aborted) return;
+      if (!await confirm({ title: t("plugin-builder.settings.discard.title"), body: t("plugin-builder.settings.discard.note"),
+        confirmLabel: t("plugin-builder.settings.discard"), tone: "danger" }) || signal.aborted) return;
       pending = undefined;
     }
     done();
@@ -78,7 +78,7 @@ export function settingsPage(root: HTMLElement, call: StudioCalls, signal: Abort
     if (!(event.target as Element).matches("[data-own-rules]")) return;
     editing = true;
     leaving = false;
-    status(t.text("plugin-builder.settings.unsaved"));
+    status(t("plugin-builder.settings.unsaved"));
   }, { signal });
   root.addEventListener("change", event => {
     const field = event.target as HTMLElement, { standard } = field.dataset;
@@ -100,12 +100,12 @@ export function settingsPage(root: HTMLElement, call: StudioCalls, signal: Abort
     if (act === "settings-retry" && pending) saving ??= write();
     if (act === "settings-reset" || act === "settings-done") {
       leaving = false;
-      void (act === "settings-reset" ? reset() : back()).catch(error => { failed(error, t.text("plugin-builder.page.failed.act")); });
+      void (act === "settings-reset" ? reset() : back()).catch(error => { failed(error, t("plugin-builder.page.failed.act")); });
     }
   }, { signal });
   return { async open() {
     editing = leaving = false;
-    root.textContent = t.text("common.reading.working");
+    root.textContent = t("common.reading.working");
     try { view = await call<StudioSettingsView>("settings.get", {}); if (!signal.aborted) draw(); }
     catch (error) { failed(error, t("plugin-builder.page.failed.read")); done(); }
   } };

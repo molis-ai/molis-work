@@ -686,7 +686,7 @@ test("114-2 the person can stop the members while the assistant's own turn is ov
   await browser.click(STOP);
   await browser.waitFor(`!document.querySelector(${JSON.stringify(STOP)})`, WAIT_MS);
   await frame.waitFor(`document.querySelector(${JSON.stringify(SWAP)})?.checkVisibility()`, WAIT_MS);
-  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop-waiting" } }]);
+  assert.deepEqual(of("plugin_builder.session.control"), [{ build_uuid: draft.build_uuid, run_id: "r", control: { kind: "stop" } }]);
   assert.match(String(await frame.evaluate(`document.querySelector(${JSON.stringify(SWAP)}).closest(".as-look").innerText`)), /november\.csv/u);
   assert.deepEqual(of("plugin_builder.tables.move"), []);
   await frame.click(SWAP);
@@ -1234,10 +1234,10 @@ test("Studio preview says why a page could not open, in the person's language", 
     return evaluate<string>("document.querySelector('[data-studio-sandbox-error]').innerText");
   };
   const mounting = await shown("export default function mount() { throw new Error('No rows for the chart'); }", "zh");
-  assert.match(mounting, /这个页面没能在预览里打开/u);
+  assert.match(mounting, /无法在预览中打开此页面/u);
   assert.match(mounting, /No rows for the chart/u);
   // A module that fails while it loads never reaches its mount function; the reason is still its own.
   const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
-  assert.match(loading, /couldn’t open in the preview/u);
+  assert.match(loading, /Could not open this page in the preview/u);
   assert.match(loading, /Top level failure/u);
 });

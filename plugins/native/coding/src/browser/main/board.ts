@@ -2,6 +2,7 @@ import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentBoar
 import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { boardGoesOn, followConversationBoard, t as uiText, type BoardHand, type BoardNow, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BoardAnswer, BoardAsk } from "../workbench.js";
+import { stepOfTask } from "../../active-steps.js";
 import { subtaskDescription } from "../subagents.js";
 import { sessionTitle } from "../dom.js";
 import { boardActions, childIdOf, drawTasks, glanceHtml, type OpenedStages } from "../task-lines.js";
@@ -140,10 +141,11 @@ export function followBoard(page: Page, { runtime_id, runtime_session_id: sessio
 }
 
 /** The plan a task is a step of, and the step: its cell is named by the plan and the step (`AgentStepBoard.plan`, its nodes), and no other is. */
-function planOf(page: Page, id: string) {
-  for (const { run_id: run, board } of [...page.s.planEntries].reverse()) {
-    const step = board?.nodes.find(node => `plan-${board.plan}.${node.id}` === id);
-    if (step) return { run, step: step.id };
+export function planOf(page: Page, id: string) {
+  const step = stepOfTask(id);
+  for (const entry of [...page.s.planEntries].reverse()) {
+    const { run_id: run, board } = entry, node = board?.nodes.find(node => `plan-${board.plan}.${node.id}` === step);
+    if (node) return { run, entry, node };
   }
   return undefined;
 }
@@ -169,8 +171,8 @@ function pressed(page: Page): () => boolean {
 }
 
 /**
- * Where a task's record is: its subtask's conversation, its card where it waits for the person, the plan it is a step of, the round doing
- * it, or the other conversation it was handed to. `asks`: the round the column showed waiting for the person, whatever this page's board
+ * Where a task's record is: its subtask's conversation, its card where it waits for the person, what was done at it in the round doing it, the
+ * plan it is a step of, or the other conversation it was handed to. `asks`: the round the column showed waiting for the person, whatever this page's board
  * says yet.
  */
 export async function openTask(page: Page, id: string, asks?: string): Promise<void> {
@@ -198,8 +200,9 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   if (run) await loadRound(page, run);
   if (gone()) return;
   if (task.state === "waiting" && run && run !== asks && await reachCard(page, run, gone)) return;
+  // One that waits for the person's decision is decided on its plan's own card; any other has a record of what was done at it.
   const plan = planOf(page, id);
-  if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
+  if (plan && (!run || task.state === "waiting")) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.node.id }); return; }
   if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
   const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
   if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }

@@ -27,7 +27,7 @@
       "operation": "query",
       "action": {
         "title": "Sample health",
-        "description": "Read the sample connector's health without accessing private results.",
+        "description": "Read the sample connection’s health without accessing private results.",
         "kind": "query",
         "effect": "read",
         "scope": "project",

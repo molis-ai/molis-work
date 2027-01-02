@@ -9,7 +9,7 @@ import { type CodingHost, api, status, controls, sessionPath, drawComposer, draf
 import type { Page, Refs, State } from "./page.js";
 import type { SessionRecord } from "./shapes.js";
 import { readCurrent } from "./read.js";
-import { boardVerified, changeStep, goOnBoard, openChild, planNow, sourceOf, tasksOf } from "./board.js";
+import { boardVerified, changeStep, goOnBoard, openChild, openTask, planNow, sourceOf, tasksOf } from "./board.js";
 import { openThere } from "./records.js";
 import { createRoundView } from "./round-view.js";
 import { part, showFailure } from "../dom.js";
@@ -20,7 +20,6 @@ import { codingDraft, codingInputs } from "../draft.js";
 import { composerModels } from "../composer-model.js";
 import { sessionMail } from "../session-mail.js";
 import { inputReceipts } from "../input-receipts.js";
-import { stepReports } from "../steps.js";
 import { planProgress } from "../plan-progress.js";
 import { usageMeter } from "../usage-meter.js";
 import { worktreeIntegration } from "../worktrees.js";
@@ -45,7 +44,7 @@ function emptyState(): Omit<State, "ports" | "follow" | "earlierWatch" | "roundS
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(), drawn: "",
     olderPlanEntries: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
-    records: [], record: "", stepWork: null, talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
+    records: [], record: "", stepWork: null, stepSaying: "", talkPlace: null, recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
     reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, read: null, reviewsOf: "",
     runtimeId: null, runtimeSessionId: null, selectionTask: undefined, sendingSessions: new Set(), sessionOnShow: false,
     state: { sessions: [], models: [], runtimes: [], workspaces: [] }, stateLoaded: false, stateNext: null, stateRead: null, statusKey: "",
@@ -349,8 +348,7 @@ function mountDraft(page: Page) {
 function mountRoundParts(page: Page) {
   const { readText, host, lifetime, q, refs, s } = page;
   refs.integrations = worktreeIntegration({ lifetime, q, api: s.ports.api, reviews: (box, workspace) => showReviews(page, box, [], null, workspace), status: s.ports.status });
-  refs.stepReports = stepReports({ ...s.ports, prepareRework: reason => refs.plans.prepareStepRework(reason) });
-  refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, now: () => planNow(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: (runId, stepId) => refs.stepReports.open(s.current, runId, stepId), source: task => sourceOf(page, task), word: state => host.receipts.step(state) });
+  refs.planProgress = planProgress({ ...s.ports, tasks: () => boardVerified(page) ? tasksOf(page) : undefined, now: () => planNow(page), change: change => changeStep(page, change), goOn: () => goOnBoard(page), redraw: () => refs.hooks.drawRecords(page), roleLabel: id => s.ROLE_NAMES[id], openStep: task => void openTask(page, task).catch(error => status(page, { error })), source: task => sourceOf(page, task), word: state => host.receipts.step(state) });
   refs.subagents = subagentGroups({
     openConversation: (_session, run, child) => openChild(page, run, child),
     openThere: (works, title) => openThere(page, works, title),

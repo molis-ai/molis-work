@@ -3,7 +3,7 @@
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "zh",
   "messages": {
-    "slack.message.send": "发送消息",
+    "slack.message.send": "发送 Slack 消息",
     "slack.message.description": "用所选 Slack 账号发消息或回复会话。",
     "slack.connection.auth-help": "可使用机器人或用户令牌。搜索消息需要有 search:read 权限的用户令牌。",
     "slack.connection.inbound": "订阅读取频道列表",

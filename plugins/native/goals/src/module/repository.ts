@@ -39,7 +39,12 @@ export interface GoalsEventInput {
   reason: string;
   payload: unknown;
   at: string;
+  /** Which goals it changed: said by every write, so that none leaves out which. Nothing in it where only the board's own pointer moved. */
+  goals: GoalsTouched;
 }
+
+/** Goals a write made or took back out of the trash, changed, or put in the trash. A link that begins or ends changes the goals at both its ends. */
+export interface GoalsTouched { readonly made?: readonly string[]; readonly changed?: readonly string[]; readonly gone?: readonly string[] }
 
 export interface GoalsIdempotencyInput {
   projectId: string;

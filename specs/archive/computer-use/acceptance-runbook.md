@@ -1,6 +1,6 @@
 # Computer Use 真机验收 Runbook
 
-状态：待执行（2026-10-20 核对）。这是 [spec.md](spec.md) §9.1 里 CU-G02～G04 三项真机验收的操作单，顺带记 CU-G06、G08、G10 的真实数据和 CU-G09 的同进程 sheet；不是验收记录，结果写回 spec §9.1，附证据。BACKLOG 里是 BL-325。目标见 [goal-prompt.md](goal-prompt.md)。
+状态：待执行（2026-10-20 核对）。这是 [spec.md](spec.md) §9.1 里 CU-G02～G04 三项真机验收的操作单，顺带记 CU-G06、G08、G10 的真实数据和 CU-G09 的同进程 sheet；不是验收记录，结果写回 spec §9.1，附证据。BACKLOG 里是 BL-325。目标见 [goal-prompt.md](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/computer-use/goal-prompt.md)。
 
 ## 0. 先决条件
 

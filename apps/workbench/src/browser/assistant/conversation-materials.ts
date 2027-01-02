@@ -1,6 +1,6 @@
 import { actionSubjectKey as keyOf } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { madeVerb } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderButton, renderMaterialList, type MwMaterialRow, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createMaterialTitle } from "./attachments.js";
@@ -31,6 +31,9 @@ export function createConversationMaterials({ island, thread, session, readText,
   /** What the list hangs from, and where the focus goes back to. */
   const holder = () => key.checkVisibility() ? key : more;
   const card = island.querySelector<HTMLElement>("[data-info-library]")!, cardList = card.querySelector<HTMLElement>("[data-info-library-list]")!;
+  // Beside the conversation, which names each thing where it was read or made, the list is one line and a count until it is opened.
+  const cardFold = card.querySelector<HTMLDetailsElement>("[data-info-library-fold]")!, cardCount = card.querySelector<HTMLElement>("[data-info-library-count]")!;
+  cardFold.addEventListener("toggle", () => cardFold.querySelector("summary")!.setAttribute("aria-expanded", String(cardFold.open)));
   const pop = el("div", "mw-popover assistant-library"); pop.popover = "auto"; pop.setAttribute("role", "dialog"); pop.setAttribute("aria-label", readText("workbench.assistant-reading.library"));
   const panel = key.closest<HTMLElement>(".assistant-panel")!;
   panel.append(pop);
@@ -71,9 +74,11 @@ export function createConversationMaterials({ island, thread, session, readText,
     for (const { round, material, index } of seen.values()) {
       const object = material.object && view.objects.find(one => keyOf(one.subject) === keyOf(material.object!));
       if (material.object) attached.add(keyOf(material.object));
-      if (object) { given.push(objectRow(object, conversation.materialWhere(round, index), round, "given")); continue; }
-      const name = titleOf(material as AssistantMaterial), read = conversation.readBack(material, name, round.run_id);
-      given.push({ row: { icon: conversation.materialGlyph(material) as PluginIconName, name, meta: material.expired ? readText("workbench.assistant-side-context.no-longer-valid") : conversation.materialWhere(round, index), ...(read ? { open: {} } : {}), turn: turnOf(round) }, ...(read ? { press: () => read() } : {}) });
+      const entry = object && objectRow(object, conversation.materialWhere(round, index), round, "given");
+      // As on the message, a cited attachment is the edition given to that turn.
+      if (entry && (!entry.row.open || !material.citation)) { given.push(entry); continue; }
+      const name = titleOf(material), read = conversation.readBack(material, name, round.run_id);
+      given.push({ row: entry?.row ?? { icon: conversation.materialGlyph(material) as PluginIconName, name, meta: material.expired ? readText("workbench.assistant-side-context.no-longer-valid") : conversation.materialWhere(round, index), ...(read ? { open: {} } : {}), turn: turnOf(round) }, ...(read ? { press: () => read() } : {}) });
     }
     for (const object of view.objects) if ((object.relation === "origin" || object.relation === "material") && !attached.has(keyOf(object.subject)) && !results.some(one => keyOf(one.subject) === keyOf(object.subject)))
       linked.push(objectRow(object, readText(object.relation === "origin" ? "workbench.assistant-reading.started-here" : view.earlier_rounds ? "workbench.assistant-reading.earlier-turn" : "workbench.assistant-reading.not-used"), undefined, "given"));
@@ -95,7 +100,7 @@ export function createConversationMaterials({ island, thread, session, readText,
     const { total, html } = listHtml(), side = beside();
     key.hidden = item.hidden = !total || side; card.hidden = !total || !side;
     const label = readText("workbench.assistant-reading.library-count", { n: total }); if (key.getAttribute("aria-label") !== label) { key.setAttribute("aria-label", label); key.title = label; }
-    if (count.textContent !== String(total)) count.textContent = String(total);
+    for (const node of [count, cardCount]) if (node.textContent !== String(total)) node.textContent = String(total);
     const next = JSON.stringify([html, side]);
     if (next === drawn) return;
     drawn = next;

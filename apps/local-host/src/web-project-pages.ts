@@ -19,7 +19,7 @@ import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
 import { sessionReviewModel } from "./context-onboarding-session-review.js";
 import { connectorLoginReady, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { draftPartition, verifySessionReview } from "./context-onboarding-adopt.js";
-import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
+import { contextOnboardingActions, contextOnboardingDoor, contextReferenceText, readContextJourney, sameSessionReview, type ArrangementMessage, type ContextOnboardingEntry, type ContextOnboardingPorts } from "./context-onboarding-service.js";
 import { sessionReadRefusal } from "./context-onboarding-sources.js";
 import { contextFailure, presentContextJourney, withContextJourneys, type ContextJourney } from "./context-onboarding-store.js";
 import { pickedDirectory, pickLocalDirectory } from "./directory-picker.js";
@@ -321,7 +321,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "reopen") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.reopen.definition, { journey: id }));
       else if (req.method === "POST" && match[2] === "selection") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.select.definition, { journey: id, body: await readNativePluginJsonBody(req, 72_000_000) }));
       else if (req.method === "POST" && match[2] === "start") sendJson(res, 202, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.start.definition, { journey: id })));
-      else if (req.method === "POST" && match[2] === "say") sendJson(res, 202, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.say.definition, { journey: id, body: await readNativePluginJsonBody(req) as { text: string; request_id: string } }));
+      else if (req.method === "POST" && match[2] === "say") sendJson(res, 202, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.say.definition, { journey: id, body: await readNativePluginJsonBody(req) as ArrangementMessage }));
       else if (req.method === "POST" && match[2] === "draft") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
       else if (req.method === "POST" && match[2] === "adopt") sendJson(res, 200, await publish(await contextOnboardingDoor.invoke(as(), contextOnboardingActions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) })));
       else if (req.method === "POST" && match[2] === "secret") sendJson(res, 200, await contextOnboardingDoor.invoke(as(), contextOnboardingActions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
@@ -414,7 +414,14 @@ function arrangingPorts(ports: OnboardingHttpPorts, localHost: HostPersonEntry, 
         .invoke(blueprintActions.library, { adoption_id });
       const [adoption] = library.adoptions, wanted = library.preview?.target;
       if (adoption?.target.kind !== "project") return null;
-      return { project_id: adoption.target.project_id, title: wanted?.kind === "new_project" ? wanted.display_name : "literal" in adoption.title ? adoption.title.literal : adoption.title.key };
+      const targetProjectId = adoption.target.project_id;
+      const projectTitle = wanted?.kind === "new_project"
+        ? wanted.display_name
+        : await ports.withCatalog({ homeDirectory: home }, catalog => catalog.getProject(targetProjectId).display_name).catch(() => null);
+      return {
+        project_id: targetProjectId,
+        title: projectTitle || ("literal" in adoption.title ? adoption.title.literal : adoption.title.fallback ?? ""),
+      };
     },
     folders: async (home, project_id) => {
       return bindLocalWebActions(localHost, await reference(home, project_id), projectDirectoryActions.add.action.permissions, entry);

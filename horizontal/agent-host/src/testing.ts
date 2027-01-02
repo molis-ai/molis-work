@@ -3,6 +3,7 @@ export { createNodeRuntime } from "./adapters/prologue-node-port.js";
 export { createConversationBoards } from "./adapters/prologue-conversation-board.js";
 export { createBoardChanges } from "./adapters/prologue-board-changes.js";
 export { conversationBoardView } from "./adapters/prologue-board-view.js";
+export { stepWorkReader } from "./adapters/prologue-step-work.js";
 export { placeOf, shape } from "./adapters/prologue-confirmed-plan.js";
 export { boardFocus, boardFocusText } from "./adapters/prologue-plan-progress.js";
 export { executionReminders, queuedForLater } from "./adapters/prologue-execution-reminders.js";
@@ -70,6 +71,8 @@ export {
   type PrologueStreamState,
 } from "./adapters/prologue-stream.js";
 export { registerWriteChecks, writeCheckKey } from "./adapters/prologue-write-checks.js";
+export { unsettledNow } from "./checks/before-stopping.js";
+export { createLandedLook } from "./checks/landed-look.js";
 export type { PrologueRunRef } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
 export { symbolReplies } from "./adapters/prologue-symbol-tools.js";

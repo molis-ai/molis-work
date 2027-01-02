@@ -221,6 +221,20 @@ async function untick({ click, waitFor }: JourneyPage, group: string) {
   await waitFor(`${on("materials")} && !!document.querySelector('${selector}[aria-pressed=false]')`);
 }
 
+async function changeBeforeSaved(page: JourneyPage, first: string, edit: () => Promise<void>) {
+  const writes = await sendBarrier(page, [{ urlPattern: "*/selection", requestStage: "Response" }], "POST");
+  try {
+    await page.click(first);
+    const pending = await writes.next();
+    await edit();
+    await writes.release(pending);
+    const last = await writes.next();
+    assert.equal(await page.evaluate("document.querySelector('[data-action=read]').disabled"), true);
+    await writes.release(last);
+  } finally { await writes.close(); }
+  await page.waitFor(on("materials"));
+}
+
 test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the other folder intact", { timeout: 90_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;
@@ -272,8 +286,8 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
     await waitFor(`${on("materials")} && ${label} !== ${JSON.stringify(before)}`);
   };
   const table = `document.querySelector('[data-group="kind:table"]')?.getAttribute('aria-pressed') ?? null`;
-  await untick(page, "kind:table");
-  await nextRange();
+  await changeBeforeSaved(page, "[data-folder-days]", () => click('[data-group="kind:table"][aria-pressed=true]'));
+  assert.deepEqual(page.round(await page.id()).sources.find(source => source.kind === "documents")!.excluded, ["名单.csv"]);
   assert.deepEqual(await evaluate("window.scans.at(-1)"), ["documents", 90]);
   assert.equal(await evaluate(table), "false");
   await click("[data-action=back]"); await waitFor(on("ask"));
@@ -305,6 +319,12 @@ test("ONB-FOLDER-01 menu selections, shared date range and recovery keep the oth
   await nextRange();
   assert.equal(await evaluate(table), "false");
   assert.deepEqual(page.round(await page.id()).sources.find(s => s.kind === "documents")!.excluded?.sort(), ["documents.md", "名单.csv"]);
+  await click("[data-action=back]"); await waitFor(on("ask"));
+  await evaluate("performance.clearResourceTimings()");
+  await click("[data-open-folder]"); await waitFor(on("materials"));
+  assert.equal(await evaluate("performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.endsWith('/selection')).length"), 1);
+  const opened = page.round(await page.id());
+  assert.deepEqual([opened.previewed, opened.sources.find(s => s.kind === "custom")?.selected], [true, true]);
 });
 
 test("118-2 what the person brings is told apart by kind, a password-like file is asked about, and it all survives a reload", { timeout: 180_000 }, async t => {
@@ -347,10 +367,13 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await click("#ob-files summary");
   await waitFor("document.querySelectorAll('#ob-files .mw-file-row').length === 7");
   const group = '[data-group="source:chat"]', venue = '[data-file="chat"][data-path="场地.txt"]';
-  await click(group);
-  await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'false' && !document.querySelector('[data-file=chat]:checked')`);
-  await click(venue);
+  await changeBeforeSaved(page, group, async () => {
+    assert.equal(await evaluate(`document.querySelector('${group}')?.getAttribute('aria-pressed')`), "false");
+    assert.equal(await evaluate("document.querySelectorAll('[data-file=chat]:checked').length"), 0);
+    await click(venue);
+  });
   await waitFor(`document.querySelector('${group}')?.getAttribute('aria-pressed') === 'true' && document.querySelector('${venue}')?.checked`);
+  assert.deepEqual(page.round(await page.id()).sources.find(source => source.kind === "chat")!.excluded, ["签到.txt"]);
   await everyWidth("materials");
   await click("[data-action=read]");
   await waitFor(on("held"), 20_000);
@@ -478,6 +501,8 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
   assert.deepEqual(await evaluate(`[${text("#ob-title-word")}, ${text("#ob-first-word")}]`), ["整理采购单", "检查交货日期"]);
 });
 
+const emptyFirstMessage = `!sessionStorage.getItem("molis-work:first-task") && document.querySelector("[data-assistant-composer] textarea")?.value === ""`;
+
 test("118-3 skipping the field in Industry Watch leaves the first message to the person", { timeout: 120_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;
@@ -492,7 +517,7 @@ test("118-3 skipping the field in Industry Watch leaves the first message to the
   assert.ok(await evaluate("document.querySelector('#ob-first-word').getBoundingClientRect().width >= 44"));
   await click("#ob-first-word"); assert.equal(await evaluate("document.activeElement?.id"), "ob-first-word");
   await click("[data-action=adopt]"); await enter(page);
-  await waitFor(`!sessionStorage.getItem("molis-work:first-task") && document.querySelector("[data-assistant-composer] textarea")?.value === ""`, 20_000);
+  await waitFor(emptyFirstMessage, 20_000);
   assert.equal(page.model.requests.length, 0);
 });
 
@@ -672,7 +697,7 @@ test("118-2 every step can be passed over: a new project starts empty, one the p
   await go(`${NEW}&name=${encodeURIComponent(LONG_NAME)}`); await waitFor(on("ask"));
   assert.deepEqual(await evaluate(skipLabels), ["跳过，创建空项目", "跳过，创建空项目"]);
   await page.view(390);
-  assert.deepEqual(await evaluate(skipLabels), ["建空项目", "跳过，创建空项目"]);
+  assert.deepEqual(await evaluate(skipLabels), ["创建空项目", "跳过，创建空项目"]);
   await navigate(() => click("#cx-skip"));
   const [made] = (await page.projects()).filter(project => project.name === LONG_NAME);
   assert.equal(await evaluate("location.pathname"), `/projects/${made!.id}/`, "named as it was asked for in the project list");
@@ -807,16 +832,25 @@ test("118-2 a reload while a space is being set up goes on with it: one project,
   assert.equal((await page.projects()).filter(project => project.name === "刷新也不丢").length, 1);
 });
 
-test("a round that stopped while its materials went in says so on the way back, and goes on from there", { timeout: 60_000 }, async t => {
+test("retrying an empty project opens it without the suggested first message", { timeout: 60_000 }, async t => {
   const page = await openPage(t);
   if (!page) return;
-  const id = page.seed(journey => { journey.phase = "failed"; journey.adoption = { title: "接着放", body: "", blank: true, keep: [] }; journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }; });
+  const id = page.seed(journey => {
+    journey.phase = "failed";
+    journey.arrangement = { target: "new_project", wish: WISH, proposal: { source: { kind: "draft", draft_id: "d", revision: 1 },
+      title: "河岸放映会", understanding: "周五晚放映", first_task: "订场地", plugins: [], put_away: [], unknown_plugins: [], gaps: [] } };
+    journey.adoption = { title: "接着放", body: "", blank: true, keep: [] };
+    journey.failure = { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" };
+  });
   await page.go(`${NEW}&journey=${id}`);
   await page.waitFor(on("adopting"));
-  assert.equal(await page.evaluate(text("#ob-title")), "工作台设置完成，资料未能全部导入");
+  assert.equal(await page.evaluate(text("#ob-title")), "保存未完成，请重试。");
   await page.everyWidth("stopped");
   await page.navigate(() => page.press("Enter"));
-  assert.ok((await page.projects()).some(project => project.name === "接着放"));
+  const made = (await page.projects()).filter(project => project.name === "接着放");
+  assert.equal(made.length, 1);
+  assert.equal(await page.evaluate("location.pathname"), `/projects/${made[0]!.id}/`);
+  await page.waitFor(emptyFirstMessage, 20_000);
 });
 
 test("118-2 writing is never interrupted: the field stays the same one through an input method, an answer and what is drawn around it", { timeout: 90_000 }, async t => {

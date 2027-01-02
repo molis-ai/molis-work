@@ -13,6 +13,8 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { CODING_PLAN_TYPE, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { pageText } from "./fixtures/page-text.js";
@@ -106,6 +108,12 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   let forkPoint: AgentRunView["ref"] | undefined;
   const readRuns: string[] = [];
   const planActions = pluginActions(store, DEMO_PROJECT_ID);
+  /** The board as the runs' own records have it. */
+  planActions.registry.registerProvider({ provider: { provider_id: "fixture-board", title: "fixture", kind: "system" }, definitions: [agentCollaborationActions.step], handlers: [{ ...agentCollaborationActions.step, handle: async (_caller, input) => {
+    const { session_id, node } = input as { session_id: string; node: string }, run = session_id === "sdk-app" ? runs.find(one => node.startsWith(`plan-${one.step_board?.plan}.`)) : undefined, step = run?.step_board!.nodes.find(one => node.endsWith("." + one.id));
+    if (!run || !step) throw new ActionError("agent.plan_step_unknown", "Step not found", { kind: "invalid", text_key: "workbench.agent-host.error.step-missing" });
+    return { generation: 1, ...(step.state === "succeeded" || step.state === "failed" ? { ended: step.state } : {}), run_id: run.ref.run_id, files: [], commands: [] };
+  } }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: planActions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -126,7 +134,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       if (definition.capability_id === agent.startRun.capability_id) {
         starts.push(structuredClone(input[1]));const run=makeRun(`execute-${starts.length}`,input[1].role_id,"已收到");
         run.frozen.execution_plan=structuredClone(input[1].execution_plan);
-        if(input[1].execution_plan)run.step_board={taskboard_id:`board-${starts.length}`,plan:1,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
+        if(input[1].execution_plan)run.step_board={taskboard_id:`board-${starts.length}`,plan:starts.length,version:3,terminal:true,nodes:input[1].execution_plan.steps.map((step:any)=>({id:step.id,state:"succeeded",reports:[{note:"原步骤证据",at_ms:10}]}))};
         run.frozen.text_materials=input[1].text_materials.map((material: any)=>({material_id:material.material_id,title:material.title,source_version_uuid:material.source_version_uuid,subject:material.subject,read_revision:material.read_revision}));runs.push(run);
         return {ref:run.ref,frozen:run.frozen} as Output;
       }
@@ -322,26 +330,25 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal(starts[0].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
     assert.notEqual(starts[1].text_materials![0].source_version_uuid, fixed.confirmed.version_uuid);
     const firstRun=runs.find(run=>run.ref.run_id==="execute-1")!;
-    const stepPath="/runs/execute-1/steps/step-1",evaluation={action:"accepted",notes:"已独立核对",taskboard_id:"board-1",board_version:3,expected_revision:0};
-    assert.equal((await request(stepPath,"POST",evaluation,"other")).status,400,"another app session cannot accept this run");
-    assert.equal((await request("/runs/proposal/steps/step-1","POST",evaluation)).status,400,"no graph cannot be accepted");
-    assert.equal((await request("/runs/execute-1/steps/step-9","POST",evaluation)).status,400);
+    const stepPath="/steps/plan-1.step-1/verdict",evaluation={action:"accepted",notes:"已独立核对",generation:1};
+    assert.equal((await request(stepPath,"POST",evaluation,"other")).status,400,"another app session cannot accept this step");
+    assert.equal((await request("/steps/plan-9.step-1/verdict","POST",evaluation)).status,400,"no graph cannot be accepted");
+    assert.equal((await request("/steps/plan-1.step-9/verdict","POST",evaluation)).status,400);
     firstRun.phase="running";assert.equal((await request(stepPath,"POST",evaluation)).status,400);firstRun.phase="completed";
-    assert.equal((await request(stepPath,"POST",{...evaluation,board_version:2})).status,400);
-    assert.equal((await request(stepPath,"POST",{...evaluation,taskboard_id:"foreign"})).status,400);
+    assert.equal((await request(stepPath,"POST",{...evaluation,generation:2})).status,400);
     const originalBoard=structuredClone(firstRun.step_board);
-    response=await request(stepPath,"POST",evaluation);assert.equal(response.status,200,JSON.stringify(response.body));assert.equal(response.body.verdict.revision,1);
+    response=await request(stepPath,"POST",evaluation);assert.equal(response.status,200,JSON.stringify(response.body));
     const acceptedReport = await request("/runs/execute-1/report");
     assert.equal(acceptedReport.status, 200, JSON.stringify(acceptedReport.body));
     assert.match(acceptedReport.body.report.body_markdown, /用户已验收此步骤/);
     assert.match(acceptedReport.body.report.title, new RegExp(`· 第 ${runs.findIndex(run=>run.ref.run_id==="execute-1")+1} 轮 · 执行报告$`), "reports of one session are told apart by their round");
     // P1-07: rework notes are optional; decision 91: long ones are kept whole, never refused or cut for their length.
     const longNotes="核对负数与零值输入，逐条写明。".repeat(400);
-    const longRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:longNotes,expected_revision:1});
+    const longRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:longNotes});
     assert.equal(longRework.status,200,JSON.stringify(longRework.body));assert.equal(longRework.body.verdict.notes,longNotes);
-    const blankRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"",expected_revision:2});
-    assert.equal(blankRework.status,200,JSON.stringify(blankRework.body));assert.equal(blankRework.body.verdict.notes,"");assert.equal(blankRework.body.verdict.revision,3);
-    response=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"还需核对负数输入",expected_revision:3});assert.equal(response.status,200,JSON.stringify(response.body));
+    const blankRework=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:""});
+    assert.equal(blankRework.status,200,JSON.stringify(blankRework.body));assert.equal(blankRework.body.verdict.notes,"");
+    response=await request(stepPath,"POST",{...evaluation,action:"needs-work",notes:"还需核对负数输入"});assert.equal(response.status,200,JSON.stringify(response.body));
     assert.deepEqual(firstRun.step_board,originalBoard,"human rework never rewrites SDK success or report history");
     const verdict=response.body.verdict;
     await server.release(store);store.close();store=new LocalProjectDatabase(dbPath);
@@ -356,10 +363,10 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.match(previewReport.report.body_markdown, /还需核对负数输入/);
     assert.match(previewReport.report.body_markdown, /10000 分免运费/);
     assert.doesNotMatch(previewReport.report.body_markdown, /新计划/);
-    firstRun.step_board!.version++;
+    firstRun.step_board!.nodes[0].reports.push({ note: "又做了一遍", at_ms: Date.now() + 1_000 });
     const staleReport = (await request(reportPath)).body.report;
     assert.match(staleReport.body_markdown, /历史评价：曾要求返工/);
-    assert.match(staleReport.body_markdown, /当前版本尚待核对/);
+    assert.match(staleReport.body_markdown, /当前版本仍待核对/);
     firstRun.phase = "failed";
     firstRun.step_board!.nodes[0].state = "running";
     const incompleteReport = (await request(reportPath)).body.report;
@@ -381,13 +388,13 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const savedReport = (await request(reportPath, "POST", {})).body;
     assert.equal(savedReport.version, 1);
     assert.deepEqual(savedReport.report.steps, previewReport.report.steps);
-    response = await request(stepPath, "POST", { ...evaluation, expected_revision: 2, notes: "后续复核已经通过" });
+    response = await request(stepPath, "POST", { ...evaluation, notes: "后续复核已经通过" });
     assert.equal(response.status, 200, JSON.stringify(response.body));
     assert.deepEqual((await request(reportPath, "POST", {})).body, savedReport, "later evaluation cannot rewrite a saved report");
     await server.release(store); store.close(); store = new LocalProjectDatabase(dbPath);
     assert.deepEqual((await request(reportPath)).body, savedReport, "reopening keeps the exact saved assessment");
-    firstRun.step_board!.nodes[0].state="blocked";firstRun.step_board!.version++;
-    assert.equal((await request(stepPath,"POST",{...evaluation,expected_revision:2,board_version:4})).status,400,"blocked is not accepted as success");
+    firstRun.step_board!.nodes[0].state="blocked";
+    assert.equal((await request(stepPath,"POST",evaluation)).status,400,"blocked is not accepted as success");
     firstRun.step_board=originalBoard;
     assert.deepEqual(starts[0].execution_plan?.steps,[{id:"step-1",...content.steps[0]}]);
     assert.equal((await start({plan_revision:undefined,plan_version_uuid:undefined,intent:"discuss"})).status, 200, "ordinary direct work does not require planning");

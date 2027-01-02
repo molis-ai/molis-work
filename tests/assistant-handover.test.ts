@@ -122,13 +122,13 @@ test("what the person said and attached still goes along when the Assistant firs
   const held = Promise.withResolvers<void>();
   const b = await bench(t, { assistant: [() => LOOK, () => "先看看。", () => HAND, () => "交出去了。"], maker: [() => "看完了。", () => "好了。"] });
   const id = await b.send("把按钮改一下", { materials: [TEXT("规范", "圆角 4px")] });
-  assert.deepEqual((await b.card(id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下"], ["你附上的 · 规范", "圆角 4px"]]);
+  assert.deepEqual((await b.card(id)).filter(([label]) => /原话|附加/u.test(label!)), [["你的原话", "把按钮改一下"], ["你附加的内容 · 规范", "圆角 4px"]]);
   const more = await bench(t, { assistant: [async () => { await held.promise; return { name: "delegate-work", input: { subagent: { instruction: "LOOK_AROUND", idempotencyKey: "look" } } }; }, () => HAND, said => { assert.match(said, /left_out[^\]]*草图/u); return "交出去了。"; }], maker: [() => "看完了。", () => "好了。"] });
   const work_id = await more.send("把按钮改一下");
   await until(async () => (await more.read(work_id)).rounds.length === 1, "the round");
   await more.send("照这个来", { work_id, materials: [TEXT("规范", "圆角 8px"), { material_id: "p", kind: "text", title: "草图", explicit: true }] });
   held.resolve();
-  assert.deepEqual((await more.card(work_id)).filter(([label]) => /原话|附上/u.test(label!)), [["你的原话", "把按钮改一下\n\n照这个来"], ["你附上的 · 规范", "圆角 8px"]]);
+  assert.deepEqual((await more.card(work_id)).filter(([label]) => /原话|附加/u.test(label!)), [["你的原话", "把按钮改一下\n\n照这个来"], ["你附加的内容 · 规范", "圆角 8px"]]);
   await more.allow(work_id);
   await until(async () => (await more.part(work_id))?.state === "completed", "its end");
 });
@@ -139,7 +139,7 @@ for (const when of ["with the first words", "while the round runs"] as const) te
   const { attachment } = await assistantAttachments(b.home).attach({ file_name: "需求.md", data_base64: Buffer.from("按钮要圆角").toString("base64") } as never), materials = [{ material_id: "d", kind: "file", title: "需求.md", explicit: true, file_attachment: attachment.ref }];
   const work_id = await b.send("照这份改按钮", when === "with the first words" ? { materials } : {});
   if (when === "while the round runs") { await until(() => b.store.rounds(work_id).length === 1, "the round"); await b.send("还有这份", { work_id, materials }); held.resolve(); }
-  assert.deepEqual((await b.card(work_id)).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 需求.md", "按钮要圆角"]]);
+  assert.deepEqual((await b.card(work_id)).filter(([label]) => /附加/u.test(label!)), [["你附加的内容 · 需求.md", "按钮要圆角"]]);
   await b.allow(work_id);
   await until(async () => (await b.part(work_id))?.state === "completed", "its end");
   assert.doesNotMatch(JSON.stringify(b.store.rounds(work_id)), /按钮要圆角/u);
@@ -172,7 +172,7 @@ test("what was taken back, or lent to an earlier round alone, does not go along,
   });
   await t.test("a draft goes with the round it came with", async t => {
     const b = await bench(t, { assistant: [() => HAND, () => "交出去了。"], maker: [() => "好了。"] });
-    assert.deepEqual((await b.card(await b.send("照这份改按钮", { materials: [TEXT("草稿", "UNSAVED", { draft: true })] }))).filter(([label]) => /附上/u.test(label!)), [["你附上的 · 草稿", "UNSAVED"]]);
+    assert.deepEqual((await b.card(await b.send("照这份改按钮", { materials: [TEXT("草稿", "UNSAVED", { draft: true })] }))).filter(([label]) => /附加/u.test(label!)), [["你附加的内容 · 草稿", "UNSAVED"]]);
   });
   await t.test("while it waits for its turn", async t => {
     const held = Promise.withResolvers<void>(), told: string[] = [];

@@ -29,7 +29,7 @@ export function installRepeat(page: TodoPage): void {
         value: { rule, start, time: item.due_date ? item.due_time : null, time_zone: null }, signal, timeElsewhere: true,
         preview: draft => repeatPlan(item.repeat, draft, start),
         onChange: () => { done.disabled = !editor.usable(); },
-        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start }) } : {}),
+        ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start }, { readOnly: true }) } : {}),
       });
       const save = async (repeat: RecurrenceRule | null) => {
         done.disabled = true;

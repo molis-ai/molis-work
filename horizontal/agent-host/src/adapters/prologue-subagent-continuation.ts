@@ -414,7 +414,9 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
       // The round at work where it was sent from hears of it now, which may be a later one than sent it; with none, the next one as it opens.
-      stoppedByPerson: async ({ ref, key, run, parentSession, parentRun }) => {
+      stoppedByPerson: async ({ ref, key, session, run, parentSession, parentRun }) => {
+        // Who stopped it is not in what the runtime keeps of it, and what it left behind is read by that.
+        await deps.index.update(session.id, saved => { const attempt = saved.attempts.find(one => one.run_id === run.id); if (attempt) attempt.stopped_by_person = true; }).catch(() => undefined);
         const active = deps.state.activeRuns.get(deps.state.liveSessions.get(parentSession.id) ?? parentRun.id);
         const told = active?.live() && active.selectPrompt && await active.steer(hostNote(SUBTASK_STOPPED, { source: "subtasks-stopped", subtasks: [{ subagent: ref.id, key }] }), SUBTASK_STOPPED, { note: { notice: "host-note" } }).then(() => true, () => false);
         // Not kept, it is not told; the stop itself goes ahead all the same.

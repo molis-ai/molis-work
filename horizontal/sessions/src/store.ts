@@ -458,6 +458,14 @@ export function readFollowCounts(db: DatabaseSync, snapshot: SessionProjectSnaps
     .get({ ...params, $project: project }) as Pick<ExternalSessionFollowView, "sessions" | "skipped" | "unfiled">;
 }
 
+const sessionOrder = "ORDER BY last_activity_at DESC, session_key ASC";
+
+export function readFiledSessions(db: DatabaseSync, snapshot: SessionProjectSnapshot, scope: ListScope, project: string) {
+  const { visible, params } = visibleSessions(snapshot, scope);
+  return db.prepare(`${visible} SELECT * FROM visible WHERE filed = $project ${sessionOrder}`)
+    .all({ ...params, $project: project }).map(parseSessionRow);
+}
+
 export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapshot, options: ListScope & {
   project: string | null;
   view: ExternalSessionListInput["view"]; entries: readonly string[]; needle: string;
@@ -490,7 +498,7 @@ export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapsh
     [filters.$at, filters.$key] = options.position;
   }
   const rows = db.prepare(`${visible} SELECT * FROM visible ${where.length ? "WHERE " + where.join(" AND ") : ""}
-    ORDER BY last_activity_at DESC, session_key ASC LIMIT $take`).all({ ...params, ...filters, $take: options.limit + 1 });
+    ${sessionOrder} LIMIT $take`).all({ ...params, ...filters, $take: options.limit + 1 });
   return { counts, total, more: rows.length > options.limit, sessions: rows.slice(0, options.limit).map(parseSessionRow) };
 }
 

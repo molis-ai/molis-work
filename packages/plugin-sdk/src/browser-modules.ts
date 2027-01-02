@@ -37,6 +37,7 @@ export { bindKanban } from "./browser/kanban.js";
 export { toolPage, type ToolPageManifest } from "./browser/tool-page.js";
 
 export {
+  accessLost,
   CONTENT_TAGS,
   NON_TEXT_TAGS,
   appendMoreButton,
@@ -67,6 +68,8 @@ export {
   type PluginRequestMethod,
   type PluginRequestOptions,
 } from "./browser/content-and-dom.js";
+
+export { writtenOnCard } from "./question-rules.js";
 
 export { createAndOpen, createRecordList, showListFailure, showModelReason, type RecordListOptions, type RecordListRow } from "./browser/record-list.js";
 

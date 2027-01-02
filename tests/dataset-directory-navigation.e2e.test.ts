@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 test("the directory opens a table beyond the first page, saves before switching and ignores a late read", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"] });
   assert.ok(browser);
   const { web, projectId, navigate, command, sessionId, origin } = browser;
   const project = `/projects/${projectId}`;
@@ -71,7 +71,7 @@ test("the directory opens a table beyond the first page, saves before switching 
 });
 
 test("closing settings keeps the table, and choosing another wins over a slow reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"] });
   assert.ok(browser);
   const project = "/projects/" + browser.projectId;
   const create = async (title: string) => (await browser.web.post<{ dataset: DatasetRecord }>(
@@ -128,7 +128,7 @@ test("closing settings keeps the table, and choosing another wins over a slow re
 });
 
 test("the shared directory finds tables beyond the preview and opens them with the sidebar closed", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser);
   const { projectId, origin, sessionId } = browser;
   const path = "/projects/" + projectId;

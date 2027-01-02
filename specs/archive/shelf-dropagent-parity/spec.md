@@ -33,7 +33,7 @@
 
 ## 本轮落地与验证（2026-09-26）
 
-原生轮盘改用平台 `NSTextAlignment::Center`，保留参考的 72×28pt / 10.5pt medium 字号布局，移除额外裁剪；主题和中英文随宿主同步，淡出过期回调不能关闭新显示的轮盘。生产 NSView 在主线程的独立临时 harness 输出了 [浅色](evidence/wheel-light.png)、[深色](evidence/wheel-dark.png)、[禁用态](evidence/wheel-disabled.png)、[英文](evidence/wheel-english.png)，四图均已逐张检查文字与图标同轴。它们是静态绘制证据，不能代替真实拖动/背景模糊/动画实操。
+原生轮盘改用平台 `NSTextAlignment::Center`，保留参考的 72×28pt / 10.5pt medium 字号布局，移除额外裁剪；主题和中英文随宿主同步，淡出过期回调不能关闭新显示的轮盘。生产 NSView 在主线程的独立临时 harness 输出了 [浅色](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/wheel-light.png)、[深色](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/wheel-dark.png)、[禁用态](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/wheel-disabled.png)、[英文](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/wheel-english.png)，四图均已逐张检查文字与图标同轴。它们是静态绘制证据，不能代替真实拖动/背景模糊/动画实操。
 
 已补齐现代多文件 pasteboard URL 解码、实际图片字节、RTF、目录递归和 64 MiB 限制；读取同一 pasteboard changeCount 时复用快照。关闭轮盘不再禁用工作面接收。拖入后的结果刷新、失败反馈和长任务等待保留副本。复制走系统文件剪贴板；真实临时桌面 App 中选中示例 PDF，⌘C 后在 Finder 粘贴成功，646 字节与 Shelf 副本完全一致。测试仅使用临时 home，App 与 4173 自有测试服务已停止，端口已交给 Onboarding owner。
 
@@ -43,7 +43,7 @@
 
 - `tsc -p plugins/native/shelf/tsconfig.json` 与最终 `tsc --noEmit -p plugins/native/shelf/tsconfig.json`；desktop 包类型检查、生成脚本语法及 scoped `git diff --check`。
 - Shelf 模块/HTTP 的 plugin、recipes、settings、project-results 共 32 项；覆盖副本保护、失败/取消、目录、本机 OCR 和受控 Agent 结果。原有 `shelf-plugin.e2e.test.ts` 全流程通过。
-- `shelf-dropagent-parity.e2e.test.ts` 首轮 7/7 通过，覆盖完整长文、安全预览、多来源、动作与复制/终端客户端契约；[浅色](evidence/browser-compare-light.png)、[深色](evidence/browser-compare-dark.png)、[窄布局](evidence/browser-compare-narrow.png) 已看图。
+- `shelf-dropagent-parity.e2e.test.ts` 首轮 7/7 通过，覆盖完整长文、安全预览、多来源、动作与复制/终端客户端契约；[浅色](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/browser-compare-light.png)、[深色](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/browser-compare-dark.png)、[窄布局](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/shelf-dropagent-parity/evidence/browser-compare-narrow.png) 已看图。
 - 最终 `node scripts/run-tests.mjs tests/shelf-client-boundaries.e2e.test.ts tests/shelf-terminal-recovery.test.ts`：10/10 通过。使用当前生产源码、真实 Chrome FileList、HTTP handlers 和 Store；验证选择器单次触发、完整落盘和尾部预览、失败输入恢复/缺 bridge、单引号路径，以及混合拖入和部分失败。目录 entry 事件和终端 WebSocket/bridge 为明确的测试替身，不声称是真人手势或真实 Agent 进程。
 - `desktop-shell-bootstrap.test.ts` 3/3；`cargo test ... --bin molis-work-desktop shelf -- --test-threads=1` 18/18、`drop_wheel` 19/19，包含真实命名 AppKit 剪贴板/多 URL/PNG/RTF、目录和几何生命周期；最终 `cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --bin molis-work-desktop` 成功。命名剪贴板测试未碰 general 剪贴板。
 

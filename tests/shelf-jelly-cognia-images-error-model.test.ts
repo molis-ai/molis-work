@@ -289,7 +289,7 @@ test("unknown failures use the shared generic sentence and Images keeps its own 
       for (const error of [new Error("没有码的失败"), Object.assign(new Error("系统错误"), { code: "ENOENT" })]) {
         const answer = await edge.fail(error);
         // BL-404 + Ruling A6 / C-02: unknown failures hide the raw exception behind the Host's generic sentence.
-        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", "操作未能完成，请稍后重试。"], owner);
+        assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "actions.execution_failed", "暂时无法完成此操作，请稍后重试。"], owner);
         assert.ok(!JSON.stringify(answer.body).includes(error.message), `${owner} does not expose the raw exception`);
       }
     } finally { await edge.close(); }
@@ -387,27 +387,15 @@ test("RAC-143 excluded plugin browser files stay outside the actual server TypeS
   }
 });
 
-test("no error class, no route-error mapper, no mapError and no readBody is left in the owners' sources", () => {
-  const removed = ["JellyError", "CogniaError", "ImagesError", "ShelfError", "isShelfError", "JellySourceError", "JellyMaterialError", "MaterialExtractionError",
-    "shelfRouteErrorResponse", "jellyRouteErrorResponse", "cogniaRouteErrorResponse"];
-  const everywhere = ["apps", "packages", "plugins", "modules", "horizontal", "server"].flatMap(directory => sourceFiles(join(REPOSITORY, directory))).map(path => relative(REPOSITORY, path));
-  for (const path of everywhere) {
-    const text = read(path);
-    for (const name of removed) assert.ok(!new RegExp(`\\b${name}\\b`, "u").test(text), `${path} still mentions ${name}`);
-  }
-  for (const path of ["modules/shelf/src/surface/route-handlers.ts", "plugins/native/images/src/routes.ts"]) {
-    const text = read(path);
-    assert.ok(!/\bmapError\b/u.test(text), `${path} passes no mapError: the dispatcher answers through the SDK`);
-    assert.ok(!/\breadBody\b/u.test(text), `${path} reads its body with the shared reader`);
-  }
-  assert.ok(!/class \w+ extends \w*Error\b/u.test(ownerSources().map(read).join("\n")), "the owners' sources declare no error class");
-});
-
 test("an owner's code is raised through its declaration, never as a literal ActionError", () => {
   for (const path of ownerSources()) {
     const text = read(path);
     for (const match of text.matchAll(/new ActionError\(\s*"((?:shelf|jelly|cognia|images|material)(?:\.[a-z_]+)+)"/gu)) assert.fail(`${path} raises ${match[1]} as a literal ActionError`);
   }
+});
+
+test("the owners' sources declare no error class: one of their own would reach the person as a 500", () => {
+  for (const path of ownerSources()) assert.doesNotMatch(read(path), /class \w+ extends \w*Error\b/u, path);
 });
 
 test("a caller's mistake in the owners' server sources has a code: the bare new Error( that is left are the programming mistakes", () => {

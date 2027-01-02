@@ -1,6 +1,6 @@
 # 架构重组基线：应用、入口与工具合同
 
-状态：架构重组时的设计与合同记录（2026-09，含正文注明的后续补充），2026-11-03 从需求书分出，保留原章节编号。这里的“已确认”“未实现”、目录与接口示例属于当时基线，不是当前包/API 清单；实际层次、成熟度和依赖以[SSOT](../../docs/SSOT-MATRIX.md)与[现行架构](../../docs/system/ARCHITECTURE.md)为准。原 §20.12/§20.14 两个模块及其他已删除机制的说明见[总需求书开头](spec.md)。
+状态：架构重组时的设计与合同记录（2026-09，含正文注明的后续补充），2026-11-03 从需求书分出，保留原章节编号。这里的“已确认”“未实现”、目录与接口示例属于当时基线，不是当前包/API 清单；实际层次、成熟度和依赖以[SSOT](../../../docs/SSOT-MATRIX.md)与[现行架构](../../../docs/system/ARCHITECTURE.md)为准。原 §20.12/§20.14 两个模块及其他已删除机制的说明见[总需求书开头](spec.md)。
 
 [总需求书与验收](spec.md) · [§19 基础包](contracts-foundation.md) · [§20 模块](contracts-modules.md) · [§21 服务](contracts-services.md) · [§22 插件](contracts-plugins.md) · [§23 应用与工具](contracts-apps.md)
 
@@ -61,7 +61,7 @@ apps/mcp       ─┘
 - 使用同一 Host test fixture 分别驱动 CLI、MCP 与 Workbench Client，验证相同 Command 产生相同事实变化和错误结果。
 - 进程通信、Host discovery 与 single-writer 细节延后到对应迁移 Work Item 决定，不阻塞当前包重组。
 
-**AP2 当前实现事实：** `packages/contracts/platform/app-host`、`packages/kernel` 与 `apps/local-host` 已提供 typed Client、Capability registry 和按 Project storage key 复用的 embedded Runtime。旧 `Store + Coordinator` 构造只保留在 `src/local-host/composition.ts` 的迁移 adapter；Web、CLI、MCP 不再自行构造，Web Feed scheduler 也复用同一 Store。多入口、幂等、身份冲突、单次打开、统一关闭和重启恢复由 `tests/local-host.test.ts` 固定。独立 daemon、IPC 与跨进程自动发现仍是部署演进，不在 AP2 冒充完成。完整 caller 清单、边界审计和 500/500 全量回归见 [`ap2-validation.md`](ap2-validation.md)。
+**AP2 当前实现事实：** `packages/contracts/platform/app-host`、`packages/kernel` 与 `apps/local-host` 已提供 typed Client、Capability registry 和按 Project storage key 复用的 embedded Runtime。旧 `Store + Coordinator` 构造只保留在 `src/local-host/composition.ts` 的迁移 adapter；Web、CLI、MCP 不再自行构造，Web Feed scheduler 也复用同一 Store。多入口、幂等、身份冲突、单次打开、统一关闭和重启恢复由 `tests/local-host.test.ts` 固定。独立 daemon、IPC 与跨进程自动发现仍是部署演进，不在 AP2 冒充完成。完整 caller 清单、边界审计和 500/500 全量回归见 [`ap2-validation.md`](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/molis-work-architecture-reorganization/ap2-validation.md)。
 
 ### 23.3 Adapter 就近放置，不设顶层包（已确认）
 

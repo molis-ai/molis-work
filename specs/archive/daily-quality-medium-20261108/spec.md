@@ -6,9 +6,9 @@
 
 ## 范围与决定
 
-逐编号问题、报告建议与归位评估见[日评记录](../../../docs/reviews/daily-quality/2026-11-08-medium.md)。B/C 未决项不在本批。验收编号沿用报告 D 编号，测试名或注释标出对应编号；共用机制覆盖同根因路径，各编号分别保留验收对应。
+逐编号问题、报告建议与归位评估见[日评记录](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/daily-quality/2026-11-08-medium.md)。B/C 未决项不在本批。验收编号沿用报告 D 编号，测试名或注释标出对应编号；共用机制覆盖同根因路径，各编号分别保留验收对应。
 
-用户已批准每位成员最多 8 条 SSE；批准 Feed 通用 Manifest 演示动作、Runtime 全部启动后由 Feed 初始化及 RSS 路由归 RSS integration；批准 server 公共组合端口与 `molis-work server …` 启动入口。证据与重大调整理由见[补充方案](../../../docs/reviews/daily-quality/2026-11-08-medium-supplement.md)。用户另批准[最终页面资源变化及一次性放行](../../../docs/reviews/daily-quality/2026-11-08-medium-resources.md)，不调整预算或门禁阈值。
+用户已批准每位成员最多 8 条 SSE；批准 Feed 通用 Manifest 演示动作、Runtime 全部启动后由 Feed 初始化及 RSS 路由归 RSS integration；批准 server 公共组合端口与 `molis-work server …` 启动入口。证据与重大调整理由见[补充方案](../../../docs/reviews/daily-quality/2026-11-08-medium-supplement.md)。用户另批准[最终页面资源变化及一次性放行](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/reviews/daily-quality/2026-11-08-medium-resources.md)，不调整预算或门禁阈值。
 
 ## 实施与验收对应
 

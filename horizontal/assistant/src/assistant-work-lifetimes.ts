@@ -99,6 +99,13 @@ export function assistantPermissionCaller(caller: ActionExecutionContext, page?:
     assertCurrent: () => { assertCallerCurrent(caller); page?.assertCurrent(); } };
 }
 
+/** As `assistantPermissionCaller`, for an answer that may cover later steps of its card: what still stands once this call has returned. */
+export interface AssistantAnswerControl extends AgentActionReviewControl { assertStanding(): void }
+export function assistantAnswerCaller(caller: ActionExecutionContext, page?: AgentActionReviewControl & { assertPageCurrent(): void }): AssistantAnswerControl {
+  const authority = caller.retainAuthority!([caller.current_action!]);
+  return { ...assistantPermissionCaller(caller, page), assertStanding: () => { authority.assertCurrent(); page?.assertPageCurrent(); } };
+}
+
 /**
  * Stops an original Run and waits for its terminal receipt.
  * When `deferRunningSettlement` is true and the Run was actively executing (`phase === "running"`, e.g. unwinding an
@@ -250,11 +257,13 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
-      const given = await continuations.withdraw(member, "The user archived this conversation", assistantEndControl(store, member, control));
+      const endControl = assistantEndControl(store, member, control);
+      const given = await continuations.withdraw(member, "The user archived this conversation", endControl);
       // As when it is stopped: nobody comes back here to finish connecting what it asked for.
       if (given.length && member.session_id) ports.cancelSetups?.(member.session_id);
+      if (member.session_id) await (await (ports.outside ?? host.outside)?.stopAll(member.session_id, endControl, actorId))?.();
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
-        { adapter: host.adapter(RUNTIME), control: assistantEndControl(store, member, control) });
+        { adapter: host.adapter(RUNTIME), control: endControl });
       assertAssistantSessionSettled(host, member);
     }
     if (archived && lifecycle) await adapter!.withEffect!({ beforeEffect, assert_current: current }, () => lifecycle.archive(sessionRef(expected)));

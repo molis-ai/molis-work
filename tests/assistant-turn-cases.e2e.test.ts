@@ -9,7 +9,7 @@ import { pageText } from "./fixtures/page-text.js";
 
 /**
  * 134-4 (specs/conversation-execution-ui §8.7, CUI-25 to CUI-29): what the real page does with rounds that are hard to come by in a real run. The
- * conversation, the Host and the page are the real ones; only what the stream brings is written here, in the shape of its contract.
+ * conversation, the Host and the page are the real ones; the stream and CUI-27's reads of the two editions use fixtures.
  */
 const EVIDENCE = process.env.MOLIS_TURN_SHOTS;
 type Page = NonNullable<Awaited<ReturnType<typeof replayWork>>>;
@@ -65,6 +65,22 @@ test("CUI-26: a failed reminder is visible before a conflicting reply, with the 
   assert.match(await visible(), /提醒已经设好了。/);
 });
 
+test("CUI-26: a claim kept as the AI's original words stays out of the outline, folded or opened; an answer that stands is in it", { timeout: 90_000 }, async t => {
+  const page = await open(t); if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  await evaluate(`show([round(1, "安排提醒", "提醒已经设好了。", { activity: [step("rem", 10, "新建提醒", "failed", null)] }), round(2, "谢谢", "不客气。")], [])`);
+  await page.setViewport(1440, 560);
+  const outline = "[data-assistant-panel] nav[aria-label='对话目录']";
+  const said = async (at: "first" | "last") => { await evaluate(`document.querySelector("${outline} button:${at}-child").focus()`); await settle(page); return evaluate<string>(`document.querySelector("${outline}").innerText`); };
+  await waitFor(`document.querySelectorAll("${outline} button").length === 2`);
+  for (const opened of [false, true]) {
+    if (opened) await click("[data-round=case-1] [data-reading-original] > summary");
+    const first = await said("first");
+    assert.match(first, /安排提醒/); assert.doesNotMatch(first, /提醒已经设好了/);
+    assert.match(await said("last"), /不客气。/);
+  }
+});
+
 test("CUI-26: one done, one refused, one whose end nobody saw: each is said once and by itself, in whatever order they come back", { timeout: 90_000 }, async t => {
   const page = await open(t); if (!page) return;
   const { evaluate, waitFor } = page;
@@ -95,10 +111,15 @@ test("CUI-26: one done, one refused, one whose end nobody saw: each is said once
 test("CUI-27: two of one name differ in the list, one that is gone or cannot be read has no way in, and a kind of relation is never guessed", { timeout: 90_000 }, async t => {
   const page = await open(t); if (!page) return;
   const { evaluate, waitFor, click } = page;
-  const given = `(id, version, title, text) => ({ material_id: id, kind: "object", title, text, explicit: true, object: { kind: "pages_document", id: "src", version, title } })`;
-  await evaluate(`(() => { const given = ${given};
+  const given = `(id, version, title) => ({ material_id: id, kind: "object", title, explicit: true, citation: { anchor: "#" + id, lines: 1 }, object: { kind: "pages_document", id: "src", version, title } })`;
+  await evaluate(`(() => { const given = ${given}, through = window.molisWorkUiTransport;
+    window.molisWorkUiTransport = (input, init) => {
+      const url = new URL(input, location.href);
+      const text = url.searchParams.get("run") === "case-1" && {g1: "先开放内测", g2: "周五全量开放"}[url.pathname.split("/materials/")[1]];
+      return text ? Promise.resolve(Response.json({ material: { text } })) : through(input, init);
+    };
     show([
-      round(1, "对比这两份", "两份差一条。", { materials: [given("g1", 3, "上线复盘", "旧的一版"), given("g2", 4, "上线复盘", "新的一版")], made: [made("d1", "对比结果", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] }),
+      round(1, "对比这两份", "两份差一条。", { materials: [given("g1", 3, "上线复盘"), given("g2", 4, "上线复盘")], made: [made("d1", "对比结果", "created", ["c1"])], activity: [step("c1", 5, "新建文档", "completed", "d1")] }),
       round(3, "再写两份", "写了两份。", { made: [made("gone", "临时清单", "created", ["c2"]), made("shut", "内部说明", "updated", ["c3"])], activity: [step("c2", 5, "新建文档", "completed", "gone"), step("c3", 6, "更新文档", "completed", "shut")] }),
       round(5, "谢谢", "不客气。"),
     ], [doc("d1", "对比结果"), doc("gone", "临时清单", { state: "missing", open: undefined }), doc("shut", "内部说明", { state: "unavailable", open: undefined }), doc("rel", "值班表", { relation: "material" }), doc("src", "上线复盘", { relation: "material" })]);
@@ -107,10 +128,13 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   assert.equal(await evaluate("!!one('[data-round=case-5] :is(.mw-process,.mw-made,.mw-unsettled)')"), false, "the last round did nothing and says nothing of what earlier ones made");
   assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时无法读取")]; })`), [[false, true], [false, true]]);
   await click("[data-assistant-expand]");
-  await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
-  await click("[data-assistant-library-key]");
   const list = ".assistant-library[popover]";
-  await waitFor(`document.querySelector('${list}').matches(':popover-open')`);
+  const openList = async () => {
+    await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
+    await click("[data-assistant-library-key]");
+    await waitFor(`document.querySelector('${list}').matches(':popover-open')`);
+  };
+  await openList();
   const rows = await evaluate<{ meta: string; turn: string | null; open: boolean }[]>(`[...document.querySelectorAll('${list} .mw-materials li')].map(row => ({ meta: row.innerText.replace(/\\s+/g, " "), turn: row.querySelector("[data-library-turn]")?.dataset.libraryTurn ?? null, open: !!row.querySelector("[data-library-open]") }))`);
   await shot(page, "case-library");
   const named = (name: string) => rows.filter(row => row.meta.includes(name));
@@ -118,6 +142,12 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   assert.deepEqual(named("上线复盘").map(row => row.turn), ["case-1", "case-1"]);
   assert.deepEqual([named("临时清单")[0]!.open, named("内部说明")[0]!.open, named("对比结果")[0]!.open], [false, false, true]);
   assert.equal(named("值班表")[0]!.turn, null, "only related: no round is made up for it");
+  for (const [index, words] of ["先开放内测", "周五全量开放"].entries()) {
+    await click(`${list} [data-library-open="given:${index}"]`);
+    await waitFor(`document.querySelector("[data-side-files-body]")?.innerText.includes(${JSON.stringify(words)})`);
+    await click("[data-side-files-preview][data-returnable] [data-side-files-action=back]");
+    await openList();
+  }
   // Back to the round it came with: that round is in front, and the focus is there.
   await click(`${list} [data-library-turn=case-1]`);
   await waitFor("document.activeElement === one('[data-round=case-1]')");

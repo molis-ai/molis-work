@@ -1,16 +1,10 @@
 # 14 · 外观选择与应用规则定样（原型）
 
+> [原型存档](https://github.com/molis-ai/molis-work/tree/a45ddf09fc5b826d17470e7ace38be54c9bc9469/docs/design/archive/appearance-selection)保留当时的演示与操作说明。下文记录定样时的选择。
+
 状态：**用户 2026-11-04 选定方案 C「旁边一张样张，确认再用」**，否掉 A、B；三个方案共用的规则一并定下，记在[需求 §12](../../../../specs/font-and-skin-system/spec.md#12-决策记录)。原型默认打开方案 C，A、B 留作对照。来源：[字体、皮肤与语言系统](../../../../specs/font-and-skin-system/spec.md) §2.2、§3.2、§5.3，路线书[第 14 批](../../../../specs/post-anticorruption-roadmap/reference/batches/14.md)「先定样：外观选择与应用规则」。
 
 画在真实的「设置 › 界面与语言」页上，用组件板实件（[共用组件包](../../kit/README.md)：`kit.css`、`settings.css`、`kit.js`）。只是样例数据：不读写文件，不碰任何 Home，不调模型；计时器代替「字体加载」和「另一个窗口改了外观」。
-
-## 怎样打开
-
-```bash
-python3 -m http.server 4426 --bind 127.0.0.1 --directory docs/design
-```
-
-打开 `http://127.0.0.1:4426/appearance-selection/`。顶部原型条选方案、状态、中英文、浅深色；「标出组件板新增」显示虚线框与「示意」标记；「重来」回到 Soft Workbench。
 
 ## 三个方案只差在「点了皮肤或字体之后」
 

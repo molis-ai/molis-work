@@ -173,7 +173,7 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-runs .wf-row__note { max-width: 48%; text-align: right; }
 
   /* Menus: the same rows laid out on an empty workflow and under a word */
-  ${W} .wf-pop { position: fixed; inset: auto; box-sizing: border-box; width: 320px; max-height: 420px; margin: 0; padding: 6px; border: 0; border-radius: var(--radius-surface, 14px); background: var(--paper); box-shadow: var(--lift-3); color: var(--ink); overflow: auto; }
+  ${W} .wf-pop { position: fixed; inset: auto; box-sizing: border-box; width: 320px; max-width: calc(100vw - 16px); max-height: 420px; margin: 0; padding: 6px; border: 0; border-radius: var(--radius-surface, 14px); background: var(--paper); box-shadow: var(--lift-3); color: var(--ink); overflow: auto; }
   ${W} .wf-picker[data-inline] { margin-top: 18px; }
   ${W} .wf-picker > input { width: 100%; box-sizing: border-box; margin-bottom: 6px; }
   ${W} .wf-pop .wf-picker > input { position: sticky; top: 0; z-index: 1; box-shadow: 0 0 0 6px var(--paper); }

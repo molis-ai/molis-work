@@ -18,6 +18,8 @@ export interface AgentCollaborationCondition {
   label: string;
   /** The session of another tool it is; `label` names that tool. */
   session?: { surface: string; id: string };
+  /** What the Assistant keeps of a thing that is to appear or change (`molis.change-arrived`), by its id. */
+  change_id?: string;
   last: { status: AgentCollaborationObservation; at: string; note?: string; checker_error?: string };
 }
 
@@ -163,6 +165,8 @@ export interface AgentContinuationStartRequest {
   owner: { plugin_id: string; install_id: string };
   request_key: string;
   wait_id: string;
+  /** Other waits of the session that were over at about the same time: one round takes all of them up, or none. */
+  together?: readonly string[];
   taskboard_id: string;
   node_id: string;
   /** Rounds in a row the session went on in by itself since a person last started one. */
@@ -579,11 +583,11 @@ export const agentCollaborationActions = {
   /** What was done at one step of a conversation's board, for the person who opens it. */
   step: {
     capability_id: "agent.collaboration.step.read", operation: "query",
-    action: { title: "Read what was done at a step", description: "Read the files changed and the commands run at one step on the task board of one of the calling plugin's conversations, from the runtime's own receipts.", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
+    action: { title: "Read what was done at a step", description: "Read the files changed and the commands run at one step on the task board of one of the calling plugin's conversations, from the runtime's own receipts, and what whoever did it last reported of it.", kind: "query", effect: "read", scope: "project", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationStepInput>()({ type: "object", required: ["runtime_id", "session_id", "node"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, node: STEP } }),
-      output_schema: { type: "object", required: ["files", "commands"], properties: { files: { type: "array", items: { type: "object" } }, commands: { type: "array", items: { type: "object" } }, unreadable: { type: "integer" }, elsewhere: { const: true } } } },
+      output_schema: { type: "object", required: ["generation", "files", "commands"], properties: { generation: { type: "integer" }, ended: { enum: ["succeeded", "failed", "cancelled"] }, run_id: { type: "string" }, said: { type: "string" }, files: { type: "array", items: { type: "object" } }, commands: { type: "array", items: { type: "object" } }, unreadable: { type: "integer" }, elsewhere: { const: true } } } },
   } as ActionDefinition<AgentCollaborationStepInput, AgentBoardStepWork>,
   /** The person changes the steps of a conversation's board: each change is a report on the board itself, and a round running there is told. */
   revise: {

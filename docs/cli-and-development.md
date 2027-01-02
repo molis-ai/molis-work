@@ -63,6 +63,8 @@ The plugin author's four commands (`molis-work plugin create`, `dev`, `pack`, `i
 
 The minimal real evaluation command for an isolated Home is `pnpm eval:run` (`tsx scripts/run-evaluation.mts`). The default `--mode stand-in` starts the real Host, plugins, the Prologue runtime and `system.observation` / `system.evaluation` in a temporary isolated Home, and cleans up the temporary directory automatically. `--verify-reproducible` checks in two independent temporary Homes that the verdict digests are the same. `--mode live` by default uses the Gemini family (`gemini-2.5-flash`, `https://generativelanguage.googleapis.com/v1beta/openai`) and reads `GEMINI_API_KEY` (or `MOLIS_EVAL_API_KEY`) inline; reading or writing `~/.molis-work` is strictly refused. See the [Evaluation service document](horizontal/evaluation.md).
 
+For a large made-up Home to measure or walk through, run `node --import tsx scripts/evaluation/scale-home/seed.mts --out <new directory>` after a build. It keeps the Home it fills, and refuses the product's own; see [what goes in](../scripts/evaluation/scale-home/README.md).
+
 ## Project structure
 
 > The repository is a plugin base plus many plugins in one monorepo. The package list follows `scripts/workspace-packages.mjs`, and the current count is printed by `pnpm workspace:check`. Maturity is marked with the four words of [SSOT-MATRIX](SSOT-MATRIX.md) §2 (`production`, `experimental`, `slice`, `absent`), where `absent` is used only for target paths that have no package yet. The root package only assembles the product launchers and exports no code. For the real status and owners see the [architecture SSOT index](SSOT-MATRIX.md).

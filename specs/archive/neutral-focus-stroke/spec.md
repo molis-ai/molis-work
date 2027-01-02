@@ -2,7 +2,7 @@
 
 完成等级：**3 功能可用**（工作台、设置、Catalog、插件表面键盘焦点可见且不再是粗靛紫/蓝框）。不宣称可发布。
 
-本 spec 替换 [focus-ring-redesign](../focus-ring-redesign/spec.md) 里「2px `--focus` 实线」的颜色与厚度。内侧、不外扩、不光晕这一条保留。
+本 spec 替换 [focus-ring-redesign](https://github.com/molis-ai/molis-work/blob/a45ddf09fc5b826d17470e7ace38be54c9bc9469/specs/archive/focus-ring-redesign/spec.md) 里「2px `--focus` 实线」的颜色与厚度。内侧、不外扩、不光晕这一条保留。
 
 ## 背景目标
 

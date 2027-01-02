@@ -212,7 +212,9 @@ Tab 保持焦点导航；Esc 用于退出局部菜单等交互，不直接停止
 
 ### 10.2 一个输入框（用户 2026-11-10 定「甲」）
 
-第 11 批走查时用户看过 Coding 的页内输入框与底栏助理输入框上下两个框、底栏框以整个窗口居中不与任何东西对齐，要求「Coding 里的对话框和助理入口合并」，看过定样稿 [`prototype/one-input.html`](prototype/one-input.html)（在 Coding 会话里静止一行、写字时长高与换收件人、深色）后选了**甲：共用一个输入框**——Coding 会话仍是 Coding 的（任务记录、审查、任务图归 Coding），只是不再有自己的输入框；**不是**乙（把 Coding 会话并成助理的会话，那会改事实主人）。本条取代 §10.1「发给谁：框上方一行」的写法。
+这份早期样稿记录了 Coding 和助理共用输入框的决定。对齐方式与发送键位后来在 §10.5 调整，现行输入栏见[工作台实现](../../apps/workbench/src/assistant-dock.ts)。
+
+第 11 批走查时用户看过 Coding 的页内输入框与底栏助理输入框上下两个框、底栏框以整个窗口居中不与任何东西对齐，要求「Coding 里的对话框和助理入口合并」，看过定样稿 [`prototype/one-input.html`](https://github.com/molis-ai/molis-work/blob/28912ab82ac1a46d7a96c98df4efac20809bfc3c/specs/unified-input-voice/prototype/one-input.html)（在 Coding 会话里静止一行、写字时长高与换收件人、深色）后选了**甲：共用一个输入框**——Coding 会话仍是 Coding 的（任务记录、审查、任务图归 Coding），只是不再有自己的输入框；**不是**乙（把 Coding 会话并成助理的会话，那会改事实主人）。本条取代 §10.1「发给谁：框上方一行」的写法。
 
 **子任务浮窗例外（用户 2026-11-16 定，第 58 批）：** 子 Agent 的消息区与输入框都留在右侧任务浮窗，主助理对话与底部主输入保持独立；两处复用统一输入组件并隔离草稿和请求。共享组件用公开 `placement: "local"` 明确本地挂载，避免插件 frame 将子输入重新登记到底栏；省略字段时仍按本节原规则处理。行为与验收以 [子代理交互 §11](../archive/subagent-interaction/spec.md#11-第-58-批开工与定样2026-11-16) 为准。
 

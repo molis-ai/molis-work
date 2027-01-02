@@ -9,6 +9,16 @@ export function normalized(text: string): string {
   return text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
 }
 
+/** What a text is made of, in order: a character of a script without spaces between its words, and a whole word or number of any other. */
+const UNITS = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}]|(?:(?![\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}])[\p{L}\p{M}\p{N}])+/gu;
+const unitsOf = (text: string): string[] => text.normalize("NFKC").toLowerCase().match(UNITS) ?? [];
+/** Whether all that the one says stands in the other, in the same order, whatever stands between. */
+export function standsIn(part: string, whole: string): boolean {
+  const units = unitsOf(whole), asked = unitsOf(part);
+  let at = 0;
+  return asked.length > 0 && asked.every(unit => { at = units.indexOf(unit, at) + 1; return at > 0; });
+}
+
 /** The full-width signs ￠ ￡ ￢ ￣ ￤ ￥ ￦ (U+FFE0–FFE6) and the half-width signs they stand for, in order. */
 const SIGNS = "¢£¬¯¦¥₩";
 /** Marks written another way: the Chinese full stop and enumeration comma, and the curly and corner quotation marks. */

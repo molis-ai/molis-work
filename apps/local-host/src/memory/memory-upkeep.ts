@@ -1,3 +1,4 @@
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { introductionNotes } from "../assistant/assistant-introduction.js";
 import { ABOUT_YOU_CARD } from "./memory-cards.js";
 import { actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
@@ -91,26 +92,26 @@ const matterFormed = compileActionSchema({ type: "object", properties: {
 /** "None" is often written as null or a blank: the field is then not there, and the rest stands. */
 const saidOf = (one: unknown) => one && typeof one === "object" ? Object.fromEntries(Object.entries(one).filter(([, value]) => value !== null && value !== "")) : one;
 
-/**
- * Those of the right shape. How many were not, and which field was at fault, is written in the log, never their words. Where none can be read there is no
- * answer: the question failed, and is asked again as any other that did. Taken for "nothing to keep", what the person said would be lost.
- */
-function shaped<T>(all: readonly unknown[], fits: ReturnType<typeof compileActionSchema>): T[] {
-  const faults: string[] = [], kept = all.map(saidOf).filter((one): one is T => { const right = fits(one) === true; if (!right) faults.push(`${fits.errors?.[0]?.instancePath ?? ""} ${fits.errors?.[0]?.keyword ?? ""}`.trim()); return right; });
+/** No answer at all, or none that can be read: the question failed, and is asked again as any other that did. Taken for "nothing to keep", what the person said would be lost. */
+const unread = () => new ActionError("plugin.model_failed", "None of the drafts had the shape that was asked for", { text_key: "common.error.model-failed" });
+/** Those of the right shape. One without its `words` says nothing, which is how some models write "none". How many others were not, and which field was at fault, is written in the log, never their words. */
+function shaped<T>(all: readonly unknown[], words: "text" | "paragraphs", fits: ReturnType<typeof compileActionSchema>): T[] {
+  const told = all.map(saidOf).filter(one => { const said = isRecord(one) ? one[words] : undefined; return Array.isArray(said) ? said.length > 0 : said !== undefined; });
+  const faults: string[] = [], kept = told.filter((one): one is T => { const right = fits(one) === true; if (!right) faults.push(`${fits.errors?.[0]?.instancePath ?? ""} ${fits.errors?.[0]?.keyword ?? ""}`.trim()); return right; });
   if (faults.length) hostLog.warn("memory", "drafts_left_out", undefined, { count: faults.length, faults: faults.slice(0, 3).join(", ") });
-  if (faults.length && !kept.length) throw new ActionError("plugin.model_failed", "None of the drafts had the shape that was asked for", { text_key: "common.error.model-failed" });
+  if (faults.length && !kept.length) throw unread();
   return kept;
 }
 
 /** What each of the two is asked, shown and taken for: what one round brought, and what took several (`app-scheduled`). */
 function extractionOf(input: AgentMemoryExtractionRequest) {
   if (input.trigger === "app-scheduled") return { structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
-    drafts: (structured: unknown) => projectMatterAccounts(input, shaped<MatterModelAccount>((structured as { accounts: unknown[] } | undefined)?.accounts ?? [], matterFormed)) };
+    drafts: (structured: unknown) => projectMatterAccounts(input, shaped<MatterModelAccount>((structured as { accounts: unknown[] } | undefined)?.accounts ?? [], "paragraphs", matterFormed)) };
   // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
   // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
   const { slots, payload } = prepareMemoryExtraction(input), wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
   return { structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
-    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, shaped<MemoryExtractionModelDraft>((structured as { drafts: unknown[] } | undefined)?.drafts ?? [], wellFormed)) };
+    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, shaped<MemoryExtractionModelDraft>((structured as { drafts: unknown[] } | undefined)?.drafts ?? [], "text", wellFormed)) };
 }
 
 /** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */
@@ -134,7 +135,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
       onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
     result.validateResult(); await messageTaken(caller, input.signal); input.signal.throwIfAborted();
-    if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, (input.trigger === "app-scheduled" ? MEMORY_MATTER : MEMORY_EXTRACT).prompt_id, result);
+    if (result.structured === undefined) {
+      recordKeptMemoryReply(homeDirectory, caller, (input.trigger === "app-scheduled" ? MEMORY_MATTER : MEMORY_EXTRACT).prompt_id, result);
+      throw unread();
+    }
     const projected = asks.drafts(result.structured);
     const outputTokens = reportedTokenTotal(result.usage, "output");
     // The SDK counts cached input inside input (it rejects cached > input). How a Provider reports input depends on its protocol,

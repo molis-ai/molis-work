@@ -117,7 +117,7 @@ test("what a Coding AI only suggested of the person's words is settled once a me
     { said: "提交说明用中文写，以后都这样", handed: "提交说明用中文写", learned: "提交说明都用中文写。" },
     { said: "以后接口统一返回 JSON，日志里不写手机号", handed: "日志里不写手机号", learned: "接口统一返回 JSON。", waits: true },
     { said: "以后截图都用浅色，发布说明要写日期", handed: "以后截图都用浅色，发布说明要写日期", learned: "截图都用浅色。", waits: true },
-    { said: "这个项目装依赖改成用 yarn", handed: "这个项目装依赖改成用 yarn", learned: "这个项目装依赖用 yarn，改掉了 pnpm。", replaces: "这个项目装依赖统一用 pnpm。" },
+    { said: "这个项目装依赖改成用 yarn", handed: "装依赖改成用 yarn", learned: "这个项目装依赖改成用 yarn，不再用 pnpm。", replaces: "这个项目装依赖统一用 pnpm。" },
   ];
   const { memory, round } = await coding(t, ({ sources: [said], destinations, existing }) => {
     const one = ROUNDS.find(item => item.said === said!.text), old = one?.replaces && existing?.find(item => item.text === one.replaces)?.id;

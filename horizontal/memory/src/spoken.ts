@@ -61,9 +61,6 @@ export function theirMessage(text: string, messages: readonly string[]): string 
   return new Set(holding.map(({ body }) => body)).size === 1 ? holding[0]!.message : null;
 }
 
-/** What a text is made of, in order: Chinese and Japanese characters one by one, words and numbers of other scripts whole. */
-export const unitsOf = (text: string): string[] => text.normalize("NFKC").toLowerCase().match(/[\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff]|[a-z0-9]+/gu) ?? [];
-
 /**
  * Whether a quote is a real stretch of what the person said: within a message once spacing, punctuation and case are set aside, and a stretch
  * that means something — a whole message, or at least six characters in three or more units (Chinese characters, words, numbers). A word or two
@@ -73,6 +70,6 @@ export const unitsOf = (text: string): string[] => text.normalize("NFKC").toLowe
 export function quotedFrom(quote: string, spoken: readonly string[]): boolean {
   const needle = normalized(quote), length = [...needle].length;
   if (length < 2) return false;
-  const substantial = length >= 6 && unitsOf(quote).length >= 3;
+  const substantial = length >= 6 && (quote.normalize("NFKC").toLowerCase().match(/[\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff]|[a-z0-9]+/gu) ?? []).length >= 3;
   return spoken.some(text => { const body = normalized(text); return body === needle || (substantial && body.includes(needle)); });
 }

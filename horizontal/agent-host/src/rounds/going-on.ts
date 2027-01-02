@@ -36,7 +36,7 @@ import {
   type AgentStartInput,
   agentRoundOver,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PROVIDER_ID, isMemoryLookUp, memoryActions, memoryLine, memoryUsedIn } from "@molis-ai/molis-work-contracts/services/memory";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { sameActionReference, sha256Json, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
@@ -319,11 +319,11 @@ export async function roundMemory(client: Pick<AgentActionClient, "discoverOne" 
     },
     ...(asks ? { async remember(asked: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: MemoryControl) {
       const { outcome, candidate, memory, incognito } = await use(memoryActions.write, asked, call);
-      if (candidate) return { memory_id: "", candidate_id: candidate.candidate_id, note: "memoryWaits" as const };
+      if (candidate) return { memory_id: "", candidate_id: candidate.candidate_id, note: "memoryWaits" as const, used_in: candidate.everywhere ? "everywhere" as const : memoryUsedIn(candidate.spaces, here) };
       if (incognito) return { memory_id: "", note: "memoryIncognito" as const };
       if (outcome === "refused" || !memory) throw new ActionError("memory.forbidden", "Memory service refused the write", { text_key: "common.error.forbidden" });
-      if (memory.state === "active") return { memory_id: memory.memory_id, note: "memoryDuplicate" as const };
-      return { memory_id: memory.memory_id, note: "memoryDisabled" as const };
+      if (memory.state === "active") return { memory_id: memory.memory_id, note: "memoryDuplicate" as const, used_in: memoryUsedIn(memory.spaces, here) };
+      return { memory_id: memory.memory_id, note: "memoryDisabled" as const, used_in: memoryUsedIn(memory.spaces, here) };
     } } : {}),
   };
 }
@@ -416,7 +416,7 @@ export const OPENING = {
 } as const;
 
 /** Ids of the materials the Host itself adds to a round, each at most once in it; `plugin` starts the id of each one a plugin's action gives. */
-export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", stopped: "subtasks-stopped", memory: "memory-cards", plugin: "plugin-" } as const;
+export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", stopped: "subtasks-stopped", cut_off: "round-cut-off", memory: "memory-cards", plugin: "plugin-" } as const;
 
 const NAME = /^[\w.:-]{1,64}$/;
 

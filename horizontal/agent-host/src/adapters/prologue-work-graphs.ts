@@ -470,7 +470,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     async binding(session: string, actor: string, opens?: Parameters<ConversationBoards["bindingFor"]>[1]): Promise<{ board: string; node?: string; requestKey?: string }> {
       let at = await boards.bindingFor(session, opens);
       // The round before it ended there on something nobody knew the outcome of, or a part did. That is looked at by itself; what this step waited for is back, and it goes on.
-      for (const step of runtime.boards.get(boardRef(at.board)).nodes) if (step.state === "needs-reconciliation" && (at.node ? step.id === at.node : waits.lookedAt(at.board, step))) {
+      // The same where it reported the step blocked with others still at work for it: what they bring, or ask, is something new to go on from.
+      for (const step of runtime.boards.get(boardRef(at.board)).nodes) if (step.state === "needs-reconciliation" && (at.node ? step.id === at.node : waits.lookedAt(at.board, step)) || step.state === "blocked" && at.requestKey && step.id === at.node) {
         await runtime.boards.transition({ ref: boardRef(at.board), nodeId: step.id, to: "ready" });
         at = { ...at, node: step.id };
       }

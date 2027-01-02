@@ -183,7 +183,11 @@ function frameAsset(pathname: string, baseStylesheet: () => string = defaultPlug
     case "/assets/molis-work-plugin-frame.js": return { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8", compact: true };
     case "/assets/molis-work-rich-text.js": return { body: renderMolisWorkRichTextClientScript(), contentType: "text/javascript; charset=utf-8", compact: true };
     case "/assets/molis-work-composer.js": return { body: COMPOSER_CLIENT_SCRIPT, contentType: "text/javascript; charset=utf-8" };
-    default: return bundledAppearanceFile(pathname);
+    default: {
+      // The platform's sheet for a part the page names in `style_features`; a plugin's own sheet is the workbench's to serve.
+      const feature = /^\/assets\/molis-work-plugins\/(feature-[a-z-]+)\.css$/u.exec(pathname), sheet = feature && pluginFrameServedStylesheet(feature[1]!);
+      return sheet ? { body: sheet, contentType: "text/css; charset=utf-8" } : bundledAppearanceFile(pathname);
+    }
   }
 }
 

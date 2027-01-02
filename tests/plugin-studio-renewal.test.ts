@@ -397,7 +397,8 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version, findings: [
     { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },
   ] }, "agent");
-  const refused = { code: "plugin_builder.qa_unfounded" };
+  /** The whole call is refused, in words that say which of the two it was. */
+  const refused = (said: "not-latest" | "changed") => ({ code: "plugin_builder.qa_unfounded", text_key: `workbench.plugin-studio.error.qa-${said}` });
   /** It is answered why, and what stood before stands. */
   const unrecorded = async (index: number, run?: object[], extra?: object) => {
     const before = qa.state(build_uuid, version).requirements[index], { problems } = await record(index, run, extra);
@@ -456,7 +457,8 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
   assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null, "a rerun invalidates the previous pass immediately");
   instance = "replacement";
   resume.resolve();
-  await assert.rejects(late, refused);
+  await assert.rejects(late, refused("changed"));
+  await assert.rejects(h.call("qa.record", { build_uuid, version: "0123456789abcdef", findings: [{ requirement_id: needs[0]!.requirement_id, result: "failed", evidence: "Seen" }] }, "agent"), refused("not-latest"));
   assert.equal(qa.state(build_uuid, version).requirements[3]!.result, null);
   const changed = qa.save(build_uuid, [{ ...needs[3]!, via: "page" }]);
   assert.notEqual(changed[0]?.requirement_id, needs[3]?.requirement_id);

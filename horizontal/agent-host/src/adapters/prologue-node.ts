@@ -37,7 +37,7 @@ import { unsettledNow, type Unsettled } from "../checks/before-stopping.js";
 import { secondLook, settledLook, toldFindings } from "../checks/second-look.js";
 import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
 import { createWorkStandings } from "../checks/work-standing.js";
-import { backgroundEndOf } from "./prologue-common.js";
+import { backgroundEndOf, backgroundEnds } from "./prologue-common.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -53,7 +53,7 @@ import { calledBy } from "../dispatch/parts.js";
 import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
 import { createPrologueMemory } from "./prologue-memory.js";
 import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
-import { goalVerifier } from "./prologue-board-view.js";
+import { goalVerifier, registerBlockedReports } from "./prologue-board-view.js";
 import { stoppedByThem } from "./prologue-goal.js";
 import { type ContinuationStarts, createContinuationStarts, lastStarted, roundsAlone, stoppedByPerson } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-setup.js";
@@ -645,6 +645,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
   });
 
+  registerBlockedReports({ runtime, index, state, runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session) });
   const attemptOf = (saved: SessionIndex | undefined, run: AgentRunRef) => saved?.attempts.find(one => one.run_id === run.run_id);
   /** The conversations whose work is being looked over right now. */
   const lookedOver = new Set<string>();
@@ -697,7 +698,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     // It still goes on only while a round of the same piece of work does.
     const live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
     return now >= 0 && pieceFrom(attempts, now) <= at && (look.state !== "looking" || lookedOver.has(run.session_id)) ? look : settledLook(look);
-  }, inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
+  }, inference, savedHistory: createPrologueSavedHistory(runtime, index, { failures: run => port.readToolFailures!(run), ends: (run, ids) => readCommandEnds({ runtime, index, state }, run, ids),
+    before: (run, commands) => workStandings.before(run, commands), cutOff: (run, activity) => Object.entries(backgroundEnds(runtime, run, activity)).flatMap(([id, end]) => end === "unknown" ? [id] : []) }), pluginOperations, workLifetimes, checks: createChecksDesk({ checks: roundChecks, permissions: options.permissions, sandboxed: () => runtime.capabilities.sandbox === "present", ...(options.checks?.folderState ? { folderState: options.checks.folderState } : {}),
     roundOf: async run => { const { turn_changes, checks } = await adapter.read(run); return { files: [...new Set(turn_changes?.flatMap(turn => turn.files.map(file => file.path)) ?? [])], ...(checks ? { checks } : {}) }; } }), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     const ours = [...boardFailures.map(entry => ({ kind: "conversation-board-resync-failed", code: null, detail: `board ${entry.board}: ${entry.error}` })), ...workGraphs.failures()];

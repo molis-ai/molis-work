@@ -144,6 +144,7 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
     try { data_base64 = await prepared(blob); } catch { return picker.refuse(uiText.text("ppt.image.unsupported")); }
     await page.change(url => page.request<Reply>("POST", url + "/images", { slide_id, data_base64, alt }));
     page.land(page.el.previewEl.querySelector(".is-current .ppt-picture"));
+    if (page.s.slideKey === slide_id) page.el.visualsEl.querySelector("[data-ppt-image-alt]")?.closest(".ppt-visual")?.removeAttribute("hidden");
   };
   const choose = (index: number) => {
     chosen.index = index;

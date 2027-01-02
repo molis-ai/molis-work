@@ -1,4 +1,4 @@
-import { type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { childWork, type AgentRunRef, type AgentRunView, type AgentSubagentView, type CommandEnd, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** A conversation's round as its record lists it. `by_itself`: the platform started it, going on with the one before; `telling`: to pass something on. */
 export interface ListedRound { readonly run_id?: string | undefined; readonly by_itself?: true | undefined; readonly telling?: true | undefined; readonly refused?: unknown; readonly frozen?: { readonly goes_on?: "wait" | "answer" | undefined } }
@@ -29,7 +29,7 @@ export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: Agent
     if (child.state === "cancelled" && await ports.stopped(of)) { stopped = true; return []; }
     const ends = await ports.ends(of, new Set(steps.flatMap(step => step.activity_kind === "command" && step.command_end === undefined ? [step.call_id] : [])));
     const activity = steps.map(step => { const end = ends[step.call_id]; return end === undefined || end === "unknown" || step.command_end !== undefined ? step : { ...step, command_end: end }; });
-    return [{ session_id: of.session_id, run: { activity, ...(folder ? { frozen: { directory: folder } } : {}), ...(child.checks ? { checks: child.checks } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
+    return [{ session_id: of.session_id, run: { ...childWork({ ...child, activity }), ...(folder ? { frozen: { directory: folder } } : {}) }, ...(child.state === "running" ? { going: true as const } : {}) }];
   }))).flat();
   return { run, children, ...(stopped ? { stopped: true as const } : {}) };
 }

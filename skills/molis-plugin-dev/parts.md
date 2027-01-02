@@ -2,7 +2,7 @@
 
 Every control, list, table, notice and chart on a plugin's pages is a part of the workbench's component board. Pick it here for what it is for, and call its function. A page looks its own way only when the person asked for that, in words, with a picture or by drawing.
 
-- **Import the parts** from `@molis-ai/molis-work-plugin-sdk/ui`. Each function returns HTML. Write no `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>` or `<details>` yourself.
+- **Import the parts** from `@molis-ai/molis-work-plugin-sdk/ui`. Each function returns HTML. A page takes functions only from the SDK's entries for it (`/ui`, `/browser` and the others this Skill names), and from the main entry `@molis-ai/molis-work-plugin-sdk` nothing but types (`import type`): that entry needs Node, which a page does not have, and the build refuses it. Write no `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>` or `<details>` yourself.
 - **Text or HTML.** A name, label, hint, title, value or cell is text, and the part escapes it. `body`, `control`, `actions`, `action`, `filters`, `items`, `header`, `footer`, `start` and `end` take HTML: give them other parts, and pass your own text through `escapeHtml`.
 - **The platform scrolls your page** when it is longer than its pane. Let it grow with its content. Give a part `height: 100%` and `overflow: auto` only when several areas scroll apart, as in a list beside a detail.
 - **Your own styles only place the parts**: grid, flex, gap, widths, margins, padding, overflow. Colours, borders, type, corners and shadows come with the parts. Small print is `<small>`. A figure that changes or lines up with others is `class="mw-num"`.

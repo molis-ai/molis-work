@@ -216,6 +216,7 @@
     "plugin-builder.page.proof.incomplete": "验证还未完成",
     "plugin-builder.page.checks.passed": "已验证",
     "plugin-builder.page.checks.failed": "未通过",
+    "plugin-builder.page.checks.stuck": "检查 {count} 次，仍未通过",
     "plugin-builder.page.checks.unverifiable": "待你确认",
     "plugin-builder.page.checks.you-right": "你已确认：符合预期",
     "plugin-builder.page.checks.you-wrong": "你已确认：不符合预期",

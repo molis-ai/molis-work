@@ -1,11 +1,17 @@
 /** What Gmail and Outlook tell of for who waits (S-97, 120-4): which conversation a mail came into, new or not, and how it reads. */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { type ActionCallContext, type ActionSubjectContext, serviceSubjectId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorMessage } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { takeMessages } from "../horizontal/connectors/dist/service-messages.js";
 import { hearOf, type HearsFrom, type ServiceKind, type ServiceMessages } from "../horizontal/assistant/dist/assistant-waited-messages.js";
 import { servicePluginOf } from "./fixtures/assistant-service-waits.js";
 import { catalogHome, later } from "./fixtures/catalog-source.js";
@@ -37,14 +43,38 @@ test("S-97 120-4 Gmail tells of each conversation a mail came into, however many
   const night = await pull(next.cursor, at(2)), morning = await pull(night.cursor, at(2));
   assert.deepEqual([night.told.length, night.more, morning.more], [25, true, false]);
   assert.deepEqual([...night.told, ...morning.told].map(one => one?.[0]), Array.from({ length: 40 }, (_, n) => `n${n}`));
-  // Nine days on, Google no longer keeps the place: who waits reads what came since it last heard, page by page, and not the inbox.
+  // Nine days on, Google no longer keeps the place: who waits begins anew with what came since it last heard, page by page, and does not read the inbox.
   world.kept_from = 1_000;
   world.come(...Array.from({ length: 60 }, (_, n) => letter(`later${n}`, 700 + n)));
-  const back = await pull(morning.cursor, at(690)), rest = await pull(back.cursor, at(690));
+  const lost = await provider.sync({ cursor: morning.cursor, since: at(690) }, connectorControl());
+  assert.deepEqual([lost.ok, !lost.ok && lost.failure], [false, "stale_history"]);
+  const back = await pull(null, at(690)), rest = await pull(back.cursor, at(690));
   assert.deepEqual([back.told.length, back.more, rest.more, rest.told.length], [50, true, false, 10]);
   assert.ok([...back.told, ...rest.told].every(one => one?.[0]?.toString().startsWith("later") && one[3] === "listed"));
   // Feed takes all there is, as before.
   assert.equal((await pull(morning.cursor)).more, true);
+});
+
+test("S-97 120-4 where Google no longer keeps the place that Feed and a wait stand at, each goes on by itself: Feed gets all that came, whoever asks first", async t => {
+  const { world, answer } = mailThings(), home = await mkdtemp(join(tmpdir(), "mail-stream-")), stream = { home, connection_id: randomUUID(), integration_id: "gmail", marker: "as signed in" };
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(at(0)) });
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const provider = createGmailProvider({ accessToken: "fixture", scope: "in:inbox", getNowMs: () => Date.parse(at(20_000)), fetchImpl: async (url, init) => await answer(url, { method: "GET", headers: init?.headers as Record<string, string>, body: "" }) });
+  const take = async (by: string, cursor: unknown, since?: string, own = false) => {
+    const { result } = await takeMessages(stream, { cursor, by, own }, async from => {
+      const synced = await provider.sync({ cursor: from, ...(since ? { since } : {}) }, connectorControl());
+      return { receipt_id: randomUUID(), driver_id: "gmail", started_at: "", completed_at: "", result: synced.ok ? { ok: true, mode: "live", cursor_after: synced.cursor, ...(synced.more ? { more: true } : {}), events: synced.items.map(({ externalId, message, occurredAt }) => ({ raw_event_id: externalId, provider_dedupe_id: externalId, occurred_at: occurredAt ?? null, observed_at: "", payload: {}, ...(message ? { message } : {}) })) } : { ok: false, mode: "live", failure: synced.failure, message: synced.message } } as ConnectorPullReceipt;
+    });
+    return result.ok ? { told: result.events.length, cursor: result.cursor_after } : result.failure;
+  };
+  world.come(letter("a", -600));
+  const feed = await take("feed", null) as { cursor: unknown };
+  world.come(...Array.from({ length: 30 }, (_, n) => letter(`n${n}`, 400 * n)));
+  world.kept_from = 1_000;
+  t.mock.timers.tick(600_000);
+  assert.equal(await take("wait", feed.cursor, at(11_000)), "stale_history");
+  assert.equal((await take("wait", null, at(11_000), true) as { told: number }).told, 2);
+  assert.equal((await take("feed", feed.cursor) as { told: number }).told, 31);
 });
 
 test("S-97 120-4 Outlook lists its newest mail each time, back to where somebody began to wait", async t => {
@@ -61,8 +91,8 @@ test("S-97 120-4 Outlook lists its newest mail each time, back to where somebody
 
 test("S-97 120-4 what stands on a list is news once: not what was there as somebody began to wait, and also when it shows up after something later", async () => {
   const kind: ServiceKind = { plugin_uuid: "p", integration_id: "mail", service: "Mail", kind: "letter", use: { service_id: "mail", methods: ["token"] } };
-  let clock = Date.parse(at(0)), list: readonly (readonly [string, number, string?])[] = [], listed = true, failure: string | undefined;
-  const services = { async pull() { return { result: failure ? { ok: false, failure } : { ok: true, cursor_after: clock, events: list.map(([id, minutes, revision = id]) => ({ raw_event_id: id, occurred_at: at(minutes), message: { kind: "letter", id, revision, ...(listed ? { listed } : {}) } })) } }; } } as unknown as ServiceMessages;
+  let clock = Date.parse(at(0)), list: readonly (readonly [string, number, string?, string?])[] = [], listed = true, failure: string | undefined;
+  const services = { async pull() { return { result: failure ? { ok: false, failure } : { ok: true, cursor_after: clock, events: list.map(([id, minutes, revision = id, state]) => ({ raw_event_id: id, occurred_at: at(minutes), message: { kind: "letter", id, revision, ...(state ? { state } : {}), ...(listed ? { listed } : {}) } })) } }; } } as unknown as ServiceMessages;
   let from: HearsFrom = { integration_id: "mail", connection_id: "a", cursor: null, first: true, since: at(0), began: at(0) };
   const hear = async (minutes: number, ...now: typeof list) => { clock = Date.parse(at(minutes)); list = now; const heard = await hearOf(services, {} as never, kind, from, "wait", () => new Date(clock), new AbortController().signal); from = heard.from; return heard.messages.map(({ id, revision }) => id === revision ? id : `${id}:${revision}`); };
   const before = [["old", -5_000], ["just-before", -10]] as const;
@@ -71,10 +101,11 @@ test("S-97 120-4 what stands on a list is news once: not what was there as someb
   // Dated before the last that was told, and even before the wait: it was not there then.
   assert.deepEqual(await hear(5, ["fast", 2.5], ["slow", 2], ["new", 0.5], ["held", -5], ...before), ["slow", "held"]);
   assert.deepEqual(await hear(7, ["fast", 2.5, "again"], ["slow", 2], ["held", -5], ...before, ["older", -6_000]), ["fast:again"]);
+  assert.deepEqual(await hear(8, ["slow", 2, "slow", "read"], ["slow", 2]), ["slow"], "where it stands by now is news too");
   // The place is lost a week later: what was told of is not told again, and last year's mail is none.
   failure = "stale_history"; assert.deepEqual(await hear(10_000), []); failure = undefined;
-  assert.deepEqual([from.cursor, from.first, from.since], [null, true, new Date(at(7)).toISOString()]);
-  assert.deepEqual(await hear(10_001, ["week", 9_000], ["fast", 2.5, "again"], ["slow", 2], ...before, ["older", -6_000]), ["week"]);
+  assert.deepEqual([from.cursor, from.first, from.since], [null, true, new Date(at(8)).toISOString()]);
+  assert.deepEqual(await hear(10_001, ["week", 9_000], ["unseen", 6], ["fast", 2.5, "again"], ["slow", 2], ...before, ["older", -6_000]), ["week", "unseen"]);
   // What just happened needs no list: one that is back where it was is told of again. An old one that is moved into the inbox is none that came.
   listed = false;
   assert.deepEqual(await hear(10_003, ["moved", -5_000], ["week", 9_000], ["late", 3]), ["week", "late"]);

@@ -9,9 +9,10 @@ import {
   buildGmailLiveCursor, GMAIL_HISTORY_PAGE_LIMIT, initialGmailHistoryReduceState, isValidGmailHistoryId, reduceGmailHistoryPage,
   type GmailHistoryPageDecision, type GmailHistoryReduceState, type GmailLiveCursor,
 } from "./history-cursor.js";
+import { catalogAction } from "../../fallback-text.js";
 import type { GmailFetch } from "./provider.js";
 import {
-  classifyGmailHttpBoundaryFailure, gmailSays, gmailScopeMatchesLabels, networkFailure, providerFailure,
+  classifyGmailHttpBoundaryFailure, gmailSays, gmailScopeMatchesLabels, liveFailure, networkFailure, providerFailure,
   type GmailScope,
 } from "./scope.js";
 
@@ -429,7 +430,7 @@ async function fetchMessagesList(ctx: GmailFetchContext, pageToken?: string, wit
   return { ok: true, ids: [...ids], ...(next ? { nextPageToken: next } : {}) };
 }
 
-export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailLiveCursor, since?: string): Promise<IntegrationProviderSyncResult> {
+export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailLiveCursor, waits = false): Promise<IntegrationProviderSyncResult> {
   const profile = await fetchProfileHighWaterMark(ctx);
   if (!profile.ok) return profile;
   let state: GmailHistoryReduceState = initialGmailHistoryReduceState(startCursor);
@@ -440,8 +441,9 @@ export async function runIncremental(ctx: GmailFetchContext, startCursor: GmailL
     const url = buildHistoryListUrl({ startHistoryId: startCursor.historyId, pageToken, maxResults: HISTORY_PAGE_RESULTS, historyTypes: HISTORY_TYPES });
     const result = await gmailGetJson(ctx, `https://${GMAIL_HOST}${url}`, "history", { skipStatuses: [404] });
     if (!result.ok) return result;
-    // Gmail no longer keeps the position: history cannot say what changed since it, so the whole range is read again, once. Who waits is told what came since.
-    if ("skipped" in result) return runFullSync(ctx, undefined, since);
+    // Gmail no longer keeps the position: history cannot say what changed since it, so the whole range is read again, once. Who waits begins anew
+    // from when they last heard, by themselves: others go on from that place too, and what came before would be lost to them.
+    if ("skipped" in result) return waits ? liveFailure("stale_history", "Gmail history is no longer kept", { action: catalogAction("catalog.error.stale-position") }) : runFullSync(ctx);
     const decision = reduceGmailHistoryPage(state, {
       historyId: result.json.historyId, nextPageToken: result.json.nextPageToken, history: result.json.history,
     }, { at: nowIso(ctx.nowMs), scope: ctx.scope, accountEmail: profile.emailAddress });

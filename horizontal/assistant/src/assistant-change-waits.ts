@@ -220,6 +220,8 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
   const { store: { changeWaits: records }, store, due, now, things } = ports, thingOf = (kind: string | undefined) => things.find(one => one.kind === kind);
   const queue = createKeyedQueue(), gathering = new Map<string, ReturnType<typeof setTimeout>>(), stopped = new AbortController(), hearing = new Map<string, AbortController>();
   const serviceKinds = () => ports.services?.kinds() ?? [], serviceKind = ({ plugin_uuid, kind }: { readonly plugin_uuid: string; readonly kind?: string }) => serviceKinds().find(one => one.plugin_uuid === plugin_uuid && one.kind === kind);
+  /** What is read with one account of an outside service is read one after the other: some take few requests at once, and refuse the rest. */
+  const asking_with = createKeyedQueue(), inTurn = <T>(subject: Subject, read: () => Promise<T>): Promise<T> => { const account = serviceKind(subject) && parseServiceSubjectId(subject.id)?.account; return account ? asking_with.run(account, read) : read(); };
   const failures = repeatingFailure("assistant", "change_wait_not_looked_at");
   const later = (ms: number) => new Date(now().getTime() + ms).toISOString();
   const workOf = (workId: string) => whenThere(() => store.get(ports.actorId, workId));
@@ -421,7 +423,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (!batch.length) continue;
         const { reads, views, unreadable, readsOf } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
         for (const [index, { change, context }] of (await Promise.all(batch.map(async change => ({ change, context: change.what === "gone" || ports.keptFromAi(work, change.subject) ? "gone" as const
-          : reads && left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await lookAtThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid) })))).entries()) {
+          : reads && left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await inTurn(change.subject, () => lookAtThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid)) })))).entries()) {
           if (context === "gone" && change.what !== "gone" && await hides(work, change.subject)) hidden.push(change);
           else if (context === "gone") gone.push(change);
           else if (context === "no-text") things.push({ key: `t${from + index + 1}`, change, context: { title: left().find(wait => wait.pending.some(same(change)))?.title ?? "", content: "", no_text: true } });

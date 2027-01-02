@@ -155,7 +155,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode, si
   const ctx: GmailFetchContext = { fetchImpl, token: usable.accessToken, scope: operations.scope, nowMs: operations.getNowMs?.() };
   try {
     const result = decision.decision === "full_sync" ? await runFullSync(ctx, from, within)
-      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor, within) : invalidCursorFailure(decision.message);
+      : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor, since !== undefined) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
     return result;
   } catch (e) {

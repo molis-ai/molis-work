@@ -163,7 +163,7 @@ const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered
   reference: shape(["capability_id", "provider_id"], { capability_id: string, provider_id: string }),
   missing: list(shape(["field", "question"], { field: string, question: string })) });
 const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "turns", "activity", "usage", "awaiting_input", "started_at", "ended_at"], properties: {
-  step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput), before: object,
+  step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput), before: object, second_look: object,
   tool_previews: list(shape(["index", "name", "phase", "bytes"], { index: number, model_call_id: string, call_id: string, name: string,
     phase: { enum: ["started", "receiving", "ready"] }, bytes: number, target: string })),
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),

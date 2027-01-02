@@ -112,7 +112,8 @@ test("the standard page shows all that the rows of an answer hold, however deep 
   assert.deepEqual(await answered(list({ what, legs }), { orders: [{ what: "Train", legs: [{ title: "L-7" }] }] }), ["What", "Train"], "a usual word might be anybody's there as well");
   // Rows in which nothing stands are no content; only an answer without any is an act that is done.
   const empty = await answered(list({ what }), { orders: [] });
-  for (const orders of [[{}, {}], [[1, 2]], [{ legs: [] }]]) assert.deepEqual(await answered(list({ what, legs }), { orders }), empty);
+  for (const orders of [[{}, {}], [[]], [{ legs: [] }]]) assert.deepEqual(await answered(list({ what, legs }), { orders }), empty);
+  assert.deepEqual(await answered(list({ what, legs }), { orders: [[1, 2], [3, 4]] }), ["1 · 2", "3 · 4"]);
   assert.notDeepEqual(await answered({}, {}), empty);
 
   const view = { result_view: { summary: "Summed up", title_pointer: "/said", truncated_pointer: "/cut" } }, [whole, cut] = [await answered(view, { said: "So far", cut: false }), await answered(view, { said: "So far", cut: true })];

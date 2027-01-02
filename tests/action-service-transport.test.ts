@@ -107,7 +107,7 @@ test("the Host checks the complete POST body and extracts continuation values wi
   assert.equal(accepted.nextCursor, "continue");
   assert.deepEqual(sent, ["https://api.linear.app/search", "https://api.linear.app/status"]);
   await assert.rejects(empty.request("/unexpected"), { code: "service.upstream" });
-  await assert.rejects(port({ response: "text" }).request("/large"), { code: "service.upstream" });
+  await assert.rejects(port({ response: "text" }).request("/large"), { code: "connector.plugin_requests.too_large" });
 });
 
 test("the saved identity reader can still query a shared GraphQL endpoint without granting writes to the source or slot", async t => {

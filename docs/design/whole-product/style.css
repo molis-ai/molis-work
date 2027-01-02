@@ -759,6 +759,8 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .p5up{position:absolute;z-index:58;display:flex;align-items:center;height:42px;border-radius:21px;background:var(--paper);box-shadow:var(--pop);overflow:hidden;box-sizing:border-box}.p5um{display:flex;align-items:center;gap:10px;flex:1;min-width:0;height:100%;padding:0 4px 0 9px;font-size:14px;text-align:left}.p5um .who{flex:none}.p5um .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:530}.p5um .nm .low{font-weight:400;margin-right:8px}.p5mo{flex:none;white-space:nowrap}.p5up .ib{margin-right:6px}.p5up:hover{background:color-mix(in srgb,var(--ink) 2.5%,var(--paper))}
 .phone .p5up{height:auto;min-height:44px;border-radius:22px}.phone .p5um{padding:8px 4px 8px 10px}.phone .p5um .nm{white-space:normal;line-height:1.45}.phone .p5um .nm .low{display:block;font-size:12.5px}
 .phone .p5b{min-height:44px}.phone :is(.p5st,.p5d) .bt{position:relative}.phone :is(.p5st,.p5d) .bt::after{content:"";position:absolute;inset:-7px 0}.phone .p5s .set .bt{min-height:44px}.phone .p5s .tok::after{inset:-14px -10px}.phone .p5s .sw::before{content:"";position:absolute;inset:-12px -6px}.phone .p5cp .seg{flex-wrap:wrap}.phone .p5cp .seg button{height:40px}.phone .p5in .tx{height:44px}
+/* 117-7：看完没说话的原因，一个项目一行 */
+.p7w{display:grid;gap:3px;margin-top:5px;font-weight:400;letter-spacing:0;line-height:1.55}.p7w b{font-weight:530;color:var(--soft);margin-right:9px}
 
 /* ==== 115-12 外部会话持续跟进 ==== 列表一行一段：有新内容的字才是深的；设置在原处展开，没有弹窗 */
 .ct>.sc.fw>:is(.fwls,.fwts){max-width:calc(var(--mw,680px) + 20px)}

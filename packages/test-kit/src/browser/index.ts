@@ -8,5 +8,6 @@ export {
   PRESS_ATTEMPTS,
   pressLanding,
   pressReadLost,
+  registerChromeCleanup,
 } from "./page.js";
 export type { LaunchHeadlessChromeOptions, LaunchedChrome, PressBox, WaitOptions } from "./page.js";

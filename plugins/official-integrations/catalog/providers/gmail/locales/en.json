@@ -7,6 +7,8 @@
     "gmail.message.search.description": "Find message and thread IDs using a Gmail search query.",
     "gmail.thread.read": "Read a Gmail thread",
     "gmail.thread.read.description": "Read the messages in a Gmail thread without attachments.",
+    "gmail.thread.context": "Gmail · Read a conversation as text",
+    "gmail.thread.context.help": "Read the latest mails of one Gmail conversation: who wrote each, when and what.",
     "gmail.draft.create": "Save a Gmail draft",
     "gmail.draft.create.description": "Save the selected .eml message to Gmail Drafts without sending it.",
     "gmail.connection.inbound": "Feed reads mail without modifying it",
@@ -48,6 +50,6 @@
     "gmail.oauth.note": "Initial access is read-only. Saving drafts and sending mail require additional permission. If you use your own app, configure its Google Cloud client and local callback URL.",
     "gmail.does.things": "mail",
     "gmail.does.writes": "saving drafts, sending, or replying to mail",
-    "gmail.does.watches": "mail matching the selected filter"
+    "gmail.does.watches": "mail matching the selected filter, and the mail and replies {assistant} waits for"
   }
 }

@@ -14,6 +14,7 @@ import { api, lookedPlaces, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
 import { helpersIn, waitsForCommit } from "../../round-checks.js";
+import { lookAt } from "../../round-look.js";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
@@ -46,6 +47,9 @@ function earlierOf(page: Page, { ref }: { readonly ref: { readonly run_id: strin
 
 /** What a round's checks came to, by everything of it the page has: what is offered under it and what a press then goes by are one judgement. */
 export const checksOf = (page: Page, run: WriteRun & { readonly ref: { readonly run_id: string } }) => roundChecks(run, helpersOf(page, run), earlierOf(page, run));
+
+/** What another AI found in the piece of work a round ended, with the rounds before it at hand. */
+export const lookOf = (page: Page, run: Pick<RunView, "second_look"> & { readonly ref: { readonly run_id: string }; readonly frozen?: object }) => lookAt<Partial<Pick<RunView, "second_look" | "frozen">>>(run as Partial<RunView>, page.s.allRuns.slice(0, Math.max(0, page.s.allRuns.findIndex(one => one.ref.run_id === run.ref.run_id))));
 
 /** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
 export function createRoundView(page: Page) {
@@ -110,7 +114,8 @@ export function createRoundView(page: Page) {
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
     const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run), earlier: earlierOf(page, run), checks: checksOf(page, run), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
-      ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
+      look: passive ? run.second_look : lookOf(page, run), looksWanted: page.s.looksWanted, ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
+    if (newest && !passive && over && (context.look || context.checks!.edited.length)) readLooksWanted(run.ref.run_id);
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);
     paint(parts.process, drawn.process);
@@ -132,6 +137,20 @@ export function createRoundView(page: Page) {
     standIn(block);
     tick(block);
     return parts;
+  }
+
+  /** Whether each piece of work is looked over is the person's setting, which they may have changed elsewhere since: read once for each round that is the newest, and the round is drawn with it. */
+  let askedFor: string | undefined;
+  function readLooksWanted(run_id: string) {
+    if (askedFor === run_id) return;
+    askedFor = run_id;
+    const { s } = page, then = s.looksWanted;
+    void api<{ on: boolean }>(page, "/look-setting").then(({ on }) => {
+      // Pressed meanwhile: that is the newer word.
+      if (s.looksWanted !== then || on === then) return;
+      s.looksWanted = on;
+      if (lifetime.alive && s.lastRun) page.refs.hooks.drawRounds(page, [s.lastRun]);
+    }, () => { askedFor = undefined; });
   }
 
   /** Keeps the times honest without drawing the conversation again. */

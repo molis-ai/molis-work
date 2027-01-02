@@ -34,7 +34,7 @@ export type Body = { model?: string; system?: unknown; tools?: Array<{ name: str
 export type Reply = string | Call | Promise<string | Call>;
 
 /** One Home with the runtime and one running installation. `parent` and `part` answer the model calls of each, in order. */
-export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"] } = {}) {
+export async function world(t: TestContext, script: { parent: Array<(body: Body) => Reply>; part: Array<(body: Body) => Reply> }, more: { limit?: number; /** In how many rounds in a row it goes on by itself. */ alone?: number; tools?: string[] | null; /** What the person chose for the role a part works as. */ chosenFor?: ConstructorParameters<typeof PluginDispatches>[1]["chosenFor"]; /** There is a plugin that takes work beside it. */ taker?: true; /** What its editor may use besides, such as writing to other conversations. */ also?: string[]; surfaces?: Parameters<typeof createPrologueNodeAdapter>[0]["surfaces"]; /** The test answers another AI's look at what was changed (115-8). */ looks?: "scripted" } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-dispatch-roles-")));
   const seen = { parent: [] as Body[], part: [] as Body[] };
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -44,7 +44,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
     seen[who].push(body);
     const next = await (script[who].shift() ?? (() => "Done."))(body);
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
-  });
+  }, undefined, more.looks ? { looks: more.looks } : {});
   const worked: AgentRunRef[] = [];
   let active = true, asleep = false, takenBack = false, leave = true, chosen = true, asks: Partial<AgentStartRequest> = {}, extra: Partial<AgentStartAuthority> = {}, limit = more.limit ?? 3, limitChanged = () => {};
   let stop = new AbortController();

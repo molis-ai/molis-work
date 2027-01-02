@@ -173,6 +173,8 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     const owner = { project_id: "policy", plugin_id: codingManifest.plugin_uuid, install_id: "fixture", actor_id: "owner" };
     const directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Slow export" });
+    // Counted here are the conversation's own calls, so nobody looks over what it changed.
+    const { second_look: _look, ...conversation } = codingAgentManifest.conversation!;
     const reviews: string[] = [];
     const pending = Promise.withResolvers<AgentReviewRequest>();
     let edit = false;
@@ -183,7 +185,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     const run = async (task: string, lang: "en" | "ja" | "zh") => {
       const start = requests.length;
       const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task }, {
-        manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root], reply_language: replyLanguage(lang),
+        manifest: { ...codingAgentManifest, conversation }, prompts: codingPrompts, authorizedDirectories: [root], reply_language: replyLanguage(lang),
       });
       const terminal = completed(adapter, handle.ref);
       if (edit) {

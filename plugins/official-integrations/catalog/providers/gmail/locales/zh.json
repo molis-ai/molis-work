@@ -7,6 +7,8 @@
     "gmail.message.search.description": "用 Gmail 搜索条件查找邮件 ID 和会话 ID。",
     "gmail.thread.read": "读取 Gmail 会话",
     "gmail.thread.read.description": "按会话 ID 读取 Gmail 邮件正文，不含附件。",
+    "gmail.thread.context": "Gmail · 读取邮件会话的文字",
+    "gmail.thread.context.help": "读取一段 Gmail 邮件会话里最近的几封：谁写的、什么时候、写了什么。",
     "gmail.draft.create": "保存 Gmail 草稿",
     "gmail.draft.create.description": "将选中的 .eml 邮件保存到 Gmail 草稿箱，不发送。",
     "gmail.connection.inbound": "以只读方式订阅读取邮件",
@@ -48,6 +50,6 @@
     "gmail.oauth.note": "首次连接仅可读取邮件，保存草稿或发送需另行授权。若使用自己的应用，请配置 Google Cloud 客户端和本机回调地址。",
     "gmail.does.things": "邮件",
     "gmail.does.writes": "保存草稿、发送或回复邮件",
-    "gmail.does.watches": "符合所选条件的邮件"
+    "gmail.does.watches": "符合所选条件的邮件，以及{assistant}在等的来信和回复"
   }
 }

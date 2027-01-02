@@ -828,6 +828,11 @@ test("S-97 120-4 a thing that changed several times is told as it stands by now,
   await r.waits.hearServices(); await r.pass(3);
   assert.deepEqual(reported.slice(0, 2), [["M-1", true, "2"], ["M-2", true, "1"]]);
   assert.equal(r.asked.length, 1, "one judgment for both");
+  // Some list what came last first: it is told as it stands by now all the same.
+  const later = { kind: "mention", id: "M-3", at: r.now().getTime(), revision: "b" } as const;
+  r.s.tracker.told.push(later, { ...later, at: later.at - MINUTE, revision: "a", what: "made" });
+  await r.waits.hearServices();
+  assert.deepEqual(reported.at(-1), ["M-3", true, "b"]);
   assert.deepEqual(Object.values(r.asked[0]!.things).map(one => [one.title, one.happened]), [["M-1", "appeared"], ["M-2", "appeared"]]);
 });
 

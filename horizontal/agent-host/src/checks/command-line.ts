@@ -533,7 +533,7 @@ export function fileInCode(check: Pick<AgentCheck, "command" | "pace" | "when">)
   return inCode(withFile(check.command, () => NAMED, (quote, written) => quote === "'" ? written : NAMED));
 }
 
-const insideOf = (root: string, real: string) => { const path = relative(root, real); return path && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) ? path.split(sep).join("/") : undefined; };
+export const insideOf = (root: string, real: string) => { const path = relative(root, real); return path && path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path) ? path.split(sep).join("/") : undefined; };
 
 const isFile = (path: string) => { try { return statSync(path).isFile(); } catch { return false; } };
 const isFolder = (path: string) => { try { return statSync(path).isDirectory(); } catch { return false; } };

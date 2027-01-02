@@ -36,6 +36,8 @@ export type AgentExecutionReminderFacts =
   /** Modules are directories in the round's folder that hold a package manifest (`.` is the folder itself). */
   | { readonly kind: "scope"; readonly step_modules: readonly string[]; readonly new_modules: readonly string[] }
   | { readonly kind: "macro"; readonly changes: readonly AgentStructureChange[] }
+  /** Another AI looked over what it changed (`AgentSecondLook`) and found this many things, which the round was given once to deal with. */
+  | { readonly kind: "second-look"; readonly findings: number }
   /** About to end, and the records still show this of what it changed (`unsettledWork`): each is said once in a piece of work. `more`: how many commands besides, too many to name. */
   | { readonly kind: "unsettled"; readonly items: readonly AgentUnsettledItem[]; readonly more?: number };
 

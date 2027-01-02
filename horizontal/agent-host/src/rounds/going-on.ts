@@ -82,6 +82,7 @@ export interface AgentConversationRules extends Pick<Declared, "materials_action
   done: NonNullable<Declared["done"]> & { stuck_after: number };
   rounds_alone: number;
   /** Absent where the platform answers for no work handed to it. */
+  second_look: Declared["second_look"];
   takes_work: Required<NonNullable<Declared["takes_work"]>> | undefined;
 }
 
@@ -109,6 +110,7 @@ export function withDefaults(manifest: AgentManifest): AgentDeclaration {
       full: { ...said.full, window_ratio: said.full?.window_ratio ?? CONVERSATION_FULL_AT },
       done: { ...said.done, stuck_after: said.done?.stuck_after ?? STUCK_AFTER },
       rounds_alone: said.rounds_alone ?? AGENT_ROUNDS_ALONE,
+      second_look: said.second_look,
       takes_work: said.takes_work && { ...said.takes_work, role_ids: said.takes_work.role_ids ?? manifest.roles.map(role => role.role_id) },
       // Nothing of the platform's stands in for these: none is given, and the person's settings or the model's own hold.
       materials_action: said.materials_action, effort: said.effort, max_output_tokens: said.max_output_tokens, max_total_tokens: said.max_total_tokens,

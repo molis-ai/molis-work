@@ -49,6 +49,10 @@ export interface AgentStartExecution extends ActionCallOrigin {
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
+  /** Has another AI look over what the round's work changed, before it reaches the person (`agent.conversation.second_look`). Absent: nobody does. */
+  secondLook?(asked: import("./agent-second-look.js").AgentLookAsked): Promise<import("./agent-second-look.js").AgentLookAnswer>;
+  /** Why a result the round hands in does not stand, in words for the model; undefined when it does. */
+  refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | undefined>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
@@ -620,6 +624,8 @@ export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOw
   done_when?: string;
   /** The conversation whose AI asked for the work it is opened for: what the person chose for that one holds here as for a branch of it (`AgentHandoutsPort.answersTo`). */
   asked_in?: string | undefined;
+  /** It is made only for another AI to look over the work of this conversation (`AgentSecondLook`): no conversation of anybody's. */
+  looks_over?: string | undefined;
 };
 
 /**

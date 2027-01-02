@@ -260,6 +260,7 @@ export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recove
     if (reminder.kind === "living-document") return read("common.agent.note.reminder-document", { path: reminder.path, count: reminder.appends });
     if (reminder.kind === "unsettled") return [read("common.agent.note.unsettled"), ...reminder.items.map(item => item.what === "unchecked" ? read("common.agent.note.unsettled-unchecked")
       : item.what === "command" ? read("common.agent.note.unsettled-command", { command: item.command }) : read(UNSETTLED_CHECK_KEYS[item.state], { name: item.name })), ...(reminder.more ? [read("common.agent.note.unsettled-more", { count: reminder.more })] : [])].join("\n");
+    if (reminder.kind === "second-look") return read("common.agent.note.second-look", { count: reminder.findings });
     if (reminder.kind === "macro") return read("common.agent.note.reminder-structure", { path: reminder.changes[0]?.path ?? "" });
     const [first = "", ...more] = reminder.new_modules;
     return more.length ? read("common.agent.note.reminder-places", { path: first, count: more.length }) : read("common.agent.note.reminder-place", { path: first });

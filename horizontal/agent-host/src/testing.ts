@@ -80,3 +80,4 @@ export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority
 export { symbolReplies } from "./adapters/prologue-symbol-tools.js";
 export { isProtectedWorkspacePath } from "./adapters/prologue-common.js";
 export { asChosen, materialOpening, nextRound, pickedSince } from "./rounds/going-on.js";
+export { fileChange, lookProblem } from "./checks/second-look.js";

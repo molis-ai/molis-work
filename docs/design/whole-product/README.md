@@ -89,6 +89,7 @@
 | 115-4 自己验收界面（**已确认**，用户 2026-12-30，[决定 138](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-138)；[源码](b-verify-115-4.js)） | Coding 改完界面自己打开页面看，电脑、手机两种宽度各一遍，不对就修，交付时写明没试什么。一个对话一个浏览器页面，右栏跟着对话走；你自己的页面 AI 只能看。人一动手它就停，交还后重看一眼接着做。电脑只有一个，排队用。细节见 [115-4 怎么做](#verify-115-4) | `verify-run` `verify-done` `verify-take` `verify-back` `verify-mine` `verify-pages` `verify-bring` `verify-many` `verify-local` `verify-cannot` `verify-pc` `verify-pc-take` |
 | 115-5 分叉、旁问、导出（**用户 2026-12-30 确认**；[源码](b-talk-115-5.js)） | 接着 115-1 定的分叉和 `/btw` 往下画，加上导出。分叉和旁问都在右边分屏打开，原对话留在左边照常跑；导出在「更多」菜单里换一面做完。细节见 [115-5 怎么做](#talk-115-5) | `talk-try` `fork-new` `fork-turn` `fork-both` `fork-go` `fork-alone` `btw-ask` `btw-more` `btw-look` `btw-fail` `export-pick` `export-file` |
 | 115-7 做完了什么（2027-01-01 第二版，已确认「就按这版做」；[源码](b-done-115-7.js)） | 一轮做完，答复下面只剩一行灰字，想看哪个词点哪个。有没过的才亮起来，只有一个按钮。点任务板上的一步，在对话里看它改了什么、跑了什么、怎么说，当场验收，不开窗口。细节见 [115-7 怎么做](#done-115-7) | `done-play` `done-round` `done-files` `done-process` `done-open` `done-step` `done-step-bad` `done-step-none` |
+| 115-8 交给你之前先审一遍（**已确认**，用户 2027-01-01，[决定 159](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-159)；[源码](b-review-115-8.js)） | AI 做完一件活，另一个 AI 只看不改地审一遍，找到的先由做的 AI 改一次、再核对一次。结果那一行只多一个词，还剩的才亮起来，点开有依据，可以接着修，也可以不用改。想多看几个角度，在原处「再仔细查」。在助理里问一句也给同一种结果。细节见 [115-8 怎么做](#review-115-8) | `rv-play` `rv-clean` `rv-fixed` `rv-left` `rv-proof` `rv-stale` `rv-fail` `rv-deep` `rv-deep-run` `rv-deep-done` `rv-away` |
 | 115-6 外部会话的真实状态（**已确认**，用户 2026-12-21，[说明](../../../specs/post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6-sample)，[源码](b-sessions-115.js)） | 接着 115-1 的外部会话、交接和只读来源细化。状态和「恢复、停止、交接」固定在页头。输入框默认给助理，恢复后才改成发给外部工具，随时能切回。没回执先对原记录，不重发。停不了的不放「停止」。交接写一句接着做什么，每一条能回看原话，「并行交接」和「停止并交接」各写清后果，两边的结果分开写。全部是模拟数据 | `ses-idle` `ses-linked` `ses-run` `ses-ask` `ses-lost` `ses-unsent` `ses-stuck` `ses-away` `ses-unknown` `ses-view` `ses-fail` `hand-prep` `hand-pick` `hand-nomodel` `hand-stop` `hand-stuck` `hand-failed` `hand-par` `hand-away` `hand-paste` `hand-took` |
 | 115-12 外部会话持续跟进（**用户 2026-12-30 确认**；[怎么做](#follow-115-12)，[源码](b-follow-115-12.js)） | 打开一次，之后 Molis 自己去看有没有新内容，只看不回话。同一份新进展用在列表、首页、简报、「自动」、任务板和 Coding。看不看和 AI 能不能用是两个开关。Coding 等外部结果时不用模型，到了自己接着做。助理能把活交给 Codex 和 Claude Code，第一次先问，办完由助理核对。能用的工具分三档，还看不了的写明原因 | `fw-off` `fw-on` `fw-open` `fw-set` `fw-own` `fw-skip` `fw-gap` `fw-stop` `fw-home` `fw-brief` `fw-auto` `fw-wait` `fw-board` `fw-woke` `ho-at` `ho-ask` `ho-run` `ho-perm` `ho-back` `ho-queue` `ho-net` `tl` `tl-why` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
@@ -1153,6 +1154,20 @@ AI 交回给本人之前的把关归 Hooks，交回之后的事归工作流。�
 - 还在做的一步、交给子任务做的一步，记录下面接着是那段对话。
 - 写「还要改」时旁边多一个「取消」，手机上没有 Esc 键。写到一半的话留着。
 
+
+<a id="review-115-8"></a>
+
+## 115-8 怎么做（用户 2027-01-01 确认）
+
+2027-01-01 出稿，方案见 [115-8 方案：交给你之前，先审一遍](https://claude.ai/artifact/6K5WXqY8hXJK1cNjJMcw1f)。画面都在 [b-review-115-8.js](b-review-115-8.js)，中、英、日都写了，样式接着 115-7 的用。评审内容、命令和结果全是样例。
+
+- **不另起一张卡。** 评审接在 115-7 那一行结果后面，只多一个词：没发现问题、都改好了、还剩几处、之后又改了、没评成。点开才有细节。
+- **先改再给人看。** 找到的先由做的 AI 改一次，再核对一次。过程只在那一行字里换，来回都收在过程里。
+- **还剩的才亮起来。** 一件两行，和「未通过」同一种排法。红点只给跑命令跑出来的，读代码看出来的是空心圈。
+- **每条都有依据。** 先说会怎样，再说怎么看出来的，附命令输出或那几行代码。可以只修这条，也可以「不用改」，以后不再提，能反悔。
+- **写明没验证什么。** 没评成、评审以后又改过，都照实写，不算没问题。
+- **再仔细查在原处展开。** 勾几个角度就开几个子任务，数目写在「开始查」旁边；最后由一个逐条反驳，没站住的也能看为什么。
+- **在助理里问一句也行。** 同一种结果，写明看的是哪一版，不用打开 Coding。
 
 <a id="follow-115-12"></a>
 

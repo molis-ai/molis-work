@@ -303,14 +303,16 @@ interface PrologueSubagentProvenance {
   nodes?: Record<string, string>;
 }
 
+type AttemptFacts = Pick<AgentSubagentView, "checks" | "started_at" | "ended_at">;
+
 export interface PrologueSubagentHooks {
   /** The Host's record of what it told each session's rounds and their subtasks. */
   inputs: Pick<SessionIndexStore, "supplement">;
   unconfirmedQueues?: WeakSet<SubagentHandle>;
   /** Said right before the runtime is asked to stop this attempt. */
   stopping?(run: string): void;
-  /** What the person's checks came to in this attempt of a child. */
-  checksOf?(run: AgentRunRef): Promise<AgentSubagentView["checks"]>;
+  /** When this attempt of a child began and ended, and what the person's checks came to in it. */
+  attemptOf?(run: AgentRunRef): Promise<AttemptFacts | undefined>;
   /** The person themselves stops this child, which has not ended yet. */
   stoppedByPerson?(child: SubagentHandle): Promise<void>;
   waitingForSlot?(session: string): boolean;
@@ -404,8 +406,8 @@ function childView(
   defaultMaxTurns: number,
   { attempts, latest, earlier, opening }: ChildLedgerFacts,
   hooks: PrologueSubagentHooks,
-  /** What the person's checks came to there, by attempt. */
-  checks: ReadonlyMap<string, AgentSubagentView["checks"]>,
+  /** The Host's own record of each attempt that changed or ran something. */
+  kept: ReadonlyMap<string, AttemptFacts | undefined>,
 ): AgentSubagentView {
   const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.filter(({ ref }) => ref.id !== child.unstartedRun).map(({ ref, terminal, usage, stop_reason }, idx, admitted) => {
     // An earlier attempt that left no terminal event did not finish: a retry replaced it.
@@ -416,7 +418,7 @@ function childView(
       ...(usage ? { usage: structuredClone(usage) } : {}), ...(error ? { error } : {}) };
   });
 
-  const checksIn = (id: string) => { const found = checks.get(id); return found ? { checks: structuredClone(found) } : {}; };
+  const keptOf = (id: string): AttemptFacts => { const { checks, started_at, ended_at } = kept.get(id) ?? {}; return { ...(checks ? { checks: structuredClone(checks) } : {}), ...(started_at ? { started_at } : {}), ...(ended_at ? { ended_at } : {}) }; };
   const role = childGrant(roles, child.character);
   if (!role) throw agentErrors.role_not_declared("Original subtask role provenance unavailable", { key: "common.error.invalid" });
   // The Host gives no child a directory of its own: it works in its parent's, and one bound to another is not the Host's.
@@ -457,8 +459,8 @@ function childView(
     workspace_path: provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
     activity: structuredClone(latest.activity),
-    ...checksIn(child.run.id),
-    ...(earlier.length ? { earlier: earlier.map(({ run: id, activity }) => ({ activity: structuredClone(activity), ...checksIn(id) })) } : {}),
+    ...keptOf(child.run.id),
+    ...(earlier.length ? { earlier: earlier.map(({ run: id, activity }) => ({ run_id: id, activity: structuredClone(activity), ...keptOf(id) })) } : {}),
     usage: latest.usage && structuredClone(latest.usage),
     host_tools: [...role.host_tools],
     budget: {
@@ -513,7 +515,7 @@ export function createPrologueSubagents(
   };
   // Only an attempt that changed something can have had them look at it. They may run on once it is over, so they are no part of what is kept of it.
   const own = async (child: SubagentHandle, { latest, earlier }: ChildLedgerFacts) => new Map(await Promise.all([...earlier.map(one => one.run), ...(latest.activity.some(bearsOnWork) ? [child.run.id] : [])]
-    .map(async id => [id, await hooks.checksOf?.({ session_id: child.session.id, run_id: id })] as const)));
+    .map(async id => [id, await hooks.attemptOf?.({ session_id: child.session.id, run_id: id })] as const)));
   // Reading the parent and the ledger can span either side of reconciliation. Refresh the same attempt only.
   const currentAttempt = (child: SubagentHandle, current: SubagentHandle | undefined) =>
     current?.run.id === child.run.id && current.session.id === child.session.id ? current : child;

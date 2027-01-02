@@ -164,8 +164,11 @@ export interface AgentSubagentView {
   activity?: AgentToolActivity[];
   /** What the person's checks of the folder came to over what this attempt changed. */
   checks?: import("./agent-host-checks.js").AgentRoundChecks;
+  /** When this attempt began and ended, where it changed or ran something. No end: it runs, or the Host was gone as it ended. */
+  started_at?: string;
+  ended_at?: string;
   /** The steps of its attempts before this one that changed or ran something, oldest first: gone on with, it still has that to answer for (`childWork`). */
-  earlier?: readonly { readonly activity: readonly AgentToolActivity[]; readonly checks?: import("./agent-host-checks.js").AgentRoundChecks }[];
+  earlier?: readonly { readonly run_id: string; readonly activity: readonly AgentToolActivity[]; readonly checks?: import("./agent-host-checks.js").AgentRoundChecks; readonly started_at?: string; readonly ended_at?: string }[];
   usage?: AgentRunUsage;
   host_tools?: string[];
   error?: string;

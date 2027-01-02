@@ -543,7 +543,6 @@
     "coding.error.material-invalid": "この資料は使えません。選び直してください。",
     "coding.error.material-service": "今はプロジェクトの資料を読み込めません。後でもう一度試すか、選択から外してください。",
     "coding.error.mcp-unsupported": "「{name}」は MCP サービスに対応していません。「スペース設定」で対応するツールを選んでください。",
-    "coding.error.memory-source-gone": "このメモリの元のセッションはアーカイブ済みか、現在のプロジェクトから外れています。",
     "coding.error.mode-unavailable": "ここでは「{mode}」を使えません。別のモードを選んでください。",
     "coding.error.not-archived": "このセッションはアーカイブされていないため、復元は不要です。",
     "coding.error.plan-origin-unavailable": "この端末に計画を作成したターンがありません。許可済みのワークスペースで計画を立て直してください。",

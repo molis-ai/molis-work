@@ -562,7 +562,7 @@ export function actionResultSubject(action: Pick<ActionDefinition["action"], "ki
 export function actionResultStanding(action: Pick<ActionDefinition["action"], "subject_kinds" | "result_subject" | "intake">, output: unknown): { readonly state?: string; readonly made?: true } {
   const declared = action.result_subject;
   if (!declared) return {};
-  const state = declared.state && actionDotPathValue(output, declared.state), made = declared.made || action.intake !== undefined && action.intake.item_kind === actionResultKind(action);
+  const state = declared.state && actionDotPathValue(output, declared.state), made = typeof declared.made === "object" ? actionDotPathValue(output, declared.made.unless) !== true : declared.made || action.intake !== undefined && action.intake.item_kind === actionResultKind(action);
   return { ...(typeof state === "string" && state ? { state } : {}), ...(made ? { made } : {}) };
 }
 

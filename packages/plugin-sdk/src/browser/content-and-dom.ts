@@ -116,12 +116,14 @@ export interface PluginRequestOptions {
 
 /** The contract's header, spelled here because this entry imports nothing at run time. */
 const PRESSED: typeof PAGE_PRESS_HEADER = "x-molis-work-press";
+/** For a request made otherwise than by `pluginRequest` (a stream): says that the person has just pressed for it, as its `pressed` does. */
+export const PRESSED_HEADERS: Readonly<Record<string, string>> = { [PRESSED]: "1" };
 
 /**
  * Adapt a page's JSON request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) to the Host request, preserving its failure object and cancellation.
  * `key` is the write's one-time key: give the same key when the same intent is sent again so a write whose reply was lost is refused as done.
  * `pressed`: this write is what the person has just pressed for. The workbench checks that they did, so that what a press may approve by itself
- * (`local_press` of `services.reviews`) runs at once; said without a press, it changes nothing.
+ * (`local_press` of `services.reviews`) runs at once, and that words of theirs in it are known as theirs (`PromptCall.person_words`); said without a press, it changes nothing.
  */
 export function pluginRequest(host: PluginRequestHost, { codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions = {}) {
   return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean): Promise<T> => {

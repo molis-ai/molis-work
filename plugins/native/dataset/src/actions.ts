@@ -283,7 +283,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.model_required", "AI column naming requires a text model", { text_key: "common.error.model-required" });
-      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
+      const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt, person_words: [input.prompt] }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure or cut short at the output limit adds no column, and the person is shown what the model wrote, whole.
       // A name cut short at the output limit says so in the platform's shared words, not as an invalid reply (104-1b).

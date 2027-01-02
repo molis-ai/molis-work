@@ -511,7 +511,6 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
     assert.equal(caller.runtime_memory, undefined, `${name}: the original policy is unavailable`);
     assert.equal(Object.hasOwn(caller, "memory_context_selection"), false, `${name}: no current Run selection handle reaches plugin code`);
     assert.equal(Object.hasOwn(caller, "memory_session"), false, `${name}: no Host Session management identity or live control reaches plugin code`);
-    assert.equal(Object.hasOwn(caller, "assert_memory_sources_current"), false, `${name}: the Host source control never reaches a mutable callback view`);
     // A plugin can edit its callback view, including adding a lookalike field, but cannot alter the Host's policy.
     const replacement = structuredClone(runtimeMemory);
     (replacement.spaces as string[]).push("another-project");
@@ -538,11 +537,10 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   assert.equal(await sender.actions(space.project_id).invoke(accept, {}), null, "A reaches B, and B reaches its declared Host query");
   assert.equal(receiver.context(space.project_id).services!.storage!.get("accepted"), "yes");
   assert.equal(probe.state.callers.at(-1)!.plugin_id, receiver.id, "B's SDK uses B's own issued identity");
-  const sourceCheck = () => {};
   const selection = { assert_current: () => {} };
   const memorySession: NonNullable<ActionCallContext["memory_session"]> = { session: { runtime_id: "prologue", session_id: "host-only-session" },
     current_scene: "assistant", target: { kind: "assistant", id: "host-only-business", project_id: null }, beforeEffect: async () => {}, assertCurrent: () => {} };
-  const caller = callAs(original, [READ], { memory_session: memorySession, memory_context_selection: selection, runtime_memory: runtimeMemory, assert_memory_sources_current: sourceCheck });
+  const caller = callAs(original, [READ], { memory_session: memorySession, memory_context_selection: selection, runtime_memory: runtimeMemory });
   checkingPolicy = true;
   assert.equal(await client.invoke(caller, accept, {}), null, "the Host-bound caller traverses the actual plugin action boundary");
   assert.equal(caller.runtime_memory, runtimeMemory, "the plugin action cannot replace the original Host binding");
@@ -550,7 +548,6 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   assert.deepEqual([...protectedCallbacks].sort(), [...seen].sort(), "every callback was exercised with the Host policy present upstream");
   assert.deepEqual(caller.runtime_memory, originalPolicy);
   assert.equal(caller.memory_context_selection, selection, "callback edits cannot replace the original Run selection handle");
-  assert.equal(caller.assert_memory_sources_current, sourceCheck);
 });
 
 test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Host, never by the call: a person's call carrying one is not told", async t => {

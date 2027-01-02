@@ -15,7 +15,7 @@ export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "
   | "schedule.takers.list" | "schedule.tasks.let" | "schedule.others.read" | "schedule.others.stop" | "schedule.others.resume" | "schedule.others.hold";
 export type Failure = Error & { status?: number; code?: string };
 
-type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
+type CallAction = <O>(capability: ScheduleAction, input: unknown, pressed?: boolean) => Promise<O>;
 type ShowError = (slot: HTMLElement | null, error: unknown, retry?: () => void) => void;
 
 const timingOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
@@ -192,7 +192,7 @@ export function createScheduleEditor(
     Object.assign(sentence, { busy: true, read: null, error: null });
     paintPanel();
     try {
-      const [answer] = await Promise.all([call<ScheduleSentence>("schedule.sentence.read", { text: sentence.text }), readTakers()]);
+      const [answer] = await Promise.all([call<ScheduleSentence>("schedule.sentence.read", { text: sentence.text }, true), readTakers()]);
       if (state.sentence !== sentence) return;
       const to = takerOf(state, answer.hand_to?.plugin_id);
       // Which of several folders is the person's to say, so that is said in the form.

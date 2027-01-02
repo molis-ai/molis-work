@@ -14,7 +14,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/servi
 import { modelIdleMsOf, pushUniqueReceipt } from "./prologue-common.js";
 import { isTerminalEventType, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { personalContinuationOpenings } from "./prologue-session-index.js";
+import { attemptEnded, personalContinuationOpenings } from "./prologue-session-index.js";
 import { bindChildGateway, childPromptDelivery, childRoleRestorer, childTail } from "./prologue-round-children.js";
 import { rolePromptReader } from "./prologue-model-switch.js";
 import { sayStopping, stopControl } from "./prologue-common.js";
@@ -352,6 +352,7 @@ async function continueSubagentAttempt(
       deps.options.reviewQueue?.releaseRun(newRunId);
       state.runRefs.delete(newRunId);
       state.runRoots.delete(newRunId);
+      attemptEnded(deps.index, childRun);
       void deps.folderChecks?.roundEnded(newRunId).catch(() => undefined);
       childController?.abort(subtaskOver(event.type === "completed" || event.type === "failed", assertCurrent, state.actionControllers.get(parentRun.run_id)?.signal)); state.actionControllers.delete(newRunId);
       childCleanup.abort();
@@ -414,7 +415,7 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       unconfirmedQueues: deps.state.unconfirmedQueues,
       stopping: run => sayStopping(run),
       // A record of it that cannot be read keeps none of the other sub-tasks from being told of.
-      checksOf: async ({ session_id, run_id }) => (await deps.index.read(session_id).catch(() => undefined))?.attempts.find(attempt => attempt.run_id === run_id)?.checks,
+      attemptOf: async ({ session_id, run_id }) => (await deps.index.read(session_id).catch(() => undefined))?.attempts.find(attempt => attempt.run_id === run_id),
       // The round at work where it was sent from hears of it now, which may be a later one than sent it; with none, the next one as it opens.
       stoppedByPerson: async ({ ref, key, session, run, parentSession, parentRun }) => {
         // Who stopped it is not in what the runtime keeps of it, and what it left behind is read by that.

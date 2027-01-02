@@ -71,7 +71,7 @@ test("only what was kept since the person last spoke, one for each memory in the
 });
 
 test("what the night added has a line of its own under the answer, with the same ways to widen it and take it back", () => {
-  const since = "2026-12-30T08:00:00.000Z", said = change("a", ["river"], { at: "2026-12-30T08:00:02.000Z" }), night = (id: string, more: Partial<MemoryKept> = {}) => change(id, ["river"], { at: "2026-12-30T04:00:00.000Z", night: true, text: "通知先写要做什么", ...more });
+  const since = "2026-12-30T08:00:00.000Z", said = change("a", ["river"], { at: "2026-12-30T08:00:02.000Z" }), night = (id: string, more: Partial<MemoryKept> = {}) => change(id, ["river"], { at: "2026-12-30T04:00:00.000Z", away: "night", text: "通知先写要做什么", ...more });
   const lines = (...all: MemoryKept[]) => [...notedLines(all, since, place).matchAll(/<summary[^>]*>(.*?)<\/summary>/gu)].map(match => match[1]!.replace(/<[^>]+>/gu, ""));
   assert.deepEqual(lines(said), ["已记录「通知里别用感叹号」"]);
   assert.deepEqual(lines(night("p")), ["夜间整理时记录了「通知先写要做什么」"]);
@@ -79,11 +79,14 @@ test("what the night added has a line of its own under the answer, with the same
   assert.deepEqual(acts(notedLines([night("p")], since, place)), ["everywhere", "undo"]);
   assert.deepEqual(lines(night("p", { state: "undone" })), ["已撤销夜间整理时的记录"], "what the person had said may be in use again in its place, so it is not said that nothing is kept");
   assert.deepEqual(lines(night("p", { now: null })), [], "forgotten elsewhere since");
+  const plugin = (id: string) => night(id, { away: "plugin" });
+  assert.deepEqual(lines(night("p"), plugin("r"), said), ["已记录「通知里别用感叹号」", "你在插件里用 AI 时，记录了「通知先写要做什么」", "夜间整理时记录了「通知先写要做什么」"], "what came of a plugin's AI says so, with no conversation of its own to say it in");
+  assert.deepEqual(acts(notedLines([plugin("r")], since, place)), ["everywhere", "undo"]);
   assert.deepEqual(lines(night("p", { change_id: "anew", kind: "auto_replaced", text: "通知先写要做什么、什么时候" }), night("p")), ["夜间整理时记录了「通知先写要做什么、什么时候」"], "written anew the next night, it is one memory");
 });
 
 test("the Assistant's page asks for the night's once for each latest answer, and again only when memories change", async () => {
-  const asked: string[] = []; let drawn = 0, answer: MemoryKept[] = [change("n", ["river"], { night: true }), change("a", ["river"])];
+  const asked: string[] = []; let drawn = 0, answer: MemoryKept[] = [change("n", ["river"], { away: "night" }), change("a", ["river"])];
   const { nightLine } = browserModule("memory/night-line", { t: { text: pageText("zh") }, URLSearchParams, encodeURIComponent, molisWorkRequest: async (path: string) => { asked.push(path); return { kept: answer, place: {} }; } }) as typeof import("../apps/workbench/src/browser/memory/night-line.js");
   const line = nightLine({ drawn: () => { drawn++; }, signal: new AbortController().signal }), work = { kind: "assistant", id: "w1", project_id: "river" }, since = "2026-12-30T08:00:00.000Z", settle = () => new Promise(done => setImmediate(done));
   assert.equal(line.under(work, since).length, 0);

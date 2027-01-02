@@ -7,6 +7,7 @@ import { STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { saveNightlyMost } from "@molis-ai/molis-work-service-memory";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { AgentRunRef, AgentRunView, AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -15,7 +16,6 @@ import { finishSteps } from "./fixtures/board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { asked, changeMemoryPrefsByPage, savePrefs } from "./fixtures/memory-prefs.js";
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -29,7 +29,7 @@ function formation(request: CodingProviderRequest) {
 /** 「自己记」 off: what is drawn out waits for the person. */
 const reviewed = async (f: Awaited<ReturnType<typeof codingProductHost>>) => changeMemoryPrefsByPage(asked(f, f.project.project_id), "project", "reviewed");
 
-test("116-4: what took several rounds of a Coding conversation is kept at night as one lesson of its project, through Coding's own call", { timeout: 90_000 }, async t => {
+test("116-4: what took several rounds of a Coding conversation is kept at night as one lesson of its project", { timeout: 90_000 }, async t => {
   const TRIED = "测试一直报找不到模块，重装依赖没用", HELPED = "清掉 dist 再编一次就过了", LESSON = "测试报找不到模块时，重装依赖没有用，清掉 dist 再编一次就过了。";
   let looked = 0;
   const f = await codingProductHost(t, request => {
@@ -154,8 +154,9 @@ for (const canonicalOnly of [false, true]) for (const archiveAt of ["extraction"
   } else await f.host.actionClient(reference).invoke(await f.host.localPersonContext(reference),
     { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: a.id, archive: true });
   release.resolve();
-  const ended = await settled(f, task.key); assert.equal(ended.state, "failed", JSON.stringify(ended));
-  assert.equal(extracted, 1, "retry cannot send the archived source to the extractor again");
+  // The attempt that was under way is refused its write; asked again, the conversation is put away and has nothing to learn from.
+  const ended = await settled(f, task.key); assert.deepEqual([ended.state, ended.runs], ["done", 2], JSON.stringify(ended));
+  assert.equal(extracted, 1, "what was put away is not sent to the extractor again");
   const candidates = await f.call<{ candidates: unknown[] }>(f.project.project_id, "/api/memory/overview?scope=project");
   assert.deepEqual([candidates.status, candidates.body.candidates], [200, []], "nothing is registered");
   const entries = await system.agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list(STORE.scope, STORE.owner);
@@ -173,7 +174,7 @@ test("MEM-V0-C2 derived work without a protected personal original never enters 
   assert.equal(tasks.filter(task => task.session_id === work.ref.session_id).length, 0);
 });
 
-for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${reinstalled ? "rejects a replacement installation generation" : "re-enters the normally assembled current Coding owner"}`, { timeout: 60_000 }, async t => {
+for (const off of [false, true]) test(`MEM-V0-C2 queued, the Host restarts: ${off ? "with the plugin turned off in the project since, nothing is learned" : "it is learned all the same, and the sleeping project is not woken for it"}`, { timeout: 60_000 }, async t => {
   let extracted = 0;
   const text = "本项目以后统一用 pnpm 安装依赖";
   const f = await codingProductHost(t, request => {
@@ -186,27 +187,20 @@ for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${r
   t.mock.method(schedule, "enqueue", (input: Parameters<typeof enqueue>[0], control: Parameters<typeof enqueue>[1]) => enqueue({ ...input, ...(input.kind === "memory.learn" ? { due_at: new Date(Date.now() + 5000).toISOString() } : {}) }, control));
   const work = await round(f, text), saved = await queued(f, work.ref);
   assert.equal(saved.state, "queued"); assert.equal(extracted, 0);
-  const payload = saved.payload as { owner: { install_id: string; installation_generation: string } };
-  assert.ok(payload.owner.installation_generation); assert.equal(JSON.stringify(saved.payload).includes(text), false);
+  assert.deepEqual(Object.keys(saved.payload).sort(), ["run_id", "session_id", "source_kind", "sources"], "references alone: no words, and nothing a plugin said of itself");
   await f.host.close();
-  if (reinstalled) {
-    const { LocalSqliteStorage } = await import("@molis-ai/molis-work-storage");
-    const storage = new LocalSqliteStorage(f.project.database_path);
-    try {
-      const records = installRecordsOf(storage.db), original = records.get(payload.owner.install_id); assert.ok(original);
-      records.save({ ...original, installation_generation: randomUUID() });
-    } finally { storage.close(); }
-  }
   const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
+  if (off) await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog => assert.ok(catalog.setPartitionPluginDisabled(f.project.project_id, CODING_PLUGIN_ID, LOCAL_PERSON_ACTOR_ID, true)));
   const reopened = new MolisWorkLocalHost({ homeDirectory: f.home });
   try {
     const withCatalog = reopened.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
     const service = ensureSystemAgentService(reopened, f.home, withCatalog); await service.ready;
     const queue = service.agentHost.adapter("prologue").schedule!;
     const outcome = await untilSetup(async () => { const task = queue.find(saved.key); return task && ["done", "failed", "reconcile-required"].includes(task.state) ? task : undefined; }, "queued task after real Host restart");
-    assert.equal(outcome.state, reinstalled ? "failed" : "done", JSON.stringify(outcome));
-    assert.equal(extracted, reinstalled ? 0 : 1);
+    assert.equal(outcome.state, "done", JSON.stringify(outcome));
+    assert.equal(extracted, off ? 0 : 1);
+    assert.equal(existingPartitionPluginHost(f.home)?.platform(CODING_PLUGIN_ID, f.project.project_id), undefined);
   } finally { await reopened.close(); }
 });
 
@@ -435,7 +429,7 @@ test("MEM-V0-C2 what the person says while a Coding round goes on by itself is l
   assert.deepEqual(learned, [[opening], [wish]]);
 });
 
-test("P1-16 nightly plugin-conversation task performs zero project/plugin wake when ineligible on a dormant project, and wakes only the owning plugin when eligible", { timeout: 120_000 }, async t => {
+test("P1-16 nightly plugin-conversation task performs zero project/plugin wake when ineligible on a dormant project, and none when it is eligible either", { timeout: 120_000 }, async t => {
   const CODING_ID = builtinPluginUuid("coding"), ISSUES_ID = builtinPluginUuid("issues");
   const TRIED = "构建一直报找不到类型，清 node_modules 没用", HELPED = "先跑一次 pnpm --filter build 再编就过了", LESSON = "构建报找不到类型时，先编上游包再编当前包即可通过。";
   let looked = 0;
@@ -504,7 +498,7 @@ test("P1-16 nightly plugin-conversation task performs zero project/plugin wake w
 
   // Case 2: 2-round conversation with learn_from_work OFF -> ZERO wake.
   // Case 3: 2-round conversation with nightly budget exhausted -> ZERO wake & deferred for next night.
-  // Case 4: 2-round eligible conversation on dormant project -> wakes ONLY Coding (not Issues, partition stays closed).
+  // Case 4: 2-round eligible conversation on dormant project -> learned from its own record, still ZERO wake.
   {
     const d = await openDormant();
     try {
@@ -529,14 +523,13 @@ test("P1-16 nightly plugin-conversation task performs zero project/plugin wake w
         [0, false, undefined, undefined, 0], "exhausted nightly budget must not wake dormant project or plugins");
       assert.equal(memService.askedLast(LOCAL_PERSON_ACTOR_ID)?.put_off, true, "budget-exhausted task records nightly deferral without waking project");
 
-      // Case 4: eligible on dormant project -> wakes ONLY Coding, never Issues, never opens full project partition.
+      // Case 4: eligible on dormant project.
       saveNightlyMost(memService["ports"].ledger, LOCAL_PERSON_ACTOR_ID, null);
       const keyEligible = `${night2.key}:eligible`;
       await d.schedule.enqueue({ key: keyEligible, session_id: night2.session_id, kind: night2.kind, payload: night2.payload, due_at: new Date().toISOString(), max_attempts: 1 });
       assert.equal((await waitTask(d.schedule, keyEligible)).state, "done");
       assert.equal(looked, 1, "eligible dormant conversation runs nightly account extraction");
-      assert.equal(d.pHost.isPartitionOpen(pid), false, "targeted plugin wake does not open full project partition");
-      assert.equal(d.pHost.platform(ISSUES_ID, pid), undefined, "sibling plugin Issues is never woken for Coding memory learning");
+      assert.deepEqual([d.host.projects().length, d.pHost.isPartitionOpen(pid), d.pHost.platform(CODING_ID, pid), d.pHost.platform(ISSUES_ID, pid)], [0, false, undefined, undefined], "what was said is in the conversation's own record");
       const kept = (await memService.list(personCaller)).items.filter(item => item.text === LESSON);
       assert.deepEqual(kept.map(item => [item.kind, item.spaces]), [["experience", [pid]]], "experience saved in project scope");
     } finally { await d.host.close(); }

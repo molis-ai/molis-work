@@ -35,6 +35,8 @@ export interface PluginModelDispatch extends MaterialNotices {
   readonly origin: ActionCallContext;
   readonly images?: readonly PluginModelImage[];
   readonly text_materials?: PluginModelRequest["text_materials"];
+  /** What the plugin says the person wrote for the AI (`PromptCall.person_words`). `origin.sent_by_page` tells whether they did. */
+  readonly person_words?: readonly string[];
   /** Copied before the first wait; the caller cannot change this request's target while authority is checked. */
   readonly selection?: PluginModelSelection;
   /** The running action's signal joined with the call's own; it always exists. */
@@ -174,7 +176,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const scope = modelAction(), { caller } = scope;
       const selection = selectedModel(request.selection);
       const images = copiedImages(request.images);
-      const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials, ...(prompt.names === undefined ? {} : { names: copyNames(prompt.names) }) };
+      const input = prompt && { prompt_id: prompt.prompt_id, data: prompt.data, materials: prompt.materials, ...(prompt.names === undefined ? {} : { names: copyNames(prompt.names) }),
+        ...(prompt.person_words === undefined ? {} : { person_words: Array.isArray(prompt.person_words) ? [...prompt.person_words] : prompt.person_words }) };
       const checked = checkRequest(manifest, input, request);
       // Copied before the first wait, as the rest of the request is.
       let data: MaterialText;
@@ -191,6 +194,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         ...(data.material_notice_offsets ? { material_notice_offsets: data.material_notice_offsets } : {}),
         ...(images ? { images } : {}), ...(selection ? { selection } : {}),
         ...(checked.text_materials?.length ? { text_materials: checked.text_materials } : {}),
+        ...(input.person_words?.length ? { person_words: input.person_words } : {}),
         beforeDispatch: () => authority(caller),
         ...(checked.timeout_ms === undefined ? {} : { timeout_ms: checked.timeout_ms }),
         ...(checked.max_output_tokens === undefined ? {} : { max_output_tokens: checked.max_output_tokens }),
@@ -268,8 +272,13 @@ function selectedModel(selection: PluginModelSelection | undefined): PluginModel
 /** The call's request before anything is sent: whose instructions, and in what form. How long and how much is the plugin's to say. */
 function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: PluginModelRequest) {
   if (!isPromptCall(prompt)) throw pluginModelErrors.model_instruction_refused("Model call requires a declared prompt with data", { key: "common.error.invalid" });
-  const own = (id: unknown) => manifest.prompts?.some(declared => declared.prompt_id === id && declared.kind === "instruction") === true;
-  if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused("Model prompt is not declared by this plugin", { key: "common.error.invalid" });
+  const declaredOf = (id: unknown) => manifest.prompts?.find(declared => declared.prompt_id === id && declared.kind === "instruction"), own = (id: unknown) => declaredOf(id) !== undefined;
+  const declared = declaredOf(prompt.prompt_id), words: unknown = prompt.person_words;
+  if (!declared) throw pluginModelErrors.model_instruction_refused("Model prompt is not declared by this plugin", { key: "common.error.invalid" });
+  if (declared.person_words ? !Array.isArray(words) || !words.every(one => typeof one === "string") : words !== undefined) {
+    throw pluginModelErrors.model_request_invalid(declared.person_words ? `Prompt ${declared.prompt_id} sends what the person wrote: each call names it in person_words, an empty list when there is none`
+      : `Prompt ${declared.prompt_id} declares that it sends nothing the person wrote for the AI, so person_words is not taken`, { key: "common.error.invalid" });
+  }
   const system = typeof request.system === "string" ? [request.system] : Array.isArray(request.system) ? [...request.system] : [];
   if (request.system !== undefined && (!system.length || system.some(id => !own(id)) || new Set([...system, prompt.prompt_id]).size !== system.length + 1)) {
     throw pluginModelErrors.model_instruction_refused("Each system instruction must name a distinct declared prompt", { key: "common.error.invalid" });

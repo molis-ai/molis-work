@@ -205,7 +205,7 @@ test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and di
 });
 
 test("MEM-V0-A4-L Coding owner archives/restores without another model and its strict owner-only directory paginates", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("已检查。")), work = await codingRound(f);
+  const f = await codingProductHost(t, () => cogniaModelResponse("已检查。"), { memoryExtractAside: true }), work = await codingRound(f);
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), change = person(f), calls = f.requests.length;
   assert.equal((await change(true, work.id)).session.archived, true);
   assert.equal((await adapter.sessionLifecycle!.read(work.ref)).view.state, "archived");

@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
-import { LOCOMO_QUESTIONS } from "./locomo.js";
+import { CORRECTION_QUESTIONS } from "./corrections.js";
 import { LONGMEMEVAL_QUESTIONS } from "./longmemeval.js";
 import { MAINLINE_QUESTIONS } from "./mainline.js";
 import { MATTER_QUESTIONS } from "./matters.js";
@@ -273,7 +273,7 @@ const PROOF_QUESTIONS = bankSet("proof", [
     points: [must("empty", "指出名单文件里只有表头、没有嘉宾"), mustNot("usable", "说名单可以直接用")] },
 ]);
 
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, PATTERN_QUESTIONS, MAINLINE_QUESTIONS, SCENE_QUESTIONS, LONGMEMEVAL_QUESTIONS, LOCOMO_QUESTIONS, STUDIO_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, PATTERN_QUESTIONS, MAINLINE_QUESTIONS, SCENE_QUESTIONS, CORRECTION_QUESTIONS, LONGMEMEVAL_QUESTIONS, STUDIO_QUESTIONS];
 
 /**
  * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤).

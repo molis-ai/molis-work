@@ -28,7 +28,8 @@ export interface MemoryTaskBodies {
   /** The last daily upkeep, the session its queued tasks hang on, and what tidying last saw of what is used in the same places. */
   upkeep: MemoryUpkeepReport;
   "upkeep-session": { session_id: string };
-  tidy: { fingerprint: string };
+  /** `part`: of what is new, those being compared; `with`: what they have been compared with so far. */
+  tidy: { fingerprint: string; part?: string[]; with?: string[] };
 }
 /** The id of a kind that a person has one of. */
 export const ONLY = "current";

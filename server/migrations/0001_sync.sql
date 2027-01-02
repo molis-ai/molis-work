@@ -90,6 +90,8 @@ CREATE TABLE sync_events (
   attachments TEXT NOT NULL,
   fingerprint TEXT NOT NULL,
   action TEXT NOT NULL DEFAULT 'write' CHECK(action IN ('write','restore','archive')),
+  -- Server decision for the base, never taken from a submitted mutation.
+  replacement_days INTEGER CHECK(replacement_days>=0),
   source_revision INTEGER CHECK(source_revision IS NULL OR action='restore'),
   created_at INTEGER NOT NULL DEFAULT (unixepoch()*1000),
   content_bytes INTEGER GENERATED ALWAYS AS (CASE WHEN value='null' THEN 0 ELSE length(CAST(value AS BLOB)) END) STORED,
@@ -111,10 +113,10 @@ CREATE TABLE sync_history_pins (
   FOREIGN KEY(space,namespace,key,revision) REFERENCES sync_events(space,namespace,key,revision) ON DELETE CASCADE
 );
 CREATE INDEX sync_history_pins_key ON sync_history_pins(space,namespace,key);
--- Previous owner-consistent graphs survive for 30 days from replacement, not from their original creation.
+-- Both times refer to replacement, independent of later subscription changes.
 CREATE TABLE sync_version_retention (
   space TEXT NOT NULL,namespace TEXT NOT NULL,key TEXT NOT NULL,revision INTEGER NOT NULL,
-  retained_until INTEGER NOT NULL,
+  retained_at INTEGER NOT NULL, retained_until INTEGER NOT NULL,
   PRIMARY KEY(space,namespace,revision),
   FOREIGN KEY(space,namespace,key,revision) REFERENCES sync_events(space,namespace,key,revision) ON DELETE CASCADE
 );
@@ -122,7 +124,7 @@ CREATE INDEX sync_version_retention_deadline ON sync_version_retention(retained_
 CREATE INDEX sync_version_retention_key ON sync_version_retention(space,namespace,key);
 CREATE TABLE sync_heads (
   space TEXT NOT NULL, namespace TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL,
-  deleted_at INTEGER,purged_at INTEGER,
+  deleted_at INTEGER,purged_at INTEGER,trash_revision INTEGER,
   PRIMARY KEY(space, namespace, key)
 );
 -- Keep the revision lookup covering when a team scope filters on the project key.
@@ -131,6 +133,16 @@ CREATE INDEX sync_heads_trash ON sync_heads(space,deleted_at,purged_at,revision)
 CREATE INDEX sync_heads_expiry ON sync_heads(deleted_at,purged_at);
 CREATE INDEX sync_heads_purge ON sync_heads(purged_at,revision);
 CREATE INDEX sync_heads_purged_key ON sync_heads(space,key) WHERE purged_at IS NOT NULL;
+-- A single, live visibility predicate for history reads and transactional restore.
+CREATE VIEW sync_visible_versions AS
+SELECT e.*, h.revision AS current_revision, p.retained_at IS NOT NULL AS pinned,
+       COALESCE(p.retained_at,r.retained_at) AS retained_at,
+       CASE WHEN p.revision IS NULL AND e.revision<>h.revision THEN r.retained_until END AS deadline
+FROM sync_events e JOIN sync_heads h ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key
+LEFT JOIN sync_history_pins p ON p.space=e.space AND p.namespace=e.namespace AND p.revision=e.revision
+LEFT JOIN sync_version_retention r ON r.space=e.space AND r.namespace=e.namespace AND r.revision=e.revision
+WHERE h.purged_at IS NULL AND (h.deleted_at IS NULL OR h.deleted_at>unixepoch()*1000-2592000000)
+    AND (h.revision=e.revision OR p.revision IS NOT NULL OR r.retained_until>unixepoch()*1000);
 CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
   SELECT CASE WHEN EXISTS(SELECT 1 FROM sync_receipts WHERE space=NEW.space AND namespace=NEW.namespace
     AND operation=NEW.operation AND fingerprint<>NEW.fingerprint) THEN RAISE(ABORT,'IDEMPOTENCY_CONFLICT') END;
@@ -140,38 +152,58 @@ CREATE TRIGGER sync_events_validate BEFORE INSERT ON sync_events BEGIN
   ) THEN RAISE(ABORT, 'SYNC_POLICY_CONFLICT') END;
   SELECT CASE WHEN COALESCE((SELECT revision FROM sync_heads WHERE space=NEW.space AND namespace=NEW.namespace AND key=NEW.key),0)<>NEW.base
     THEN RAISE(ABORT, 'SYNC_VERSION_CONFLICT') END;
-  SELECT CASE WHEN NEW.source_revision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_events source WHERE source.space=NEW.space AND source.namespace=NEW.namespace AND source.key=NEW.key AND source.revision=NEW.source_revision)
+  SELECT CASE WHEN NEW.source_revision IS NOT NULL AND NOT EXISTS(SELECT 1 FROM sync_visible_versions source WHERE source.space=NEW.space AND source.namespace=NEW.namespace AND source.key=NEW.key AND source.revision=NEW.source_revision)
     THEN RAISE(ABORT,'SYNC_RECOVERY_MISSING') END;
   SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_heads WHERE space=NEW.space AND namespace=NEW.namespace AND key=NEW.key AND purged_at IS NOT NULL)
     THEN RAISE(ABORT,'SYNC_ITEM_PURGED') END;
   SELECT CASE WHEN EXISTS (SELECT 1 FROM sync_heads WHERE space=NEW.space AND namespace=NEW.namespace AND key=NEW.key AND deleted_at IS NOT NULL AND deleted_at<=unixepoch()*1000-2592000000) AND NEW.value<>'null'
     THEN RAISE(ABORT,'SYNC_ITEM_EXPIRED') END;
+  -- An undo keeps its own receipt identity. Recheck the precise body in the same
+  -- transaction, even if a concurrent purge finished after the restore read.
+  SELECT CASE WHEN NEW.action='restore' AND NEW.source_revision IS NULL AND NOT EXISTS(
+    SELECT 1 FROM sync_heads h JOIN sync_visible_versions e ON e.revision=h.trash_revision
+    WHERE h.space=NEW.space AND h.namespace=NEW.namespace AND h.key=NEW.key
+      AND h.revision=NEW.base AND h.deleted_at IS NOT NULL AND e.value<>'null')
+    THEN RAISE(ABORT,'SYNC_RECOVERY_MISSING') END;
   SELECT CASE WHEN EXISTS (
     SELECT 1 FROM json_each(NEW.attachments) ref WHERE NOT EXISTS (
       SELECT 1 FROM sync_blobs b WHERE b.space=NEW.space AND b.digest=json_extract(ref.value,'$.digest')
         AND b.size=json_extract(ref.value,'$.size') AND b.ready=1 AND b.deleting=0
     )
   ) THEN RAISE(ABORT,'SYNC_BLOB_NOT_READY') END;
-  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)>COALESCE((SELECT limit_bytes FROM sync_quota WHERE space=NEW.space),0)-NEW.content_bytes
+  SELECT CASE WHEN NEW.content_bytes>0 AND COALESCE((SELECT used_bytes FROM sync_usage WHERE space=NEW.space),0)
+    - CASE WHEN NEW.replacement_days=0 AND NEW.action<>'archive' THEN COALESCE((
+        SELECT e.content_bytes FROM sync_events e WHERE e.revision=NEW.base AND NOT EXISTS(
+          SELECT 1 FROM sync_history_pins p WHERE p.space=NEW.space AND p.namespace=NEW.namespace AND p.revision=e.revision)
+      ),0) ELSE 0 END > COALESCE((SELECT limit_bytes FROM sync_quota WHERE space=NEW.space),0)-NEW.content_bytes
     THEN RAISE(ABORT, 'SYNC_QUOTA_EXCEEDED') END;
 END;
 CREATE TRIGGER sync_events_commit AFTER INSERT ON sync_events BEGIN
   INSERT INTO sync_event_blobs SELECT NEW.space,json_extract(ref.value,'$.digest'),NEW.revision FROM json_each(NEW.attachments) ref;
-  INSERT INTO sync_version_retention(space,namespace,key,revision,retained_until)
-    SELECT h.space,h.namespace,h.key,h.revision,NEW.created_at+2592000000 FROM sync_heads h
+  INSERT INTO sync_version_retention(space,namespace,key,revision,retained_at,retained_until)
+    SELECT h.space,h.namespace,h.key,h.revision,NEW.created_at,
+      NEW.created_at+86400000*CASE WHEN NEW.value='null' THEN 30 ELSE COALESCE(NEW.replacement_days,30) END
+      FROM sync_heads h
     WHERE h.space=NEW.space AND h.namespace=NEW.namespace AND h.key=NEW.key AND NEW.action<>'archive'
     ON CONFLICT(space,namespace,revision) DO UPDATE SET retained_until=MAX(sync_version_retention.retained_until,excluded.retained_until);
-  INSERT INTO sync_heads SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision,CASE WHEN NEW.value='null' THEN NEW.created_at ELSE NULL END,NULL WHERE NEW.action<>'archive'
+  INSERT INTO sync_heads SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision,CASE WHEN NEW.value='null' THEN NEW.created_at ELSE NULL END,NULL,
+      CASE WHEN NEW.value='null' THEN NULLIF(NEW.base,0) END WHERE NEW.action<>'archive'
     ON CONFLICT(space,namespace,key) DO UPDATE SET revision=excluded.revision,
+      trash_revision=CASE WHEN excluded.deleted_at IS NULL THEN NULL WHEN sync_heads.deleted_at IS NULL THEN excluded.trash_revision ELSE sync_heads.trash_revision END,
       deleted_at=CASE WHEN excluded.deleted_at IS NULL THEN NULL ELSE COALESCE(sync_heads.deleted_at,excluded.deleted_at) END;
   INSERT INTO sync_receipts(space,namespace,operation,fingerprint,revision,key,base,action,source_revision) VALUES (NEW.space,NEW.namespace,NEW.operation,NEW.fingerprint,NEW.revision,NEW.key,NEW.base,NEW.action,NEW.source_revision);
   INSERT INTO sync_history_pins(space,namespace,key,revision) SELECT NEW.space,NEW.namespace,NEW.key,NEW.revision WHERE NEW.action='archive';
   INSERT INTO sync_usage VALUES (NEW.space,NEW.content_bytes)
     ON CONFLICT(space) DO UPDATE SET used_bytes=used_bytes+excluded.used_bytes;
+  -- The new aggregate already includes its business versions. Never discard pins,
+  -- archived conflicts or the last live body needed by the trash.
+  DELETE FROM sync_events WHERE NEW.replacement_days=0 AND NEW.action<>'archive'
+    AND NEW.value<>'null' AND revision=NEW.base
+    AND NOT EXISTS(SELECT 1 FROM sync_history_pins WHERE space=NEW.space AND namespace=NEW.namespace AND revision=NEW.base);
   -- Preserve the first draft in a burst. Fold intermediate writes in the publishing transaction.
   UPDATE sync_version_retention SET retained_until=MIN(retained_until,(
       SELECT created_at+86400000 FROM sync_events WHERE revision=NEW.base))
-    WHERE NEW.action='write' AND NEW.value<>'null' AND space=NEW.space AND namespace=NEW.namespace AND revision=NEW.base
+    WHERE NEW.replacement_days IS NULL AND NEW.action='write' AND NEW.value<>'null' AND space=NEW.space AND namespace=NEW.namespace AND revision=NEW.base
       AND NOT EXISTS(SELECT 1 FROM sync_history_pins p WHERE p.space=NEW.space AND p.namespace=NEW.namespace AND p.revision=NEW.base)
       AND EXISTS(SELECT 1 FROM sync_events e WHERE e.revision=NEW.base AND e.action='write' AND e.value<>'null'
         AND e.created_at>=unixepoch()*1000-86400000 AND EXISTS(SELECT 1 FROM sync_events older WHERE older.space=NEW.space
@@ -238,8 +270,8 @@ CREATE TABLE team_project_seats (
 ) WITHOUT ROWID;
 CREATE TRIGGER project_first_refusal AFTER INSERT ON team_project_seats WHEN NEW.seat='' BEGIN
   UPDATE team_project_access SET revision=revision+1, state=json_set(state,'$.pending',
-    (SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
-      WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id))
+    json((SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+      WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id)))
     WHERE space=NEW.space AND EXISTS(SELECT 1 FROM json_each(state,'$.pending')
       WHERE value->>'$.from.userId'=NEW.user_id OR value->>'$.to.userId'=NEW.user_id);
 END;
@@ -254,9 +286,9 @@ WHEN OLD.seat<>NEW.seat BEGIN
       AND EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id);
   UPDATE team_project_access SET revision=revision+1,
     state=json_set(state,
-      '$.members',(SELECT json_group_array(json(value)) FROM json_each(state,'$.members') WHERE value->>'userId'<>NEW.user_id),
-      '$.pending',(SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
-        WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id),
+      '$.members',json((SELECT json_group_array(json(value)) FROM json_each(state,'$.members') WHERE value->>'userId'<>NEW.user_id)),
+      '$.pending',json((SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+        WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id)),
       '$.assistant',json(CASE WHEN state->>'$.lead.userId'<>NEW.user_id AND state->>'assistant'=1 THEN 'true' ELSE 'false' END))
     WHERE space=NEW.space AND OLD.seat<>'' AND (
       EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id)
@@ -386,4 +418,52 @@ CREATE INDEX desk_recipient ON team_desk_offers(space,recipient_member,state);
 CREATE TRIGGER desk_seat_change AFTER UPDATE OF seat ON team_project_seats WHEN OLD.seat<>NEW.seat BEGIN
  UPDATE team_desk_offers SET state='expired' WHERE space=NEW.space AND state='pending'
    AND (issuer=NEW.user_id OR recipient=NEW.user_id);
+END;
+
+-- Scheduling requires an acknowledged warning for *this* expired paid period.
+-- A pre-expiry notice alone never qualifies. The row also fences idempotent retries.
+CREATE TABLE sync_lifecycle_notices (
+  space TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('USER','TENANT')), owner_id TEXT NOT NULL,
+  period_end INTEGER NOT NULL, cleanup_at INTEGER NOT NULL CHECK(cleanup_at>=period_end+7776000000),
+  notice_id TEXT NOT NULL, notified_at INTEGER NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0,
+  cleared_at INTEGER, lease_until INTEGER, PRIMARY KEY(space,period_end)
+);
+CREATE INDEX sync_lifecycle_due ON sync_lifecycle_notices(MAX(cleanup_at,notified_at+604800000,checked_at))
+  WHERE cleared_at IS NULL AND notified_at>=period_end;
+
+-- Commit the whole cloud retirement atomically, including a durable queue for
+-- object deletion. No synthetic event or tombstone is sent to offline clients.
+CREATE TRIGGER sync_space_retired AFTER UPDATE OF cleared_at ON sync_lifecycle_notices
+WHEN OLD.cleared_at IS NULL AND NEW.cleared_at IS NOT NULL BEGIN
+  SELECT CASE WHEN OLD.notified_at<OLD.period_end OR OLD.notified_at+604800000>unixepoch()*1000
+    OR OLD.cleanup_at>unixepoch()*1000
+    OR NEW.lease_until IS NULL OR NEW.lease_until<=unixepoch()*1000+3000
+    OR NEW.lease_until>unixepoch()*1000+65000 THEN RAISE(ABORT,'SYNC_LEASE_INVALID') END;
+
+  -- Keep revocation epochs and rotate every live room, including epoch zero.
+  INSERT INTO team_room_epochs(space,project,plugin,revision)
+    SELECT space,project,plugin,epoch+1 FROM team_live_rooms WHERE space=NEW.space
+    ON CONFLICT(space,project,plugin) DO UPDATE SET revision=excluded.revision;
+  UPDATE team_project_access SET state='{"members":[]}' WHERE space=NEW.space;
+  DELETE FROM team_project_access WHERE space=NEW.space;
+  DELETE FROM team_project_seats WHERE space=NEW.space;
+  DELETE FROM team_project_template WHERE space=NEW.space;
+  DELETE FROM team_project_inbox WHERE event IN (SELECT id FROM team_project_audit WHERE space=NEW.space);
+  DELETE FROM team_desk_offers WHERE space=NEW.space;
+  DELETE FROM team_desk_items WHERE desk IN (SELECT id FROM team_desks WHERE space=NEW.space);
+  DELETE FROM team_desks WHERE space=NEW.space;
+
+  DELETE FROM sync_events WHERE space=NEW.space;
+  DELETE FROM sync_heads WHERE space=NEW.space;
+  DELETE FROM sync_receipts WHERE space=NEW.space;
+  DELETE FROM sync_policy WHERE space=NEW.space;
+  DELETE FROM sync_quota WHERE space=NEW.space;
+  UPDATE sync_blobs SET deleting=1 WHERE space=NEW.space;
+  INSERT INTO sync_gc_jobs(space,digest,generation)
+    SELECT space,digest,generation FROM sync_blobs WHERE space=NEW.space
+    ON CONFLICT(space,digest,generation) DO NOTHING;
+  -- As in regular GC, bytes remain charged until the corresponding generation is gone.
+  UPDATE sync_usage SET used_bytes=COALESCE((SELECT SUM(size) FROM sync_blobs WHERE space=NEW.space),0)
+    WHERE space=NEW.space;
+  SELECT CASE WHEN NEW.lease_until<=unixepoch()*1000+3000 THEN RAISE(ABORT,'SYNC_LEASE_INVALID') END;
 END;

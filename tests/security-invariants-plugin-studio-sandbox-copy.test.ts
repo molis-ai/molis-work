@@ -125,7 +125,7 @@ test("S-studio-sandbox-contained: what runs on a copy has a process of its own, 
   // process is told by when it began, on the clock all of them share: on Linux each sandbox counts its process ids from the start.
   const where = { actions: [declaredAction("money.where", { query: true, permissions: ["money:read"] })], more: `{ capability_id: "money.where", handle() { return { began: Number(process.hrtime.bigint()) / 1e6 - process.uptime() * 1e3 }; } },` };
   const h = await using(t, where), { build_uuid, plugin_uuid } = h.draft, one = (a: { began: number }, b: { began: number }) => Math.abs(a.began - b.began) < 5;
-  const started = () => { const ps = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }); assert.equal(ps.status, 0, ps.stderr); return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!); };
+  const started = () => { const ps = spawnSync("/bin/ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }); assert.equal(ps.status, 0, ps.stderr); return ps.stdout.trim().split("\n").map(line => line.trim().split(/\s+/).map(Number)).filter(([pid, parent]) => parent === process.pid && pid !== ps.pid).map(([pid]) => pid!); };
   await h.next({ ...where, shown: "id, title, amount, note, 1 AS more" });
   const team = (await h.run(h.draft, "money.where")).output as { began: number }, use = await h.installed(plugin_uuid, "money.where") as { began: number }, before = started();
   const shown = await (await h.f.request(`/api/plugin-studio/sandbox-copy/${build_uuid}/look`, { method: "POST", body: { partition_id: "personal" } })).json() as { preview_url: string }, { searchParams } = new URL(shown.preview_url, h.f.origin);

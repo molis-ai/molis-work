@@ -16,7 +16,7 @@ import { text } from "./run-inputs.js";
 import { sessionTitleFor, codingErrors, codingText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView, type WorkRound } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -43,9 +43,14 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
       return { call_id: command.call_id, output };
     } catch (error) { rethrowIfCancelledOrDenied(error); return { call_id: command.call_id, output: null }; }
   }));
-  const children = run.frozen.host_tools.includes("dispatch-subagent") ? await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, ref]).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }) : [];
+  const childrenOf = async (of: typeof run) => of.frozen.host_tools.includes("dispatch-subagent") ? await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, of.ref]).catch(error => { rethrowIfCancelledOrDenied(error); return undefined; }) : [];
+  const children = await childrenOf(run), helpers = children && helpersIn(run.frozen.directory?.canonical_path, children), earlier: WorkRound[] = [];
+  for (let at = snapshot.runs.indexOf(ref) - 1; at >= 0 && (earlier[0]?.run ?? run).frozen?.goes_on === "wait"; at--) {
+    const before = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, snapshot.runs[at]!]);
+    earlier.unshift({ run: before, children: helpersIn(before.frozen.directory?.canonical_path, await childrenOf(before) ?? []) });
+  }
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, helpers: children ? helpersIn(run.frozen.directory?.canonical_path, children) : "unreadable", steps: codingReportSteps(context, record.session_id, run),
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, helpers: helpers ?? "unreadable", earlier, steps: codingReportSteps(context, record.session_id, run),
     ...(run.frozen.skills.length ? { skills: await displayCatalog(codingActions(context, beforeWrite)) } : {}), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   await beforeWrite(); beforeWrite.assert_current();

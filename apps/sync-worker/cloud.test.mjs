@@ -214,20 +214,22 @@ test('PCSYNC-01 current schema is required; requests never patch an old database
 });
 
 test('BLIND-11 Billing controls each charged write and malformed or unavailable entitlements cannot raise capacity',{timeout:60000},async t=>{
- let limit=1000;
- const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:limit}}})});await f.enable();
+ let limit='1000';
+ const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:limit}}})});await f.enable();
  assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:1000,usedBytes:0});
  const refused=await f.write('large','record','x'.repeat(1200));
  assert.deepEqual([refused.status,(await refused.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
  const blob=await f.call('/v1/blobs/reserve','alice',{namespace:f.namespace,digest:'a'.repeat(64),size:1001});
  assert.deepEqual([blob.status,(await blob.json()).error],[413,'SYNC_QUOTA_EXCEEDED']);
  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,0);
- limit=5000;
+ limit='5000';
  assert.equal((await f.write('large','record','x'.repeat(1200))).status,200,'a raised capacity applies to the next write of the same space');
  assert.deepEqual((await(await f.call('/v1/round')).json()).quota,{limitBytes:5000,usedBytes:1202});
  const events=async()=>(await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,written=await events();
- for(const invalid of ['250000000',null,-1,0.5]){
+ for(const invalid of [250000000,42,5368709120,null,undefined,-1,0.5,'','0001','+1','-1','1.5','abc','9007199254740992','9223372036854775808']){
    limit=invalid;
+   const quota=await f.call('/v1/quota');
+   assert.deepEqual([quota.status,(await quota.json()).error],[503,'SYNC_BILLING_UNAVAILABLE']);
    const typed=await f.write('typed','record','x');
    assert.deepEqual([typed.status,(await typed.json()).error],[503,'SYNC_BILLING_UNAVAILABLE']);
    assert.equal(await events(),written);
@@ -240,8 +242,37 @@ test('BLIND-11 Billing controls each charged write and malformed or unavailable 
  assert.equal((await unset.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,0);
 });
 
+test('personal quota distinguishes disabled subscriptions from Billing failures',async t=>{
+ let reply;
+ const f=await cloudFixture(t,{billing:(_request,Response)=>reply(Response)});
+ for(const data of [{active:false},{active:true,seatAssigned:false},{active:true,seatAssigned:true,entitlements:{syncEnabled:false}}]){
+   reply=Response=>Response.json({data});
+   assert.deepEqual(await(await f.call('/v1/quota')).json(),{limitBytes:0,usedBytes:0});
+ }
+ for(const [status,expected] of [[401,401],[403,403],[429,429],[500,503],[503,503]]){
+   reply=Response=>new Response(null,{status});
+   const result=await f.call('/v1/quota');
+   assert.equal(result.status,expected);
+   if(expected===503)assert.equal((await result.json()).error,'SYNC_BILLING_UNAVAILABLE');
+ }
+ reply=()=>{throw new Error('Billing connection reset')};
+ const unavailable=await f.call('/v1/quota');
+ assert.deepEqual([unavailable.status,(await unavailable.json()).error],[503,'SYNC_BILLING_UNAVAILABLE']);
+});
+
+test('personal quota and round expose exact Billing decimal limits',async t=>{
+ let limit;
+ const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,historyRetentionDays:'30',storageLimitBytes:limit}}})});
+ for(const raw of ['0','5368709120','21474836480','9007199254740991']){
+   limit=raw;
+   const expected={limitBytes:Number(raw),usedBytes:0};
+   assert.deepEqual(await(await f.call('/v1/quota')).json(),expected);
+   assert.deepEqual((await(await f.call('/v1/round')).json()).quota,expected);
+ }
+});
+
 test('idle personal rounds omit quota without Billing and explicit refresh binds the authenticated user',async t=>{
- const f=await cloudFixture(t,{quota:5*2**30});
+ const f=await cloudFixture(t,{quota:'5368709120'});
  assert.equal((await(await f.call('/v1/round?quota=0')).json()).quota,null);
  assert.equal((await f.call('/v1/round?quota=1&quota=0')).status,400);
  assert.deepEqual(f.billingRequests,[]);
@@ -278,4 +309,27 @@ test('F-modules-server-27 upstream Auth 5xx and 429 return transient availabilit
  const signed429=await signed.call('/v1/round','auth-429');
  assert.equal(signed429.status,503);
  assert.equal((await signed429.json()).error,'SYNC_AUTH_UNAVAILABLE');
+});
+
+test('a bad history grant or stalled Billing check never admits a mutation', async t => {
+  let days = '90';
+  const pending = Promise.withResolvers();
+  const f = await cloudFixture(t, {billing: (_request, Response) => days === 'pending'
+    ? pending.promise
+    : Response.json({data:{active:true, seatAssigned:true,
+      entitlements:{syncEnabled:true, storageLimitBytes:'1048576', historyRetentionDays:days}}})});
+  await f.enable();
+  const original = await (await f.write('original','doc','keep')).json();
+  assert.ok(original.revision);
+  try {
+    for (days of ['', '0001', '+30', '-1', '0.5', 30, null, undefined, '100000000', '9007199254740992', 'pending']) {
+      const r = await f.write('invalid','doc','bad',{base:original.revision});
+      assert.deepEqual([r.status,(await r.json()).error],[503,'SYNC_BILLING_UNAVAILABLE']);
+    }
+  } finally {
+    pending.resolve(new Response(null,{status:503}));
+  }
+  assert.equal((await f.db.prepare('SELECT revision FROM sync_heads').first()).revision, original.revision);
+  days = '0';
+  assert.equal((await f.call('/v1/quota')).status,200);
 });

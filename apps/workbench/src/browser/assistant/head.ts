@@ -286,7 +286,7 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
   const { display, island, readText, session, host, WORK_KIND, workLabel } = options;
   const headMark = island.querySelector<HTMLElement>("[data-assistant-head-mark]")!, headTitle = island.querySelector<HTMLElement>("[data-assistant-head-title]"), headNote = island.querySelector<HTMLElement>("[data-assistant-head-note]")!;
   const pageTakes = island.querySelector<HTMLElement>("[data-assistant-page-takes]");
-  const sparkle = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]")?.content.querySelector<HTMLElement>('[data-glyph="sparkles"]')?.innerHTML || "";
+  const face = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]")?.content.querySelector<HTMLElement>('[data-glyph="assistant"]')?.innerHTML || "";
   let headShown = "";
   const drawHead = () => {
     display.presentation?.paint();
@@ -301,8 +301,8 @@ function createHeadBar(options: Pick<Options, "display" | "island" | "readText" 
     // Answered and nothing left to do: the words themselves say so.
     const stands = !work || work.state === "completed" && !work.pending_control ? "" : workLabel(work);
     const said = about ? { mark: (live || about).mark, title: live?.title || about.title, note: [live?.owner || about.owner, place].filter(Boolean).join(" · ") }
-      : own ? { mark: own.mark, title: own.title, note: stands } : work ? { mark: sparkle, title: work.title, note: stands }
-      : { mark: sparkle, title: readText("workbench.assistant-tabs.new-work"), note: place };
+      : own ? { mark: own.mark, title: own.title, note: stands } : work ? { mark: face, title: work.title, note: stands }
+      : { mark: face, title: readText("workbench.assistant-tabs.new-work"), note: place };
     const next = JSON.stringify(said);
     if (headTitle) headTitle.parentElement!.dataset.about = session.curEvent ? "event:" + session.curEvent : session.curId || "new";
     if (headTitle && next !== headShown) {

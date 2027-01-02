@@ -143,13 +143,15 @@ export function bindProjectSharing(root: HTMLDetailsElement) {
       if (owner) labels.push(globalThis.t.text("workbench.sharing.owner-role"));
       if (person.userId === data.lead && !data.vacant) labels.push(globalThis.t.text("workbench.sharing.lead"));
       const row = node("li", labels.join(" · "));
-      if (!readOnly && data.manager && grant && person.userId !== data.me && person.userId !== data.lead &&
+      if (data.manager && grant && person.userId !== data.me && person.userId !== data.lead &&
         (grant.role !== "manager" || data.responsible)) {
-        const select = roleSelect(data.responsible, grant.role);
         const target = () => ({ userId: person.userId, membershipId: person.membershipId });
-        row.append(select, act(globalThis.t.text("workbench.sharing.save"), "change", () => ({ ...target(), role: select.value }),
-          () => globalThis.t.text("workbench.sharing.change", { name: person.name, role: roleName(select.value as ProjectRole) })),
-          act(globalThis.t.text("workbench.sharing.remove"), "remove", target, () => owner ? globalThis.t.text("workbench.sharing.retain", { name: person.name }) :
+        if (!readOnly) {
+          const select = roleSelect(data.responsible, grant.role);
+          row.append(select, act(globalThis.t.text("workbench.sharing.save"), "change", () => ({ ...target(), role: select.value }),
+            () => globalThis.t.text("workbench.sharing.change", { name: person.name, role: roleName(select.value as ProjectRole) })));
+        }
+        row.append(act(globalThis.t.text("workbench.sharing.remove"), "remove", target, () => owner ? globalThis.t.text("workbench.sharing.retain", { name: person.name }) :
             globalThis.t.text("workbench.sharing.lose", { name: person.name })));
       }
       list.append(row);

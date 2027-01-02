@@ -6,7 +6,7 @@ import { EXTERNAL_SESSION_NATIVE_ID_PATTERN, externalTool, type ExternalToolEntr
 import { startProgram } from "@molis-ai/molis-work-host-base";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
-import type { SessionAsk, SessionControlEvent, SessionControlPort, SessionControlRun, SessionFileChange } from "../ports.js";
+import { readSessionSourceFailure, type SessionAsk, type SessionControlEvent, type SessionControlPort, type SessionControlRun, type SessionFileChange } from "../ports.js";
 import { codexStepName } from "./sessions-codex-rpc.js";
 
 /**
@@ -65,6 +65,9 @@ async function endProcesses(targets: readonly ProcessRow[]): Promise<void> {
   for (let tries = 0; tries < GONE_TRIES && ended.some(pid => signal(pid, 0)); tries++) await new Promise(resolve => setTimeout(resolve, GONE_MS));
 }
 
+/** Why there is no program to start: it is not on this computer, or it is and could not be run or told apart. */
+const toolFailure = (error: unknown) => readSessionSourceFailure(error)?.kind === "tool_missing" ? "tool_missing" : "tool_unusable";
+
 abstract class ToolRun implements SessionControlRun {
   protected child: ChildProcessWithoutNullStreams | null = null;
   protected interrupted = false;
@@ -85,7 +88,7 @@ abstract class ToolRun implements SessionControlRun {
 
   async launch(command: Promise<{ binary: string; env: NodeJS.ProcessEnv }>, argv: readonly string[], cwd: string, begin: () => void): Promise<void> {
     let resolved: { binary: string; env: NodeJS.ProcessEnv };
-    try { resolved = await command; } catch { this.leave("tool_missing"); return; }
+    try { resolved = await command; } catch (error) { this.leave(toolFailure(error)); return; }
     if (this.killed) { this.leave("stopped"); return; }
     const child = this.child = startProgram<ChildProcessWithoutNullStreams>(resolved.binary, argv, { cwd, env: resolved.env, stdio: ["pipe", "pipe", "pipe"] });
     let left = false;
@@ -449,7 +452,8 @@ export function createSessionControlPort({ homeRoot, sourceEnv, productVersion, 
     supports: entry => driverOf(entry) !== undefined,
     async ready(entry, directory, signal) {
       const tool = externalTool(entry);
-      try { if (!tool) return "tool_missing"; await resolveBinary(tool, signal); } catch { signal.throwIfAborted(); return "tool_missing"; }
+      if (!tool) return "tool_missing";
+      try { await resolveBinary(tool, signal); } catch (error) { signal.throwIfAborted(); return toolFailure(error); }
       const folder = directory === null ? null : await fs.stat(directory).catch(() => null);
       return folder?.isDirectory() ? null : "folder_missing";
     },

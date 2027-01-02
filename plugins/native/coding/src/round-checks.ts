@@ -1,4 +1,4 @@
-import { editedPaths, isTerminalAgentPhase, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks, type AgentSubagentView, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { editedPaths, isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentSubagentView, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { briefCommand, checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -63,18 +63,35 @@ export const leftOf = ({ end, failed_before }: Pick<HelperCommand, "end" | "fail
 /** Where what a sub-task ran came to nothing good is said with whose it was. */
 export const helperFacts = ({ end, stale }: Pick<HelperCommand, "end" | "stale">): string => [uiText.text("coding.outcome.helper-ran"), ...(end === 0 ? [] : [endWords(end)]), ...(stale ? [uiText.text("coding.checks.stale")] : [])].join(" · ");
 
-/** What the sub-tasks of a round did in its own folder: what was done in another one, or in another plugin, says nothing of this one's files. */
-export const helpersIn = (folder: string | undefined, children: readonly (Partial<Pick<AgentSubagentView, "child_run" | "works_in" | "workspace_path">> & { readonly activity?: readonly unknown[] })[]): NonNullable<WorkRound["children"]> =>
-  children.flatMap(({ child_run, works_in, workspace_path, activity }) => child_run && activity && !works_in && folder !== undefined && workspace_path === folder ? [{ session_id: child_run.session_id, run: { activity: activity as WorkRound["run"]["activity"], frozen: { directory: { canonical_path: folder } } } }] : []);
+/** What the sub-tasks of a round did in its own folder: of what was done in another one, or in another plugin, only that nothing was done here. */
+export const helpersIn = (folder: string | undefined, children: readonly (Partial<Pick<AgentSubagentView, "child_run" | "works_in" | "workspace_path" | "checks">> & { readonly state?: string; readonly activity?: readonly unknown[] })[]): NonNullable<WorkRound["children"]> =>
+  children.flatMap(({ child_run, works_in, workspace_path, activity, checks, state }) => {
+    if (!child_run || !activity || folder === undefined) return [];
+    const { session_id } = child_run, frozen = { directory: { canonical_path: folder } };
+    return works_in || workspace_path !== folder ? [{ session_id, run: { activity: [], frozen } }]
+      : [{ session_id, run: { activity: activity as WorkRound["run"]["activity"], frozen, ...(checks ? { checks } : {}) }, ...(state === "running" ? { going: true as const } : {}) }];
+  });
+
+/** What is known of a command left in the background of which nothing has come. */
+export const pendingWords = ({ cut_off }: NonNullable<RoundChecks["pending"]>): string => uiText.text(cut_off ? "coding.timeline.end.unknown" : "coding.outcome.in-background");
+
+/** Text of somebody else's, marked off from the words around it whatever it has in it. */
+export function quoted(value: string): string {
+  const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));
+  return `${fence}\n${value}\n${fence}`;
+}
 
 /**
  * What the AI is told for what is left of a round to be put right: each thing by the words the page has for it, and what the checks wrote that only the
- * page may have read. Only what still stands is said, none of what was mended since; a command's own end it has seen.
+ * page may have read, marked as no words of the person's. Only what still stands is said, none of what was mended since; a command's own end it has seen.
  */
-export function fixWords(checks: Pick<RoundChecks, "failed" | "helped" | "own">, runs: readonly AgentCheckRun[]): string | undefined {
-  const own = checks.own.filter(one => one.state === "failed"), standing = standingCheckRuns(runs, "after-changes");
+export function fixWords(checks: Pick<RoundChecks, "failed" | "helped" | "own">): string | undefined {
+  const own = checks.own.filter(one => one.state === "failed");
   const names = [...[...checks.failed, ...checks.helped].filter(leftOf).map(one => failedName(one, true)), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one))];
-  const said = own.flatMap(one => [...new Set((standing.get(one.check_id) ?? []).flatMap(run => run.state === "failed" && run.output?.trim() ? [run.output.trim()] : []))]);
+  const said = own.flatMap(one => {
+    const wrote = [...new Set(one.runs.flatMap(run => run.state === "failed" && run.output?.trim() ? [run.output.trim()] : []))];
+    return wrote.length ? [`${uiText.text("coding.outcome.fix-output", { name: checkTitle(one.run) })}\n${quoted(wrote.join("\n\n"))}`] : [];
+  });
   return names.length ? [uiText.text("coding.outcome.fix-prompt", { what: format.list.text(names) }), ...said].join("\n\n") : undefined;
 }
 

@@ -1,4 +1,5 @@
 import "./fixtures/host-provisions.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -17,7 +18,7 @@ import { subscriptionSettings } from "../apps/local-host/dist/web-subscription.j
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { renderPagination } from "@molis-ai/molis-work-design-system/navigation";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
-import { pageText } from "./fixtures/page-text.js";
+import { assertPageWords, pageText } from "./fixtures/page-text.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 test("Work subscription shares the account lease and forwards only allowlisted Billing operations", async t => {
@@ -524,6 +525,164 @@ test("Late reads from before and during an uncertain order cannot replace or det
   assert.deepEqual(await request(path), await next);
   assert.equal(calls.length, 4);
 });
+
+test("Subscription history keys are complete across all shipped locales", () => {
+  assertPageWords("workbench", [
+    "workbench.subscription.history-scope", "workbench.subscription.retention", "workbench.subscription.history-details",
+    "workbench.subscription.history-off", "workbench.subscription.history-unknown",
+    "workbench.subscription.team-period", "workbench.subscription.team-catalog",
+  ]);
+});
+
+test("Subscription labels come from the installed preview declarations before purchase", async t => {
+  const { parsePluginSyncDeclaration } = await import("@molis-ai/molis-work-plugin-sdk");
+  const collection = { id: "example", title: "Example", schema_version: 1, requires: [] };
+  const parse = (history_preview: unknown) => parsePluginSyncDeclaration({
+    protocol_version: 1, collections: [{ ...collection, history_preview }],
+  }).collections[0]?.history_preview;
+  assert.equal(parse(undefined), undefined);
+  assert.equal(parse("document"), "document");
+  assert.equal(parse("slides"), "slides");
+  for (const invalid of [true, {}, "other", null]) assert.throws(() => parse(invalid), { code: "plugin.sync_invalid" });
+
+  const home = await mkdtemp(join(tmpdir(), "subscription-owners-"));
+  const controlToken = randomUUID();
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { prepareSyncTestHome } = await import("./fixtures/runtime-personal-sync.js");
+  const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
+  const { ensurePreinstalled, openHomePluginStore, homeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { pluginIdOf } = await import("./fixtures/page-text.js");
+  prepareSyncTestHome(home);
+  const { db } = openHomePluginStore(home);
+  try {
+    ensurePreinstalled({ key: db, db, home, consents: homeConsentLedger(home) });
+  } finally { db.close(); }
+  await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
+    const { project_id } = await catalog.createProject({ display_name: "Before purchase", actor_id: "user-1" });
+    for (const plugin_id of [pluginIdOf("pages"), pluginIdOf("ppt")]) {
+      if (!catalog.listProjectPlugins(project_id).includes(plugin_id))
+        await catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "user-1" });
+    }
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const origin = "http://127.0.0.1:" + address.port;
+  const path = "/api/settings/plugin-context";
+  const response = await fetch(origin + path, { headers: { origin, "x-molis-work-control-token": controlToken } });
+  assert.equal(response.status, 200);
+  const settings = await response.json() as import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextSettings;
+  const kinds = settings.plugins.flatMap(row => row.history_preview ?? []);
+  assert.deepEqual(kinds.sort(), ["document", "slides"]);
+  const entry = browserModule("settings/subscription/entry", { Intl, molisWorkRequest: async (url: string) => {
+    assert.equal(url, path);
+    return settings;
+  } });
+  const names: string[] = await entry.historyPluginNames();
+  assert.equal(names.length, 2);
+  assert.notEqual(names[0], names[1]);
+});
+
+const historyCopy = {
+  zh: {
+    unit: "天",
+    details: ["连续编辑可能合并", "历史稿占用云空间", "主动固定的版本不受此期限限制"],
+    purchased: ["本期已购", "仅适用于已支持的功能", "尚未开放"], catalog: "暂未开售",
+  },
+  en: {
+    unit: "days",
+    details: ["Consecutive edits may be grouped", "History uses cloud storage", "Versions you pin are exempt"],
+    purchased: ["current subscription includes", "supported features only", "not available yet"], catalog: "not yet for sale",
+  },
+  ja: {
+    unit: "日間",
+    details: ["連続した編集は一つの版にまとめ", "履歴はクラウド容量を使用", "自分で固定した版にはこの期限は適用されません"],
+    purchased: ["購入済みの今期", "対応機能に限り", "未提供"], catalog: "まだ販売していません",
+  },
+} as const;
+
+for (const locale of ["zh", "en", "ja"] as const) {
+  test(`Subscription history uses period and catalog rights independently in ${locale}`, async () => {
+    const text = pageText(locale);
+    const dictionary = pageText(locale, "pages", "ppt");
+    const names = [dictionary("pages.directory.name"), dictionary("ppt.directory.name")];
+    const plugins = [
+      { plugin_uuid: randomUUID(), history_preview: "slides", title: names[1] },
+      { plugin_uuid: randomUUID(), history_preview: "document", title: names[0] },
+    ];
+    const entry = browserModule("settings/subscription/entry", { molisWorkRequest: async () => ({ plugins }), Intl });
+    const labels: string[] = await entry.historyPluginNames();
+    assert.deepEqual([...labels], names);
+    plugins.push({ ...plugins[1]!, plugin_uuid: randomUUID(), title: "Ambiguous" });
+    assert.equal((await entry.historyPluginNames()).length, 0);
+    plugins.splice(1);
+    const missing: string[] = await entry.historyPluginNames();
+    assert.equal(missing.length, 0);
+    const scope = text("common.generated.formatted", { value: listArg(names) });
+    const view = browserModule("settings/subscription/view", { t: { text }, Intl });
+    const render = (historyRetentionDays: unknown, ownerKind = "USER", syncEnabled = true, titles = labels) => {
+      const entitlements = { syncEnabled, storageLimitBytes: "1073741824", historyRetentionDays, seatLimit: null };
+      const plan = {
+        planId: "same", planVersion: 1, product: "WORK", ownerKind, name: "Example", currency: "CNY",
+        monthlyPriceMinor: "100", yearlyPriceMinor: "1000", monthlyCredits: "100000000", entitlements,
+      };
+      const currentPeriod = { ...plan, planName: plan.name, interval: "MONTH", startsAt: 0, endsAt: Date.now() + 86400000 };
+      const sub = { ownerKind, currentPeriod, futurePeriod: null };
+      return [
+        view.capacity(sub, undefined, titles), view.capacity(sub, 1024, titles), view.chooser([plan], "MONTH", false, sub, titles),
+        view.overview(sub, undefined, [plan], false, titles),
+      ] as const;
+    };
+    const copy = historyCopy[locale];
+    for (const days of ["30", "90", "47", "99000000"]) {
+      const pages = render(days);
+      for (const html of pages) {
+        assert.ok(html.includes(scope), html);
+        for (const name of names) assert.equal(html.split(name).length, 2, html);
+        assert.ok(html.includes(days + " " + copy.unit), html);
+      }
+      for (const html of [pages[2], pages[3]]) {
+        for (const detail of copy.details) assert.ok(html.includes(detail), html);
+      }
+    }
+    for (const html of render("47", "USER", true, missing)) {
+      assert.ok(html.includes(text("workbench.subscription.history-scope", { days: "47" })), html);
+      for (const name of names) assert.ok(!html.includes(name));
+    }
+    for (const days of ["180", "365"]) {
+      const [period, used, catalog, overview] = render(days, "TENANT");
+      for (const html of [period, used, overview]) {
+        assert.ok(html.includes(days + " " + copy.unit), html);
+        for (const phrase of copy.purchased) assert.ok(html.includes(phrase), html);
+        assert.ok(!html.includes(scope));
+      }
+      assert.ok(catalog.includes(copy.catalog), catalog);
+      assert.ok(!catalog.includes(days) && !catalog.includes(scope));
+    }
+    for (const html of render("0")) {
+      assert.ok(html.includes(text("workbench.subscription.history-off")));
+      assert.ok(!html.includes(scope) && !html.includes(copy.details[0]));
+    }
+    for (const html of render("90", "USER", false)) {
+      assert.ok(html.includes(text("workbench.subscription.off")));
+      assert.ok(!html.includes(scope) && !html.includes(copy.details[0]));
+    }
+    for (const invalid of [30, "-1", "030", "100000000", "9007199254740991", "9007199254740992", null]) {
+      for (const html of render(invalid)) {
+        assert.ok(html.includes(text("workbench.subscription.history-unknown")));
+        assert.ok(!html.includes(scope) && !html.includes(copy.details[0]));
+      }
+    }
+  });
+}
 
 test("Subscription view formats credits cleanly without dropping tiny nonzero amounts or exact tooltips", () => {
   const realm = { t: { text: pageText("zh") }, Intl, BigInt, Number, Math, String, Date, Array, Set, RegExp };

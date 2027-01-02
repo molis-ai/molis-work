@@ -76,7 +76,7 @@ function pickPart(layer: HTMLElement, frame: HTMLIFrameElement, signal: AbortSig
     const watch = new ResizeObserver(() => { void read(); });
     watch.observe(frame);
     signal.addEventListener("abort", () => watch.disconnect(), { once: true });
-    const take = () => { const part = sketch.parts[at]; if (part) resolve({ kind: "part", name: part.name, path: part.path, words: part.words }); };
+    const take = () => { const part = sketch.parts[at]; if (part) resolve({ kind: "part", name: part.name, path: part.path, words: part.words, element: part.element, nth: sketch.parts.slice(0, at + 1).filter(({ element }) => element === part.element).length }); };
     layer.addEventListener("pointermove", event => { pointer = onBar(event) ? null : event; look(pointer ? under(pointer) : -1); }, { signal });
     layer.addEventListener("click", event => { if (!event.isTrusted || onBar(event)) return; look(under(event)); take(); }, { signal });
     layer.addEventListener("keydown", event => {

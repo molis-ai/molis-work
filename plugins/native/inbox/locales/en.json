@@ -124,7 +124,7 @@
     "inbox.ui.update-suggestions-first-20-open-items": "Update suggestions for the first 20 open items",
     "inbox.help.title": "Inbox",
     "inbox.help.what": "Review pending items and suggested next steps. Items you mark as handled move to Handled.",
-    "inbox.help.example-1": "Review items from Feed or the Assistant, then handle, ignore, or leave them open",
+    "inbox.help.example-1": "Review items from Feed or {assistant}, then handle, ignore, or leave them open",
     "inbox.help.example-2": "Switch to Handled to revisit handled items and their original sources",
     "inbox.help.scope": "Runs a follow-up action only when you confirm it; ignoring an item never deletes the underlying source material.",
     "inbox.help.advanced-summary": "Recommendations and rules",

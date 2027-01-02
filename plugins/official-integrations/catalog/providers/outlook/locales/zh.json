@@ -37,6 +37,6 @@
     "outlook.permission.secret.reason": "使用已安全保存的 Outlook 连接凭据",
     "outlook.does.things": "邮件和日程",
     "outlook.does.writes": "保存草稿、发送或回复邮件、新建日程",
-    "outlook.does.watches": "收件箱中的邮件，以及助理在等的来信和回复"
+    "outlook.does.watches": "收件箱中的邮件，以及{assistant}在等的来信和回复"
   }
 }

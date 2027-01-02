@@ -582,7 +582,7 @@ export function sessionSubagentExecution(host: AgentHost, authority: AgentStartA
   const handouts = host.adapter(session.session.runtime_id).collaboration?.boards?.handouts, from = handouts?.session(session.session.session_id)?.handed_from, handed = from !== undefined && !from.taken_as;
   return {
     ...subagentExecution(authority, session.session.runtime_id, { ...frozen, handed, session_id: session.session.session_id, pieces_of_work: pieces_of_work ?? (handouts && workOfRound(handouts, ref)) ?? [] }, session.owner, undefined,
-      memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces] } : undefined,
+      memory_scene && memory_spaces ? { current_scene: memory_scene, spaces: [...memory_spaces], ...(frozen.character ? { character: { id: frozen.character.character_id, title: frozen.character.title } } : {}) } : undefined,
       roundLookups(memory_spaces ? ids => authority.assertMemories?.({ session_id: session.session.session_id, spaces: memory_spaces, ...(frozen.character ? { character: { id: frozen.character.character_id, title: frozen.character.title } } : {}) }, ids) : undefined)),
     ...sessionBinding(host, authority, session, frozen.role_id),
     revocationSignal: authority.revocationSignal,

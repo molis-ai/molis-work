@@ -199,7 +199,7 @@ test("S-49 what the person answered and decided is told to the person alone, abo
   const passed = async (caller?: Partial<ActionCallContext>) => (await runWithLocale("zh", () => invoke<WorkEventCollection>("assistant.events", WINDOW, { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], ...caller })))
     .events.filter(event => event.along_the_way);
   assert.deepEqual((await passed()).map(event => [event.event_id, event.subject.id, event.placement, event.title, event.summary]), [
-    ["plan:n1", "plan", "occurred", "几点开放？ 已选择：18:30", ""], ["plan:n2", "plan", "occurred", "已批准：给场地方发信", ""], ["plan:n3", "plan", "occurred", "场地方周五回信", "助理记录"]]);
+    ["plan:n1", "plan", "occurred", "几点开放？ 已选择：18:30", ""], ["plan:n2", "plan", "occurred", "已批准：给场地方发信", ""], ["plan:n3", "plan", "occurred", "场地方周五回信", "助理的记录"]]);
   for (const [audience, principal] of [["agent", { kind: "assistant" }], ["mcp", { kind: "mcp_client", client_id: "test-client" }], ["workflow", { kind: "workflow", workflow_id: "test-workflow" }]] as const)
     assert.deepEqual(await passed({ audience, principal }), [], audience);
 });

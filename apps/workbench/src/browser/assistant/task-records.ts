@@ -88,7 +88,7 @@ function createStepWorkDrawer(
   return (task: AgentBoardTask | undefined) => {
     const board = session.board, id = session.curId;
     if (!task || !id || board?.kind !== "board") { done.hidden = true; return; }
-    const next = stepWorkRead(current, id, board.view, task);
+    const latest = session.view?.rounds.at(-1), next = stepWorkRead(current, id, board.view, task, `${latest?.run_id ?? ""}:${latest?.phase ?? ""}`);
     if (current !== next) {
       current = next;
       void api<AgentBoardStepWork>("/works/" + encodeURIComponent(id) + "/steps/" + encodeURIComponent(task.id))

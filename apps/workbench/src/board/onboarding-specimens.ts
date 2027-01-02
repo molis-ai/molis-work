@@ -1,5 +1,6 @@
+import { ASSISTANT_COLORS, ASSISTANT_SHAPES } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import type { CatalogSay } from "@molis-ai/molis-work-design-board";
-import { onboardingParts as parts, ONBOARDING_PART_STYLES } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { LOOK_PICKER_STYLES, onboardingParts as parts, ONBOARDING_PART_STYLES, renderAssistantFace, renderLookPicker } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const specimen = (label: string, content: string) => `<div class="mw-catalog__specimen"><span class="mw-catalog__label">${esc(label)}</span>${content}</div>`;
@@ -12,6 +13,9 @@ export function renderOnboardingSection(say: CatalogSay): string {
   return `<section class="mw-catalog__section" id="onboarding" data-primitive="onboarding"><h2>${esc(say("workbench.catalog-onboarding.title"))}</h2><p class="mw-catalog__hint">${esc(say("workbench.catalog-onboarding.hint"))}</p><div class="mw-catalog__specimens">${[
     specimen(say("workbench.catalog-onboarding.spoken"), parts.spokenBy(say("workbench.arrange.assistant"), esc(say("workbench.arrange.look.ask")), say("workbench.arrange.look.sub"), parts.picks(say("workbench.arrange.step.appearance"), [
       parts.pick({ label: say("workbench.context-onboarding.light"), icon: "sun", on: true, attrs: plain }), parts.pick({ label: say("workbench.context-onboarding.dark"), icon: "moon", on: false, attrs: plain })]))),
+    specimen(say("workbench.catalog-onboarding.faces"), `<div class="ob-faces">${ASSISTANT_SHAPES.map((shape, at) => renderAssistantFace({ face: { shape, color: ASSISTANT_COLORS[at]! }, picture: null })).join("")}</div><div class="ob-faces is-small">${
+      ASSISTANT_SHAPES.map((shape, at) => renderAssistantFace({ face: { shape, color: ASSISTANT_COLORS[ASSISTANT_COLORS.length - 1 - at]! }, picture: null })).join("")}</div>`),
+    specimen(say("workbench.catalog-onboarding.look"), renderLookPicker({ face: { shape: "pot", color: "green" }, picture: null })),
     specimen(say("workbench.catalog-onboarding.plan"), plan),
     specimen(say("workbench.catalog-onboarding.ticks"), parts.ticks((["done", "running", "waiting", "failed"] as const).map((state, at) => ({ state,
       label: [say("workbench.arrange.adopt.plugins"), say("workbench.arrange.adopt.roles"), say("workbench.arrange.adopt.materials"), say("workbench.arrange.adopt.accounts")][at]!,
@@ -20,4 +24,5 @@ export function renderOnboardingSection(say: CatalogSay): string {
   ].join("")}</div></section>`;
 }
 
-export const ONBOARDING_SECTION_STYLES = ONBOARDING_PART_STYLES;
+export const ONBOARDING_SECTION_STYLES = `${ONBOARDING_PART_STYLES}${LOOK_PICKER_STYLES}
+  .ob-faces { display: flex; flex-wrap: wrap; gap: 14px; & > .mw-assistant-face { width: 56px; height: 56px; } &.is-small { margin-block-start: 14px; & > .mw-assistant-face { width: 18px; height: 18px; } } }`;

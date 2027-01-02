@@ -1,6 +1,9 @@
-import { arraySchema, objectSchema, serviceAction, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, serviceSubject, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { catalogFallback } from "../../fallback-text.js";
+import { cursor, definite_failures, segment, str, stringSchema as text } from "../action-helpers.js";
+import { inLine, parts, quoted } from "../thing-text.js";
+import { CALENDAR_EVENT, standsAs } from "./changes.js";
 
 const account = { service_id: "google-calendar", methods: ["oauth", "token"] } as const;
 const read = { ...account, scopes: ["https://www.googleapis.com/auth/calendar.readonly"] };
@@ -39,6 +42,25 @@ const get = serviceAction("google-calendar.event.read", {
   return details(data);
 });
 
+const person = objectSchema({ email: text, displayName: text, self: { type: "boolean" }, responseStatus: text }, []);
+const whole = objectSchema({ ...event.properties, recurrence: arraySchema(str), organizer: person, attendees: arraySchema(person) }, ["id", "status"]);
+const GUESTS = 20, ANSWERS: Readonly<Record<string, string>> = { needsAction: "no answer yet", accepted: "accepted", declined: "declined", tentative: "maybe" };
+const named = ({ displayName, email }: InferActionInput<typeof person>) => inLine(displayName || email || "somebody");
+const at = ({ date, dateTime, timeZone }: InferActionInput<typeof when> = {}) => date ?? (dateTime ? `${dateTime}${timeZone ? ` (${timeZone})` : ""}` : "?");
+const context = serviceSubject("google-calendar.event.context", CALENDAR_EVENT, {
+  title: "Google Calendar · Read an event as text", description: "Read what one event of the primary Google calendar says now: whether it was called off, when and where it is, who invites, what the person answered, and its guests. Somebody who waits is told of an invitation, of another time or place and of an event that was called off, and of nothing else that is changed in it. Its subject id is <account>:<event ID>, with the connection id of the Google Calendar account.",
+  title_text: { key: "google-calendar.event.context" }, description_text: { key: "google-calendar.event.context.help" }, account: read,
+}, async (name, { request, refuse }) => {
+  if (!/^[a-zA-Z0-9_-]{1,1024}$/u.test(name)) return refuse("not_found");
+  const { data: one } = await request(`${path}/${name}?fields=${fields},recurrence,organizer(email,displayName,self),attendees(email,displayName,self,responseStatus)`, { response: whole });
+  const title = one.summary || catalogFallback("catalog.fallback.untitled-event"), guests = one.attendees ?? [], own = guests.find(({ self }) => self)?.responseStatus;
+  return { title, revision: standsAs(one), content: parts(`Calendar event: ${inLine(title)}`, one.status === "cancelled" ? "It was called off." : null,
+    `When: ${at(one.start)} to ${at(one.end)}.${one.recurrence?.length ? ` It repeats: ${inLine(one.recurrence.join("; "))}.` : ""}\nWhere: ${one.location ? inLine(one.location) : "not said"}.`,
+    `Organizer: ${one.organizer?.self ? "the person" : one.organizer ? named(one.organizer) : "not said"}.${own ? ` The person's answer: ${ANSWERS[own] ?? inLine(own)}.` : ""}`,
+    guests.length ? `Guests${guests.length > GUESTS ? ` (${GUESTS} of ${guests.length})` : ""}:\n${guests.slice(0, GUESTS).map(guest => `- ${named(guest)}: ${ANSWERS[guest.responseStatus ?? ""] ?? "no answer yet"}`).join("\n")}` : null,
+    one.description ? `What its text says:\n${quoted(one.description)}` : null) };
+});
+
 const send = { method: "POST", path, definite_failures } as const;
 const time = { ...objectSchema({ dateTime: timestamp }), additionalProperties: false };
 const fieldsToWrite = { summary: str, start: time, end: time, location: str, description: str };
@@ -66,4 +88,4 @@ const update = serviceAction("google-calendar.event.update", {
   return { id: data.id, htmlLink: data.htmlLink };
 });
 
-export default { actions: [list, get, create, update], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [list, get, context, create, update], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

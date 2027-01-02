@@ -75,9 +75,9 @@ test("S-97 120-4 what stands on a list is news once: not what was there as someb
   failure = "stale_history"; assert.deepEqual(await hear(10_000), []); failure = undefined;
   assert.deepEqual([from.cursor, from.first, from.since], [null, true, new Date(at(7)).toISOString()]);
   assert.deepEqual(await hear(10_001, ["week", 9_000], ["fast", 2.5, "again"], ["slow", 2], ...before, ["older", -6_000]), ["week"]);
-  // What just happened needs no list: an old one that is moved into the inbox is none that came, one that was told of is not told again.
+  // What just happened needs no list: one that is back where it was is told of again. An old one that is moved into the inbox is none that came.
   listed = false;
-  assert.deepEqual(await hear(10_003, ["moved", -5_000], ["week", 9_000], ["late", 3]), ["late"]);
+  assert.deepEqual(await hear(10_003, ["moved", -5_000], ["week", 9_000], ["late", 3]), ["week", "late"]);
   assert.equal(Object.keys(from.known!).length, 1, "no more is kept than of the last day");
 });
 

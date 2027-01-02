@@ -171,19 +171,40 @@ interface CatalogProviderOptions {
   fetchForCall(control: ConnectorCallControl): CatalogFetch;
 }
 
+const now = () => new Date();
+/** Asks the service with the call's own account, as long as the call may. */
+const liveContext = (opts: CatalogProviderOptions) => async <T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> => {
+  control.current();
+  const token = opts.resolveToken(control);
+  await control.beforeEffect(); control.current();
+  if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
+  const http = createCatalogHttp(controlledConnectorFetch(opts.fetchForCall(control), control), now);
+  try { return await run({ ...tokenContext(token, { ...await opts.resolveAuthExtras(control) }), locale: activeUiLocale() }, http); }
+  finally { await control.beforeEffect(); control.current(); }
+};
+
+/** What of a service is only waited for (`CatalogThings`). */
+export function createCatalogThings(spec: CatalogServiceSpec & Required<Pick<CatalogServiceSpec, "things">>, opts: CatalogProviderOptions, settings: Readonly<Record<string, unknown>>): IntegrationProviderPort {
+  const withLiveContext = liveContext(opts);
+  return {
+    type: spec.id,
+    async health() { return { ok: true, status: "connected", message: "" }; },
+    async sync({ cursor, since }, control) {
+      const at = now();
+      try {
+        const { items, cursor: after, more } = await withLiveContext(control, (ctx, http) => spec.things.read(ctx, http, { cursor, since: since ?? at.toISOString(), settings, now: at }));
+        return { ok: true, mode: "live", items, cursor: after, ...(more ? { more } : {}) };
+      } catch (error) {
+        await control.beforeEffect(); control.current();
+        return classify(error);
+      }
+    },
+  };
+}
+
 /** A service's Feed and health, read the way its catalog entry says. */
 export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: CatalogProviderOptions): IntegrationProviderPort {
-  const now = () => new Date();
-
-  async function withLiveContext<T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> {
-    control.current();
-    const token = opts.resolveToken(control);
-    await control.beforeEffect(); control.current();
-    if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
-    const http = createCatalogHttp(controlledConnectorFetch(opts.fetchForCall(control), control), now);
-    try { return await run({ ...tokenContext(token, { ...await opts.resolveAuthExtras(control) }), locale: activeUiLocale() }, http); }
-    finally { await control.beforeEffect(); control.current(); }
-  }
+  const withLiveContext = liveContext(opts);
 
   /** The name the source shows for its account. Some entries read what the feed's address needs (an organization, a user id) from the same answer. */
   const accountOf = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp): Promise<{ login?: string; account_id?: string }> => spec.identity_needs_token

@@ -109,6 +109,17 @@ export interface CatalogConnectorSpec {
   feed: CatalogFeed;
   /** What of it can be waited for: the feed gives these items their `message`. */
   readonly messages?: readonly PluginMessageDeclaration[];
+  /** What else of the service can be waited for. */
+  readonly things?: CatalogThings;
+}
+
+/** What of a service can be waited for that its feed does not tell (S-97): a source of its own (`<service>-things`), which nobody is offered in Feed. */
+export interface CatalogThings {
+  readonly messages: readonly PluginMessageDeclaration[];
+  readonly read_posts?: readonly SourceReadPost[];
+  /** What became of them since `cursor`, which is none as somebody begins to wait: only what happened from `since` on is news to them. `settings`: which kind, and which one of it. */
+  read(ctx: CatalogAuthContext, http: CatalogHttp, asked: { readonly cursor: unknown; readonly since: string; readonly settings: Readonly<Record<string, unknown>>; readonly now: Date }):
+    Promise<{ readonly items: IntegrationProviderItem[]; readonly cursor: unknown; readonly more?: boolean }>;
 }
 
 /** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */

@@ -7,6 +7,8 @@
     "google-calendar.event.list.description": "Google のメインカレンダーで指定期間の予定を確認します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.event.read": "Google カレンダーの予定の詳細を確認",
     "google-calendar.event.read.description": "予定 ID を指定して Google のメインカレンダーで詳細を確認します。",
+    "google-calendar.event.context": "Google カレンダー · 予定を文章で読む",
+    "google-calendar.event.context.help": "Google のメインカレンダーの予定が今どうなっているかを読みます。取り消されたか、日時と場所、招待した人、あなたの返答、参加者です。",
     "google-calendar.event.create": "Google カレンダーの予定を作成",
     "google-calendar.event.create.description": "Google のメインカレンダーに予定を追加します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.event.update": "Google カレンダーの予定を変更",

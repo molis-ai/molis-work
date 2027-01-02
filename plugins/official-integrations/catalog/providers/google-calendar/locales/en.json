@@ -7,6 +7,8 @@
     "google-calendar.event.list.description": "List events in the primary Google calendar for a time range. Include a UTC offset in both timestamps.",
     "google-calendar.event.read": "Read a Google Calendar event",
     "google-calendar.event.read.description": "Read an event by ID in the primary Google calendar.",
+    "google-calendar.event.context": "Google Calendar · Read an event as text",
+    "google-calendar.event.context.help": "Read what an event on the primary Google calendar says now: whether it was canceled, when and where it is, who invited you, your answer, and the guests.",
     "google-calendar.event.create": "Create a Google Calendar event",
     "google-calendar.event.create.description": "Add an event to the primary Google calendar. Include a UTC offset in each time.",
     "google-calendar.event.update": "Update a Google Calendar event",

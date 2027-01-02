@@ -211,14 +211,15 @@ test("a picture comes from a document or this computer, shows on the card and on
 test("a picture that cannot be read says so, and reading again brings it without opening the deck anew", { timeout: 120_000 }, async t => {
   const b = await slides(t);
   if (!b) return;
-  const { frame, open, choose, saved } = b, shown = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
+  const { frame, open, choose, deck } = b, shown = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
   await open();
   await frame.click("[data-ppt-image-pick]");
   await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
   await choose("[data-ppt-picture-document]", "观影指南");
   await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
   await frame.click("[data-ppt-picture-dialog] [type=submit]");
-  await frame.waitFor(shown); await saved();
+  await frame.waitFor(shown);
+  assert.equal((await deck()).slides[0]!.image!.alt, "河岸月色", "it is kept with the slide");
   const off = b.on("Fetch.requestPaused", (event, session) => {
     if (session === b.sessionId) void b.command("Fetch.failRequest", { requestId: String(event.requestId), errorReason: "ConnectionFailed" }, b.sessionId);
   });

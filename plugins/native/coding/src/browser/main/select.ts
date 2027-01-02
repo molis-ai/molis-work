@@ -7,7 +7,7 @@ import { drawEnvironmentReadiness } from "./configuration.js";
 import { drawWelcome, renderHome, showTalk } from "./home.js";
 import { controls, followMemory, keptPlace, resetWindow, showReviews, api, status, following, holdPlace } from "./helpers.js";
 import { renderChanged, readChangeTally } from "./workspace.js";
-import { stopLive, readCurrent, renderPriority } from "./read.js";
+import { stopFollowing, readCurrent, renderPriority } from "./read.js";
 import { stopBoard } from "./board.js";
 import { talkPlace, forgetRecords } from "./records.js";
 import type { Page } from "./page.js";
@@ -63,7 +63,7 @@ export function leaveSession(page: Page, flush = true) {
     form.ix?.destroy();
     form.remove();
   }
-  stopLive(page);
+  stopFollowing(page);
   stopBoard(page);
   forgetRecords(page);
   resetWindow(page);

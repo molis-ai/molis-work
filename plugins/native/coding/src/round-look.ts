@@ -1,5 +1,5 @@
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentLookFinding, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import type { AgentLookAngle, AgentLookFinding, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { quoted } from "./round-checks.js";
 
@@ -21,16 +21,23 @@ const some = (findings: readonly AgentLookFinding[], stands: AgentLookFinding["s
 /** What is still to be put right, as far as the person has not said to leave it. */
 export const leftBy = (look: AgentSecondLook | undefined): readonly AgentLookFinding[] => look?.state === "looking" ? [] : look?.findings.filter(one => one.stands === "left" || one.stands === "open") ?? [];
 
+/** The angles the person had picked and nobody came back from: of these nothing is known. */
+export const missedAngles = ({ deeper }: Pick<AgentSecondLook, "deeper">): readonly AgentLookAngle[] => deeper?.state !== "done" ? [] : deeper.angles.filter(angle => deeper.looks.find(one => one.part === angle)?.found === undefined);
+
 /** What it came to, in a few words of the round's one line. */
 export function lookWords(look: AgentSecondLook): string {
-  const { findings } = look, [fixed, left, waived] = [some(findings, "fixed"), leftBy(look).length, some(findings, "waived")];
+  const { findings, deeper } = look, [fixed, left, waived] = [some(findings, "fixed"), leftBy(look).length, some(findings, "waived")];
+  if (deeper?.state === "looking") return uiText.text("coding.look.deeper-going");
   if (look.state === "looking") return uiText.text("coding.look.going");
   // One that came to nothing never reads as one that found nothing; a second one that did leaves the first as it was.
   if (look.state === "not-done" && !findings.length) return uiText.text(look.missing === "stopped" || look.missing === "not-begun" ? "coding.look.not-made" : "coding.look.failed");
   if (look.changed_since?.length) return uiText.text("coding.look.changed-since", { count: look.changed_since.length });
-  if (!findings.length) return uiText.text("coding.look.none");
-  return fixed === findings.length ? uiText.text("coding.look.all-fixed", { count: fixed })
-    : joined([...(fixed ? [uiText.text("coding.look.some-fixed", { count: fixed })] : []), ...(left ? [uiText.text("coding.look.some-left", { count: left })] : []), ...(waived ? [uiText.text("coding.look.some-waived", { count: waived })] : [])]);
+  const refuted = deeper?.state === "done" ? deeper.refuted.length : 0, missed = missedAngles(look).length, unseen = missed ? uiText.text("coding.look.some-missed", { count: missed }) : "";
+  if (refuted) return joined([uiText.text("coding.look.some-refuted", { count: refuted }), left || waived ? "" : unseen || uiText.text("coding.look.none-left"), ...(left ? [uiText.text("coding.look.some-left", { count: left })] : []), ...(waived ? [uiText.text("coding.look.some-waived", { count: waived })] : []), ...(left || waived ? [unseen] : [])].filter(Boolean));
+  if (!findings.length) return unseen || uiText.text("coding.look.none");
+  const came = fixed === findings.length ? [uiText.text("coding.look.all-fixed", { count: fixed })]
+    : [...(fixed ? [uiText.text("coding.look.some-fixed", { count: fixed })] : []), ...(left ? [uiText.text("coding.look.some-left", { count: left })] : []), ...(waived ? [uiText.text("coding.look.some-waived", { count: waived })] : [])];
+  return joined([...came, ...(unseen ? [unseen] : [])]);
 }
 
 /** Why it came to nothing. `failure`: how its round ended, in the words a round's own end is said in. */
@@ -40,9 +47,10 @@ export function missingWords({ missing }: Pick<AgentSecondLook, "missing">, fail
 }
 
 const file = (path: string) => path.split("/").at(-1)!;
-/** Where it is, and whether something that ran showed it. */
+export const ANGLE_WORDS = { logic: "coding.look.angle.logic", rules: "coding.look.angle.rules", past: "coding.look.angle.past", quiet: "coding.look.angle.quiet", tests: "coding.look.angle.tests", types: "coding.look.angle.types", plain: "coding.look.angle.plain", safe: "coding.look.angle.safe", structure: "coding.look.angle.structure" } as const satisfies Record<AgentLookAngle | "structure", string>;
+/** Where it is, from which angle it was seen, and whether something that ran showed it. */
 export const findingPlace = ({ file: path, line }: Pick<AgentLookFinding, "file" | "line">) => uiText.text("coding.look.at", { file: file(path), line });
-export const findingMeta = (finding: AgentLookFinding) => [findingPlace(finding), uiText.text(finding.command === undefined ? "coding.look.by-reading" : "coding.look.by-running")].join(" · ");
+export const findingMeta = (finding: AgentLookFinding) => [findingPlace(finding), ...(finding.angle ? [uiText.text(ANGLE_WORDS[finding.angle])] : []), uiText.text(finding.command === undefined ? "coding.look.by-reading" : "coding.look.by-running")].join(" · ");
 /** What it looked at and what it could not establish, in its own words. */
 export const coveredWords = ({ covered, unverified }: Pick<AgentSecondLook, "covered" | "unverified">) => sentences([covered ?? "", ...(unverified.length ? [uiText.text("coding.look.unverified", { items: format.list.text(unverified.map(unended)) })] : [])]);
 /** A sentence as part of another. */

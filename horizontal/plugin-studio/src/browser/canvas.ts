@@ -17,10 +17,10 @@ async function pictureOf(strokes: readonly (readonly number[])[], { width, heigh
 
 /** A sheet to draw on: roughly is enough. `done` gets it as a picture; null when the person does without. */
 export function drawingPad(root: HTMLElement, signal: AbortSignal, done: (picture: File | null) => Promise<void>, failed: () => void): void {
-  root.innerHTML = `<div class="as-pad as-arrive" role="group" aria-label="${esc(t("plugin-builder.page.draw.name"))}"><svg role="img" aria-label="${esc(t("plugin-builder.page.draw.paper"))}"></svg><p class="as-pad__hint">${esc(t("plugin-builder.page.draw.hint"))}</p>`
+  root.innerHTML = `<div class="as-pad as-arrive" role="group" tabindex="-1" aria-label="${esc(t("plugin-builder.page.draw.name"))}"><svg role="img" aria-label="${esc(t("plugin-builder.page.draw.paper"))}"></svg><p class="as-pad__hint">${esc(t("plugin-builder.page.draw.hint"))}</p>`
     + `<div class="as-buttons">${press("pad-show", t("plugin-builder.page.draw.show"), { variant: "primary", disabled: true })}${press("pad-undo", t("plugin-builder.page.draw.undo"), { disabled: true })}${press("pad-leave", t("plugin-builder.page.draw.leave"))}</div></div>`;
-  const hint = root.querySelector<HTMLElement>(".as-pad__hint")!, button = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!;
-  const settle = () => { const none = !ink.strokes.length; hint.hidden = !none; button("pad-show").disabled = none; button("pad-undo").disabled = none; };
+  const pad = root.querySelector<HTMLElement>(".as-pad")!, hint = root.querySelector<HTMLElement>(".as-pad__hint")!, button = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act="${act}"]`)!;
+  const settle = () => { if (!root.querySelector(".as-pad")) return; const none = !ink.strokes.length; hint.hidden = !none; button("pad-show").disabled = none; button("pad-undo").disabled = none; };
   // The sheet is measured in what is seen of it, also when the pane changes: a circle drawn on a wide one would else reach the assistant as an egg.
   const sheet = root.querySelector("svg")!, size = { width: 0, height: 0 };
   const measure = () => { Object.assign(size, { width: sheet.clientWidth || size.width || 600, height: sheet.clientHeight || size.height || 300 }); sheet.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`); };
@@ -29,6 +29,7 @@ export function drawingPad(root: HTMLElement, signal: AbortSignal, done: (pictur
   seen.observe(sheet);
   signal.addEventListener("abort", () => seen.disconnect(), { once: true });
   const ink = inkSheet(sheet, signal, settle);
+  pad.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void done(null); } }, { signal });
   button("pad-undo").addEventListener("click", event => { event.stopPropagation(); ink.undo(); }, { signal });
   button("pad-leave").addEventListener("click", event => { event.stopPropagation(); void done(null); }, { signal });
   button("pad-show").addEventListener("click", event => {
@@ -36,4 +37,5 @@ export function drawingPad(root: HTMLElement, signal: AbortSignal, done: (pictur
     button("pad-show").disabled = true;
     void pictureOf(ink.strokes, { ...size, width: Math.max(size.width, ...ink.strokes.flatMap(stroke => stroke.filter((_value, index) => index % 2 === 0).map(x => x + 8))) }).then(done, failed).finally(settle);
   }, { signal });
+  pad.focus({ preventScroll: true });
 }

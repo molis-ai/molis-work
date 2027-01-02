@@ -1,5 +1,5 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { isTerminalOrReconcilingAgentPhase, roundChecks, type AgentSavedHistoryRun, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, roundChecks, type AgentSavedHistoryRun, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -15,6 +15,7 @@ import type { Page } from "./page.js";
 import { notePrep, prepOf, type RoundPrep } from "./prep-fold.js";
 import { helpersIn, waitsForCommit } from "../../round-checks.js";
 import { lookAt } from "../../round-look.js";
+import { AGENT_LOOK_ANGLES, type AgentLookAngle } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { paintDiffs } from "./results-index.js";
 import { replyInHand } from "./run-entries.js";
 import type { ActivityView, RunView } from "./shapes.js";
@@ -50,6 +51,17 @@ export const checksOf = (page: Page, run: WriteRun & { readonly ref: { readonly 
 
 /** What another AI found in the piece of work a round ended, with the rounds before it at hand. */
 export const lookOf = (page: Page, run: Pick<RunView, "second_look"> & { readonly ref: { readonly run_id: string }; readonly frozen?: object }) => lookAt<Partial<Pick<RunView, "second_look" | "frozen">>>(run as Partial<RunView>, page.s.allRuns.slice(0, Math.max(0, page.s.allRuns.findIndex(one => one.ref.run_id === run.ref.run_id))));
+
+/** Whether a look the person had asked for at an earlier round's work came to its end after the newest round had begun: the person went on meanwhile, and has read nothing newer. Said once, under the last round of that work. */
+function lookCameSince(page: Page, run: RunView): Pick<ReadContext, "lookCame"> {
+  const { s } = page, look = lookOf(page, run), newest = s.allRuns.at(-1), ended = look?.deeper?.ended_at ?? (look?.by_person ? look.ended_at : undefined);
+  if (!newest?.started_at || ended === undefined || Date.parse(ended) < Date.parse(newest.started_at) || s.allRuns.filter(one => lookOf(page, one) === look).at(-1)?.ref.run_id !== run.ref.run_id) return {};
+  return { lookCame: { goesOn: isTerminalAgentPhase(newest.phase) && !s.recovery && !s.checkpointBusy && !s.unsettledWrite } };
+}
+/** The angles there are to look from: what came before is known only where the folder has a history. */
+const anglesFor = ({ code_revision }: { readonly code_revision?: unknown }) => AGENT_LOOK_ANGLES.filter(angle => angle !== "past" || Boolean(code_revision));
+/** Picked to begin with: what goes wrong for somebody, rather than how it is written. */
+export const PICKED_FIRST: readonly AgentLookAngle[] = ["logic", "rules", "quiet", "tests", "safe"];
 
 /** What a page does with the reading of its rounds: draw them again without disturbing the person, and answer what is pressed in them. */
 export function createRoundView(page: Page) {
@@ -114,7 +126,7 @@ export function createRoundView(page: Page) {
   function drawParts(block: HTMLElement, run: Omit<ReadRun, "turns"> & Pick<RunView, "activity" | "turns">, nodes: readonly HTMLElement[], stand: RoundStand, prep: RoundPrep | undefined, passive = false): RoundParts {
     const parts = partsOf(block), { activity, children } = stepsOf(run), over = isTerminalOrReconcilingAgentPhase(run.phase);
     const { last: newest, ...where } = stand, context: ReadContext = { ...where, newest, writing: !over && replyInHand(run) !== undefined, children, helpers: helpersOf(page, run), earlier: earlierOf(page, run), checks: checksOf(page, run), answers: answers.get(run.ref.run_id) ?? new Map(), lines: changeTally(page, run.ref.run_id), checksHref: checksHref(page, run.ref.run_id),
-      look: passive ? run.second_look : lookOf(page, run), looksWanted: page.s.looksWanted, ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
+      look: passive ? run.second_look : lookOf(page, run), looksWanted: page.s.looksWanted, ...(!newest && !passive ? lookCameSince(page, run as RunView) : {}), ...(newest && page.s.picking?.run_id === run.ref.run_id ? { picking: { offered: anglesFor(run as { readonly code_revision?: unknown }), picked: page.s.picking.picked } } : {}), ...(prep && !prep.asks ? { prep } : {}), ...(passive ? { passive } : {}) };
     if (newest && !passive && over && (context.look || context.checks!.edited.length)) readLooksWanted(run.ref.run_id);
     const drawn = reading.draw({ ...run, activity }, context);
     for (const node of nodes) if (node.dataset.kind === "assistant") setOriginalReply(node, drawn.originalReply);

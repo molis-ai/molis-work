@@ -33,8 +33,6 @@ export interface MwComposerStatus {
   /** Default: the state's own (sending and running in progress, failed blocked, unknown attention, unavailable on hold). */
   tone?: MwStatusTone;
   ring?: StateRingState;
-  /** Copyable Host diagnostic ID when a send failed with a recorded call or diagnostic ID. */
-  callId?: string | null;
 }
 
 /**

@@ -37,7 +37,7 @@ export function isAssistantProactive(value: unknown): value is AssistantProactiv
 }
 
 /** Why it does not look now, in the order it is asked. */
-export const PROACTIVE_HOLDS = ["off", "no_skill", "paused", "held", "left_out", "looking", "looked", "said_enough", "used_enough", "use_unknown", "unchanged", "settling", "not_worth"] as const;
+export const PROACTIVE_HOLDS = ["off", "no_skill", "paused", "held", "left_out", "looking", "looked", "said_enough", "used_enough", "use_unknown", "unchanged", "settling", "unread", "not_worth"] as const;
 export type ProactiveHold = (typeof PROACTIVE_HOLDS)[number];
 /** What the page is told when it asks whether the project is looked over now. `again_at`: it may be then, if nothing else changes; the page asks once more. */
 export interface ProactiveArrival { readonly look: boolean; readonly hold?: ProactiveHold; readonly again_at?: string }

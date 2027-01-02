@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPages, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { OutlineDocument } from "../contract.js";
+import { isBlank, type OutlineDocument, type PptOutline } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { deckUrl, pagePath, type Failure, type OutlineAttempt, type Ppt, type PptPage } from "./page.js";
 
@@ -9,7 +9,14 @@ const uiText = globalThis.t;
 type OutlinePages = Page<OutlineDocument> & { unavailable_reason: string | null };
 interface OutlineReply { presentation: Ppt; slide_count: number }
 
+interface Review {
+  readonly record: Ppt;
+  readonly replace: boolean;
+  readonly outline: PptOutline;
+}
+
 interface OutlineContext {
+  review: Review | null;
   readonly page: PptPage;
   readonly box: HTMLDialogElement;
   readonly q: <T extends Element>(selector: string) => T | null;
@@ -139,46 +146,96 @@ async function paintOutlineSource(ctx: OutlineContext, signal = ctx.page.host.sc
   }
 }
 
+/** A preview is tied to exactly the text the person saw and the version it could replace. */
+function showReview(ctx: OutlineContext, review: Review | null): void {
+  const { q } = ctx;
+  ctx.review = review;
+  q<HTMLElement>("[data-ppt-outline-input]")!.hidden = !!review;
+  q<HTMLElement>("[data-ppt-outline-back]")!.hidden = !review;
+  const list = q<HTMLOListElement>("[data-ppt-draft]")!;
+  list.hidden = !review;
+  list.replaceChildren();
+  const submit = q<HTMLButtonElement>("[data-ppt-outline-submit]")!;
+  submit.textContent = uiText.text("ppt.outline.submit");
+  const title = q<HTMLElement>("[data-ppt-draft-title]")!;
+  title.hidden = !review || !!review.record.title || !review.outline.title;
+  title.textContent = review?.outline.title || "";
+  if (!review) return;
+  const { record, replace, outline } = review;
+  for (const slide of outline.slides) {
+    const row = document.createElement("li");
+    const heading = document.createElement("strong");
+    heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
+    row.append(heading);
+    if (slide.bullets.length) {
+      const points = document.createElement("ul");
+      for (const text of slide.bullets) {
+        const point = document.createElement("li");
+        point.textContent = text;
+        points.append(point);
+      }
+      row.append(points);
+    }
+    if (slide.notes) {
+      const notes = document.createElement("small");
+      notes.textContent = uiText.text("ppt.slide.notes") + " · " + slide.notes;
+      row.append(notes);
+    }
+    list.append(row);
+  }
+  submit.textContent = isBlank(record) ? uiText.text("ppt.outline.fill") : replace ? uiText.text("ppt.outline.replace-confirm")
+    : uiText.text("ppt.outline.add", { count: outline.slides.length });
+  list.focus();
+}
+
 async function submitOutline(ctx: OutlineContext): Promise<void> {
-  const { page, box, q, choices } = ctx;
+  const { page, box, q, choices, review } = ctx;
   const { s } = page;
   const open = s.selected;
-  if (!open || s.outline) return;
+  if (!open || s.outline || (review && review.record.id !== open.id)) return;
   const textarea = q<HTMLTextAreaElement>("[data-ppt-outline-text]");
   const text = (textarea?.value || "").trim();
   const selection = s.outlineKind === "page" ? q<HTMLSelectElement>("[data-ppt-outline-page]")?.value : undefined;
   const chosen = selection ? choices.get(selection) : undefined;
-  if (s.outlineKind === "page" && !chosen) { showOutlineError(ctx, uiText.text("ppt.outline.pick-first")); return; }
-  if (s.outlineKind === "text" && !text) { showOutlineError(ctx, uiText.text("ppt.outline.empty-text")); textarea?.focus(); return; }
+  if (!review && s.outlineKind === "page" && !chosen) { showOutlineError(ctx, uiText.text("ppt.outline.pick-first")); return; }
+  if (!review && s.outlineKind === "text" && !text) { showOutlineError(ctx, uiText.text("ppt.outline.empty-text")); textarea?.focus(); return; }
   const submit = q<HTMLButtonElement>("[data-ppt-outline-submit]");
   if (!submit) return;
-  const replace = Boolean(q<HTMLInputElement>("[data-ppt-outline-replace]")?.checked);
   showOutlineError(ctx, "");
   submit.disabled = true;
   const label = submit.textContent ?? "";
   const attempt: OutlineAttempt = { controller: new AbortController(), submit, label, id: open.id, revision: s.editRev, mode: s.outlineMode, source: s.outlineKind, text: textarea?.value || "" };
   s.outline = attempt;
-  submit.textContent = s.outlineMode === "ai" ? uiText.text("ppt.outline.working") : label;
+  submit.textContent = !review && s.outlineMode === "ai" ? uiText.text("ppt.outline.working") : label;
   try {
     await page.save();
     if (s.outline !== attempt || !box.open || s.selected?.id !== attempt.id || s.editRev !== attempt.revision) return;
-    const record = page.open();
-    const body = { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), replace, read_version: record.version };
-    const fingerprint = JSON.stringify([record.id, attempt.mode, body]);
+    const record = review?.record ?? page.open();
+    const route = review ? "/outline" : attempt.mode === "ai" ? "/preview-ai" : "/preview";
+    const body = review ? { draft: review.outline, replace: review.replace, read_version: record.version }
+      : { ...(chosen ? { page_id: chosen.id, page_source: chosen.page_source } : { text }), read_version: record.version };
+    const fingerprint = JSON.stringify([record.id, route, body]);
     if (ctx.asked?.fingerprint !== fingerprint) ctx.asked = { fingerprint, key: crypto.randomUUID() };
-    const payload = await page.request<OutlineReply>("POST", deckUrl(page, record.id, attempt.mode === "ai" ? "/outline-ai" : "/outline"),
-      body, attempt.controller.signal, ctx.asked.key);
-    ctx.asked = null;
+    const reply = await page.request<PptOutline | OutlineReply>("POST", deckUrl(page, record.id, route), body, attempt.controller.signal, ctx.asked.key);
     if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
-    // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
-    s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
-    page.fillEditor(payload.presentation);
-    // The answer holds the whole deck, so the list takes it from here: reading the list again could fail after the slides are in.
-    page.remember(payload.presentation);
-    const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
-      && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
-    if (unchanged) { if (textarea) textarea.value = ""; endOutline(page); box.close(); }
-    page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
+    ctx.asked = null;
+    if (!("presentation" in reply)) {
+      if ((textarea?.value || "") !== attempt.text || s.outlineMode !== attempt.mode || s.outlineKind !== attempt.source
+        || (chosen && q<HTMLSelectElement>("[data-ppt-outline-page]")?.value !== selection)) return;
+      endOutline(page);
+      showReview(ctx, { record, replace: Boolean(q<HTMLInputElement>("[data-ppt-outline-replace]")?.checked), outline: reply });
+      return;
+    }
+    const { presentation, slide_count } = reply;
+    const first = Math.max(0, presentation.slides.length - slide_count);
+    s.slideKey = presentation.slides[first]?.id || s.slideKey;
+    page.fillEditor(presentation);
+    page.remember(presentation);
+    if (textarea) textarea.value = "";
+    endOutline(page);
+    box.close();
+    const changed = first > 0 && (review?.replace || isBlank(record));
+    page.showNote(changed ? uiText.text("ppt.outline.changed") : uiText.text("ppt.outline.done", { count: slide_count }), false);
   } catch (error) {
     if (s.outline === attempt && !attempt.controller.signal.aborted) {
       const failure = error as Failure;
@@ -199,18 +256,19 @@ export function installOutline(page: PptPage): void {
   const box = el.outBox;
   // Already localized by the server (`ppt.list`) or from `ActionAvailability.text_key` (`model-ready`); fall back to the generic prompt.
   const noModel = () => s.aiUnavailableReason || uiText.text("ppt.outline.no-model");
-  const ctx = box ? {
+  const ctx: OutlineContext | null = box ? {
+    review: null,
     page,
     box,
     q: <T extends Element>(selector: string): T | null => box.querySelector<T>(selector),
     choices: new Map<string, OutlineDocument>(),
     sourceRead: 0,
     lastChoice: "",
-    asked: null as { readonly fingerprint: string; readonly key: string } | null,
+    asked: null,
   } : null;
 
   page.refreshOutlineSource = async signal => {
-    if (ctx && box?.open && s.outlineKind === "page") await paintOutlineSource(ctx, signal, true);
+    if (ctx && !ctx.review && box?.open && s.outlineKind === "page") await paintOutlineSource(ctx, signal, true);
   };
 
   page.paintOutlineModes = () => {
@@ -229,8 +287,8 @@ export function installOutline(page: PptPage): void {
     endOutline(page);
     showOutlineError(ctx, "");
     const replace = ctx.q<HTMLInputElement>("[data-ppt-outline-replace]");
-    const first = open.slides[0];
-    const blank = open.slides.length === 1 && !first?.title && !first?.bullets.length && !first?.notes;
+    showReview(ctx, null);
+    const blank = isBlank(open);
     const replaceRow = replace?.closest("label");
     if (replace && replaceRow) { replace.checked = false; replaceRow.hidden = blank; }
     page.paintOutlineModes();
@@ -245,6 +303,14 @@ export function installOutline(page: PptPage): void {
   ctx.box.addEventListener("click", (event) => {
     const target = event.target as Element;
     if (target.closest("[data-ppt-outline-close]")) { endOutline(page); ctx.box.close(); return; }
+    if (target.closest("[data-ppt-outline-back]")) {
+      if (s.outline) return;
+      showReview(ctx, null);
+      showOutlineError(ctx, "");
+      void paintOutlineSource(ctx);
+      ctx.q<HTMLElement>(s.outlineKind === "page" ? "[data-ppt-outline-page]" : "[data-ppt-outline-text]")?.focus();
+      return;
+    }
     const sourceButton = target.closest<HTMLElement>("[data-ppt-outline-source]");
     if (sourceButton) { s.outlineKind = sourceButton.dataset.pptOutlineSource === "page" ? "page" : "text"; void paintOutlineSource(ctx); return; }
     const mode = target.closest<HTMLButtonElement>("[data-ppt-outline-mode]");

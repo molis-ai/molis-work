@@ -39,6 +39,11 @@ const PPT_COLOR_NAMES: Readonly<Record<PptColorKey, () => string>> = {
   "ppt.color.blue-gray": () => uiText.text("ppt.color.blue-gray"),
 };
 
+function theme(label: string, primary: string, background: string, text: string): string {
+  return `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-ppt-theme="${primary}" data-ground="${background}" data-ink="${text}">
+    <span style="--theme:${primary};--ground:${background}"></span>${label}${icon("check")}</button>`;
+}
+
 function pptSwatches(name: string, colors: readonly (readonly [color: string, nameKey: PptColorKey])[], role: string, label: string): string {
   const chips = colors.map(([color, key]) => {
     const accessibleName = uiText("ppt.color.swatch", { role, color: PPT_COLOR_NAMES[key]() });
@@ -81,25 +86,29 @@ export function mountPptWorkbench(root: HTMLElement): void {
     </div>
     <div class="plugin-stage-workspace" data-ppt-stage-workspace hidden>
       <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-ppt-back aria-label="${uiText("ppt.editor.back")}" title="${uiText("ppt.editor.back")}">${icon("chevron-right")}</button>
+        <button class="plugin-stage-back" type="button" data-ppt-back aria-label="${uiText("ppt.editor.back")}" title="${uiText("ppt.editor.back")}">${icon("chevron-right")}<span>${uiText("ppt.directory.name")}</span></button>
         <div class="plugin-stage-about">
-          <h1 data-ppt-editor-title>${uiText("ppt.page.title")}</h1>
+          <h1 class="ppt-name">
+            <span data-ppt-editor-title aria-hidden="true"></span>
+            <input data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
+          </h1>
           <span data-ppt-editor-status role="status" aria-live="polite"></span>
           <span data-placement-slot data-placement-saved="off"></span>
         </div>
-        <button class="mw-btn mw-btn--secondary" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
-        <button class="mw-btn mw-btn--secondary" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${icon("lock")}<span>${uiText("ppt.fixed.save")}</span></button>
         <details class="plugin-stage-more ppt-export-menu" name="ppt-bar-menu">
-          <summary class="mw-btn mw-btn--secondary">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>
+          <summary class="mw-btn mw-btn--ghost mw-btn--sm" aria-label="${uiText("ppt.export.menu")}">${icon("download")}<span>${uiText("ppt.export.menu")}</span></summary>
           <div class="plugin-stage-more-actions">
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pptx">${uiText("ppt.export.pptx")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="pdf">${uiText("ppt.export.pdf")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-export="json">${uiText("ppt.export.json")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-ppt-present title="${uiText("ppt.present.hint")}">${icon("play")}<span>${uiText("ppt.present.action")}</span></button>
         <details class="plugin-stage-more" name="ppt-bar-menu">
           <summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("ppt.more.aria")}" title="${uiText("ppt.more.aria")}">${icon("more")}</summary>
           <div class="plugin-stage-more-actions">
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-meta-open>${uiText("ppt.deck.details")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-ppt-artifact data-ppt-artifact-bar title="${uiText("ppt.fixed.hint")}">${uiText("ppt.fixed.save")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-reload>${uiText("ppt.action.reload")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-ppt-delete data-stage-danger>${uiText("ppt.action.delete")}</button>
           </div>
@@ -108,41 +117,70 @@ export function mountPptWorkbench(root: HTMLElement): void {
       </div>
       <p class="ppt-note ppt-status-note" data-ppt-note role="status" aria-live="polite" hidden></p>
       <div class="ppt-workspace" data-ppt-kept data-draft-kept>
-        <div class="ppt-meta">
-          <input class="mw-input ppt-title" data-ppt-title autocomplete="off" aria-label="${uiText("ppt.field.title")}" placeholder="${uiText("ppt.deck.untitled")}">
-          <textarea class="mw-input ppt-description" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
-          <details class="ppt-style">
-            <summary class="mw-btn mw-btn--ghost mw-btn--sm">${icon("chevron-down")}${uiText("ppt.style.colors")}</summary>
-            <div class="ppt-colors">
-            ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, uiText.text("ppt.color.primary"), uiText("ppt.color.primary"))}
-            ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, uiText.text("ppt.color.background"), uiText("ppt.color.background"))}
-            ${pptSwatches("text", PPT_TEXT_SWATCHES, uiText.text("ppt.field.text"), uiText("ppt.field.text"))}
-            </div>
-          </details>
+        <div class="ppt-meta" hidden>
+          <textarea class="mw-textarea" rows="1" data-fit data-ppt-description autocomplete="off" aria-label="${uiText("ppt.field.description")}" placeholder="${uiText("ppt.field.description-placeholder")}"></textarea>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-ppt-meta-close>${uiText("ppt.dialog.done")}</button>
         </div>
         <div class="ppt-split">
-          <div class="ppt-slides">
-            <div class="ppt-slides-head"><strong>${uiText("ppt.slides.heading")}</strong><span data-ppt-slide-count></span></div>
-            <div data-ppt-slide-list></div>
-            <div class="ppt-slides-actions">
-              <button class="mw-btn mw-btn--secondary" type="button" data-ppt-add-slide>${icon("plus")}<span>${uiText("ppt.slides.add")}</span></button>
-              <button class="mw-btn mw-btn--secondary" type="button" data-ppt-outline-open title="${uiText("ppt.outline.hint")}">${icon("sparkles")}<span>${uiText("ppt.outline.open")}</span></button>
+          <nav class="ppt-slides" aria-label="${uiText("ppt.slides.heading")}">
+            <div class="ppt-slides-head"><strong>${uiText("ppt.slides.heading")}</strong><span data-ppt-slide-count></span>
+              <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-ppt-add-slide aria-label="${uiText("ppt.slides.add")}" title="${uiText("ppt.slides.add")}">${icon("plus")}</button>
             </div>
-          </div>
+            <div data-ppt-slide-list></div>
+          </nav>
           <div class="ppt-slide-editor">
-            <label class="ppt-field">${uiText("ppt.slide.title")}<input class="mw-input" data-ppt-slide-title autocomplete="off"></label>
-            <label class="ppt-field">${uiText("ppt.slide.bullets")}<textarea class="mw-textarea" data-ppt-slide-bullets data-fit rows="6" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea></label>
-            <label class="ppt-field">${uiText("ppt.slide.notes")}<textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea></label>
+            <div class="ppt-tools">
+              <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-ppt-outline-open title="${uiText("ppt.outline.heading")}" aria-label="${uiText("ppt.outline.open")}">${icon("sparkles")}<span>${uiText("ppt.outline.open")}</span></button>
+              <button class="mw-btn mw-btn--ghost mw-btn--sm ppt-media" type="button" data-ppt-image-pick title="${uiText("ppt.image.insert")}" aria-label="${uiText("ppt.slide.media-image")}">${icon("image")}<span>${uiText("ppt.slide.media-image")}</span></button>
+              <button class="mw-btn mw-btn--ghost mw-btn--sm ppt-media" type="button" data-ppt-chart-pick title="${uiText("ppt.chart.insert")}" aria-label="${uiText("ppt.slide.media-chart")}">${icon("database")}<span>${uiText("ppt.slide.media-chart")}</span></button>
+              <details class="ppt-style" name="ppt-page-menu">
+                <summary class="mw-btn mw-btn--ghost mw-btn--sm ppt-media" aria-label="${uiText("ppt.style.colors")}" title="${uiText("ppt.style.colors")}">${icon("tune")}<span>${uiText("ppt.style.colors")}</span></summary>
+                <div class="ppt-colors">
+                  <div class="ppt-themes">
+                    ${theme(uiText("ppt.color.pine"), "#285943", "#fffcf5", "#2b3832")}
+                    ${theme(uiText("ppt.color.indigo"), "#274f8d", "#f6f9ff", "#202f45")}
+                    ${theme(uiText("ppt.color.clay"), "#9e422a", "#fff8f3", "#41281e")}
+                    ${theme(uiText("ppt.color.charcoal"), "#f0cb91", "#222725", "#f3f1e8")}
+                  </div>
+                  ${pptSwatches("primary", PPT_PRIMARY_SWATCHES, uiText.text("ppt.color.primary"), uiText("ppt.color.primary"))}
+                  ${pptSwatches("background", PPT_BACKGROUND_SWATCHES, uiText.text("ppt.color.background"), uiText("ppt.color.background"))}
+                  ${pptSwatches("text", PPT_TEXT_SWATCHES, uiText.text("ppt.field.text"), uiText("ppt.field.text"))}
+                </div>
+              </details>
+              <details class="plugin-stage-more ppt-page-menu" name="ppt-page-menu">
+                <summary class="mw-btn mw-btn--ghost mw-btn--sm"><span data-ppt-current-number></span>${icon("chevron-down")}</summary>
+                <div class="plugin-stage-more-actions">
+                  <button class="mw-btn mw-btn--ghost" type="button" data-ppt-edit-text>${icon("edit")}${uiText("ppt.slide.edit")}</button>
+                  <button class="mw-btn mw-btn--ghost" type="button" data-slide-duplicate>${icon("copy")}${uiText("ppt.slide.copy")}</button>
+                  <button class="mw-btn mw-btn--ghost" type="button" data-slide-move="-1">${icon("chevron-up")}${uiText("ppt.slide.up")}</button>
+                  <button class="mw-btn mw-btn--ghost" type="button" data-slide-move="1">${icon("chevron-down")}${uiText("ppt.slide.down")}</button>
+                  <button class="mw-btn mw-btn--ghost" type="button" data-slide-remove>${icon("trash")}${uiText("ppt.slide.remove")}</button>
+                </div>
+              </details>
+            </div>
+            <div class="ppt-preview" data-ppt-preview>
+              <div data-ppt-surface></div>
+              <input data-ppt-slide-title autocomplete="off" aria-label="${uiText("ppt.slide.title")}" placeholder="${uiText("ppt.slide.add-title")}">
+              <textarea data-ppt-slide-bullets aria-label="${uiText("ppt.slide.bullets")}" placeholder="${uiText("ppt.slide.bullets-placeholder")}"></textarea>
+            </div>
+            <p class="ppt-note ppt-overflow" data-ppt-overflow hidden role="status">${uiText("ppt.slide.fit")}</p>
             <div class="ppt-visuals" data-ppt-visuals role="group" aria-label="${uiText("ppt.slide.visuals")}"></div>
+            <details class="ppt-notes" open>
+              <summary>${icon("note")}${uiText("ppt.slide.notes")}${icon("chevron-down")}</summary>
+              <textarea class="mw-textarea" data-ppt-slide-notes data-fit rows="2" aria-label="${uiText("ppt.slide.notes")}" placeholder="${uiText("ppt.slide.notes-placeholder")}"></textarea>
+            </details>
           </div>
-          <div class="ppt-preview" data-ppt-preview></div>
         </div>
       </div>
     </div>
+    ${pptDialog("text", uiText("ppt.slide.edit"), uiText("ppt.slide.bullets-placeholder"), `
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.slide.title")}</span><input class="mw-input" data-ppt-text-title autocomplete="off"></label>
+      <label class="mw-field"><span class="mw-field__label">${uiText("ppt.slide.bullets")}</span><textarea class="mw-textarea" data-ppt-text-bullets rows="6"></textarea></label>`, uiText("ppt.dialog.done"))}
     <dialog class="mw-dialog mw-dialog--form ppt-outline-dialog" data-ppt-outline-dialog aria-labelledby="ppt-outline-title">
       <form class="mw-form mw-dialog__shell" data-ppt-outline-form>
         <header class="mw-form__header"><div><h2 id="ppt-outline-title">${uiText("ppt.outline.heading")}</h2><p>${uiText("ppt.outline.hint")}</p></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-ppt-outline-close aria-label="${uiText("ppt.outline.close")}">${icon("x")}</button></header>
         <div class="mw-form__body">
+          <div class="ppt-outline-input" data-ppt-outline-input>
           <div class="mw-toggle-group ppt-outline-sources" data-slot="toggle-group" role="radiogroup" aria-label="${uiText("ppt.outline.source-label")}" data-ppt-outline-sources>
             <button class="mw-toggle is-current" type="button" role="radio" aria-checked="true" data-ppt-outline-source="text">${uiText("ppt.outline.source-text")}</button>
             <button class="mw-toggle" type="button" role="radio" aria-checked="false" data-ppt-outline-source="page">${icon("note")}<span>${uiText("ppt.outline.source-page")}</span></button>
@@ -156,10 +194,14 @@ export function mountPptWorkbench(root: HTMLElement): void {
           </div>
           <p class="ppt-note" data-ppt-outline-ai-reason hidden></p>
           <label class="mw-check-row"><input class="mw-check" type="checkbox" name="replace" data-ppt-outline-replace><span>${uiText("ppt.outline.replace")}</span></label>
+          </div>
+          <strong data-ppt-draft-title hidden></strong>
+          <ol class="ppt-draft" data-ppt-draft tabindex="-1" hidden></ol>
           <p class="form-error" data-ppt-outline-error role="alert" hidden></p>
         </div>
         <footer class="mw-form__footer">
           <button class="mw-btn mw-btn--secondary" type="button" data-ppt-outline-close>${uiText("ppt.dialog.cancel")}</button>
+          <button class="mw-btn mw-btn--ghost" type="button" data-ppt-outline-back hidden>${uiText("ppt.outline.back")}</button>
           <button class="mw-btn mw-btn--primary" type="submit" data-ppt-outline-submit>${uiText("ppt.outline.submit")}</button>
         </footer>
       </form>

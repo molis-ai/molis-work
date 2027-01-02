@@ -1,6 +1,6 @@
 {
-  "revision": "715786c9b44f49b360da1860b8fef71adbc96a89",
-  "generatedAt": "2027-01-02T16:19:58Z",
+  "revision": "5dd2c8bd579da55736aee26a10bd246920669113",
+  "generatedAt": "2027-01-02T16:31:03Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9236,7 +9236,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/715786c9b44f49b360da1860b8fef71adbc96a89/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5dd2c8bd579da55736aee26a10bd246920669113/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10186,10 +10186,6 @@
     {
       "number": 5179,
       "title": "插件页面：失败只有一种说法，带诊断号和下一步，重要提醒不再被盖掉"
-    },
-    {
-      "number": 5181,
-      "title": "设置 · 拆分本机六项入口，优化同步、存储与调用诊断"
     },
     {
       "number": 5183,

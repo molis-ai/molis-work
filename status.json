@@ -1,6 +1,6 @@
 {
   "revision": "cdb991c1aa6d5fbca5191d88abbfda784c03b713",
-  "generatedAt": "2027-01-02T07:23:35Z",
+  "generatedAt": "2027-01-02T07:28:06Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -7155,10 +7155,12 @@
       "group": "merged",
       "prs": [
         "4902",
-        "5135"
+        "5135",
+        "5140"
       ],
       "openPrs": [
-        "5135"
+        "5135",
+        "5140"
       ],
       "parts": [],
       "who": "",

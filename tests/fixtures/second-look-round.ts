@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentConversationDeclaration, AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRunRef, AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentLookWish } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { lookerFor } from "@molis-ai/molis-work-service-agent-host/testing";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import type { Turn } from "./after-write-round.ts";
@@ -44,6 +46,7 @@ function reply(turn: Turn, number: number): Response {
 
 export async function lookedOver(t: TestContext, setup: { /** What the AI that does the work answers, and what the one that looks over it does. */ readonly does: readonly Next[]; readonly looks?: readonly Next[];
   readonly files?: Readonly<Record<string, string>>; readonly tier?: "cautious" | "efficient";
+  /** Whether the person has it done, as the workbench reads it from their settings. */ readonly looksWanted?: () => boolean;
   /** Asked before a round of the plugin's may start, as the workbench asks whether it may still run Agents here. */ readonly mayStart?: () => void;
   /** What the plugin writes of it; `null`: nothing. Left out: the one line that is enough. */
   readonly declares?: AgentConversationDeclaration["second_look"] | null; readonly roles?: readonly AgentRoleDeclaration[];
@@ -61,7 +64,7 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
     if (live) return live;
     const next = script[seen.length - 1] ?? { text: "Done." };
     return reply(typeof next === "function" ? await next(sent) : next, doing.length + looking.length);
-  });
+  }, undefined, { looks: "scripted" });
   const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: setup.tier === "cautious" ? [OWNER.project_id] : [] }) });
   const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.second-look.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     checks: { workspaceAt: async (_project, path) => path === project ? "app" : undefined, foldersOf: async () => [{ workspace_id: "app", canonical_path: project }] },
@@ -72,7 +75,7 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
   host.register(adapter);
   const folder = { workspace_id: "app", canonical_path: project };
   const roles = setup.roles ?? [{ role_id: "builder", name: "Builder", execution: "operate" as const, prompts: [], host_tools: ["read-file", "write", "run-command"] }];
-  const authority = { manifest: { roles: [...roles], conversation: { role_id: "builder", ...(setup.declares === null ? {} : { second_look: setup.declares ?? {} }) } }, prompts: setup.live?.prompts ?? [], ...(setup.live?.reply_language ? { reply_language: setup.live.reply_language } : {}), authorizedDirectories: [project], ...(setup.mayStart ? { assertMayStart: setup.mayStart } : {}),
+  const authority = { manifest: { roles: [...roles], conversation: { role_id: "builder", ...(setup.declares === null ? {} : { second_look: setup.declares ?? {} }) } }, prompts: setup.live?.prompts ?? [], ...(setup.live?.reply_language ? { reply_language: setup.live.reply_language } : {}), authorizedDirectories: [project], ...(setup.mayStart ? { assertMayStart: setup.mayStart } : {}), ...(setup.looksWanted ? { looksWanted: setup.looksWanted } : {}),
     directories: { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: true } };
   const session: AgentSessionRef = await host.createSession("prologue", { ...OWNER, title: "Notes" }, authority);
   const until = async <T>(read: () => T | Promise<T>, what: string, tries = 400): Promise<NonNullable<T>> => {
@@ -94,6 +97,8 @@ export async function lookedOver(t: TestContext, setup: { /** What the AI that d
       return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : null;
     }, "the round's end", tries),
     look: (ref: AgentRunRef) => adapter.secondLook(ref),
+    /** The person has the work of a round that is over looked over. Answers once that has begun. */
+    lookOver: async (ref: AgentRunRef, wish: AgentLookWish = {}) => adapter.lookOver(ref, (await lookerFor(host, OWNER, session, ref, authority))!, wish),
     /** The Host stopped and started again. */
     async again() { await adapter.close(); const next = await open(); t.after(() => next.close()); return next; },
   };

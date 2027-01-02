@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { type TestContext } from "node:test";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import type { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { sharedGoalChrome } from "./goal-browser.js";
 import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -10,7 +11,9 @@ import { serveHomeRuntime } from "./home-runtime.js";
 
 export type Page = Awaited<ReturnType<ChromeHarness["page"]>>;
 
-export const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>(), browsers = new WeakMap<Page, ChromeHarness>();
+// Keep the dedicated browser's 20-second command limit. Each case owns a context, including its second window.
+const chrome = sharedGoalChrome({ executable: requiredHeadlessTestBrowser, commandTimeoutMs: 20_000 });
+export const homes = new WeakMap<Page, Awaited<ReturnType<typeof serveHomeRuntime>>>(), browsers = new WeakMap<Page, Pick<ChromeHarness, "page" | "event">>();
 
 /** In the page, `openDiscussion()` shows the discussion on the right when it is not there, and reads it again. */
 export async function withOpener(page: Page) {
@@ -28,9 +31,6 @@ export async function withOpener(page: Page) {
 
 /** Opens a new project's discussion on the right as Lee. `named: false` stops where the name is asked for. */
 export async function discussion(t: TestContext, goal?: string, plugins: readonly string[] = [], { named = true } = {}) {
-  // Hooks run in the order they are registered, and one that fails stops the rest: the browser goes before the Home it writes in.
-  let browser: Awaited<ReturnType<typeof ChromeHarness.start>> | undefined;
-  t.after(() => browser?.close());
   const f = await serveHomeRuntime(t);
   const { project_id } = await f.project("Discussion", [...(goal ? ["goals"] : []), ...plugins].map(builtinPluginUuid));
   if (goal) {
@@ -39,11 +39,13 @@ export async function discussion(t: TestContext, goal?: string, plugins: readonl
     });
     assert.equal(response.status, 201);
   }
-  browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  const browser = await chrome.harness();
   assert.ok(browser);
-  const page = await browser.page();
+  const context = await browser.context();
+  f.closeBeforeServer("discussion context", () => context.close());
+  const page = await context.page();
   homes.set(page, f);
-  browsers.set(page, browser);
+  browsers.set(page, { page: context.page.bind(context), event: browser.event.bind(browser) });
   await withOpener(page);
   await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
   await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
@@ -128,9 +130,9 @@ export async function reload(page: Page) {
 }
 
 /** A second member. This machine's room admits one person, so their words go straight into its store. */
-export async function colleague(t: TestContext, page: Page) {
-  const db = openTestSqlite(join(homes.get(page)!.home, "server", "server.sqlite"));
-  t.after(() => db.close());
+export async function colleague(page: Page) {
+  const f = homes.get(page)!, db = openTestSqlite(join(f.home, "server", "server.sqlite"));
+  f.closeBeforeServer("discussion database", () => db.close());
   const room = (await page.evaluate<string>("roomPath")).split("/").at(-1)!;
   db.prepare("INSERT INTO mw_members(id,display_name) VALUES('kim','Kim')").run();
   const say = (bodies: string[], thread: string | null = null, at = new Date()) => bodies.map(body => {
@@ -141,6 +143,12 @@ export async function colleague(t: TestContext, page: Page) {
   const sequence = (id: string) => (db.prepare("SELECT sequence FROM im_messages WHERE id=?").get(id) as { sequence: number }).sequence;
   const position = (target = "") => (db.prepare("SELECT sequence FROM im_read_positions WHERE room_id=? AND member_id<>'kim' AND target=?").get(room, target) as { sequence: number } | undefined)?.sequence ?? 0;
   return { say, sequence, position };
+}
+
+export async function wideDiscussionWithKim(t: TestContext) {
+  const page = await discussion(t), kim = await colleague(page);
+  await page.viewport(1440, 900);
+  return { page, kim };
 }
 
 export const numbered = (label: string, count: number) => Array.from({ length: count }, (_, index) => `${label} ${index + 1}`);

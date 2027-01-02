@@ -1,7 +1,7 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { fixWords } from "../../round-checks.js";
+import { roundFixWords } from "../../page/round-reading.js";
 import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../dom.js";
 import { commitRound } from "./workspace.js";
@@ -13,9 +13,9 @@ import { shut } from "./helpers.js";
 import { controls, followMemory, sessionSending } from "./helpers.js";
 import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
-import type { RoundSelection } from "./shapes.js";
+import type { RoundSelection, RunView } from "./shapes.js";
 import { goOnAnswered, showRound } from "./board.js";
-import { checksOf } from "./round-view.js";
+import { checksOf, lookOf } from "./round-view.js";
 import { api, openBrowserPanel, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 import { sendBeside } from "./composer-mount.js";
@@ -202,8 +202,42 @@ function openCheckpoints(page: Page, target: HTMLButtonElement) {
 
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
-  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? fixWords(checksOf(page, run)) : undefined;
+  const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? roundFixWords(checksOf(page, run), lookOf(page, run)) : undefined;
   if (said) void sendBeside(page, page.s.current, said, () => undefined, true).catch(error => status(page, { error }));
+}
+
+/** The round whose work was looked over, and the finding pressed in it. */
+const lookedAt = (page: Page, target: HTMLElement) => ({ run: page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingLookRun), finding: target.dataset.codingFinding ?? "" });
+/** What the platform does about the look at a round's work, as the person's own act; what came of it is read with the round. */
+async function onLook(page: Page, target: HTMLButtonElement, action: "look-over" | "look-stop" | "finding.settle", more: object = {}): Promise<void> {
+  const { run } = lookedAt(page, target), { s } = page, id = s.current, look = run && lookOf(page, run), at = look ? s.allRuns.find(one => one.second_look === look) : action === "look-over" ? run : undefined;
+  if (!run || !at || !s.runtimeId || !s.runtimeSessionId) return;
+  target.disabled = true;
+  let done = true;
+  try { await page.host.invokeAction({ capability_id: `agent.conversation.${action}` }, { session: { runtime_id: s.runtimeId, session_id: s.runtimeSessionId }, run: action === "look-over" ? run.ref : at.ref, ...more }); }
+  catch (error) { done = false; status(page, { error }); }
+  finally { target.disabled = false; }
+  if (!page.lifetime.alive || s.current !== id) return;
+  await page.s.ports.refresh();
+  // A round that has left the newest ones keeps the view it was drawn with: what was just settled in it is drawn from that.
+  const older = s.olderViews.get(at.ref.run_id), settled = older?.second_look, word = more as { readonly finding?: string; readonly waived?: boolean };
+  if (!done || !older || !settled || word.finding === undefined) return;
+  const drawn: RunView = { ...older, second_look: { ...settled, findings: settled.findings.map(one => one.id === word.finding ? { ...one, stands: word.waived ? "waived" : "left" } : one) } };
+  s.olderViews.set(older.ref.run_id, drawn);
+  s.allRuns = s.allRuns.map(one => one.ref.run_id === older.ref.run_id ? drawn : one);
+  page.refs.hooks.drawRounds(page, [older.ref.run_id === run.ref.run_id ? drawn : run]);
+}
+/** One thing that was found goes back to the AI by itself. */
+function fixFinding(page: Page, target: HTMLButtonElement) {
+  const { run, finding } = lookedAt(page, target), said = run && !run.light ? roundFixWords(checksOf(page, run), lookOf(page, run), finding) : undefined;
+  if (said) void sendBeside(page, page.s.current, said, () => undefined, true).catch(error => status(page, { error }));
+}
+/** The switch beside what was found is the one in the settings. */
+async function setLooks(page: Page, target: HTMLElement) {
+  const { s } = page, on = (target as HTMLInputElement).checked;
+  s.looksWanted = on;
+  try { await api(page, "/look-setting", "POST", { on }); }
+  catch (error) { s.looksWanted = !on; (target as HTMLInputElement).checked = !on; status(page, { error }); }
 }
 
 export const ROUND_CLICKS: readonly ClickRule[] = [
@@ -212,6 +246,11 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
   ["[data-coding-read-check]", readOnlyCheck],
   ["[data-coding-fix-run]", fixLeft],
+  ["[data-coding-finding-fix]", fixFinding],
+  ["[data-coding-finding-leave]", (page, target) => onLook(page, target, "finding.settle", { finding: target.dataset.codingFinding, waived: target.dataset.codingFindingLeave === "true" })],
+  ["[data-coding-look-over]", (page, target) => onLook(page, target, "look-over", target.dataset.codingLookOver ? { only: "changed" } : {})],
+  ["[data-coding-look-stop]", (page, target) => onLook(page, target, "look-stop")],
+  ["[data-coding-look-setting]", setLooks],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {
     page.q<HTMLDialogElement>("[data-coding-method-dialog]").close();

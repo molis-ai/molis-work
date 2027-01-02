@@ -2,12 +2,14 @@ import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { observePluginFrames, pluginFrameBrowser } from "./plugin-frame-browser.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { rmSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Socket } from "node:net";
 import { after, type TestContext } from "node:test";
-import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
+import type { CleanupScope } from "./ordered-cleanup.js";
+import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, registerChromeCleanup, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
@@ -51,29 +53,32 @@ export interface SharedGoalChrome {
  * The tests of the file must run one at a time (node:test's default): the contexts keep their state apart, but a listener a
  * test adds with `on` hears every page of the Chrome.
  */
-export function sharedGoalChrome(options: { readonly chromeArgs?: readonly string[]; readonly profileTimeouts?: boolean } = {}): SharedGoalChrome {
-  type Launched = { readonly directory: string; readonly harness: ChromeHarness | null };
+export function sharedGoalChrome(options: { readonly executable?: () => string; readonly commandTimeoutMs?: number; readonly chromeArgs?: readonly string[]; readonly profileTimeouts?: boolean } = {}): SharedGoalChrome {
+  type Launched = { readonly directory: string; readonly harness: ChromeHarness | null; readonly remove?: () => Promise<void> };
   let started: Promise<Launched> | undefined;
   let closing: Promise<void> | undefined;
   let directory: string | undefined;
   const failures: unknown[] = [];
   const launch = async (): Promise<Launched> => {
-    const executable = locateTestChrome();
+    const executable = (options.executable ?? locateTestChrome)();
     if (!executable) return { directory: "", harness: null };
     const profileHome = directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-chrome-")));
+    // The file owns this directory. Register before launch so an interrupted run stops Chrome first.
+    const unregister = registerChromeCleanup(() => rmSync(profileHome, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
+    const remove = () => rm(profileHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).then(unregister);
     try {
-      return { directory: profileHome, harness: await ChromeHarness.start(profileHome, { executable, profileDirectory: join(profileHome, "chrome-profile"),
-        commandTimeoutMs: COMMAND_TIMEOUT_MS, profileTimeouts: options.profileTimeouts ?? false, ...(options.chromeArgs ? { extraArgs: options.chromeArgs } : {}) }) };
+      return { directory: profileHome, remove, harness: await ChromeHarness.start(profileHome, { executable, profileDirectory: join(profileHome, "chrome-profile"),
+        commandTimeoutMs: options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS, profileTimeouts: options.profileTimeouts ?? false, ...(options.chromeArgs ? { extraArgs: options.chromeArgs } : {}) }) };
     } catch (error) {
       // ChromeHarness.start has already ended a Chrome it could not connect to; the start error is the one to report.
-      await rm(profileHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(cleanupError => { failures.push(cleanupError); });
+      await remove().catch(cleanupError => { failures.push(cleanupError); });
       throw error;
     }
   };
-  const retire = async ({ directory: profile, harness }: Launched): Promise<void> => {
+  const retire = async ({ directory: profile, harness, remove }: Launched): Promise<void> => {
     if (!harness) return;
     await boundedCleanup(failures, "shared Chrome exit", profile, () => harness.close());
-    await boundedCleanup(failures, "shared Chrome profile", profile, () => rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+    if (remove) await boundedCleanup(failures, "shared Chrome profile", profile, remove);
   };
   const shared: SharedGoalChrome = {
     get directory() { return directory; },
@@ -127,10 +132,14 @@ export interface SharedGoalHome {
  * seconds to close. After this many cases the next one starts a new Home. */
 const CASES_PER_HOME = 8;
 
+async function closeServices(services: SharedGoalHome["also"], failures: unknown[]) {
+  for (const end of services.splice(0)) try { await end(); } catch (error) { failures.push(error); }
+}
+
 /** Ends the Home, then what it talked to; what goes wrong is added to `failures`. */
 async function retireHome(home: SharedGoalHome, failures: unknown[]): Promise<void> {
   await home.close?.(failures);
-  for (const end of home.also.splice(0)) try { await end(); } catch (error) { failures.push(error); }
+  await closeServices(home.also, failures);
   home.close = home.served = undefined;
   home.cases = 0;
 }
@@ -168,7 +177,7 @@ export async function enablePersonalPlugin(web: LocalHostHttpClient, pluginId: s
 
 export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "empty" | "seeded" | "user" = false, seed: (databasePath: string, projectId?: string) => void | Promise<void> = seedDemoGoals, completion?: HostCompleteText | null,
   functions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"], workspaceFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["workspaceFor"],
-  webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
+  webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string, scope: CleanupScope) => void | Promise<void>; projectPlugins?: readonly string[];
     /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
     chrome?: SharedGoalChrome;
     /** The file's shared Home, with its Chrome: this call then adds a project to it instead of starting a Home. Only with `"user"`. */
@@ -176,7 +185,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     /** Fail closed instead of skipping when Chrome is unavailable. Defaults to `true` when `process.env.CI` is set. */
     requireChrome?: boolean } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
-  const sharedHome = webOptions.home;
+  const sharedHome = webOptions.home, services = sharedHome?.also ?? [];
   if (sharedHome && sharedHome.cases >= CASES_PER_HOME) {
     const failures: unknown[] = [];
     await retireHome(sharedHome, failures);
@@ -242,7 +251,10 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       // and releases the pipe.
       await cleanup("Chrome exit", async () => { await harness?.close(); });
     }
-    if (!sharedHome) await closeHome(failures);
+    if (!sharedHome) {
+      await closeHome(failures);
+      await closeServices(services, failures);
+    }
     if (failures.length) throw new AggregateError(failures, "Browser fixture cleanup failed");
   });
   let databasePath = join(directory, "fixture.db");
@@ -298,7 +310,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   } else databasePath = await catalogFixtureBoard(directory, seed);
   // T405-FULL-01: initial setup owns the Home only before the serving Host is created.
   const { prepareHome, projectPlugins: _projectPlugins, chrome: _sharedChrome, home: _sharedHome, ...serverOptions } = webOptions;
-  if (!served) await prepareHome?.(directory);
+  if (!served) await prepareHome?.(directory, { after: done => { services.push(done); } });
   // The observer of a project the catalog lists (the fixture board is one too) must use the managed mode before it can hold a SQLite connection open.
   // A running Host owns its Home's storage, so a case that joins it cannot look into its project's database beside it.
   if (served) store = new Proxy({} as LocalProjectDatabase, { get() { throw new Error("A case in a shared Home reads through the product: its project's database is not open here"); } });

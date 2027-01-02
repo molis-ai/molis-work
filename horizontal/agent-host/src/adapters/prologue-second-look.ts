@@ -1,0 +1,128 @@
+import { join } from "node:path";
+import type { AgentRunRef, AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentLooker, AgentLookWish, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { movedSince, secondLook, settledLook, shownLook, type KeptLook, toldFindings, type LookPorts } from "../checks/second-look.js";
+import { pieceFrom, type WorkPorts } from "../checks/work-rounds.js";
+import { agentErrors } from "../errors.js";
+import { hostNote, SECOND_LOOK_FOUND } from "../run-prompts.js";
+import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
+
+/** Who hears what a look at a round's work has come to so far (the run store, which shows it on its view). */
+export type LookListener = (run_id: string, look: AgentSecondLook | undefined) => void;
+
+interface LookDeskDeps {
+  readonly index: SessionIndexStore;
+  readonly rounds: WorkPorts;
+  readonly reviews: PrologueNodeAdapterOptions["reviewQueue"];
+  readonly state: Pick<RoundState, "activeRuns" | "liveSessions" | "lookListeners">;
+  /** Runs what outlives the call it was asked in apart from that call, whose leave to write ends with it. */
+  readonly detach: <T>(work: () => T) => T;
+}
+
+/** Where the looks at the conversations' work are made and kept (115-8): before a round ends, and as the person asks once it is over. */
+export function createLookDesk({ index, rounds, reviews, state, detach }: LookDeskDeps) {
+  /** The looks going on right now: with which round each is kept, and for one the person asked for, how it is ended. It may go on beside a later round's own. */
+  interface Going { readonly session_id: string; run_id: string; readonly stop?: AbortController; readonly over?: Promise<void> }
+  const going = new Set<Going>(), asksIn = (session_id: string) => [...going].find(one => one.session_id === session_id && one.stop);
+  const tell = (run_id: string, look: AgentSecondLook | undefined) => { for (const listen of state.lookListeners) listen(run_id, look); };
+
+  async function portsFor(here: Going): Promise<LookPorts | undefined> {
+    const { session_id } = here;
+    const project = (await index.read(session_id))?.owner.project_id;
+    if (!project || !reviews) return undefined;
+    await reviews.refresh(project);
+    return { rounds, now: () => new Date().toISOString(),
+      looks: async id => new Map((await index.read(id))?.attempts.flatMap(one => one.run_id && one.second_look ? [[one.run_id, one.second_look] as const] : []) ?? []),
+      goesOn: run_id => [...going].some(one => one !== here && one.session_id === session_id && one.run_id === run_id),
+      async keep(run, look) {
+        here.run_id = run.run_id;
+        await index.update(run.session_id, saved => { const attempt = saved.attempts.find(one => one.run_id === run.run_id); if (attempt) { if (look) attempt.second_look = look; else delete attempt.second_look; } });
+        tell(run.run_id, look && shownLook(look));
+      },
+      written: runs => reviews.list(project).flatMap(({ document, run, requested_at }) => document.kind === "text-edit" && run && runs.some(({ run_id }) => run_id === run.run_id) ? [{ path: wholePath(document), before: document.before_text, at: Date.parse(requested_at) }] : []).sort((a, b) => a.at - b.at) };
+  }
+
+  /** As it stands now: what was going on with a round, or with the Host that is gone, is not any more, and what changed since the last look is said. */
+  async function read(run: AgentRunRef): Promise<AgentSecondLook | undefined> {
+    const attempts = (await index.read(run.session_id))?.attempts ?? [], at = attempts.findIndex(one => one.run_id === run.run_id), look = attempts[at]?.second_look;
+    if (!look) return undefined;
+    const here = [...going].some(one => one.session_id === run.session_id && one.run_id === run.run_id), live = state.liveSessions.get(run.session_id), now = attempts.findIndex(one => one.run_id === live);
+    if (here && look.state === "looking") return shownLook(look);
+    // It still goes on only while a round of the same piece of work does.
+    if (now >= 0 && pieceFrom(attempts, now) <= at && look.state !== "looking") return shownLook(look);
+    const settled = settledLook(look), folder = attempts[at]!.frozen.directory?.canonical_path;
+    // Only of the newest work: later rounds have changed these files for what was asked of them.
+    if (now >= 0 || !folder || !settled.files.length || pieceFrom(attempts, attempts.length - 1) > at) return settled;
+    const { changed_since: _then, ...as } = settled, moved = await movedSince(folder, settled);
+    return moved.length ? { ...as, changed_since: moved } : as;
+  }
+
+  return {
+    read,
+    /** Whether another AI found something in what this round's work changed that the round is to deal with first. A look that cannot be made leaves the round to end as it would have. */
+    async beforeEnding(ref: AgentRunRef, active: NonNullable<ReturnType<LookDeskDeps["state"]["activeRuns"]["get"]>>, signal: AbortSignal): Promise<boolean> {
+      const { secondLook: looker } = active;
+      if (!looker) return false;
+      const here: Going = { session_id: ref.session_id, run_id: ref.run_id };
+      going.add(here);
+      try {
+        // Where the person's choice cannot be read, they may have turned it off: then nobody looks.
+        if (!looker.wanted()) return false;
+        const ports = await portsFor(here), found = ports && await secondLook(ports, ref, looker.look, signal);
+        if (found === undefined || found === "waits") return found === "waits";
+        const told = await active.steer(hostNote(SECOND_LOOK_FOUND, { source: "second-look", findings: toldFindings(found.findings) }), SECOND_LOOK_FOUND, { reminder: { kind: "second-look", findings: found.findings.length } }).then(() => true, () => false);
+        if (!told) await found.untold();
+        return told;
+      } catch { return false; } finally {
+        const { run_id } = here;
+        going.delete(here);
+        // One that was cut off is not going on any more, and nothing more is written of it.
+        if (signal.aborted) tell(run_id, await read({ ...ref, run_id }).catch(() => undefined));
+      }
+    },
+    /** A look the person asks for, of work that is over: it goes on by itself once it has begun. */
+    async ask(run: AgentRunRef, looker: AgentLooker, wish: AgentLookWish, revoked?: AbortSignal): Promise<void> {
+      if (state.liveSessions.has(run.session_id) || [...going].some(one => one.session_id === run.session_id)) throw agentErrors.session_busy("The conversation's work is not over, or is being looked over already", { key: "workbench.prologue.error.session-busy" });
+      const stop = new AbortController(), signal = revoked ? AbortSignal.any([stop.signal, revoked]) : stop.signal;
+      let begun!: () => void, over!: () => void;
+      const beginning = new Promise<void>(resolve => { begun = resolve; }), ending = new Promise<void>(resolve => { over = resolve; });
+      const here: Going = { session_id: run.session_id, run_id: run.run_id, stop, over: ending };
+      going.add(here);
+      const made = detach(async () => {
+        try {
+          const ports = await portsFor(here), told = ports && { ...ports, keep: async (at: AgentRunRef, look: KeptLook | undefined) => { await ports.keep(at, look); begun(); } };
+          if (told) await secondLook(told, run, looker.look, signal, wish);
+        } finally {
+          const { run_id } = here;
+          going.delete(here);
+          if (signal.aborted) tell(run_id, await read({ ...run, run_id }).catch(() => undefined));
+          over();
+        }
+      });
+      // Whoever asked hears why it could not begin; once it has, what becomes of it is on the record.
+      if (await Promise.race([beginning.then(() => true), made.then(() => false)]) === false) throw agentErrors.run_unknown("Nothing this round's work changed is there to look at", { key: "workbench.prologue.error.nothing-to-look-over" });
+      made.catch(() => undefined);
+    },
+    async stop({ session_id }: Pick<AgentRunRef, "session_id">): Promise<void> {
+      const here = asksIn(session_id);
+      here?.stop!.abort();
+      await here?.over;
+    },
+    async settle(run: AgentRunRef, finding: string, waived: boolean): Promise<void> {
+      if ([...going].some(one => one.session_id === run.session_id && one.run_id === run.run_id)) throw agentErrors.session_busy("The conversation's work is being looked over", { key: "workbench.prologue.error.session-busy" });
+      let now: AgentSecondLook | undefined;
+      await index.update(run.session_id, saved => {
+        const attempt = saved.attempts.find(one => one.run_id === run.run_id), look = attempt?.second_look;
+        if (!look?.findings.some(one => one.id === finding)) return;
+        const was = settledLook(look);
+        now = attempt!.second_look = { ...was, findings: was.findings.map(one => one.id !== finding ? one : one.stands === "fixed" ? one : { ...one, stands: waived ? "waived" : "left" }) };
+      });
+      if (!now) throw agentErrors.run_unknown("No such finding", { key: "common.error.invalid" });
+      tell(run.run_id, await read(run));
+    },
+    async close(): Promise<void> { await Promise.all([...going].map(async one => { one.stop?.abort(); await one.over; })); },
+  };
+}
+
+const wholePath = ({ workspace_path, target_path }: AgentTextReviewDocument) => workspace_path ? join(workspace_path, target_path) : target_path;

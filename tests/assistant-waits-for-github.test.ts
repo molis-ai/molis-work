@@ -5,32 +5,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assistantServiceFor, existingPartitionPluginHost, PREINSTALLED_LIST, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
-import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
-import { type Call, conversation, type Reply, until } from "./fixtures/assistant-conversation.js";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
+import { until } from "./fixtures/assistant-conversation.js";
+import { keyOf, servicePluginOf, serviceWaits, waitsOn, watchFor } from "./fixtures/assistant-service-waits.js";
 import { githubThings } from "./fixtures/github-things.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { toldNow } from "./fixtures/told-now.js";
 
-const GITHUB = PREINSTALLED_LIST.find(entry => entry.manifest.integrations?.some(one => one.integration_id === "github"))!.plugin_uuid;
-const watch = (input: object): Call => ({ name: "change-reversible", input: { capability_id: "assistant.waits.watch", provider_id: "system.assistant.rules", input } });
-const waits = (reason: string) => (said: string): Call => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.change-arrived", params: { change_id: [...said.matchAll(/change_id\\*":\s*\\*"([\w-]+)/gu)].at(-1)?.[1] ?? "none" } }], onFailure: "continue", reason } });
-const keyOf = (said: string, words: string) => /(t\d+)/u.exec(said.slice(0, said.indexOf(words)).split("kind").at(-2) ?? "")?.[1];
+const GITHUB = servicePluginOf("github");
 
-async function world(t: Parameters<typeof conversation>[0], script: Reply[], judge: (said: string) => Record<string, string> = () => assert.fail("where it stands needs no model")) {
-  const { world: github, answer } = githubThings();
-  const c = await conversation(t, script, undefined, { judge });
-  await c.f.host.actionClient(c.project.reference).invoke(await c.f.host.localPersonContext(c.project.reference), partitionPluginActions.set, { changes: [{ plugin_id: GITHUB, enabled: true }] });
-  oauthNetwork(t, answer);
-  const sign = (displayName = "Work") => withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "github", displayName, token: `fixture-token-${displayName}` })).connection_id;
-  const { service, store } = assistantServiceFor({ localHost: c.f.host, homeDirectory: c.f.home } as never);
-  return { ...c, github, sign, service, store, hear: () => service.changeWaits.hearServices(), /** As if it had been quiet for two minutes. */ quiet: () => runningPartitionPlatformServices(c.f.home)!.timer.fire(new Date(Date.now() + 120_000)) };
+async function world(t: Parameters<typeof serviceWaits>[0], script: Parameters<typeof serviceWaits>[3], judge?: Parameters<typeof serviceWaits>[4]) {
+  const { world: github, answer } = githubThings(), c = await serviceWaits(t, GITHUB, answer, script, judge);
+  return { ...c, github, sign: (displayName?: string) => c.sign("github", displayName) };
 }
 
 test("S-97 120-4 the conversation goes on once the checks of a pull request all passed, and not for those of a commit that is no longer the latest; project and plugins sleep meanwhile", { timeout: 240_000 }, async t => {
   let resumed = "";
-  const c = await world(t, [watch({ waits_for: "CI 全部通过", kind: "github_checks", id: "corner/shop#12", states: ["passed"] }), waits("CI 通过"), "CI 过了我就写发布说明。", said => { resumed = said; return "发布说明写好了。"; }]), account = c.sign();
+  const c = await world(t, [watchFor({ waits_for: "CI 全部通过", kind: "github_checks", id: "corner/shop#12", states: ["passed"] }), waitsOn("CI 通过"), "CI 过了我就写发布说明。", said => { resumed = said; return "发布说明写好了。"; }]), account = c.sign();
   c.github.checks = { oid: "a1", counts: [{ state: "SUCCESS", count: 3 }, { state: "IN_PROGRESS", count: 1 }] };
   await c.say("CI 过了就帮我写发布说明。");
   await c.stands(1, "waiting");
@@ -77,7 +67,7 @@ test("S-97 120-4 the conversation goes on once the checks of a pull request all 
 
 test("S-97 120-4 a mention on GitHub is found among what else comes, also without a Feed source, and what was unread before is no news", { timeout: 240_000 }, async t => {
   const now = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString().replace(/\.\d+Z$/u, "Z"), judged: string[] = [];
-  const c = await world(t, [watch({ waits_for: "李想答复打烊时间", kind: "github_notification" }), waits("李想的答复"), "等李想答复。", "打烊前半小时关窗。"], said => { judged.push(said); return { w1: said.includes("提前半小时") ? keyOf(said, "提前半小时") ?? "none" : "none" }; });
+  const c = await world(t, [watchFor({ waits_for: "李想答复打烊时间", kind: "github_notification" }), waitsOn("李想的答复"), "等李想答复。", "打烊前半小时关窗。"], said => { judged.push(said); return { w1: said.includes("提前半小时") ? keyOf(said, "提前半小时") ?? "none" : "none" }; });
   c.sign();
   c.github.notifications = [{ id: "101", updated_at: now(-600), reason: "subscribed", title: "旧的", comment: "提前半小时关，是去年的事" }];
   await c.say("李想答复打烊时间了就告诉我。");
@@ -94,8 +84,8 @@ test("S-97 120-4 a mention on GitHub is found among what else comes, also withou
 });
 
 test("S-97 120-4 what is not public is asked for with the permission it takes, several accounts are the person's to choose from, and a lost one is told once", { timeout: 240_000 }, async t => {
-  const said: string[] = [], hears = (input: object = {}) => watch({ waits_for: "PR 合并", kind: "github_pull", id: "corner/shop#12", states: ["merged"], ...input });
-  const c = await world(t, [hears({ id: "https://github.com/corner/shop/pull/12" }), text => { said.push(text); return "名字不对。"; }, hears(), text => { said.push(text); return "要先补权限。"; }, hears(), text => { said.push(text); return "用哪个账号？"; }, () => hears({ account: own }), waits("PR 合并"), "等它合并。", "合并了。"]), own = c.sign();
+  const said: string[] = [], hears = (input: object = {}) => watchFor({ waits_for: "PR 合并", kind: "github_pull", id: "corner/shop#12", states: ["merged"], ...input });
+  const c = await world(t, [hears({ id: "https://github.com/corner/shop/pull/12" }), text => { said.push(text); return "名字不对。"; }, hears(), text => { said.push(text); return "要先补权限。"; }, hears(), text => { said.push(text); return "用哪个账号？"; }, () => hears({ account: own }), waitsOn("PR 合并"), "等它合并。", "合并了。"]), own = c.sign();
   withConnectorProtocols(c.f.home, store => store.save({ connectionId: own, protocol: "token", serviceId: "github", grantedScopes: ["notifications", "read:user"] }));
   // What is no name there is not what the account lacks a permission for.
   await c.say("这个链接合并了告诉我。");
@@ -114,12 +104,11 @@ test("S-97 120-4 what is not public is asked for with the permission it takes, s
   await c.stands(4, "waiting");
   c.github.status = 401;
   await c.hear(); await c.hear();
-  const notices = () => toldNow(c.store.notices).flatMap(({ text }) => "key" in text ? [text.key] : []);
-  assert.deepEqual(notices().filter(key => key.endsWith("cut-off")), ["workbench.assistant-notice.waited-cut-off"]);
+  assert.deepEqual(c.notices().filter(key => key.endsWith("cut-off")), ["workbench.assistant-notice.waited-cut-off"]);
   c.github.status = 200;
   Object.assign(c.github.pull, { state: "MERGED", updatedAt: "2027-01-04T01:00:00Z" });
   await c.hear();
-  assert.deepEqual(notices().filter(key => key.endsWith("cut-off")), []);
+  assert.deepEqual(c.notices().filter(key => key.endsWith("cut-off")), []);
   await c.hear();
   await c.quiet();
   await until("the next round", async () => (await c.read()).rounds.length === 5, () => c.github.asked);

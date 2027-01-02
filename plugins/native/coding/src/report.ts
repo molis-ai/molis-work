@@ -5,6 +5,7 @@ import { catalogLabels, roleNames, isRoundDirectory, materialLabels, explainCodi
 import { isCheckReceipt, capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { checkWords, helperFiles, ownCheckLines, pendingWords, quoted as literal, uncheckedLines } from "./round-checks.js";
+import { coveredWords, findingMeta, leftBy, lookWords, unended } from "./round-look.js";
 import { setAside } from "./round-reminded.js";
 import { activeLeafSteps, doneAgain, stepOfTask, verdictStands, type StepVerdict } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -95,6 +96,8 @@ export function createCodingExecutionReport(input: {
   helpers?: WorkRound["children"] | "unreadable";
   /** The rounds the platform went on from by itself to this one, oldest first: what they left is this one's to say. */
   earlier?: readonly WorkRound[];
+  /** What another AI found in the piece of work it ended (`lookAt`). */
+  look?: AgentRunView["second_look"];
   /** The Skills in use now, in the reader's language: what the round froze is the model's own copy of their names. */
   skills?: Parameters<typeof catalogLabels>[0];
 }): CodingExecutionReport {
@@ -131,6 +134,7 @@ export function createCodingExecutionReport(input: {
   const writeLines = [...ownCheckLines(checks), ...uncheckedLines(run.checks), ...(checks.pending ? [{ name: checks.pending.command, meta: pendingWords(checks.pending) }] : [])].map(({ name, meta }) => [name, meta].filter(Boolean).join(" · "));
   const checkLines = [...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => `${check.command || codingText("coding.round.command")} · ${checkWords(check)}`)
     .concat(checks.helped.map(one => `${one.command || codingText("coding.round.command")} · ${[checkWords(one), codingText("coding.outcome.helper-ran")].join(" · ")}`), writeLines, input.helpers === "unreadable" ? [codingText("coding.server.subtasks-unreadable")] : []);
+  const { look } = input, lookLines = look ? [`${codingText("coding.look.name")} · ${lookWords(look)}`, ...leftBy(look).map(one => `${unended(one.problem)} · ${findingMeta(one)}`), ...[coveredWords(look)].filter(Boolean)] : [];
   const shellCommands = input.commands.filter(({ call_id }) => !isCheckReceipt(call_id));
   const unknownCmdCount = shellCommands.filter(({ output }) => !output || (!output.timed_out && !output.cancelled && output.exit_code === null)).length;
   const cancelledCmdCount = shellCommands.filter(({ output }) => Boolean(output && !output.timed_out && output.cancelled)).length;
@@ -152,7 +156,7 @@ export function createCodingExecutionReport(input: {
         checks.none ? codingText("coding.report.doc.verified-none-after") : "",
       ].filter(Boolean).join(" ");
   const verifiedAfter = checkLines.length ? `${codingText(changedFiles.length ? "coding.report.doc.verified-after" : "coding.report.doc.verified-summary")}\n${literal(checkLines.join("\n"))}` : "";
-  const verifiedSummary = [verifiedBase, verifiedAfter].filter(Boolean).join("\n");
+  const verifiedSummary = [verifiedBase, verifiedAfter, lookLines.length ? `${codingText("coding.report.doc.reviewed")}\n${literal(lookLines.join("\n"))}` : ""].filter(Boolean).join("\n");
   const remainingSummary = [
     openSteps.length ? codingText("coding.report.doc.remaining-steps", { count: openSteps.length, steps: listArg(openSteps.slice(0, 6).map(n => n.title ?? n.id)) }) : "",
     run.awaiting_input.length ? codingText("coding.report.doc.remaining-questions", { count: run.awaiting_input.length }) : "",

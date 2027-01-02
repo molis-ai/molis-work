@@ -137,6 +137,8 @@ export interface ConnectorMessage {
   /** Where it stands now, in one of the declared words. */
   readonly state?: string;
   readonly revision?: string;
+  /** It stands on a list that is told of anew each time, and did not just happen: it is news to whoever was not told of it. */
+  readonly listed?: true;
 }
 
 export interface ConnectorRawEvent {

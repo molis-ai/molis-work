@@ -1,7 +1,7 @@
 import { accountFetch, pluginDefinition } from "../../account-fetch.js";
 import gmailActions from "./actions.js";
 import { gmailHealthResponse } from "./provider.js";
-import { GMAIL_HOST, gmailRecentMail, PROFILE_PATH } from "./provider-sync.js";
+import { GMAIL_HOST, GMAIL_THREAD, gmailRecentMail, PROFILE_PATH } from "./provider-sync.js";
 import type {
   IntegrationProviderPort,
   PluginAccountReader,
@@ -75,7 +75,9 @@ export const gmailIntegrationManifest = {
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
   }],
-  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail", title: { key: "gmail.source.endpoint" }, presentation: "gmail-scope" },
+  integrations: [{ integration_id: "gmail", kind: "source", service_id: "gmail", title: { key: "gmail.source.endpoint" }, presentation: "gmail-scope",
+      // All that comes in, read elsewhere or not by the time it is asked for.
+      messages: [{ kind: GMAIL_THREAD, settings: { scope: "in:inbox" } }] },
     { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 

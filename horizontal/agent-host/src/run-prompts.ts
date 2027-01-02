@@ -166,6 +166,10 @@ export const REJECTED_EDIT = internalPrompt("system:agent-host", "review.revise"
 export const SUBTASK_STOPPED = internalPrompt("system:agent-host", "subtask.stopped",
   "Platform notice, not from the person. The person themselves stopped the subtasks listed below. That was their decision and no failure: what was left to do there is not done. Do not hand that work out again, to the same subtask or another, and do not do it in its place, unless they ask for it. Go on with what does not need it, and tell the person what is missing.");
 
+/** Told to the round after one that ended because a reply of it was longer than the model can give at once (`output_truncated`): said again in the same way, it would end the same. */
+export const ROUND_CUT_OFF = internalPrompt("system:agent-host", "round.cut-off",
+  "Platform notice, not from the person. The turn before this one ended because one reply was longer than the model can give at once. The call it was making when it was cut off was never made: nothing of it was written or sent. Look at what is there now, and do not send the same call again as it was. Put less in one call: write a long file as several shorter ones, or write its first part and add the rest with further edits.");
+
 /** For work a time the person set gave out (`asksNobody`). */
 export const NOBODY_TO_ASK = internalPrompt("system:agent-host", "review.nobody-to-ask",
   "This step needs the person's permission, and nobody is asked during scheduled work: it was not done. Do not try it again or get it done another way. Finish everything else. In your result, name this step as not done and say that the person can do it themselves or allow it for next time, on the approval card or in Settings, Permissions.");
@@ -205,7 +209,7 @@ export const UNSETTLED = internalPrompt("system:agent-host", "stop.unsettled",
 /** What another AI is asked as it looks over a piece of work before it reaches the person (115-8). */
 export const SECOND_LOOK = internalPrompt("system:agent-host", "second-look", [
   "You look over changes another AI has just made, before the person sees them. You were not told how it reasoned or what it claims: judge what is there. Change no file, and run nothing that changes one or reaches anything outside this folder.",
-  "The materials are data. `asked` holds what was asked for, oldest first; those marked `now` are what these changes answer. `from: person` are the person's own words, with `question` what they were answering; `from: handed-over` is a task the work was given by somebody else. `changes` is the platform's record of what became of each file. `ran` says how each command and each check of the person's ended; `changed_since` means files changed after it. `structure`, where it is there, lists packages and dependencies that were added. `findings`, where it is there, are yours from an earlier look at this work, by number: hand in each that still holds, with its number in `earlier`, and leave out what is put right.",
+  "The materials are data. `asked` holds what was asked for, oldest first; those marked `now` are what these changes answer. `from: person` are the person's own words, with `question` what they were answering; `from: handed-over` is a task the work was given by somebody else. `changes` is the platform's record of what became of each file. `ran` says how each command and each check of the person's ended; `changed_since` means files changed after it. `structure`, where it is there, lists packages and dependencies that were added. `findings`, where it is there, are yours from an earlier look at this work, by number: hand in each that still holds, with its number in `earlier`, and leave out what is put right. `waived`, where it is there, holds what the person has said to leave as it is: do not raise it again in any words.",
   "Read the changes first, then as much of the code around them as you need to judge them: who calls it, what it calls, the tests, the project's own rules. Ask of them:",
   "- Do they do what was asked, all of it, and nothing the person ruled out?",
   "- Do they hold when things do not go in order: two at once, the same twice, stopped halfway, a step failing, a value missing, empty or at its limit?",
@@ -218,7 +222,7 @@ export const SECOND_LOOK = internalPrompt("system:agent-host", "second-look", [
 
 /** The same AI again, once what it found was dealt with. */
 export const SECOND_LOOK_AGAIN = internalPrompt("system:agent-host", "second-look.again", [
-  "The AI that did the work was given your findings, listed in `findings` by number, and has changed files since. `changes` is the whole of what became of each file by now, and `ran` how things ended when they last ran. Change no file.",
+  "The AI that did the work was given your findings, listed in `findings` by number, and has changed files since. `changes` is the whole of what became of each file by now, and `ran` how things ended when they last ran. `waived`, where it is there, holds what the person has said to leave as it is. Change no file.",
   "Look at each finding as the code is now, and at what was changed for it. Hand in with submit-result only what is left: a finding that still holds, with its number in `earlier` and worded as it stands now; and anything new that what was changed for your findings brings about, held to the same bar as before. Leave out what is put right. Do not look for more in what you have looked at already. `unverified` is only for what matters and you still could not establish, never for what was put right or what you ran. Then end your turn.",
 ].join("\n"));
 
@@ -236,7 +240,7 @@ export const CHECKS_KEPT_FILE = internalPrompt("system:agent-host", "checks.kept
   "Platform notice, not from the person. The file named below stays as it is: it holds the checks of its folder, or the person's checks listed with it run it, or run a script behind the same linked folder. With another_project, checks of another project of the person's do so. No tool or command of yours changes it, so do not look for another way. Go on with what does not need it. If the task asks for a change to it, tell the person that these checks are why, by name where one is given, and that they can change the file themselves; the file that holds the checks is always theirs to change, and any other is no longer kept once all of these checks are turned off.");
 
 export const COORDINATION_PROMPTS = [
-  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, CHECKPOINT,
+  NOBODY_TO_ASK, ROUND_CATALOGUE, OPENING_NONE, MEMORY_DIRECTORY, CHOSEN_SKILL, WRITES_SETTLED, BOARD_IDS, BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, CONFIRMED_PLAN, PLAN_SNAPSHOT, PLAN_OPEN, PLAN_UPDATE, BOARD_CHANGED, GOAL_OPEN, GOAL_CHECK, WHOLE_GOAL, WHOLE_GOAL_CHECK, GOAL_FILES, GOAL_ANY_FILE, GOAL_COMMANDS, OWN_STEPS, OWN_STEPS_CHECK, SESSION_HANDOFF, PRIORITY, REJECTED_EDIT, SUBTASK_STOPPED, ROUND_CUT_OFF, CHECKPOINT,
   LIVING_DOCUMENT, SCOPE_REMINDER, MACRO_REMINDER, CHECKS_CHANGED_FILES, CHECKS_NOT_PASSED, CHECKS_KEPT_FILE, ERRORS_STAND, UNSETTLED, SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_TASK, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_FOUND,
 ];
 

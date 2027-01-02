@@ -10,7 +10,7 @@ import { pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet } from
 import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { answersUnnamed, drawnIn, movedProblems, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict } from "@molis-ai/molis-work-plugin-studio";
+import { answersUnnamed, drawnIn, movedProblems, PLUGIN_STUDIO_HOME_TABLES, sdkDeclarations, StudioDrafts, StudioQa, studioQaVerdict, studioTeamCheck } from "@molis-ai/molis-work-plugin-studio";
 import { toolPage } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installTextForTest, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
@@ -112,7 +112,8 @@ test("the standard page shows all that the rows of an answer hold, however deep 
   assert.deepEqual(await answered(list({ what, legs }), { orders: [{ what: "Train", legs: [{ title: "L-7" }] }] }), ["What", "Train"], "a usual word might be anybody's there as well");
   // Rows in which nothing stands are no content; only an answer without any is an act that is done.
   const empty = await answered(list({ what }), { orders: [] });
-  for (const orders of [[{}, {}], [[1, 2]], [{ legs: [] }]]) assert.deepEqual(await answered(list({ what, legs }), { orders }), empty);
+  for (const orders of [[{}, {}], [[]], [{ legs: [] }]]) assert.deepEqual(await answered(list({ what, legs }), { orders }), empty);
+  assert.deepEqual(await answered(list({ what, legs }), { orders: [[1, 2], [3, 4]] }), ["1 · 2", "3 · 4"]);
   assert.notDeepEqual(await answered({}, {}), empty);
 
   const view = { result_view: { summary: "Summed up", title_pointer: "/said", truncated_pointer: "/cut" } }, [whole, cut] = [await answered(view, { said: "So far", cut: false }), await answered(view, { said: "So far", cut: true })];
@@ -245,4 +246,35 @@ test("114-3b: how often QA sent a draft back is counted by build, and a check th
   found("second", "passed");
   qa.begin(build_uuid, "second", "qa", list, "sandbox");
   assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
+});
+
+test("114-3: a requirement that failed in three checks since the person last wrote holds the team no longer, is not done for that, and is counted anew once they write or it passes", async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-stuck-")));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), { build_uuid } = await drafts.create("Reading"), qa = new StudioQa(home);
+  const [kept, listed] = qa.save(build_uuid, [{ via: "page_saved", statement: "The place is kept", expected: "It opens there" }, { via: "page", statement: "Books are listed", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const check = (version: string, session: string, result: "passed" | "failed" | "unverifiable", requirement_id = kept) => qa.record(build_uuid, version, session, [{ requirement_id, result, evidence: `${version} ${result}` }]);
+  const at = (version: string) => { const state = qa.state(build_uuid, version); return [state.requirements[0]!.stuck, studioTeamCheck(state), studioQaVerdict(state)]; };
+  check("a", "qa1", "failed"); check("a", "qa1", "failed");
+  // What nobody can check here has not failed, however often that is found: it is the person's to look at on the newest build as on any.
+  for (const version of ["u", "v", "w"]) check(version, "qa1", "unverifiable");
+  qa.begin(build_uuid, "a", "qa2", kept, "sandbox");
+  check("b", "qa1", "failed");
+  assert.deepEqual(at("b"), [undefined, "continue", "continue"], "said again in one check, or cut off, it is no other check");
+  check("c", "qa3", "failed");
+  assert.deepEqual(at("d"), [3, "continue", "continue"], "the other one was never looked at");
+  check("d", "qa3", "passed", listed);
+  // Nobody has to look at it on the newest build either, and what was found last is still told.
+  assert.deepEqual(at("d"), [3, "park", "continue"]);
+  const { result, evidence } = qa.state(build_uuid, "d").requirements[0]!;
+  assert.deepEqual([result, evidence], [null, "c failed"]);
+  qa.anew(build_uuid);
+  assert.deepEqual(at("d"), [undefined, "continue", "continue"]);
+  for (const version of ["e", "f"]) check(version, "qa4", "failed");
+  check("g", "qa4", "passed"); check("h", "qa4", "failed");
+  assert.deepEqual(at("h"), [undefined, "continue", "continue"], "it passed in between");
+  for (const version of ["i", "j"]) check(version, "qa4", "failed");
+  assert.equal(at("j")[0], 3);
+  qa.save(build_uuid, [{ via: "page_saved", statement: "The place is kept", expected: "It opens at the line" }]);
+  assert.equal(at("j")[0], undefined, "asked otherwise, it is another requirement");
 });

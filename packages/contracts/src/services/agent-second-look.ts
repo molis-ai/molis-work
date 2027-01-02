@@ -1,6 +1,7 @@
 import type { JsonSchema } from "../platform/json.js";
 import type { AgentTextMaterial } from "./agent-host-start.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
+import type { AgentStopCategory } from "./agent-host-runtime.js";
 import type { TrailActivity } from "./agent-round-trail.js";
 
 /**
@@ -9,8 +10,13 @@ import type { TrailActivity } from "./agent-round-trail.js";
  * nothing is allowed or refused by it.
  */
 
+/** One line of a file beside what a finding points at, as the comparison of before and now has it. */
+export interface AgentLookLine { readonly kind: "same" | "added" | "removed"; readonly text: string }
+
 /** Something the changes bring about, or leave undone of what was asked. */
 export interface AgentLookFinding {
+  /** Its name in this record, the same from one look to the next. */
+  readonly id: string;
   /** A file of the changes, as the round's folder names it, and a line there that was changed or stands beside one. */
   readonly file: string;
   readonly line: number;
@@ -19,29 +25,40 @@ export interface AgentLookFinding {
   readonly effect: string;
   /** A command of the look's own that showed it, as it is recorded. Without one it was found by reading. */
   readonly command?: string;
+  /** The end of what that command printed. */
+  readonly output?: string;
+  /** The line it points at with those beside it, as they were when it was found. */
+  readonly lines?: readonly AgentLookLine[];
   /** What in the code or in the command's output shows it. */
   readonly evidence: string;
   /** The smallest way to put it right, where the look has one. */
   readonly direction?: string;
-  /** `open`: the AI that did the work is being told, and has not answered yet. `fixed`, `left`: what the look at its answer came to; left as well where it changed nothing, or never heard of it. */
-  readonly stands: "open" | "fixed" | "left";
+  /** `open`: the AI that did the work is being told, and has not answered yet. `fixed`, `left`: what the look at its answer came to; left as well where it changed nothing, or never heard of it. `waived`: the person said to leave it, and it is not raised again in this conversation. */
+  readonly stands: "open" | "fixed" | "left" | "waived";
 }
 
 /** A file as it was looked at. No digest: it was not there, or could not be read. */
 export interface AgentLookedFile { readonly path: string; readonly digest?: string }
 
-/** Why a look came to nothing. It never counts as one that found nothing. `stopped`: the round was. */
-export type AgentLookMissing = "stopped" | "failed" | "no-result";
+/** Why a look came to nothing. It never counts as one that found nothing. `stopped`: the round was, or the look by the person. `not-begun`: the round ended before there was one. */
+export type AgentLookMissing = "stopped" | "failed" | "no-result" | "not-begun";
+
+/** One round of a look. `found`: how many findings it came to, those that still hold among them; absent where it came to nothing. */
+export interface AgentLookRound { readonly run_id: string; readonly started_at: string; readonly ended_at?: string; /** It looked at the answer to what was found. */ readonly again?: true; readonly found?: number }
 
 /** What the second look at one piece of work came to, kept with the round it was made in. */
 export interface AgentSecondLook {
   readonly state: "looking" | "done" | "not-done";
   readonly missing?: AgentLookMissing;
+  /** How its last round ended, where it failed: why it came to nothing is said by this. */
+  readonly stop_category?: AgentStopCategory;
   /** The conversation it was made in, and its rounds there so far. */
   readonly session_id?: string;
-  readonly run_ids: readonly string[];
+  readonly looks: readonly AgentLookRound[];
   /** What was changed for the findings has been looked at, or is being. */
   readonly again?: true;
+  /** The person asked for it once the work was over. */
+  readonly by_person?: true;
   readonly started_at: string;
   readonly ended_at?: string;
   /** The version it is about: the files as they were when it last began. */
@@ -81,7 +98,7 @@ export const AGENT_LOOK_RESULT_SCHEMA: ObjectSchema = {
 
 /** A look's result as it was handed in. `earlier`: the number of the finding it still is, from 1. */
 export interface AgentLookResult {
-  readonly findings: readonly (Omit<AgentLookFinding, "stands"> & { readonly earlier?: number })[];
+  readonly findings: readonly (Omit<AgentLookFinding, "id" | "stands" | "output" | "lines"> & { readonly earlier?: number })[];
   readonly covered: string;
   readonly unverified: readonly string[];
 }
@@ -96,11 +113,21 @@ export interface AgentLookAsked {
   readonly again: boolean;
   readonly materials: readonly AgentTextMaterial[];
   /** Why a result does not stand, in words for the model, given what the look did so far; undefined when it does. */
-  refuse(result: AgentLookResult, activity: readonly TrailActivity[]): string | undefined;
+  refuse(result: AgentLookResult, activity: readonly AgentLookActivity[]): string | undefined;
   /** Ends the look with the round it is made for. */
   readonly signal: AbortSignal;
   /** Its conversation is there, before anything runs in it; then its round is. */
   opened(session_id: string): Promise<void>;
   began(run: AgentRunRef): Promise<void>;
 }
-export type AgentLookAnswer = { readonly result: AgentLookResult; readonly activity: readonly TrailActivity[] } | { readonly missing: AgentLookMissing };
+/** A step of the look's own, with what it printed where that is at hand. */
+export type AgentLookActivity = TrailActivity & { readonly output?: string };
+export type AgentLookAnswer = { readonly result: AgentLookResult; readonly activity: readonly AgentLookActivity[] } | { readonly missing: AgentLookMissing; readonly stop_category?: AgentStopCategory };
+
+/** How another AI is asked for a look. `wanted`: whether the person has it done at all now (`AgentSecondLookDeclaration.setting`), asked right before each. */
+export interface AgentLooker {
+  wanted(): boolean;
+  look(asked: AgentLookAsked): Promise<AgentLookAnswer>;
+}
+/** A look the person asks for once the work is over. `only`: at what changed since the last one. */
+export interface AgentLookWish { readonly only?: "changed" }

@@ -258,9 +258,9 @@ async function pullAccountSource(
 export interface MessagesAsked { readonly integration_id: string; readonly connection_id: string; readonly service_id: string; readonly settings?: Readonly<Record<string, string>>; readonly partitionId: string }
 /**
  * Pulls what is new of it for one of the Assistant's waits (`by`), along with everybody else who takes it (S-97). `may` throws where the Assistant may not use that account
- * for it: asked before the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already.
+ * for it: asked before the request goes out, as it returns and before anything is handed over. What happened before `since` is no news to it. `first`: it begins to wait, and hears what was there already.
  */
-export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: boolean },
+export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, since, first }: { readonly cursor: unknown; readonly by: string; readonly since: string; readonly first?: true },
   { signal, may }: { readonly signal: AbortSignal; may(): void }): Promise<ConnectorPullReceipt> {
   const { home } = options, current = () => { signal.throwIfAborted(); may(); };
   const run: SourceRun = { signal, current, beforeEffect: async () => current(), retainProvider: () => undefined };
@@ -270,7 +270,7 @@ export async function pullMessages(options: ConnectorSourcePortOptions, { integr
   }, true) ?? null;
   return withAccountSource(options, { service_id, record: connection_id, partitionId, account }, { integration_id, ...(settings ? { settings } : {}) }, run, () => refusal(integration_id), async call => {
     const receipt = await takeMessages({ home, connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first },
-      from => pullOnce(call, run, { cursor: from, ...(first ? { intent: { sync_mode: "first_read" } } : {}) }, first ? "first_read" : undefined));
+      from => pullOnce(call, run, { cursor: from, intent: { since, ...(first ? { sync_mode: "first_read" } : {}) } }, first ? "first_read" : undefined));
     current();
     return receipt;
   });
@@ -386,7 +386,7 @@ export function assertProviderEvents(result: ConnectorPullReceipt["result"], mes
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
   // The change register keeps what it says of a thing (S-97): only the kinds and the words the plugin declared.
-  const tells = (message: unknown) => message === undefined || isRecord(message) && text(message.id) && (message.what === undefined || message.what === "made" || message.what === "gone") && (message.revision === undefined || text(message.revision))
+  const tells = (message: unknown) => message === undefined || isRecord(message) && text(message.id) && (message.what === undefined || message.what === "made" || message.what === "gone") && (message.revision === undefined || text(message.revision)) && (message.listed === undefined || message.listed === true)
     && messages.some(({ kind, states }) => kind === message.kind && (message.state === undefined || !!states?.includes(message.state as string)));
   if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
     && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && isRecord(event.payload) && tells(event.message))) {

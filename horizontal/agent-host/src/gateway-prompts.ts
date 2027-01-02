@@ -68,7 +68,11 @@ export const FIXED_SUGGEST = {
 } as const;
 
 /** The fields of an assignment, as they go together in one call (`DELEGATION_TOOLS.start`). */
-const ASSIGNMENT_FORM = `Give title, brief and acceptance. For a particular role, pass its id from the roles directory. With no role it is done as you would do it. Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.`;
+const ASSIGNED = "Source text goes into materials as [{title, text}]. It runs on its own under the step you hold, so take one up with board-open first if you hold none, and its result comes back by itself: it has no idempotencyKey and no background.";
+const ASSIGNMENT_FORM = `Give title, brief and acceptance. For a particular role, pass its id from the roles directory. With no role it is done as you would do it. ${ASSIGNED}`;
+/** Of a conversation that leads a team (`AgentDelegation.members`). */
+const MEMBER_FORM = `Give title, brief, acceptance and, as role, the member's id from the roles directory ("Available delegates"). ${ASSIGNED} Example: {"title": "Check the list", "brief": "Check each requirement on the latest build.", "acceptance": "Every requirement has a result.", "role": "<the member's id>"}`;
+const HELPER_FORM = `send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`;
 const HANDED_OUT = "Whoever does it sees only what you send, may use a helper of its own and hands nothing to a role. The Host enforces permissions and reviews. A result can list `writes`: the kinds of write that work sent and got no answer for; what they said stays there. With outcome `unknown` nobody knows whether it happened, and the person is asked: until they have said, do not do it again in any form, and nothing else is written or handed out either, by you or by what you handed out. Go on with what needs no write. `happened` means it was done: do not do it again. `not-happened` means it was not: do it only if it is still wanted.";
 
 /** Each main description and each parameter hint can be traced independently. A deferred tool
@@ -106,8 +110,16 @@ export const GATEWAY_GUIDES = {
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
-      `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
+      `1. For a small piece of this turn's work, ${HELPER_FORM}`,
       `2. An assignment, for a part worth a conversation of its own that is no more of what a sub-task already did (that is follow-up-delegated-work): no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
+      HANDED_OUT,
+    ].join("\n")),
+    toMembers: internalPrompt("system:agent-host", "tool.delegate.to-members",
+      `Hand one part of the work to a member of your team, one that is no more of what a sub-task already did (that is follow-up-delegated-work). ${MEMBER_FORM} ${HANDED_OUT}`),
+    membersWithHelper: internalPrompt("system:agent-host", "tool.delegate.members-with-helper", [
+      "Hand out one part of the work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
+      `1. To a member of your team, whenever the part is a member's to do: no subagent. It is for a part that is no more of what a sub-task already did (that is follow-up-delegated-work). ${MEMBER_FORM}`,
+      `2. To a helper, only for a small piece of your own work in this turn: ${HELPER_FORM} A helper is no member. It has none of a member's tools, and what it says of a member's part counts for nothing.`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",
@@ -120,6 +132,9 @@ export const GATEWAY_GUIDES = {
       "Provide the text needed for this task. Long originals can be read by range."),
     role: internalPrompt("system:agent-host", "tool.delegate.role",
       "Optional: the id of one role from the roles directory (\"Available delegates\") when this part needs that role. That id goes here and never into subagent.character. The role works in a conversation of its own, with no tool you do not have. One whose row says it works in another plugin (`works`) works there instead, with that plugin's own tools and folders, and the person is asked before it goes there. Leave it out to have it done as you would."),
+    /** Of a conversation that leads a team (`AgentDelegation.members`). */
+    member: internalPrompt("system:agent-host", "tool.delegate.role-member",
+      "The id of the member who is to do this part, from the roles directory (\"Available delegates\"). It goes here and never into subagent. The member works in a conversation of its own, with its own tools and Skills."),
     /** Of a round whose role changes nothing (`AgentDelegation.looks`). */
     looks: internalPrompt("system:agent-host", "tool.delegate.role-looks",
       "The id of one role from the roles directory (\"Available delegates\") whose row is marked `read_only`. This conversation works as a role that changes nothing, so a part goes only to one of those: it is done in the plugin the row names (`works`), with that plugin's own tools and folders, and the person is asked before it goes there. When what is wanted needs a change, hand nothing out: say so, and that the person can turn the role off for this conversation."),
@@ -151,6 +166,9 @@ export const GATEWAY_GUIDES = {
     /** Where what the person says can go to one that is at work (`AgentDelegation.pass_on`). */
     passesOn: internalPrompt("system:agent-host", "tool.follow.passes-on",
       "Go on with a sub-task you handed out. While it is at work or waits for its turn and the person has just said something about it, send work_id alone: what they said goes to it at once, as they wrote it. Nothing of yours goes with it: what you want changed yourself waits until it has ended. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    /** Where what a part asks may be settled here (`AgentDelegation.decides`). */
+    decides: internalPrompt("system:agent-host", "tool.follow.decides",
+      "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information it stands still until you answer: give work_id, pending_id and facts, one entry for each field. Where the original instruction or what you assigned says it, quote that. Otherwise settle it yourself and give your answer in plain words. Match a choice label exactly or, if allow_other is true, answer in your own words. Ask the person first, with ask-user, only when the answer changes what they get or how they use it."),
     text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
@@ -241,6 +259,8 @@ export const TOOL_PROMPTS = {
     "Send a notice to at most {{limit}} sessions at a time. No message was sent."),
   stepHeld: internalPrompt("system:agent-host", "tool.step-held",
     "The person did not let the next step start, so no step was taken up. Say where the work stands and end the round. They will say when to go on."),
+  goalOpen: internalPrompt("system:agent-host", "tool.goal-step.blocked",
+    "Nothing changed yet. The goal still needs: {{needs}}.\nIf you can do any of that or hand it out, do it now, with this step still yours. If the person told you to stop or to check with them, or the step waits for them or for something nobody here can bring, report it blocked again and end your turn."),
   workHeld: internalPrompt("system:agent-host", "tool.work-step.held",
     "You already hold this work's own step for the whole round, so nothing was taken up. To start a step that is already under it, report that step running. Add a new one with board-plan. Report each step succeeded once it is done and checked."),
   workListed: internalPrompt("system:agent-host", "tool.work-step.listed",
@@ -439,6 +459,8 @@ const DELEGATION_REFUSALS = {
     "No completed report is available for that request and run. Check the reference from the delegated work before reading again."),
   delegateFacts: internalPrompt("system:agent-host", "tool.feedback.delegate-facts",
     "No answer accepted. Each fact must appear verbatim in the original instruction or assigned material. Closed choices require an exact label. With allow_other, supply the original fact as free text. If no fact fits, leave the question on its card for the person."),
+  delegateAnswer: internalPrompt("system:agent-host", "tool.feedback.delegate-answer",
+    "No answer accepted: it does not fit what was asked. Give facts one entry for each field, in their order, and none empty. A choice takes one of its labels exactly, or your own words where allow_other is true. A number takes digits alone. Read what it asks now with check-delegated-work."),
   delegateRequirements: internalPrompt("system:agent-host", "tool.feedback.delegate-requirements",
     "No subtask started. This work cannot record individual requirements. Omit requirements and include them in the acceptance criteria instead."),
   deliveryUnavailable: internalPrompt("system:agent-host", "tool.feedback.delivery-unavailable",
@@ -580,6 +602,8 @@ export const GATEWAY_FEEDBACK = {
     "Invalid input, not a permission problem; nothing ran."),
   schema: internalPrompt("system:agent-host", "tool.feedback.schema",
     "The input must be a JSON value matching this schema"),
+  unfit: internalPrompt("system:agent-host", "tool.feedback.unfit",
+    "These places in the input do not fit, each with the rule it breaks: {{fields}}."),
   objectFields: internalPrompt("system:agent-host", "tool.feedback.object-fields",
     "For object schemas, put every required capability field inside input, not in the button title or summary. Correct the arguments before calling again. Do not repeat the same invalid input."),
   ownerRefused: internalPrompt("system:agent-host", "tool.feedback.owner-refused",

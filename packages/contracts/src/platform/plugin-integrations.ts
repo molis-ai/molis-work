@@ -466,6 +466,8 @@ export interface PluginMessageDeclaration {
   readonly kind: string;
   /** One of them is waited for by its name in the service, and only that one is asked about: the pull gets the settings `kind` and `target`, and a first one says where it stands now. None: whatever of the kind the account is told of. */
   readonly target?: true;
+  /** Without `target`: the settings the source is pulled with for who waits, where it has some. Whoever pulls it with the same is told by the same request. */
+  readonly settings?: Readonly<Record<string, string>>;
   /** The plain words for where one can stand, when it has any. */
   readonly states?: readonly string[];
   /** What the account must have granted for it. */

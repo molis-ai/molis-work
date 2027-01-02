@@ -76,7 +76,7 @@ test("117-5 opening a project has it looked over once, and what is said is answe
     const status = await ask<ProactiveStatus>("/proactive/status");
     return status.today.progress === "done" && status.today.tokens ? status : undefined;
   }, "the look submitted a report and its use is known");
-  assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "looked" });
+  assert.deepEqual(await ask("/proactive/arrive", {}), { look: false, hold: "unchanged" }, "nothing changed since");
   assert.deepEqual((await ask<{ items: unknown[] }>("/works")).items, [], "the look is no conversation of the person's");
   const id = one!.suggestion_id, muted = one!.kind.skill, { known } = await ask<ProactiveStanding>("/proactive");
   assert.deepEqual(await ask(`/proactive?known=${known}`), { same: true });
@@ -149,21 +149,19 @@ test("117-5 once a later look is over, the runtime keeps nothing of the one befo
     await until(async () => !gate.underWay().length, "the look is over");
     return looks().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0]!;
   };
-  const layer = f.host.observation!.layer, changes = t.mock.method(layer, "objectTouches"), byHand = t.mock.method(layer, "handiwork");
+  const byHand = t.mock.method(f.host.observation!.layer, "handiwork");
   store.setSetting(actor, "lookback", JSON.stringify({ count: 2, unit: "hours" }));
   const from = Date.now() - 2 * 3_600_000;
   const first = await look(), lifecycle = ensureSystemAgentService(f.host, home).agentHost.adapter("prologue").sessionLifecycle!, ref = (work: { session_id: string | null }) => ({ runtime_id: "prologue", session_id: work.session_id! });
   assert.ok(await lifecycle.readOwner!(ref(first)));
-  for (const start of [changes.mock.calls[0]!.arguments[1], byHand.mock.calls[0]!.arguments[1]]) {
-    assert.ok(from <= Date.parse(start) && Date.parse(start) <= Date.now() - 2 * 3_600_000, start);
-  }
+  const start = byHand.mock.calls[0]!.arguments[1];
+  assert.ok(from <= Date.parse(start) && Date.parse(start) <= Date.now() - 2 * 3_600_000, start);
   // As if it had been yesterday: the next one needs no change then.
   const db = new DatabaseSync(join(home, "home", "home.db"));
   const yesterday = new Date(Date.now() - 86_400_000).toISOString();
   db.exec("PRAGMA busy_timeout=5000"); db.prepare("UPDATE assistant_looks SET day=date(day, '-1 day'), started_at=?").run(yesterday); db.close();
   store.setSetting(actor, "lookback", JSON.stringify({ count: 2, unit: "days" }));
   const second = await look();
-  assert.deepEqual(changes.mock.calls.slice(1).map(call => call.arguments[1]), [yesterday], "the next look only asks for changes since the first");
   await until(async () => looks().length === 1, "the earlier conversation is gone");
   assert.deepEqual([looks()[0]!.work_id, await lifecycle.readOwner!(ref(first)), (await lifecycle.read(ref(second))).view.state], [second.work_id, undefined, "active"]);
   // Nobody had asked for its use before it went: it was counted on the way out.
@@ -178,7 +176,7 @@ test("117-5 one whose source changed is withdrawn where the person presses Start
   const { skills } = await run<{ skills: { ref: { skill_id: string }; name: string }[] }>("skills.catalog.list", { applies_to: "assistant" }), skill = skills.find(one => one.ref.skill_id === "reconcile-facts")!;
   const { passageOf } = await import("@molis-ai/molis-work-plugin-sdk"), store = f.host.assistantStore!(), gate = store.proactiveGate(person.actor_id, () => "Asia/Shanghai"), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true };
   store.preferences.set(person.actor_id, "proactive", JSON.stringify(on));
-  const answer = await gate.begin({ project_id: project.project_id, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  const answer = await gate.begin({ project_id: project.project_id, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
   assert.ok("look" in answer);
   const say = (quote: string) => gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "w", first_step: "s", occasions: [], sources: [{ subject: { kind: "pages_document", id: document.id }, title: "提醒", passage: passageOf(quote, { quote, mark: quote }) }] }], on)[0]!.suggestion_id;
   const stale = say("在北门集合。"), sound = say("在南门集合。"), post = (path: string, body: object) => f.request(api + path, { method: "POST", body });
@@ -277,7 +275,7 @@ test("117-5 a habit goes to the new round with only the verified work record ref
   const skill = skills.find(s => s.ref.skill_id === "usual-step")!;
   const store = f.host.assistantStore!(), gate = store.proactiveGate(person.actor_id, () => "Asia/Shanghai"), on = { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true };
   store.preferences.set(person.actor_id, "proactive", JSON.stringify(on));
-  const answer = await gate.begin({ project_id: project.project_id, preference: on, skills: true, held_until: null, changedSince: async () => true });
+  const answer = await gate.begin({ project_id: project.project_id, preference: on, opened: true, from: "2026-01-01T00:00:00.000Z", skills: true, held_until: null, changes: async () => null, glance: async () => null });
   assert.ok("look" in answer);
   const [pending] = gate.keep(answer.look.look_id, [{ kind: { skill: skill.ref, name: skill.name }, words: "每周都在写小结", first_step: "核对三次记录", sources: [], occasions }], on);
   gate.end(answer.look.look_id, "done");
@@ -289,4 +287,51 @@ test("117-5 a habit goes to the new round with only the verified work record ref
   const turn = await until(async () => asked.find(body => body.includes("核对三次记录") && body.includes("每周都在写小结")), "the habit in the actual model request");
   for (const { record_id, at } of occasions) assert.ok(turn.includes(record_id) && turn.includes(at), record_id);
   assert.deepEqual(await start(), started);
+});
+
+test("117-7 a project that stands open is looked over again once what the person changed has settled, and not for what the Assistant did", { timeout: 120_000 }, async t => {
+  const prior = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = prior; resetSecretStoreCache(); });
+  const asked: string[] = [];
+  let glance = "not_worth", handed_in = 0;
+  const endpoint = await loopbackModel(t, (_url: unknown, init?: { body?: string | Uint8Array }) => {
+    const text = typeof init?.body === "string" ? init.body : new TextDecoder().decode(init?.body as Uint8Array), { tools = [] } = JSON.parse(text) as { tools?: { name: string; input_schema?: { properties?: object } }[] };
+    asked.push(text);
+    const judged = tools.find(one => one.input_schema?.properties && "look" in one.input_schema.properties), handed = tools.find(one => one.name === "report-round");
+    return judged ? reply({ type: "tool_use", name: judged.name, input: { look: glance } }) : text.includes("open_now") ? reply({ type: "text", text: JSON.stringify({ look: glance }) })
+      : handed && !handed_in++ ? reply({ type: "tool_use", name: handed.name, input: { suggestions: [], quiet: "in_hand" } }) : reply({ type: "text", text: "好的。" });
+  });
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-settled-")));
+  await seedConfiguredModels(home, [{ provider_id: "local-only", model_id: "fixture-model" }], endpoint);
+  const f = await serveHomeRuntime(t, { homeDirectory: home }), project = await f.project("河岸放映会", [builtinPluginUuid("pages")]), store = f.host.assistantStore!(), person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference);
+  store.preferences.set(person.actor_id, "proactive", JSON.stringify({ ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true }));
+  const gate = store.proactiveGate(person.actor_id, () => "Asia/Shanghai"), post = async (body: object) => await (await f.request(`/projects/${project.project_id}/api/assistant/proactive/arrive`, { method: "POST", body })).json() as { look: boolean; hold?: string; again_at?: string };
+  const write = async (title: string) => { await client.invoke(person, { capability_id: "pages.create" } as never, { title, markdown: "正文。" } as never); };
+  const shift = (sql: string, ...values: string[]) => { const db = new DatabaseSync(join(home, "home", "home.db")); db.exec("PRAGMA busy_timeout=5000"); try { return db.prepare(sql).run(...values); } finally { db.close(); } };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  await write("方案");
+  assert.deepEqual(await post({}), { look: true });
+  await until(async () => !gate.underWay().length, "the first look is over");
+  shift("UPDATE assistant_looks SET started_at=?", ago(180)); shift("UPDATE due_changes SET at=?", ago(200));
+  assert.deepEqual(await post({ opened: false }), { look: false, hold: "unchanged" }, "what was there before that look is none of it");
+  await write("场地来信");
+  const waits = await post({ opened: false });
+  assert.deepEqual([waits.look, waits.hold], [false, "settling"]);
+  assert.ok(Math.abs(Date.parse(waits.again_at!) - Date.now() - 600_000) < 30_000, waits.again_at);
+  shift("UPDATE due_changes SET at=? WHERE at > ?", ago(15), ago(60));
+  assert.deepEqual(await post({ opened: false }), { look: false, hold: "not_worth" });
+  const glanced = asked.filter(text => text.includes("open_now"));
+  assert.equal(glanced.length, 1);
+  assert.match(glanced[0]!, /场地来信/u);
+  assert.match(glanced[0]!, /方案/u, "beside the names of what was worked on lately");
+  assert.deepEqual(await post({ opened: false }), { look: false, hold: "unchanged" }, "and is not asked about again");
+  const { today } = await (await f.request(`/projects/${project.project_id}/api/assistant/proactive/status`)).json() as ProactiveStatus;
+  assert.deepEqual(today.places.map(({ title, said, quiet }) => [title, said, quiet]), [["河岸放映会", 0, "not_worth"]]);
+  shift("UPDATE assistant_glances SET upto=?", ago(100)); glance = "worth";
+  // The same change made by a conversation of the Assistant's does not set it off.
+  shift("INSERT INTO due_change_works(seq, plugin_uuid, work, led) SELECT seq, 'system.assistant-waits', 'w1', 0 FROM due_changes WHERE at > ?", ago(60));
+  assert.deepEqual(await post({ opened: false }), { look: false, hold: "unchanged" });
+  shift("DELETE FROM due_change_works WHERE work='w1' AND plugin_uuid=?", "system.assistant-waits");
+  assert.deepEqual(await post({ opened: false }), { look: true });
 });

@@ -88,11 +88,11 @@ export function quoted(value: string): string {
 
 /**
  * What the AI is told for what is left of a round to be put right: each thing by the words the page has for it, and what the checks wrote that only the
- * page may have read, marked as no words of the person's. Only what still stands is said, none of what was mended since; a command's own end it has seen.
+ * page may have read, marked as no words of the person's. `besides`: what else is left, each in a few words. Only what still stands is said, none of what was mended since; a command's own end it has seen.
  */
-export function fixWords(checks: Pick<RoundChecks, "failed" | "helped" | "own">): string | undefined {
-  const own = checks.own.filter(one => one.state === "failed");
-  const names = [...[...checks.failed, ...checks.helped].filter(leftOf).map(one => failedName(one, true)), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one))];
+export function fixWords(checks: Pick<RoundChecks, "failed" | "helped" | "own"> | undefined, besides: readonly string[] = []): string | undefined {
+  const { failed = [], helped = [], own: theirs = [] } = checks ?? {}, own = theirs.filter(one => one.state === "failed");
+  const names = [...[...failed, ...helped].filter(leftOf).map(one => failedName(one, true)), ...own.map(one => foundErrors(one.run)?.name ?? ownCheckName(one)), ...besides];
   const said = own.flatMap(one => {
     const wrote = [...new Set(one.runs.flatMap(run => run.state === "failed" && run.output?.trim() ? [run.output.trim()] : []))];
     return wrote.length ? [`${uiText.text("coding.outcome.fix-output", { name: checkTitle(one.run) })}\n${quoted(wrote.join("\n\n"))}`] : [];

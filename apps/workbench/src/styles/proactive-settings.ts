@@ -7,6 +7,8 @@ export const PROACTIVE_SETTINGS_STYLES = `
 .proactive-example>p>svg{flex:none;width:15px;height:15px;color:var(--accent)}
 .proactive-example>p>strong{flex:1;min-width:0;font-weight:530;line-height:1.5}
 .proactive-example>p>small{flex:none;color:var(--muted);font-size:12px}
+.proactive-places{display:grid;gap:3px;margin-top:3px;color:var(--ink-soft);font-size:12.5px;line-height:1.55}
+.proactive-places b{margin-inline-end:9px;color:var(--ink);font-weight:530}
 .proactive-promises{display:grid;gap:10px;margin:0 0 26px;padding:0;list-style:none;color:var(--ink-soft);font-size:13.5px;line-height:1.65}
 .proactive-promises>li{position:relative;padding-inline-start:17px}
 .proactive-promises>li::before{content:"";position:absolute;inset-inline-start:2px;top:.7em;width:5px;height:5px;border-radius:50%;background:var(--faint)}

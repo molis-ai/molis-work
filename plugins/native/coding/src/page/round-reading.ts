@@ -5,7 +5,9 @@ import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { childStepLabel, codingText, materialLabel, type FailureFacts } from "../words.js";
 import type { FileReview, RoundCommits } from "../rounds.js";
 import { checkTitle, checkWords, endWords, failedName, fixWords, helperFacts, helperFiles, ownCheckLines, ownCheckName, pendingWords, uncheckedLines } from "../round-checks.js";
+import { findingNamed, findingsSaid, leftBy } from "../round-look.js";
 import { setAside, type SaidTurn } from "../round-reminded.js";
+import { lookFact, lookItems, lookSteps, unlookedFact, type LookContext } from "./round-look-parts.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /**
@@ -18,7 +20,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
 export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "read_listed" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence" | "undos" | "child_run"> { readonly state: string; readonly at?: string | null }
 
-export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait" | "surface_wait">> {
+export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait" | "surface_wait" | "second_look">> {
   readonly ref: { readonly run_id: string };
   readonly phase: string;
   readonly started_at?: string | null;
@@ -63,6 +65,10 @@ export interface ReadContext {
   readonly lines: { readonly added: number; readonly removed: number; readonly files?: readonly { readonly path: string; readonly added: number; readonly removed: number }[] } | null;
   /** Where the person's checks and hooks are kept: this plugin's page in the settings of the project. */
   readonly checksHref: string;
+  /** What another AI found as it looked over this piece of work, where that is kept with an earlier round of it (`lookAt`). */
+  readonly look?: AgentRunView["second_look"];
+  /** Whether each piece of work is looked over, as the person has it; absent until that is read. */
+  readonly looksWanted?: boolean | undefined;
   /** A saved copy of another device's round: it is only read. */
   readonly passive?: true;
   /** A card at the end of the conversation asks what became of this round's write: the round does not ask as well. */
@@ -249,8 +255,16 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
   const folded = (html: string, label = uiText.text("coding.reading.show-detail")) => `<details class="mw-disclosure coding-step-more"><summary>${escapeHtml(label)}</summary>${html}</details>`;
 
   /** Where it thought it was done and was told of what was left: one step, with what it had said then behind it. */
-  const reminded = (run: ReadRun) => setAside({ phase: run.phase, turns: run.turns ?? [], activity: run.activity }).map(({ notice, at, reply }) => { const name = agentHostNoticeText({ ...notice, notice: "execution-reminder" }, codingText) ?? "";
+  const reminded = (run: ReadRun) => setAside({ phase: run.phase, turns: run.turns ?? [], activity: run.activity }).filter(({ notice }) => notice.reminder?.kind === "unsettled").map(({ notice, at, reply }) => { const name = agentHostNoticeText({ ...notice, notice: "execution-reminder" }, codingText) ?? "";
     return { place: at, at: notice.at, step: { id: `reminded:${at}`, icon: "clipboard", outcome: "done", words: { name, doing: name, done: name }, ...(reply?.text ? { detail: folded(renderRichText(reply.text), uiText.text("coding.outcome.said-then")) } : {}) } satisfies ReadingStep }; });
+
+  /** Another AI's looks at the work, each where it began, with what the round had said by then behind the first. */
+  const withLooks = <One extends { readonly place: number; readonly at: string | null | undefined; readonly step: ReadingStep }>(steps: readonly One[], { second_look: look, ...run }: ReadRun) => {
+    if (!look) return steps;
+    const said = setAside({ phase: run.phase, turns: run.turns ?? [], activity: run.activity }).find(({ notice }) => notice.reminder?.kind === "second-look")?.reply?.text;
+    return [...steps, ...lookSteps(look, seconds => spell(seconds * 1000), said && folded(renderRichText(said), uiText.text("coding.outcome.said-then"))).map(({ at, step }) => ({ at, step,
+      place: Math.max(-1, ...steps.filter(one => one.at && one.at <= at).map(one => one.place)) + 0.5 }))];
+  };
 
   /** The model's thinking as one step, apart from what it did: while it thinks its latest sentence, afterwards how long it took. */
   const thinkingStep = (run: ReadRun, over: boolean, alone: boolean): ReadingStep | undefined => {
@@ -269,6 +283,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
 
   /** What it does between its steps: waiting to try the model again, writing out its next call, or what its phase says. */
   const between = (run: ReadRun): string | undefined => {
+    // Before another AI has begun to read what was changed.
+    if (run.second_look?.state === "looking") return uiText.text("coding.look.reading-now");
     if (run.retry_wait) return uiText.text(RETRY[run.retry_wait.reason], { time: dateArg(run.retry_wait.until, "time-with-seconds") });
     const draft = run.phase === "running" ? run.tool_previews?.at(-1) : undefined;
     return draft ? [kindOf(draft).doing, draft.target].filter(Boolean).join(" ") : BETWEEN[run.phase]?.();
@@ -367,9 +383,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const facts = [...made.filter(row => !isUndo(row)), ...rows.filter(row => !asks.includes(row))].map((row: RoundRow): MwEndFact => { const behind = behindOf(row), value = row.brief ? row.brief.value : row.behind ? undefined : row.meta;
       return { name: row.brief?.name ?? row.name, ...(row.counts ? { counts: row.counts } : {}), ...(value ? { value } : {}), ...(row.open ? { open: row.open } : behind ? { behind } : {}), ...key(row) }; });
     const before = missed.length ? [{ name: uiText.text("coding.outcome.left", { count: missed.length }), behind: { id: `behind:left:${run.ref.run_id}`, html: renderEndList(missed.map(row => { const { name, meta } = words(row), behind = behindOf(row, row.actions); return { name, ...(meta ? { note: meta } : {}), ...(behind ? { behind } : {}), ...key(row) }; })) }, ...rowKey(run, "left") }] : [];
-    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && fixWords(checks) !== undefined;
-    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts], left: left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }),
-      ...(fix ? { act: { label: uiText.text("coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
+    const look = context.look ?? run.second_look, at: LookContext = { run_id: run.ref.run_id, acts: context.newest && !context.passive, goesOn: context.goesOn, live: !context.passive, wanted: context.looksWanted, failure: look?.stop_category ? explainFailure({ phase: "failed", stop_category: look.stop_category })?.title : undefined };
+    const found = look && at.acts ? lookItems(look, at) : [];
+    const fix = context.newest && context.goesOn && !context.passive && !way?.actions && roundFixWords(checks, look) !== undefined;
+    return renderTurnEnd({ label: uiText.text("common.reading.results"), facts: [...before, ...since, ...facts, ...(look ? [lookFact(look, at)] : at.acts && at.wanted !== undefined && run.phase === "completed" && checks.edited.length ? [unlookedFact(at)] : [])], left: [...left.map(row => { const behind = behindOf(row); return { ...words(row), failed: row.mark === "failed" || row.mark === "stale" && row.left !== undefined && row !== way, ...(behind ? { behind } : {}), ...(row.actions ? { actions: row.actions } : {}), ...key(row) }; }), ...found],
+      ...(fix ? { act: { label: uiText.text(found.length > 1 ? "coding.look.fix-all" : "coding.outcome.fix"), attrs: { "data-coding-fix-run": run.ref.run_id } } } : {}) });
   };
 
   /** How many memories the round was given. Which ones is the platform's to show, in the place behind the line once that is opened. */
@@ -386,10 +404,11 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
     const memories = [...new Set([...own, ...given?.answered ?? []].map(one => one.memory_id))];
     // Looking them up is one thing with what came of it.
-    const steps = [...(memories.length ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...withChecks([...tools.filter(item => !(memories.length && item.name === "list-memories" && item.state === "completed")).map(item => ({ place: item.sequence ?? (run.turns?.length ?? 0) + run.activity.indexOf(item), call: item.call_id, at: item.at, step: stepOf(item, run, context, over, said) })), ...reminded(run)].sort((a, b) => a.place - b.place), run)];
-    const now = over ? undefined : between(run);
+    const steps = [...(memories.length ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...withChecks([...withLooks([...tools.filter(item => !(memories.length && item.name === "list-memories" && item.state === "completed")).map(item => ({ place: item.sequence ?? (run.turns?.length ?? 0) + run.activity.indexOf(item), call: item.call_id, at: item.at, step: stepOf(item, run, context, over, said) })), ...reminded(run)], run)].sort((a, b) => a.place - b.place), run)];
+    const now = over ? undefined : between(run), look = over ? undefined : run.second_look, found = look?.state === "looking" ? 0 : look?.findings.filter(one => one.stands === "open").length ?? 0;
+    const beside = look?.state === "looking" ? look.again ? "" : uiText.text("coding.reading.files", { count: look.files.length }) : found ? uiText.text("coding.look.found", { count: found }) : "";
     return { id: run.ref.run_id, phase, steps, writing: context.writing, ...(end && run.started_at ? { seconds: (Date.parse(end) - Date.parse(run.started_at)) / 1000 } : {}),
-      ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),
+      ...(!over && run.started_at ? { since: run.started_at } : {}), ...(now ? { now } : {}), ...(beside ? { beside } : {}), ...(run.command_preview?.tail.length ? { tail: run.command_preview.tail } : {}),
       made: madeRows(run, context, checks.edited), checks: checkRows(run, context, checks) };
   };
 
@@ -411,6 +430,12 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     return { process, after: (over ? endOf(run, context, parts, checksOf(run, context)) : "") + after, ...(originalReply ? { originalReply } : {}), now: parts.process?.state === "live" ? parts.process.text : "", amiss: parts.process?.amiss ?? "" };
   }
   return { read, draw, explainFailure };
+}
+
+/** What the AI is told for all that is left of a round to be put right: what its checks came to, and what another AI found. `only`: that one finding. */
+export function roundFixWords(checks: ReturnType<typeof roundChecks>, look: AgentRunView["second_look"], only?: string): string | undefined {
+  const findings = leftBy(look).filter(one => only === undefined || one.id === only), told = fixWords(only === undefined ? checks : undefined, findings.map(findingNamed));
+  return told && [told, ...(findings.length ? [findingsSaid(findings)] : [])].join("\n\n");
 }
 
 /** What else can be done with what a round changed. `onLine`: its line offers the commit already. */

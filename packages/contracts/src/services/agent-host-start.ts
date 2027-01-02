@@ -50,7 +50,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   /** The plugin's own check of the conversation's goal (`agent.conversation.done.done_action`), called with this round's grant. */
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Has another AI look over what the round's work changed, before it reaches the person (`agent.conversation.second_look`). Absent: nobody does. */
-  secondLook?(asked: import("./agent-second-look.js").AgentLookAsked): Promise<import("./agent-second-look.js").AgentLookAnswer>;
+  secondLook?: import("./agent-second-look.js").AgentLooker;
   /** Why a result the round hands in does not stand, in words for the model; undefined when it does. */
   refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | undefined>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
@@ -758,6 +758,13 @@ export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */
   readonly itemized?: true;
   inform?(workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
+  /**
+   * What a part asks for information (`ask-user`, purpose `information`) this conversation may settle in its own words (`inform`), where what it was given does not say. It
+   * is kept as its answer, never as the person's. Absent, it may only quote. What a part asks of the person is theirs either way.
+   */
+  readonly decides?: true;
+  /** Whoever works here hands a part only to a member of its own team, by its role's id: one that names none is refused, never done by somebody who is no member. */
+  readonly members?: true;
   /**
    * `role`: one of the roles offered this round (its id); the part is then done as exactly that role, else as the scene's own.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.

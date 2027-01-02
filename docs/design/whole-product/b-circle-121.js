@@ -44,7 +44,7 @@
 
   function item(k) {
     const x = IT[k], got = c().got[k], open = !got && c().open === k, cut = c().off ? "disabled" : "", keys = x.acts?.();
-    if (got) return `<div class="c2i got" data-k="${k}">${`<div class="c2h">${st("ok")}<span class="nm el">${got.t}</span>${got.undo ? bt(L("撤销", "Undo", "元に戻す"), "c2un", k, "s q") : ""}</div>`}</div>`;
+    if (got) return `<div class="c2i got" data-k="${k}">${`<div class="c2h">${st("ok")}<span class="nm el">${got.t}</span>${got.undo && x.after ? x.after() : ""}${got.undo ? bt(L("撤销", "Undo", "元に戻す"), "c2un", k, "s q") : ""}</div>`}</div>`;
     const does = keys ? keys.map(([t, r, u], n) => bt(`${t}<kbd>${n + 1}</kbd>`, "c2do", `${k}|${r}|${u || ""}`, `${n ? "" : "p"} s`, cut)) : k === "img" && c().n > 3 ? [bt(L("看这四张", "See all four", "4枚を見る"), "open", "art:1", "p s")] : x.go().map(b => (cut && /c2do|c2more|p5/.test(b) ? b.replace("<button", `<button ${cut}`) : b));
     const more = group(k) === "you" ? `<span class="fx c2m">${x.open ? bt(L("看原件", "Open it", "原本を見る"), "open", x.open, "q s") : ""}${bt(L("稍后", "Later", "あとで"), "c2late", k, "q s", `aria-expanded="${c().ask === k}"`)}</span>` : x.more ? `<span class="fx c2m">${x.more()}</span>` : "";
     const late = c().ask === k ? `<div class="fx wrap c2w"><span class="low sm">${L("什么时候再提？", "When should it come back?", "いつ戻しますか？")}</span>${LATER().map(t => bt(t, "c2put", `${k}|${t}`, "s")).join("")}</div>` : "";

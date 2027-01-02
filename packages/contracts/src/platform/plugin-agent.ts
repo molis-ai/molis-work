@@ -192,6 +192,11 @@ export interface AgentConversationDeclaration {
      * goal is reached when its tasks are, and a round that cannot use the board leaves it waiting.
      */
     done_action?: string;
+    /**
+     * What `done_action` still wants while it says to go on, in English, for the AI. It ends the sentence "The goal still needs: ", so it names
+     * what would settle it and who can bring that. Absent: a round that stops too early hears only that the goal was not reached.
+     */
+    wants?: string;
     /** After this many replies in a row that moved nothing on, the round stops and says so (1 to 10). Absent: 3. */
     stuck_after?: number;
   };
@@ -218,6 +223,11 @@ export interface AgentConversationDeclaration {
 export interface AgentSecondLookDeclaration {
   /** One of `roles`, whose prompts the look works with and whose tools it is held to. Of those it has none that edits a file, asks the person or hands work out. */
   role_id?: string;
+  /**
+   * A `preference` of the plugin's own `person_settings`, in which the person has this turned off: nobody looks while it holds `false`. The plugin's page
+   * draws the switch and keeps it there. Absent: it cannot be turned off.
+   */
+  setting?: string;
 }
 
 /**

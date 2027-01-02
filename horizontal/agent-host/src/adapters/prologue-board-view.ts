@@ -1,13 +1,16 @@
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { AgentRoleExecution } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import type { RoundState } from "./prologue-node-kit.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { newestRun, type AgentBoardHolder, type AgentBoardTask, type AgentBoardTaskState, type AgentConversationBoardView, type AgentFollowedNews, type AgentFollowedSession, type TrailStep } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-board.js";
 import { followedOf, followedState } from "./prologue-followed-cell.js";
 import { followedSessionsPort, type ToldSessions } from "./prologue-followed-sessions.js";
-import { boardGoal, wholeGoal, type GoalScope } from "./prologue-goal.js";
+import { boardGoal, goalNeeds, wholeGoal, type GoalScope } from "./prologue-goal.js";
 import { addedByPerson, boardOrder, handedOver, hasPartOut, isJobStep, isWorkPart, isWorkRoot, neverStood, openToPerson } from "./prologue-board-nodes.js";
 import { awaitedSessionOf, followedJobOf } from "./prologue-work-graphs.js";
 import { stepWorkReader } from "./prologue-step-work.js";
@@ -340,6 +343,26 @@ async function unshown({ files, checks, set_at }: GoalScope, evidence: Evidence,
   };
   const written = files && new Set([...evidence.changes.map(change => change.path), ...await writtenBefore(set_at ?? "")]);
   return [...(written && !(files.length ? files.every(path => written.has(path)) : written.size) ? ["files" as const] : []), ...(checks && !checks.every(passed) ? ["commands" as const] : [])];
+}
+
+/**
+ * A step reported blocked ends the round: the board lets it take up no other one, and the goal waits. Where the plugin's own check says there is
+ * more to do, the first such report of a round is held back and told what that is, while the round still holds the step. Said again it stands:
+ * the person may have told it to stop, or it waits for something nobody here can bring.
+ */
+export function registerBlockedReports({ runtime, index, state, readView, readBoard, runtimeId }: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly state: Pick<RoundState, "activeRuns">; readonly runtimeId: string;
+  readBoard(session: string): Promise<Board>; readView(session: string): Promise<AgentGoalCheckInput["board"]> }): void {
+  const told = new WeakSet<object>();
+  runtime.hooks.register({ id: "molis-goal-blocked", event: "tool-before", blocking: true, toolFilter: ["board-report"], handler: async ({ origin, input }) => {
+    const { session: session_id, run } = origin ?? {}, active = run ? state.activeRuns.get(run) : undefined;
+    if (!session_id || !run || !active?.checkGoal || told.has(active) || (input as { state?: unknown }).state !== "blocked") return { kind: "allow" };
+    const saved = await index.read(session_id), objective = saved && await (await runtime.sessions.open(saved.ref))?.objective(), held = goalNeeds(objective);
+    // What is out with somebody else comes back by itself, and then there is a round that can go on.
+    if (!held || hasPartOut((await readBoard(session_id)).nodes, session_id)) return { kind: "allow" };
+    told.add(active);
+    const { status } = await active.checkGoal({ session: { runtime_id: runtimeId, session_id }, run_id: run, goal: { description: objective!.description, set_at: held.set_at }, board: await readView(session_id) }, active.signal ?? new AbortController().signal);
+    return status === "continue" ? { kind: "deny", why: fillPrompt(toolReply(TOOL_PROMPTS.goalOpen, active.selectPrompt), { needs: held.needs }) } : { kind: "allow" };
+  } });
 }
 
 export function goalVerifier(deps: {

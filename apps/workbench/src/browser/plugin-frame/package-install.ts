@@ -34,6 +34,7 @@ interface Entry extends PackageInstallView {
   /** A clearing went as far as a space let it: there is no going back any more. */
   partly?: boolean;
   stopped?: boolean;
+  unmoved?: boolean;
   in_use?: readonly PluginInUseBy[];
   /** The press that waits for whoever is using it: to have it done now, or to leave it. */
   waits?: { now(): void; leave(): void };
@@ -79,7 +80,7 @@ function drawInstallSheet(translate: Translate, owner: string, entry: Entry, isL
     : entry.code === "plugin.upgrade_required" && bodyTextKey === "workbench.installed.error.same-package" ? "workbench.installed.error.same-package"
     : Object.hasOwn(FAILURE_WORD, entry.code) ? FAILURE_WORD[entry.code as keyof typeof FAILURE_WORD]
     // Nothing was being installed. What they try is as it was, if that was known at all.
-    : entry.before && entry.sheet?.replacing ? "workbench.plugin-update.failed"
+    : entry.unmoved || entry.before && entry.sheet?.replacing ? "workbench.plugin-update.failed"
     : entry.earlier !== undefined ? "common.error.unavailable"
     : entry.keep !== undefined ? entry.kept ? "workbench.package-install-card.still-on-trial" : "common.error.unavailable"
     : "common.package-install.could-not-install-try-again";
@@ -130,7 +131,7 @@ function createInstallFlow(
   const settings = <T>(path: string, body: Record<string, unknown>) => molisWorkRequest<T>(route("/api/plugin-trust/" + path), { body, scope });
   const readBefore = (plugin_id: string) => ask<Before>({ operation: "earlier", plugin_id });
   const read = async (entry: Entry) => {
-    Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true, clearing: false, stopped: false });
+    Object.assign(entry, { stage: "loading", sheet: null, note: "", code: "unknown", error: undefined, busy: true, clearing: false, stopped: false, unmoved: false });
     draw(entry, true);
     try {
       if (entry.earlier !== undefined) {
@@ -162,7 +163,7 @@ function createInstallFlow(
   /** What going back does is shown on the sheet before it is done, like any version that takes another's place. */
   const back = async (entry: Entry) => {
     const { target } = entry.before!;
-    Object.assign(entry, { stage: "loading", busy: true, note: "" });
+    Object.assign(entry, { stage: "loading", busy: true, note: "", unmoved: false });
     draw(entry, true);
     try {
       const sheet = await ask<PackageInstallSheet>({ operation: "back", plugin_id: entry.earlier ?? entry.sheet!.plugin_id, target });
@@ -172,7 +173,7 @@ function createInstallFlow(
       if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
       // Why that did not work is the news, and no longer what does not start.
-      entry.stopped = false;
+      entry.stopped = false; entry.unmoved = true;
     }
     entry.busy = false; draw(entry, true);
   };
@@ -265,7 +266,7 @@ function createInstallFlow(
     // Beside the page, which stays: going away from it would be leaving the version where it is.
     talk: entry => { const work_id = entry.stage === "waiting" ? talkOf(entry.in_use ?? []) : undefined; if (work_id !== undefined) openTalk(work_id); },
     keep: entry => { if (entry.stage === "keep") void keep(entry); },
-    dismiss: entry => fold(entry, entry.stopped ? "stopped" : entry.earlier !== undefined ? "closed" : "dismiss", { status: "failed", code: entry.code }),
+    dismiss: entry => fold(entry, entry.stopped ? "stopped" : entry.earlier !== undefined ? "closed" : entry.unmoved || entry.sheet?.replacing ? "unchanged" : "dismiss", { status: "failed", code: entry.code }),
     confirm: entry => { if (entry.stage === "review" && entry.sheet && !needsInstallHandoff(entry.sheet)) void install(entry); },
     // Never let the frame choose another project or use this page's preview outside its grant.
     change: entry => {

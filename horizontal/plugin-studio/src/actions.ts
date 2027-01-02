@@ -1246,7 +1246,8 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.earlierGet, async (caller, input) => {
       atTheirPage(caller);
       const { plugin_uuid } = drafts.get(input.build_uuid), there = catalog().installed(plugin_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
-      if (!there || there.trial) return { earlier: null, follow: [] };
+      // One on trial is kept or taken away instead, but for where it does not start: then going back is what there is to do.
+      if (!there || there.trial && !there.stopped) return { earlier: null, follow: [] };
       const [earlier, { places }] = await Promise.all([port.earlier(caller, plugin_uuid), port.usedBy(caller, plugin_uuid)]);
       return { earlier, follow: places.filter(place => missesPart(place, there.manifest)) };
     }),

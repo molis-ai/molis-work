@@ -116,8 +116,10 @@ export interface PackageInstallView {
   readonly before?: { readonly name: string; readonly kept: PluginEarlierKept };
   /** They are asked whether the old copy is to go for good. */
   readonly clearing?: boolean;
-  /** The version is in place and does not start (`stage: "failed"`): nothing was refused, and nothing of theirs is gone. */
+  /** The version is in place and does not start (`stage: "failed"`): nothing was refused. */
   readonly stopped?: boolean;
+  /** Going back came to nothing (`stage: "failed"`): the version that is there stays. */
+  readonly unmoved?: boolean;
   /** Who is in the middle of something with the version that is there (`stage: "waiting"`). */
   readonly in_use?: readonly PluginInUseBy[];
 }
@@ -361,8 +363,8 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
       button("dismiss", t("workbench.package-install-card.got-it")) + (view.canChangeSpace ? button("change", t("workbench.install-review.change"), "primary") : ""));
   }
   const name = { name: sheet.name };
-  if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
-    view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, sheet, view.step, "failed"),
+  if (view.stage === "failed") return result("bad", upgrade || view.unmoved ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
+    view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), view.unmoved ? "" : packageInstallSteps(t, sheet, view.step, "failed"),
     button("dismiss", t("workbench.package-install-card.got-it")) + button("retry", t("workbench.package-install-card.try-again"), "primary"));
   if (view.stage === "done") {
     const chips = chip("shield", packageInstallSummary(t, view));

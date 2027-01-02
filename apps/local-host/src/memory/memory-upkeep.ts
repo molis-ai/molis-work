@@ -91,22 +91,26 @@ const matterFormed = compileActionSchema({ type: "object", properties: {
 /** "None" is often written as null or a blank: the field is then not there, and the rest stands. */
 const saidOf = (one: unknown) => one && typeof one === "object" ? Object.fromEntries(Object.entries(one).filter(([, value]) => value !== null && value !== "")) : one;
 
-/** Those of the right shape. How many were not is written in the log, never their words: an answer that reads well and is dropped would show nowhere. */
-function shaped<T>(all: readonly unknown[], fits: (one: unknown) => one is T): T[] {
-  const kept = all.map(saidOf).filter(fits);
-  if (kept.length < all.length) hostLog.warn("memory", "drafts_left_out", undefined, { count: all.length - kept.length });
+/**
+ * Those of the right shape. How many were not, and which field was at fault, is written in the log, never their words. Where none can be read there is no
+ * answer: the question failed, and is asked again as any other that did. Taken for "nothing to keep", what the person said would be lost.
+ */
+function shaped<T>(all: readonly unknown[], fits: ReturnType<typeof compileActionSchema>): T[] {
+  const faults: string[] = [], kept = all.map(saidOf).filter((one): one is T => { const right = fits(one) === true; if (!right) faults.push(`${fits.errors?.[0]?.instancePath ?? ""} ${fits.errors?.[0]?.keyword ?? ""}`.trim()); return right; });
+  if (faults.length) hostLog.warn("memory", "drafts_left_out", undefined, { count: faults.length, faults: faults.slice(0, 3).join(", ") });
+  if (faults.length && !kept.length) throw new ActionError("plugin.model_failed", "None of the drafts had the shape that was asked for", { text_key: "common.error.model-failed" });
   return kept;
 }
 
 /** What each of the two is asked, shown and taken for: what one round brought, and what took several (`app-scheduled`). */
 function extractionOf(input: AgentMemoryExtractionRequest) {
   if (input.trigger === "app-scheduled") return { structured: { name: "memory_matters", schema: MATTERS_SCHEMA }, payload: prepareMatterAccounts(input),
-    drafts: (structured: unknown) => projectMatterAccounts(input, shaped((structured as { accounts: unknown[] } | undefined)?.accounts ?? [], (one): one is MatterModelAccount => matterFormed(one))) };
+    drafts: (structured: unknown) => projectMatterAccounts(input, shaped<MatterModelAccount>((structured as { accounts: unknown[] } | undefined)?.accounts ?? [], matterFormed)) };
   // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
   // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).
   const { slots, payload } = prepareMemoryExtraction(input), wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
   return { structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, payload,
-    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, shaped((structured as { drafts: unknown[] } | undefined)?.drafts ?? [], (draft): draft is MemoryExtractionModelDraft => wellFormed(draft))) };
+    drafts: (structured: unknown) => projectMemoryExtractionDrafts(input, slots, shaped<MemoryExtractionModelDraft>((structured as { drafts: unknown[] } | undefined)?.drafts ?? [], wellFormed)) };
 }
 
 /** The model a Home learns with where it is not one of its own: an evaluation question's Home has none saved. */

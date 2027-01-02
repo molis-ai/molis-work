@@ -293,16 +293,18 @@ export function createMemoryLearning(ports: LearningPorts) {
         // Decided or promoted already: its words are in the memory it became, or in the one it corrected.
         const becomes = entry || !saved ? undefined : await refusedAsNothing(ports.backend.withCaller({ ...caller, purpose: "management", screened: true }).list()).then(rows =>
           rows.find(row => row.memory_id === (saved.memory_id ?? saved.candidate_id)) ?? rows.find(row => row.memory_id === saved.supersedes));
+        // A stop between the two leaves what the memory answers waiting: it is closed when this is learned again.
+        const closeAgain = async (memory_id: string) => { if (becomes && !isMatter(becomes.meta)) await ports.waiting.saidByThem(saidStep(lookup.candidate_id), memory_id, { text: becomes.text, quotes: (becomes.meta.evidence ?? []).flatMap(one => one.kind === "said" && one.text ? [one.text] : []) }); };
         if (!entry && saved?.state === "pending" && !saved.memory_id && ports.operations.find(formed, `promote:${saved.candidate_id}`)) {
           const promoted = becomes ? suggestionFromMemory(saved, becomes) : saved;
           const result = await ports.offer(formed, { text: promoted.text, kind: saved.kind, applies: promoted.applies, basis: saved.basis,
             why: saved.why, evidence: [], from: "extraction", supersedes: saved.supersedes, candidate_id: saved.candidate_id, candidate_version: saved.version });
           learned.push({ text: promoted.text, outcome: result.outcome, reason: result.reason, candidate_id: saved.candidate_id, memory_id: result.memory?.memory_id ?? null });
+          if (result.memory) await closeAgain(result.memory.memory_id);
           continue;
         }
         if (!entry && saved) {
-          // A stop between the two leaves what it answers waiting: it is closed when this is learned again.
-          if (saved.memory_id && becomes) await ports.waiting.saidByThem(saidStep(saved.candidate_id), saved.memory_id, { text: becomes.text, quotes: quotesOf(becomes.meta) });
+          if (saved.memory_id) await closeAgain(saved.memory_id);
           learned.push({ text: saved.memory_id ? becomes?.text ?? "" : "", outcome: saved.memory_id ? "duplicate" : "skipped",
             reason: tryUiText("workbench.memory.learning.already-decided") ?? "This suggestion has already been decided",
             candidate_id: saved.candidate_id, memory_id: saved.memory_id ?? null });
@@ -350,7 +352,8 @@ export function createMemoryLearning(ports: LearningPorts) {
           text: entry.text, kind: record.kind, applies: record.applies, basis: record.basis, why: record.why,
           evidence: [...mostTelling(quotedEvidence(entry), record.matter), ...(formed.work ? [{ kind: "work" as const, ...saidInWork(formed), at: record.created_at }] : [])], from: "extraction", supersedes: record.supersedes, candidate_id: entry.candidate_id, candidate_version: record.version });
         learned.push({ text: entry.text, outcome: result.outcome, reason: result.reason, candidate_id: entry.candidate_id, memory_id: result.memory?.memory_id ?? null });
-        if ((result.outcome === "written" || result.outcome === "replaced") && result.memory) await ports.waiting.saidByThem(saidStep(entry.candidate_id), result.memory.memory_id, { text: entry.text, quotes: quotesOf(entry.meta) });
+        // The account of a matter tells how something went. A rule said on the way is not in it.
+        if ((result.outcome === "written" || result.outcome === "replaced") && result.memory && !record.matter) await ports.waiting.saidByThem(saidStep(entry.candidate_id), result.memory.memory_id, { text: entry.text, quotes: quotesOf(entry.meta) });
         else if (twin && result.outcome === "candidate") await ports.waiting.waitsAlready(saidStep(entry.candidate_id), entry.candidate_id);
       }
     } catch (error) {

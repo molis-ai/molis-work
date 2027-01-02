@@ -270,7 +270,8 @@ function buildTextRunStart(input: PrologueTextInput, session: Awaited<ReturnType
   const start = { protocol: input.protocol, endpoint: input.endpoint, model: input.model,
     credentialRef: ctx.credentialRef, ...(ctx.fallback.length ? { fallback: ctx.fallback } : {}), ...(attachments ? { attachments } : {}), messages: [
       // Keep the caller's dynamic reply language at the end of the system block.
-      ...(route?.kind === "local" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
+      // A tool that is only offered may go unused: the answer in words is to have the same shape.
+      ...(route?.kind === "local" || route?.params.toolChoice === "auto" ? [{ role: "system" as const, text: JSON.stringify({ response_schema: route.schema }) }] : []),
       ...(input.system ? [{ role: "system" as const, text: input.system }] : []),
       { role: "user" as const, text: input.prompt }], timeoutMs: MAX_TIMER_MS, ...(ctx.modelIdleMs === undefined ? {} : { idleTimeoutMs: ctx.modelIdleMs }),
     ...(Object.keys(params).length ? { params } : {}),

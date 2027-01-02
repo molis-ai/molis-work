@@ -21,6 +21,7 @@ export interface BillingEntitlements {
 export interface BillingPlan {
   planId: string;
   planVersion: number;
+  tierRank: number;
   product: BillingProduct;
   ownerKind: BillingOwner["ownerKind"];
   name: string;
@@ -63,6 +64,7 @@ export interface BillingSubscriptionPeriod {
   endsAt: number;
   planId: string;
   planVersion: number;
+  tierRank: number;
   planName: string;
   interval: BillingInterval;
   monthlyCredits: string;
@@ -106,4 +108,13 @@ export interface BillingLedgerEntry {
 export interface BillingPage<T> {
   items: T[];
   nextCursor: string | null;
+}
+
+export interface CloudLifecycle {
+  usedBytes: number;
+  expiresAt: number | null;
+  cleanupAt: number | null;
+  notice: "expiring" | "expired" | "cleanup" | null;
+  noticeId: string | null;
+  acknowledged: boolean;
 }

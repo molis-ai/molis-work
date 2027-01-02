@@ -24,6 +24,7 @@ import { agentErrors } from "../errors.js";
 import { awaitedFromBelow } from "../above.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { PRIORITY, hostNote } from "../run-prompts.js";
+import { backgroundEnds } from "./prologue-common.js";
 import { runLineage } from "./prologue-subagents.js";
 import type { ModelPrice } from "@molis-ai/molis-work-contracts/services/models";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -63,6 +64,10 @@ export interface RunDeps {
   readonly surfaces: () => PrologueSurfaces | undefined;
   /** Whether a conversation's work may reach the network, and the conversation's own switch for it. */
   readonly network: import("./prologue-network.js").RoundNetwork;
+  /** What a conversation's rounds did, as far as they bear on one another (checks/work-rounds.ts). */
+  readonly workRounds: import("../checks/work-rounds.js").WorkPorts;
+  /** How the commands of a conversation stand with what its work has changed (checks/work-standing.ts). */
+  readonly workStandings: import("../checks/work-standing.js").WorkStandings;
   /** The person's checks of the folders rounds work in; none where no permission service or folder owner is given. */
   readonly folderChecks: import("./prologue-checks.js").RoundChecks | undefined;
   /** Whether a round may write nothing now because of a write of its group (`heldByGroup`). */
@@ -361,6 +366,12 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
     listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
     listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
+    listenBackgroundEnds: listen => runtime.background.subscribe(({ type, task }) => { if (type === "ended" && task.run) listen(task.run.id); }),
+    backgroundEnds: (run, activity) => backgroundEnds(runtime, run, activity),
+    async workBefore({ ref, activity }) {
+      const children = activity.some(item => item.name === "subagent") ? await subagents?.list(ref) ?? [] : [], commands = [activity, ...children.map(child => child.activity ?? [])].flat().flatMap(item => item.activity_kind === "command" && item.target ? [item.target] : []);
+      return commands.length ? deps.workStandings.before(ref, commands) : undefined;
+    },
     readPicture: (run, picture_id) => readPicture(deps, run, picture_id),
     listenPersonAsks(listen) { state.personAsks.add(listen); return () => { state.personAsks.delete(listen); }; },
     unexecutedApprovalCall(run, waiting) {
@@ -431,7 +442,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
       stop: (project, taskId) => deps.waitsPort.background.stop(project, taskId),
     },
     projectBoard: projectBoardPort(deps),
-    conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index, deps.state),
+    conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index, deps.state, deps.workRounds, deps.workStandings),
     conversation: { ...conversationPort(deps), compact: (session, compaction, execution, starting) => compactConversation(deps, session, compaction, execution, starting), compactions: id => deps.index.peek(id)?.compactions },
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,

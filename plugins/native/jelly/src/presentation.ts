@@ -6,7 +6,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, JELLY_MAX_RANGE_DAYS, jellyAddDays, jellyDaysBetween } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyItem, type JellyOccurrence, type JellySeries } from "./contract.js";
 import type { JellyStore, JellyStores } from "./store.js";
-import { calendarTopics, JELLY_ITEM_SUBJECT_KIND } from "./ui.js";
+import { calendarTopics, clockLabel, JELLY_ITEM_SUBJECT_KIND } from "./ui.js";
 
 const READ = ["jelly:read"], WRITE = ["jelly:write"];
 const values = definePresentationValuesAction("jelly.presentation.values", [JELLY_ITEM_SUBJECT_KIND], "日程显示字段", READ);
@@ -35,10 +35,9 @@ export const jellyPresentation = {
   }],
 } as const satisfies PresentationDeclaration;
 
-const clock = (minute: number) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 type Entry = Pick<JellyItem, "start_date" | "end_date" | "start_time" | "end_time" | "time_zone">;
-const startsAt = (entry: Entry) => clockInstant(entry.start_date, clock(entry.start_time ?? 0), entry.time_zone);
-const endsAt = (entry: Entry) => clockInstant(entry.end_date, clock(entry.end_time ?? entry.start_time ?? 1439), entry.time_zone);
+const startsAt = (entry: Entry) => clockInstant(entry.start_date, clockLabel(entry.start_time ?? 0), entry.time_zone);
+const endsAt = (entry: Entry) => clockInstant(entry.end_date, clockLabel(entry.end_time ?? entry.start_time ?? 1439), entry.time_zone);
 
 /** Entries not over yet that start before the window ends, each once: a repeating one is there for its next date. */
 export function jellyWorkEvents(store: JellyStore, window: { now: string; to: string }): WorkEvent[] {
@@ -64,7 +63,7 @@ export function jellyWorkEvents(store: JellyStore, window: { now: string; to: st
       if (seen.has(id)) return [];
       seen.add(id);
       const title = entry.title.trim() || t.text("jelly.item.untitled");
-      // The line tracks the series. Its link opens the particular occurrence shown, even if a note has the same ID.
+      // The line tracks the series. Its link opens the particular occurrence shown.
       const open = { kind: "item", surface: JELLY_PLUGIN_ID, id: entry.id, view: "calendar", title, label: t.text("jelly.work-event.open") } as const;
       return [{ event_id: "jelly:" + entry.id, subject: { kind: JELLY_ITEM_SUBJECT_KIND, id }, title,
         summary: entry.start_time === null ? t.text("jelly.work-event.all-day") : t.text("jelly.work-event.starts", { time: { kind: "date", at, style: "time" } }),
@@ -75,7 +74,7 @@ export function jellyWorkEvents(store: JellyStore, window: { now: string; to: st
 
 export function createJellyPresentationHandlers(stores: JellyStores, make: (input: { id: string; title: string; date: string }) => Promise<{ id: string; creation_token?: string }>): ActionHandlerBinding[] {
   const shown = (row: JellyItem | JellySeries) => ({ title: row.title, status: "completed_at" in row && row.completed_at !== null ? "done" : "open",
-    starts_at: row.start_time === null ? row.start_date : `${row.start_date}T${clock(row.start_time)}` });
+    starts_at: row.start_time === null ? row.start_date : `${row.start_date}T${clockLabel(row.start_time)}` });
   return [
     bindPresentationValuesHandler(values, input => stores.read(store => ({ items: input.subjects.map(subject => {
       const row = subject.kind === JELLY_ITEM_SUBJECT_KIND ? store.get("item", subject.id) ?? store.get("series", subject.id) : null;

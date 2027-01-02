@@ -194,7 +194,10 @@ function bindScheduleEvents(
     there: () => { const row = otherOf(state.open); if (row) goThere(row); },
     "stop-other": async () => {
       const row = otherOf(state.open);
-      if (row?.stop && await ask(uiText.text("schedule.stop.title", { title: row.title }), uiText.text("schedule.stop.body", { name: row.origin.title }), uiText.text("schedule.other.stop"))) await stopOther(row);
+      if (!row?.stop) return;
+      const words = "awaits" in row.when ? [uiText.text("schedule.stop.wait-title", { title: row.title }), uiText.text("schedule.stop.wait-body")] as const
+        : [uiText.text("schedule.stop.title", { title: row.title }), uiText.text("schedule.stop.body", { name: row.origin.title })] as const;
+      if (await ask(...words, uiText.text("schedule.other.stop"))) await stopOther(row);
     },
     run: button => {
       const item = state.detail!;
@@ -464,7 +467,7 @@ export function scheduleClient(host: ScheduleHost): void {
   }
   const stopOther = (row: AutomaticRow) => onOpen(async () => {
     await call("schedule.others.stop", { source: row.source, id: row.id });
-    host.showToast(uiText.text("schedule.other.stopped", { name: row.origin.title }));
+    host.showToast("awaits" in row.when ? uiText.text("schedule.stop.wait-stopped") : uiText.text("schedule.other.stopped", { name: row.origin.title }));
     await loadOthers();
   });
   async function holdAll(until: string | null): Promise<void> {

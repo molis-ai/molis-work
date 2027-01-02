@@ -33,7 +33,7 @@ Plain use, and the problem each one is for.
 
 ### One base, plugins as you need them
 
-In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
+In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
 
 ### See the Goal, what is done, and what to do next
 

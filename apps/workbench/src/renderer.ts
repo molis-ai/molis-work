@@ -1,6 +1,8 @@
+import { assistantSymbol } from "./assistant-face.js";
+import { assistantShown } from "./assistant-shown.js";
 import { escapeHtml, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, renderIconSprite as renderIcons, THEME_BOOTSTRAP_SCRIPT as BASE_THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { createWorkbenchShellPageRenderer } from "./shell-page-renderer.js";
 import { createWorkbenchOnboardingRenderer } from "./onboarding-renderer.js";
 import {
@@ -19,6 +21,9 @@ import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } 
 import { appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./browser-assets.js";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./unavailable-plugin-stage.js";
+/** The page's icons, the person's own Assistant among them. */
+const renderIconSprite = () => renderIcons(assistantSymbol(assistantShown()));
+
 export interface WorkbenchRendererPorts {
   locale: RendererLocale;
   /** The desktop shell's page script: it marks the app's own window and does nothing in a browser. */

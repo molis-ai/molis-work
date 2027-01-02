@@ -19,7 +19,7 @@ import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft, type StudioElsewhere, type StudioKeptBuild } from "./drafts.js";
 import { StudioPlans, type StudioPlanChoice, type StudioPlanContent, type StudioPlanState } from "./plan.js";
 import { earlierSheets, everKnown, heirOf, ImportProblem, importIdOf, inPlaceOf, lostOf, outgoing, placeOneMore, placeSheet, type Reached, reached, type StudioImport, type StudioImported, type StudioImportLoss, StudioImports, type StudioPlace, type StudioTable, takeOut, waysOut, whereIs } from "./tables.js";
-import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry } from "./rehearsal.js";
+import { STUDIO_REHEARSAL_DIFFERENCES, STUDIO_REHEARSAL_NOTES, STUDIO_REHEARSAL_STOPS, STUDIO_REHEARSAL_UNTOLD, type StudioRehearsal, worthAnotherTry, worthSaying } from "./rehearsal.js";
 import type { StudioRenewal, StudioTrialPort } from "./trial.js";
 import { studioUses, type StudioCapability, type StudioCatalogPort, type StudioUses } from "./uses.js";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -50,6 +50,8 @@ export const PLUGIN_STUDIO_PERMISSIONS = [
 export interface StudioSandboxProblem {
   readonly code: string;
   readonly text: string;
+  /** The entry `text` was read from: one of the plugin's own says what it refused, any other only that it did. */
+  readonly text_key?: string;
   readonly stack?: string;
   /** What exactly, for the team: names out of the plugin's own code. */
   readonly detail?: string;
@@ -111,6 +113,22 @@ export interface StudioSandboxPreview {
   readonly views: readonly string[];
 }
 
+/** One of the person's spaces that a draft can be tried on a copy of, and whether each of the plugins the draft declares it works with is used there. */
+export interface StudioSpace { readonly space: string; readonly name: string; readonly uses: readonly { readonly name: string; readonly used: boolean }[]; /** The draft's own plugin is on there. */ readonly has?: true; /** The draft stands on a copy of it now. */ readonly stands?: true }
+
+/** The draft on a copy of one of the person's spaces. It is for their own page alone: its address is in it, and what runs on the copy. */
+export interface StudioSpacePreview extends StudioSandboxPreview {
+  readonly space_name?: string;
+  /** Beside the draft: with what it keeps there (`brought`), with nothing since that space does not use it (`empty`), or not running (`stopped`). */
+  readonly beside: readonly { readonly name: string; readonly state: "brought" | "empty" | "stopped"; readonly problem?: StudioSandboxProblem }[];
+  /** The plugin kept nothing there yet and began with the tables the person handed over. */
+  readonly placed?: readonly StudioSandboxPlaced[];
+  /** There is not enough room on the disk, by so many bytes. Nothing was begun. */
+  readonly short?: number;
+  /** This build could not take its place on the copy, which stands as it was. */
+  readonly stands?: true;
+}
+
 /** A sheet of the person's that was put into the sandbox when it started, or why it could not be. `left_out`: the build has no actions for it any more, and nothing was done. */
 export interface StudioSandboxPlaced { readonly sheet: string; readonly given: number; readonly kept?: number; readonly problem?: string; readonly left_out?: string }
 
@@ -150,6 +168,12 @@ export interface StudioSandboxPort {
   reopen(draft: SandboxDraftRef, signal?: AbortSignal): Promise<StudioSandboxProblem | null>;
   /** What it kept so far instead of sending it. */
   kept(sandbox: StudioSandboxRef, locale: string | null): readonly StudioSandboxKept[];
+  /** The spaces the person may try the draft on a copy of, the one they were in last first. */
+  spaces(draft: SandboxDraftRef): Promise<readonly StudioSpace[]>;
+  /** The draft's build on a copy of one of them: the copy that stands, unless it is another one's or is to be made `again`. One stands at a time. */
+  trySpace(draft: SandboxDraftRef, space: string, again: boolean, signal?: AbortSignal): Promise<StudioSpacePreview>;
+  /** The draft's copy of that space goes, and not the one that took its place. */
+  leaveSpace(buildUuid: string, space: string): Promise<void>;
   /** Every sandbox of a draft that is deleted. */
   clear(buildUuid: string): Promise<void>;
 }
@@ -213,10 +237,16 @@ const warning = {
     type: "object", properties: { ...message.properties, path: { type: "string" }, message: OWNED_TEXT_REF_SCHEMA }, required: ["code", "file", "path", "message"],
   }],
 } as const;
-const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, stack: { type: "string" }, detail: { type: "string" },
+const problem = { type: "object", properties: { code: { type: "string" }, text: { type: "string" }, text_key: { type: "string" }, stack: { type: "string" }, detail: { type: "string" },
   refused_by: { enum: ["plugin", "declaration", "beside"] }, fields: { type: "array", items: { type: "object", properties: { path: { type: "string" }, rule: { type: "string" } }, required: ["path", "rule"] } } }, required: ["code", "text"] } as const;
 const kept = { type: "array", items: { type: "object", properties: { kind: { enum: ["send", "notice", "due"] }, plugin_uuid: { type: "string" }, capability_id: { type: "string" }, input: {}, title: { type: "string" }, body: { type: "string" }, entry_key: { type: "string" }, due_at: { type: "string" } }, required: ["kind", "plugin_uuid"] } } as const;
 const imported = { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" } }, required: ["sheet", "given", "kept"] } as const;
+const preview = {
+  ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" }, version: { type: "string" },
+  instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
+  actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
+} as const;
+const placedSheets = { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" }, left_out: { type: "string" } }, required: ["sheet", "given"] } } as const;
 const qaPageOutput = { type: "object", properties: { page: { type: "string" }, kept, problem: { type: "string" } }, required: ["page"] } as const;
 const settingsView = {
   type: "object",
@@ -260,7 +290,7 @@ const inPersonalSpace = <Input, Output>(definition: ActionDefinition<Input, Outp
 const define = <Output>(
   audiences = EVERY_CALLER,
   permissions: readonly string[] = [],
-  options: Pick<ActionMetadata, "scheduling" | "execution"> = {},
+  options: Pick<ActionMetadata, "scheduling" | "execution" | "person_only"> = {},
 ) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
@@ -271,6 +301,8 @@ const define = <Output>(
 const STUDIO_READ = [PLUGIN_STUDIO_READ_PERMISSION] as const;
 const STUDIO_WRITE = [PLUGIN_STUDIO_WRITE_PERMISSION] as const;
 const STUDIO_RUN = [PLUGIN_STUDIO_RUN_PERMISSION] as const;
+/** What is asked and told of a copy of a space is not in the work records: they outlast the copy, and the space. */
+const ON_THEIR_COPY = { person_only: true } as const;
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>(EVERY_CALLER, STUDIO_WRITE)("plugin_builder.drafts.create", "local_write", "Create a plugin draft",
@@ -280,9 +312,9 @@ export const pluginStudioActions = {
   list: withResultItems(define<{ drafts: StudioDraft[] }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.list", "query", "List plugin drafts",
     "List the person's plugin drafts with the most recently changed first.",
     { type: "object", properties: {} }, { type: "object", properties: { drafts: { type: "array", items: draft } }, required: ["drafts"] }), { list: "drafts", id: "build_uuid", title: "title" }),
-  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; version: string | null; renewal: StudioRenewal | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
-    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
-    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
+  get: define<{ draft: StudioDraft; installed: { trial: boolean; content: string; current: boolean; version: string | null; renewal: StudioRenewal | null; found: string | null; tables_waiting: number; tables_replacing: readonly string[]; tables_untaken: readonly string[] } | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.drafts.get", "query", "Read a plugin draft",
+    "Read the specified plugin draft by its draft ID, and whether its plugin is installed in the personal space, on trial or for good. content names what is installed. current: that is the latest build that worked. version: the matching build, otherwise null. renewal: how the last try to put a better version in the place of the one on trial went. found: what is wrong with the latest build in the place of one that is kept for good, where that was tried on a copy, or that it did not start there and nobody knows why (start-untold in `replaces` of plugin_builder.sandbox.test); otherwise null. tables_waiting: how many tables the person handed over are not in it yet. tables_replacing: the files they handed over again while the one before is still in it; only they swap those. tables_untaken: the files with a table that never went in, as the latest build, which is the installed one, has no action by the name it was to be taken with.", buildUuid,
+    { type: "object", properties: { draft, installed: { type: ["object", "null"], properties: { trial: { type: "boolean" }, content: { type: "string" }, current: { type: "boolean" }, version: { type: ["string", "null"] }, renewal: { type: ["object", "null"], properties: { state: { enum: ["renewing", "asks_more", "kept"] }, reason: { type: "string" }, lost: { type: "boolean" } }, required: ["state"] }, found: { type: ["string", "null"] }, tables_waiting: { type: "integer" }, tables_replacing: { type: "array", items: { type: "string" } }, tables_untaken: { type: "array", items: { type: "string" } } }, required: ["trial", "content", "current", "version", "renewal", "found", "tables_waiting", "tables_replacing", "tables_untaken"] } }, required: ["draft", "installed"] }),
   delete: define<{ removed: boolean }>(PERSON_ONLY, STUDIO_WRITE)("plugin_builder.drafts.delete", "destructive", "Delete a plugin draft",
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
@@ -396,13 +428,13 @@ export const pluginStudioActions = {
     { type: "object", properties: {} }, { type: "object", properties: { name: { type: "string" }, version: { type: "string" } }, required: ["name", "version"] }),
   qaCheck: inPersonalSpace(defineGoalCheckAction("plugin_builder.qa.check", [])),
   sandboxTest: define<StudioSandboxReport>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.test", "local_write", "Test a build in the sandbox",
-    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors, each with a `stack` that names the draft's own files and lines. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`; `left_out`: this build has no actions for that one, so it was not put in), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. import-forgotten: `capability_id`, the progress action of a table the person put in, answers for fewer rows than the installed version does, so they would go in a second time: read the record of the rows that were taken where it is, or bring it along. import-untold: `capability_id` takes such a table and nothing answers how far it came: keep the name of its progress action, or put the table in again with the new one. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). A read that asks a model, or wants another plugin, a service or this computer, is always read-not-compared, as no copy has these: there is nothing to mend in that, and the person looks for themselves. Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have. `held_back` marks a space where the plugin does not run while the person is only trying it, and the problem found in one: it is in neither `ok` nor `alike` and keeps nothing from going in now, but this build meets what is kept there as soon as they keep the plugin. Mend it all the same; start-failed there means it would not start.",
+    "Clear the caller's isolated sandbox of this draft, install its latest build there and start it. Return startup status, registered actions and views and full errors, each with a `stack` that names the draft's own files and lines. `beside` lists the installed plugins this draft works with, started next to it, each with its actions; `absent` lists actions the draft would call that nothing here offers. Every database starts empty but for the tables the person gave this draft (`placed`; `left_out`: this build has no actions for that one, so it was not put in), and none of the person's other data is reached. `replaces`, when the person already has another version of this plugin: what becomes of what they keep if this build takes its place, tried on copies of it, one for each space. You are told codes, places and declared names, never what is in it. `ok` false: it cannot go in, and the work is not done; mend the findings start-failed, rows-left (rows of `table` that did not come to `to`; `at` counts by id, `fields` are empty in all of them), row-came-back (a deleted row of a declared step is copied again at a start) and restart-changed. entry-came-back is the same of rows you copy without a step in `moved`: declare it. import-forgotten: `capability_id`, the progress action of a table the person put in, answers for fewer rows than the installed version does, so they would go in a second time: read the record of the rows that were taken where it is, or bring it along. import-untold: `capability_id` takes such a table and nothing answers how far it came: keep the name of its progress action, or put the table in again with the new one. `alike` false: something is other than it was (`at` counts in the installed version's answer), or could not be found out (read-not-compared, installed-does-not-start and the like). A read that asks a model, or wants another plugin, a service or this computer, is always read-not-compared, as no copy has these: there is nothing to mend in that, and the person looks for themselves. start-untold: this build did not start on a copy with what they keep in it. That may be for want of something no copy has, or because it cannot read what is there, and nobody knows which. Find out before you say it is done. This action starts on an empty database, so entries like theirs have to go in first (plugin_builder.sandbox.invoke) and the plugin has to start once more on them: {\"kind\":\"reopen\"} in a run of plugin_builder.qa.record does that. If it does not start, mend it. Mend what the person did not ask for, and tell them of the rest; no-way-back means they could not go back to the version they have. `held_back` marks a space where the plugin does not run while the person is only trying it, and the problem found in one: it is in neither `ok` nor `alike` and keeps nothing from going in now, but this build meets what is kept there as soon as they keep the plugin. Mend it all the same; start-failed there means it would not start.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, version: { type: "string" }, problems: { type: "array", items: problem }, actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
       beside: { type: "array", items: { type: "object", properties: { plugin_uuid: { type: "string" }, name: { type: "string" }, ok: { type: "boolean" }, actions: { type: "array", items: { type: "string" } }, problem }, required: ["plugin_uuid", "name", "ok", "actions"] } },
       absent: { type: "array", items: { type: "string" } },
       replaces: { type: "object", properties: { ok: { type: "boolean" }, alike: { type: "boolean" }, problems: { type: "array", items: { ...problem, properties: { ...problem.properties, held_back: { const: true } } } }, spaces: { type: "array", items: { type: "object", properties: { place: { type: "integer" }, held_back: { const: true }, started_ms: { type: "integer" }, findings: { type: "array", items: rehearsalFinding } }, required: ["place", "findings"] } } }, required: ["ok", "alike", "problems", "spaces"] },
-      placed: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, given: { type: "integer" }, kept: { type: "integer" }, problem: { type: "string" }, left_out: { type: "string" } }, required: ["sheet", "given"] } },
+      placed: placedSheets,
     }, required: ["ok", "problems", "actions", "views"] }),
   tablesPlace: define<StudioSandboxPlaced & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[]; bring_back?: readonly string[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Import a table into the trial environment",
     "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. What is remembered of them is the person's data like the entries: every later build goes by the same record, or the rows go in a second time. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet. `problem`: it did not go in and nothing of it is remembered, with the reason: mend that and put it in again.",
@@ -416,11 +448,22 @@ export const pluginStudioActions = {
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" }, kept }, required: ["ok", "invalidated"] }),
   sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.sandbox.preview", "local_write", "Preview a sandbox interface",
     "Run the latest build in the draft's isolated sandbox and return the sandbox-only srcdoc preview URL and signed script URL. Route preview actions exclusively to the sandbox. Keep real data untouched.",
-    buildUuid, { type: "object", properties: {
-      ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" }, version: { type: "string" },
-      instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
-      actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
-    }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
+    buildUuid, { type: "object", properties: preview, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
+  spacesList: define<{ spaces: readonly StudioSpace[] }>(PERSON_ONLY, STUDIO_READ, ON_THEIR_COPY)("plugin_builder.spaces.list", "query", "See where a draft can be tried",
+    "List the person's spaces that a draft can be tried on a copy of, the one they were in last first, each with whether the plugins the draft declares it works with are used there. has: the draft's own plugin is on there. stands: a copy of it is what the draft is tried on now.",
+    buildUuid, { type: "object", properties: { spaces: { type: "array", items: { type: "object", required: ["space", "name", "uses"], properties: { space: { type: "string" }, name: { type: "string" },
+      uses: { type: "array", items: { type: "object", required: ["name", "used"], properties: { name: { type: "string" }, used: { type: "boolean" } } } }, has: { const: true }, stands: { const: true } } } } }, required: ["spaces"] }),
+  spacesTry: define<StudioSpacePreview>(PERSON_ONLY, STUDIO_RUN, { ...ON_THEIR_COPY, scheduling: "concurrent" })("plugin_builder.spaces.try", "local_write", "Try a draft on a copy of a space",
+    "Run the draft's latest working build on a copy of what its plugin, and those it declares it works with, keep in one of the person's spaces. The space itself is not changed and nothing done on the copy is carried back. Called again for the same space, a newer build takes its place on the same copy, with what was tried on it. again makes the copy anew. One copy stands at a time. Only the person's own page may ask for it.",
+    { type: "object", properties: { build_uuid: idString, space: idString, again: { type: "boolean" } }, required: ["build_uuid", "space"] },
+    { type: "object", properties: { ...preview, space_name: { type: "string" }, beside: { type: "array", items: { type: "object", required: ["name", "state"], properties: { name: { type: "string" }, state: { enum: ["brought", "empty", "stopped"] }, problem } } },
+      placed: placedSheets, short: { type: "integer" }, stands: { const: true } }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views", "beside"] }),
+  spacesLeave: define<{ ok: true }>(PERSON_ONLY, STUDIO_RUN, ON_THEIR_COPY)("plugin_builder.spaces.leave", "local_write", "Stop trying a draft on a copy",
+    "Remove the copy of this space that the draft is tried on, with all that was done on it. A copy of another space stays.",
+    { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
+  spacesJoin: define<{ ok: true }>(PERSON_ONLY, STUDIO_WRITE, ON_THEIR_COPY)("plugin_builder.spaces.join", "local_write", "Add a draft's plugin to a space",
+    "Turn on this draft's plugin, which the person has installed for good, in one of their projects, where it works with what is really there. Nothing done on a copy is carried over. Only the person's own page may ask for it.",
+    { type: "object", properties: { build_uuid: idString, space: idString }, required: ["build_uuid", "space"] }, okOutput),
   sandboxReset: define<{ ok: true }>(EVERY_CALLER, STUDIO_RUN)("plugin_builder.sandbox.reset", "local_write", "Reset the sandbox",
     "Stop this draft's sandbox and clear its database and files. The next start begins empty.", buildUuid, okOutput),
 } as const;
@@ -435,8 +478,8 @@ export interface StudioSettingsView {
 export interface PluginStudioPorts {
   agent?(): StudioAgentPort | undefined;
   sandbox?(): StudioSandboxPort | undefined;
-  /** The draft's installed copy in the personal space, called as `caller`. */
-  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown> } | undefined;
+  /** As the person who calls: `call` an action of the draft's installed copy in the personal space, or have it turned on in another space (`join`). */
+  installed?(): { call(caller: ActionExecutionContext, pluginUuid: string, capabilityId: string, input: unknown): Promise<unknown>; join(caller: ActionExecutionContext, pluginUuid: string, space: string): Promise<void> } | undefined;
   browser?(): StudioQaBrowserPort | undefined;
   catalog?(): StudioCatalogPort | undefined;
   attachments?(): StudioAttachmentPort | undefined;
@@ -707,12 +750,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     sandbox().rehearse({ build_uuid, plugin_uuid: drafts.get(build_uuid).plugin_uuid, build: drafts.folders(build_uuid).build, locale, needs: [], ...tablesOf(build_uuid) }, signal);
   /** The last such try of each draft, which stands until either of the two versions is another one, or what stands of its tables. */
   const replacing = new Map<string, { readonly versions: string; readonly tried: StudioRehearsal }>();
+  // Put in again under other names, a table may be known that was not before. And a plugin that was kept since runs where it was held back.
+  const standing = (build_uuid: string, there: { readonly content: string; readonly trial: boolean }): string => `${drafts.version(build_uuid)} ${there.content} ${there.trial} ${tablesOf(build_uuid).tables?.stand ?? ""}`;
   /** Whoever makes a version hears at once that it cannot take the installed one's place, not the person once it is done. */
   const replaces = async (build_uuid: string, locale: string | null, signal?: AbortSignal): Promise<StudioRehearsal | undefined> => {
     const { plugin_uuid } = drafts.get(build_uuid), there = ports.catalog?.()?.installed(plugin_uuid), port = ports.trials?.();
     if (!there || !port || port.current({ build_uuid, plugin_uuid, bundle: (await drafts.package(build_uuid)).bundle })) return undefined;
-    // Put in again under other names, a table may be known that was not before. And a plugin that was kept since runs where it was held back.
-    const versions = `${drafts.version(build_uuid)} ${there.content} ${there.trial === true} ${tablesOf(build_uuid).tables?.stand ?? ""}`, last = replacing.get(build_uuid);
+    const versions = standing(build_uuid, there), last = replacing.get(build_uuid);
     if (last?.versions === versions) return last.tried;
     const tried = await rehearsed(build_uuid, locale, signal);
     if (!worthAnotherTry(tried)) replacing.set(build_uuid, { versions, tried });
@@ -737,6 +781,17 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       assertCurrent();
       settle(tried.alike ? await port.renew(next, { locale, assertCurrent }) : { state: "kept", reason: tried.problems[0]?.text ?? "" });
     } catch { settle(null); }
+  };
+  /**
+   * What is in the person's spaces, and where a copy of one is shown, is for them at their own page (S-studio-sandbox-contained): not for whoever
+   * acts for them, another plugin's page or a program that calls in their name. Asked before the draft is, so that nobody else learns anything.
+   */
+  const atTheirPage = (caller: ActionExecutionContext): void => {
+    if (!isDirectPerson(caller) || caller.principal.kind !== "human" || caller.principal.entry === "cli") throw studioErrors.copy_person_only("Only the person tries a draft on a copy of their data, at their own page", { key: "common.error.forbidden" });
+  };
+  const inUse = (caller: ActionExecutionContext, buildId: string): SandboxDraftRef => {
+    const { build_uuid, plugin_uuid } = drafts.get(buildId);
+    return { build_uuid, plugin_uuid, build: drafts.output(build_uuid, "use").build, locale: caller.locale ?? null, ...tablesOf(build_uuid) };
   };
   const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
   /**
@@ -776,10 +831,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!catalog?.installed(plugin_uuid)) return { draft: found, installed: null };
       const built = await drafts.package(build_uuid).catch(() => null), installed = catalog.installed(plugin_uuid);
       if (!installed) return { draft: found, installed: null };
-      const renewal = renewals.get(build_uuid), takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
+      const renewed = renewals.get(build_uuid), renewal = renewed && renewed.version === built?.version ? renewed.outcome : null, takes = offeredBy(installed.manifest), given = imports.all(build_uuid), used = given.filter(({ past }) => !past), left = used.filter(({ moved }) => !moved), outside = left.filter(one => takenBy(takes, one)), again = new Set(used.flatMap(one => takenBy(takes, one) && outgoing(given, one.file, table => takenBy(takes, table)).length ? [one.file] : []));
       const matches = built && ports.trials?.()?.current({ build_uuid, plugin_uuid, bundle: built.bundle }), current = matches !== false;
+      // One on trial is tried once more as the work ends, and `renewal` says what came of that. What only could not be told is nothing to mend, but for whether it starts.
+      const last = current || installed.trial || renewal ? undefined : replacing.get(build_uuid), wrong = last?.versions === standing(build_uuid, installed)
+        && last.tried.spaces.some(({ held_back, findings }) => !held_back && worthSaying(findings));
       return { draft: found, installed: { trial: installed.trial, content: installed.content, current, version: matches ? built.version : null,
-        renewal: renewal && renewal.version === built?.version ? renewal.outcome : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
+        renewal, found: wrong ? last.tried.problems.find(({ held_back }) => !held_back)?.text ?? null : null, tables_waiting: outside.filter(({ file }) => !again.has(file)).length, tables_replacing: [...again],
         // An earlier version takes it once the latest is in its place.
         tables_untaken: current ? [...new Set(left.flatMap(one => takenBy(takes, one) ? [] : [one.file]))] : [] } };
     }),
@@ -1182,6 +1240,31 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
       caller.signal?.throwIfAborted();
       return sandbox().preview(sandboxed(caller, input.build_uuid), caller.signal);
+    }),
+    defineAction(pluginStudioActions.spacesList, async (caller, input) => {
+      atTheirPage(caller);
+      return { spaces: await sandbox().spaces(inUse(caller, input.build_uuid)) };
+    }),
+    defineAction(pluginStudioActions.spacesTry, async (caller, input) => {
+      atTheirPage(caller);
+      const own = inUse(caller, input.build_uuid);
+      await caller.beforeEffect();
+      return sandbox().trySpace(own, input.space, input.again === true, caller.signal);
+    }),
+    defineAction(pluginStudioActions.spacesLeave, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid } = drafts.get(input.build_uuid);
+      await caller.beforeEffect();
+      await sandbox().leaveSpace(build_uuid, input.space);
+      return { ok: true as const };
+    }),
+    defineAction(pluginStudioActions.spacesJoin, async (caller, input) => {
+      atTheirPage(caller);
+      const { build_uuid, plugin_uuid } = drafts.get(input.build_uuid), port = requirePort(ports.installed, () => studioErrors.not_installed("Installed plugins cannot be reached", { key: "common.error.unavailable" }));
+      if (!catalog().installed(plugin_uuid)) throw studioErrors.not_installed("The draft is not installed yet", { key: "workbench.plugin-studio.error.not-installed" }, { build_uuid });
+      await caller.beforeEffect();
+      await port.join(caller, plugin_uuid, input.space);
+      return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {
       caller.signal?.throwIfAborted();

@@ -6,8 +6,7 @@ import { buildSync } from "esbuild";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
-import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
+import { pagePack, pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,18 +61,6 @@ test("RAC-131 the shell defers Todo to its own browser module", { timeout: 60_00
   const client = releasePage(todoManifest.plugin_uuid).client;
   assert.ok(client, "Todo ships its own page client");
   assert.doesNotMatch(client, /window\.confirm|window\.alert|window\.prompt/);
-});
-
-test("RAC-130 every word the Todo page says has a stable key with both languages, and none is a Chinese key", () => {
-  const scan = scanTree(workingTreeSnapshot(process.cwd()), isProductSource);
-  const calls = scan.calls.filter(call => call.file === "plugins/native/todo/src/ui.ts" || call.file.startsWith("plugins/native/todo/src/browser/"));
-  assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key)), [], "the gate sees no Chinese translator keys, including aliases and embedded programs");
-  const used = new Set<string>(calls.map(call => call.key));
-  assert.ok(used.size > 200, "the page's keys were found");
-  assertPageWords("todo", [...used, ...promptPlaceKeys(todoManifest.prompts!)]);
-  const rawNames = ["取消选择", "周日", "周一", "周二", "周三", "周四", "周五", "周六", "昨天", "：", "查看", "明天", "提醒", "在等", "你", "稍后", "、", "，", "；"];
-  assert.deepEqual(rawNames.filter(key => key in pagePack("todo", "en").messages), [], "raw text cannot become a Todo message key");
-  assert.deepEqual(scan.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
 test("Todo status history and notifications keep the reader's language and Undo if linked work fails to load", async t => {

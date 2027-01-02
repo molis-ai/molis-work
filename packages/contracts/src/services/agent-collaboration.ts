@@ -165,6 +165,8 @@ export interface AgentContinuationStartRequest {
   owner: { plugin_id: string; install_id: string };
   request_key: string;
   wait_id: string;
+  /** Other waits of the session that were over at about the same time: one round takes all of them up, or none. */
+  together?: readonly string[];
   taskboard_id: string;
   node_id: string;
   /** Rounds in a row the session went on in by itself since a person last started one. */

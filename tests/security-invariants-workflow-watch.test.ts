@@ -77,8 +77,6 @@ test("124-8 a plugin whose objects can be watched says exactly which one was cha
   assert.deepEqual(await heard(JELLY, "jelly_item", [...items, third], () => call(JELLY, "jelly.entries.change", { entries: items, change: "complete" })), ["changed", "changed", "nothing"]);
   assert.deepEqual(await heard(JELLY, "jelly_item", items, () => call(JELLY, "jelly.entries.delete", { entries: items })), ["gone", "gone"]);
   assert.deepEqual(await heard(JELLY, "jelly_item", [third], () => call(JELLY, "jelly.item.delete", { id: third })), ["gone"]);
-  const { note } = await call<{ note: { id: string } }>(JELLY, "jelly.note.save", { title: "随手", body: "一句" });
-  assert.deepEqual(await heard(JELLY, "jelly_note", [note.id], () => call(JELLY, "jelly.note.delete", { id: note.id })), ["gone"]);
 
   const split = async (first: string, pick: string) => {
     const { series } = await call<{ series: { id: string } }>(JELLY, "jelly.series.create", { series: { title: "周会", start_date: first, rule: { unit: "week", every: 1, weekdays: [1] } } });

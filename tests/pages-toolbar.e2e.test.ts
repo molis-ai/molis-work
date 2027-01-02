@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { widenSidePanel } from "./fixtures/side-panel-width.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
 
-const chrome = sharedGoalChrome();
 const id = builtinPluginUuid("pages");
 const located = "document.querySelector('.placement-bar[data-kind]')?.checkVisibility() && !document.querySelector('.placement-read-error')";
 const buttons = ["back", "compare-versions", "comments-open", "star-editor", "more"].map(key => `[data-pages-${key}]`);
 
 test("Pages keeps the document controls operable across splits while saving, with comments and two fixed versions", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const browser = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!browser) return;
   const { command, sessionId, origin, web } = browser;
   await enablePersonalPlugin(web, id);
@@ -132,7 +132,7 @@ test("Pages keeps the document controls operable across splits while saving, wit
 });
 
 test("Pages touch targets include version actions, save retry and list controls on wide and narrow screens", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const browser = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!browser) return;
   const { command, sessionId, origin, projectId, web } = browser;
   const page = await pluginFrameBrowser(t, browser, id);
@@ -185,7 +185,7 @@ test("Pages touch targets include version actions, save retry and list controls 
 });
 
 test("an enabled project link has no denial hint and offers the other project while keeping its source", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const browser = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!browser) return;
   const { command, sessionId, origin, projectId, web } = browser;
   const target = await createProject(web, "Exhibition");
@@ -211,7 +211,7 @@ test("an enabled project link has no denial hint and offers the other project wh
 });
 
 test("a rejected Pages location can be retried under the same grant, and a late rejection cannot replace a newer result", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages"] });
+  const browser = await openProject(t, null, { projectPlugins: ["pages"] });
   if (!browser) return;
   const { command, sessionId, origin, projectId, web } = browser;
   const page = await pluginFrameBrowser(t, browser, id);

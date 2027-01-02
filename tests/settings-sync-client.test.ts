@@ -1,4 +1,4 @@
-import { browserExport, browserModule, settingsModule } from "./fixtures/workbench-browser-module.js";
+import { browserBundle, browserExport, browserModule, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
@@ -7,7 +7,10 @@ import { renderMolisWorkKnowledgeClientScript, settingsClientAsset } from '@moli
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench/testing';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/page-assets.js';
-import { pageText } from './fixtures/page-text.js';
+import { createServer } from "node:http";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageText, pageTextScript } from './fixtures/page-text.js';
 
 const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
 
@@ -745,4 +748,87 @@ test('workbench client scripts avoid fixed polling loops and membership shell re
   assert.equal(paints, 1, "the old account no longer repaints on attention changes");
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
+});
+
+test('cloud history opens readable drafts and pins, preserves the inspected base and refuses stale and expired choices', {timeout:120000}, async t=>{
+  const site=createServer((_req,res)=>{res.setHeader('content-type','text/html; charset=utf-8');res.end('<main><section></section></main>');});
+  await new Promise<void>(resolve=>site.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{site.closeAllConnections();site.close();});
+  const address=site.address();
+  assert.ok(address && typeof address==='object');
+  const browser=await ChromeHarness.start('sync-history',{executable:requiredHeadlessTestBrowser()});
+  t.after(()=>browser.close());
+  for(const lang of ['zh','en','ja'] as const){
+    const context=await browser.context();
+    try {
+      const page=await context.page(), text=pageText(lang);
+      await page.viewport(390,740);
+      await page.command('Page.navigate',{url:'http://127.0.0.1:'+address.port});
+      await page.wait("location.hostname==='127.0.0.1' && document.readyState==='complete'");
+      await page.evaluate(`(()=>{
+        ${pageTextScript(lang)}
+        const root=document.querySelector('section'),problem=document.createElement('p');
+        const {dialogs}=${browserBundle("browser/settings/sync/dialogs")};
+        const {historyViews}=${browserBundle("browser/settings/sync/storage")};
+        const currentRevision=7,createdAt=Date.UTC(2027,0,1),key='opaque-key';
+        const old={revision:2,createdAt,current:false,action:'write',pinned:false,retainedUntil:createdAt+90*86400000};
+        Date.now=()=>createdAt;
+        const copy={...old,revision:1,pinned:true,retainedUntil:null};
+        const space=()=>'one';
+        Object.assign(globalThis,{
+          active:()=>Array.from(document.querySelectorAll('dialog[open]')).at(-1),
+          choose:index=>active().querySelectorAll('.sync-row button')[index].click(),
+          restore:()=>active().querySelector('footer button').click(),
+          molisBusy:(_button,run)=>run(),
+          molisWorkRequest:{show:(target,failure)=>{target.textContent=failure.message;target.hidden=false}},
+          molisToast:message=>globalThis.done=message,
+          conflict:true,expired:true,posted:[]
+        });
+        const request=async(path,body)=>{
+          if(path.startsWith('/history/keys?'))return {items:[{key,currentRevision,retainedAt:createdAt,canPreview:true}]};
+          if(path.startsWith('/history?'))return {items:[old,copy]};
+          if(path.endsWith('&label=1'))return {title:'New title'};
+          if(path.startsWith('/history/version?')){
+            if(expired)throw Error('expired-choice');
+            return {...(path.endsWith('revision=1')?copy:old),key,currentRevision,preview:{title:'A <B>',content:'<img src=x> & words'}};
+          }
+          if(path==='/history/restore'){
+            posted.push(body);
+            if(conflict)throw Error('new-head');
+            return {available:true};
+          }
+          throw Error(path);
+        };
+        historyViews({root,space,request,read:path=>request(path),act:run=>run()},dialogs(root,problem,space)).cloudHistory({
+          title:'Drafts',selection:{plugin_uuid:'fixture',collection_id:'drafts'}
+        });
+      })()`);
+      await page.wait("active()?.innerText.includes('New title')");
+      await page.evaluate('choose(0)');
+      await page.wait('active().querySelectorAll(".sync-row").length===2');
+      const labels=await page.evaluate<string>('active().innerText');
+      assert.ok(labels.includes(text('workbench.settings-sync-history.pinned')));
+      assert.ok(labels.includes(text('workbench.settings-sync.keep-until',{time:{kind:'date',at:new Date(Date.UTC(2027,3,1)).toISOString(),style:'datetime-with-seconds'}})));
+      await page.evaluate('choose(0)');
+      await page.wait("active().innerText.includes('expired-choice')");
+      assert.equal(await page.evaluate('!!document.querySelector("pre")'),false);
+      await page.evaluate('expired=false;choose(0)');
+      await page.wait('!!active().querySelector("pre")');
+      assert.deepEqual(await page.evaluate('[active().querySelector("pre").textContent,!!active().querySelector("img"),active().innerText.includes("A <B>")]'),['<img src=x> & words',false,true]);
+      assert.ok((await page.evaluate<string>('active().innerText')).includes(text('workbench.settings-sync-history.restore-explanation')));
+      await page.evaluate('restore()');
+      await page.wait("active().innerText.includes('new-head')");
+      assert.deepEqual(await page.evaluate('[posted[0].sourceRevision,posted[0].revision,globalThis.done??null]'),[2,7,null]);
+      await page.evaluate("Date.now=()=>Date.UTC(2027,3,1);document.dispatchEvent(new Event('visibilitychange'))");
+      await page.wait("!active().querySelector('pre')");
+      assert.ok((await page.evaluate<string>('active().innerText')).includes(text('workbench.settings-sync-history.expired')));
+      await page.evaluate('choose(0)');
+      await page.wait('!!active().querySelector("pre")');
+      assert.ok((await page.evaluate<string>('active().innerText')).includes(text('workbench.settings-sync-history.pinned')));
+      await page.evaluate('conflict=false;restore()');
+      await page.wait('!!globalThis.done && !active()');
+      assert.equal(await page.evaluate('globalThis.done'),text('workbench.settings-sync-history.restored'));
+      assert.deepEqual(await page.evaluate('[posted[1].sourceRevision,posted[1].revision,posted[0].operationId===posted[1].operationId]'),[1,7,false]);
+    } finally {await context.close();}
+  }
 });

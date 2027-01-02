@@ -159,19 +159,23 @@ export function observeObjects(route: (path: string) => string): KnownSurfaces {
     if (!(surface instanceof Element) || !surface.hasAttribute("data-work-surface")) return;
     const id = selectedItem(event), seq = (selections.get(surface) ?? 0) + 1;
     selections.set(surface, seq);
+    // A page that named its item speaks for itself from then on, also when it says that the item was closed.
+    let speaks = false;
+    const heard = new MutationObserver(() => { speaks ||= Boolean(namedItself(readContext(surface))); });
+    if (id) heard.observe(surface, { attributes: true, attributeFilter: ["data-assistant-context"] });
     setTimeout(async () => {
-      if (selections.get(surface) !== seq) return;
-      const before = readContext(surface);
+      if (selections.get(surface) !== seq) return heard.disconnect();
       if (!id) {
+        const before = readContext(surface);
         if (before?.named_by === "workbench") forget(surface, before);
         return;
       }
-      if (namedItself(before) || unreadable.get(surface)?.has(id)) return;
-      const entry = (await known())[surface.getAttribute("data-work-surface")!];
-      if (selections.get(surface) !== seq) return;
-      // A plugin can name its item while the declarations are being read.
+      const settled = () => speaks || selections.get(surface) !== seq || Boolean(namedItself(readContext(surface))) || unreadable.get(surface)?.has(id) === true;
+      // A plugin can name its item, and have it closed again, while the declarations are being read.
+      const entry = settled() ? undefined : (await known())[surface.getAttribute("data-work-surface")!];
+      heard.disconnect();
+      if (!entry || !surface.isConnected || settled()) return;
       const own = readContext(surface);
-      if (!entry || !surface.isConnected || namedItself(own) || unreadable.get(surface)?.has(id)) return;
       const tab = [...document.querySelectorAll<HTMLElement>(".tab-item[data-item-id]")].find(node => node.dataset.itemId === id);
       const title = tab?.getAttribute("title");
       surface.setAttribute("data-assistant-context", JSON.stringify({

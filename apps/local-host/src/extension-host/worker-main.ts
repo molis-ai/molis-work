@@ -197,7 +197,7 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
 mailslot.port.on("message", (message: ToWorker) => peer.dispatch(message));
 
 if (start.textProvider !== undefined) {
-  type ContextSnapshot = { readonly id: number; readonly locale: string | null; readonly intl: string | undefined; readonly noContext: "throw" | "default" };
+  type ContextSnapshot = { readonly id: number; readonly locale: string | null; readonly intl: string | undefined; readonly noContext: "throw" | "default"; readonly assistant: string | undefined };
   const remote = peer.receive(start.textProvider) as {
     context(): ContextSnapshot | null;
     intlLocale(tag: string): string | undefined;
@@ -262,6 +262,8 @@ if (start.textProvider !== undefined) {
       if (value !== null) messageCache.set(cacheKey, value);
       return value;
     },
+    // Asked anew for each call: the person may have named it since the last one.
+    assistantName: () => currentContext()?.assistant ?? "",
     defaultLocale: (owner: string) => {
       if (!currentContext()) return null;
       const hit = defaultLocaleCache.get(owner);

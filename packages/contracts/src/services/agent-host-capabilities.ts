@@ -105,7 +105,7 @@ const activityOutput = shape(["call_id", "name", "target", "state", "summary", "
   provider_id: string, capability: shape(["title", "provider"], { title: string, title_text: object, provider: shape(["provider_id", "kind", "title"], { provider_id: string, kind: string, title: string, title_text: object, title_args: object, text_prefix: string, plugin_id: string }) }),
   read_material_id: string, read_listed: listedText, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
   error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
-  failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
+  failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] }, cut_off: { const: true },
   summary: string, answers: list(strings), undos: list(AGENT_STEP_UNDO_SCHEMA), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
   compaction: shape(["recorded_calls", "incomplete"], { recorded_calls: number, incomplete: { type: "boolean" } }), cost_usd: number, cost_cny: number, coverage: object, unavailable_reason: { enum: AGENT_USAGE_UNAVAILABLE_CODES },
@@ -175,7 +175,7 @@ const offerOutput = shape(["offer_id", "title", "summary", "reference", "offered
   reference: shape(["capability_id", "provider_id"], { capability_id: string, provider_id: string }),
   missing: list(shape(["field", "question"], { field: string, question: string })) });
 const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "turns", "activity", "usage", "awaiting_input", "started_at", "ended_at"], properties: {
-  step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput),
+  step_board: stepBoardOutput, step_board_error: { type: "string" }, ref: runRefOutput, phase: { enum: RUN_PHASES }, frozen: frozenOutput, turns: list(turnOutput), activity: list(activityOutput), before: object,
   tool_previews: list(shape(["index", "name", "phase", "bytes"], { index: number, model_call_id: string, call_id: string, name: string,
     phase: { enum: ["started", "receiving", "ready"] }, bytes: number, target: string })),
   command_preview: shape(["call_id", "command_id", "bytes", "tail"], { call_id: string, command_id: string, bytes: number, tail: strings }),
@@ -210,7 +210,7 @@ const subagentBudgetOutput = shape(["attempt", "max_attempts"], {
   })),
 });
 const subagentOutput = { type: "object", required: ["subagent_id", "parent_run", "role_id", "execution", "task", "state", "result", "workspace_path"], properties: {
-  child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
+  child_run: runRefOutput, queued: { const: true }, activity: list(activityOutput), checks: object, usage: usageOutput, host_tools: strings, error: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, subagent_id: { type: "string" }, parent_run: runRefOutput,
   role_id: { type: "string" }, execution: { enum: ["read-only", "text-edit", "operate"] }, role_name: { type: "string" }, task: { type: "string" }, continuation_task: { anyOf: [
     shape(["status", "text"], { status: { const: "available" }, text: string }), shape(["status"], { status: { const: "unavailable" } })] }, state: { type: "string" }, result: { type: ["string", "null"] }, workspace_path: { type: ["string", "null"] },
   node_id: { type: "string" }, budget: subagentBudgetOutput,

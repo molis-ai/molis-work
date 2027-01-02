@@ -97,6 +97,14 @@ CREATE TABLE IF NOT EXISTS due_waits_under_way (
   PRIMARY KEY (install_id, partition_id, entry_key),
   FOREIGN KEY (install_id, partition_id, entry_key) REFERENCES due_waits (install_id, partition_id, entry_key) ON DELETE CASCADE
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS due_waits_not_of (
+  install_id TEXT NOT NULL,
+  partition_id TEXT NOT NULL,
+  entry_key TEXT NOT NULL,
+  work TEXT NOT NULL,
+  PRIMARY KEY (install_id, partition_id, entry_key),
+  FOREIGN KEY (install_id, partition_id, entry_key) REFERENCES due_waits (install_id, partition_id, entry_key) ON DELETE CASCADE
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS due_waits_subject ON due_waits (partition_id, subject_plugin, subject_kind, subject_id);
 CREATE TABLE IF NOT EXISTS due_changes (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -139,11 +147,15 @@ export const isPlatformPart = (id: string): boolean => id.startsWith("system.");
 
 type Subject = DueWatch["subject"];
 /** What became of one object, as it is reported. */
-export interface ReportedChange { readonly subject: Subject; readonly gone?: boolean; readonly made?: boolean; readonly state?: string; readonly revision?: string }
+export interface ReportedChange {
+  readonly subject: Subject; readonly gone?: boolean; readonly made?: boolean; readonly state?: string; readonly revision?: string;
+  /** Whoever tells compared it with how it stood then: it did change, unless the same was told since. What was told of it before says nothing of that. */
+  readonly since?: string;
+}
 interface WatchRow {
   readonly id: number; readonly install_id: string; readonly plugin_id: string; readonly partition_id: string; readonly entry_key: string;
   readonly subject_plugin: string | null; readonly subject_kind: string | null; readonly subject_id: string | null;
-  readonly quiet_ms: number; readonly most_ms: number; readonly heard: number; readonly missing: number; readonly under_way: number;
+  readonly quiet_ms: number; readonly most_ms: number; readonly heard: number; readonly missing: number; readonly under_way: number; readonly not_of: string | null;
 }
 interface ChangeRow { readonly seq: number; readonly subject_plugin: string; readonly subject_kind: string; readonly subject_id: string; readonly what: ObjectChange["what"]; readonly state: string | null; readonly revision: string | null; readonly at: string }
 /** How long an object's kind and id may be: they are its address. What does not fit in it is no address, and is refused. */
@@ -153,11 +165,14 @@ export const isSubject = (subject: Subject): boolean => (["plugin_uuid", "kind",
 const versionToken = (revision: string): string => /^[A-Za-z0-9_.:+/=-]{1,200}$/u.test(revision) ? revision : `sha256:${createHash("sha256").update(revision).digest("hex")}`;
 const ONE_OBJECT = "partition_id = ? AND subject_plugin = ? AND subject_kind = ? AND subject_id = ?";
 /** Whether a watch is of a change, both rows at hand. */
-const OF_CHANGE = "(w.subject_plugin IS NULL OR w.subject_plugin = c.subject_plugin AND w.subject_kind = c.subject_kind AND (w.subject_id IS NULL OR w.subject_id = c.subject_id))";
+const OF_CHANGE = `(w.subject_plugin IS NULL OR w.subject_plugin = c.subject_plugin AND w.subject_kind = c.subject_kind AND (w.subject_id IS NULL OR w.subject_id = c.subject_id))
+  AND NOT EXISTS (SELECT 1 FROM due_waits_not_of AS n JOIN due_change_works AS p ON p.seq = c.seq AND p.plugin_uuid = w.plugin_id AND p.work = n.work AND p.led = 0
+    WHERE n.install_id = w.install_id AND n.partition_id = w.partition_id AND n.entry_key = w.entry_key)`;
 /** The changes a watch has not heard of yet. */
 function unheard(watch: WatchRow): { readonly where: string; readonly values: readonly (string | number)[] } {
   const named = ([["subject_plugin", watch.subject_plugin], ["subject_kind", watch.subject_kind], ["subject_id", watch.subject_id]] as const).filter(([, value]) => value !== null);
-  return { where: ["c.partition_id = ?", ...named.map(([column]) => `c.${column} = ?`), "c.seq > ?"].join(" AND "), values: [watch.partition_id, ...named.map(([, value]) => value!), watch.heard] };
+  const own = watch.not_of === null ? [] : ["NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.work = ? AND own.led = 0)"];
+  return { where: ["c.partition_id = ?", ...named.map(([column]) => `c.${column} = ?`), "c.seq > ?", ...own].join(" AND "), values: [watch.partition_id, ...named.map(([, value]) => value!), watch.heard, ...watch.not_of === null ? [] : [watch.plugin_id, watch.not_of]] };
 }
 /** Each object once, as it last changed. One made since is new, whatever was done to it after. */
 function eachOnce(rows: readonly ChangeRow[]): ObjectChange[] {
@@ -165,7 +180,7 @@ function eachOnce(rows: readonly ChangeRow[]): ObjectChange[] {
   for (const { subject_plugin, subject_kind, subject_id, what, state, revision, at } of rows) {
     const key = JSON.stringify([subject_plugin, subject_kind, subject_id]);
     found.set(key, { subject: { plugin_uuid: subject_plugin, kind: subject_kind, id: subject_id }, what: what === "changed" && found.get(key)?.what === "made" ? "made" : what,
-      ...(state === null ? {} : { state }), ...(revision === null ? {} : { revision }), at });
+      ...(state === null ? {} : { state }), ...(revision === null ? {} : { revision }), ...(found.has(key) ? { more: true as const } : {}), at });
   }
   return [...found.values()];
 }
@@ -334,18 +349,18 @@ export class DueRegistry {
   watch(owner: DueEntryOwner, entryKey: string, { subject, quiet_ms, most_ms, under_way }: DueWatch): void {
     // What another plugin does was not begun by this one.
     if (!isSubject(subject) || under_way && subject.plugin_uuid !== owner.plugin_id) throw new ActionError("actions.input_invalid", "Unusable watch", { text_key: "common.error.invalid" });
-    this.keepWatch(owner, entryKey, { subject_plugin: subject.plugin_uuid, subject_kind: subject.kind, subject_id: subject.id, quiet_ms, most_ms, under_way: under_way ? 1 : 0 }, () => ({ heard: this.lastSeq(), missing: 0 }));
+    this.keepWatch(owner, entryKey, { subject_plugin: subject.plugin_uuid, subject_kind: subject.kind, subject_id: subject.id, quiet_ms, most_ms, under_way: under_way ? 1 : 0, not_of: null }, () => ({ heard: this.lastSeq(), missing: 0 }));
   }
 
   /**
    * As `watch`, for a part of the platform (S-partition-wake-scope): also all of one kind or whatever changes in the project, and from `since` on.
    * The same again changes nothing, so a part may say what it waits for each time it starts and is handed nothing twice. A plugin is refused.
    */
-  subscribe(owner: DueEntryOwner, entryKey: string, { to, since, quiet_ms, most_ms }: DueSubscription): void {
+  subscribe(owner: DueEntryOwner, entryKey: string, { to, since, quiet_ms, most_ms, not_of }: DueSubscription): void {
     if (!isPlatformPart(owner.plugin_id)) throw new ActionError("actions.forbidden", "Only the platform subscribes to changes", { text_key: "common.error.forbidden" });
     const of = to === "project" ? null : to;
     if (of && !isSubject({ ...of, id: of.id ?? "all" }) || since && "revision" in since && !of?.id) throw new ActionError("actions.input_invalid", "Unusable subscription", { text_key: "common.error.invalid" });
-    this.keepWatch(owner, entryKey, { subject_plugin: of?.plugin_uuid ?? null, subject_kind: of?.kind ?? null, subject_id: of?.id ?? null, quiet_ms, most_ms, under_way: 0 }, () => {
+    this.keepWatch(owner, entryKey, { subject_plugin: of?.plugin_uuid ?? null, subject_kind: of?.kind ?? null, subject_id: of?.id ?? null, quiet_ms, most_ms, under_way: 0, not_of: not_of ?? null }, () => {
       if (!since) return { heard: this.lastSeq(), missing: 0 };
       if ("revision" in since) {
         const at = this.db.prepare(`SELECT MAX(seq) AS seq FROM due_changes WHERE ${ONE_OBJECT} AND revision = ?`).get(owner.partition_id, of!.plugin_uuid, of!.kind, of!.id!, versionToken(since.revision)) as { seq: number | null };
@@ -359,7 +374,7 @@ export class DueRegistry {
   }
 
   private lastSeq(): number { return (this.db.prepare("SELECT MAX(seq) AS seq FROM due_changes").get() as { seq: number | null }).seq ?? 0; }
-  private keepWatch(owner: DueEntryOwner, entryKey: string, watch: Pick<WatchRow, "subject_plugin" | "subject_kind" | "subject_id" | "quiet_ms" | "most_ms" | "under_way">, from: () => Pick<WatchRow, "heard" | "missing">): void {
+  private keepWatch(owner: DueEntryOwner, entryKey: string, watch: Pick<WatchRow, "subject_plugin" | "subject_kind" | "subject_id" | "quiet_ms" | "most_ms" | "under_way" | "not_of">, from: () => Pick<WatchRow, "heard" | "missing">): void {
     checkOwner(owner);
     checkKey(entryKey);
     const { quiet_ms, most_ms } = watch;
@@ -373,6 +388,7 @@ export class DueRegistry {
       const { heard, missing } = from();
       this.db.prepare("INSERT INTO due_waits (install_id, plugin_id, partition_id, entry_key, subject_plugin, subject_kind, subject_id, quiet_ms, most_ms, heard, missing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(owner.install_id, owner.plugin_id, owner.partition_id, entryKey, watch.subject_plugin, watch.subject_kind, watch.subject_id, quiet_ms, most_ms, heard, missing);
+      if (watch.not_of !== null) this.db.prepare("INSERT INTO due_waits_not_of VALUES (?, ?, ?, ?)").run(owner.install_id, owner.partition_id, entryKey, watch.not_of);
       if (watch.under_way) this.db.prepare("INSERT INTO due_waits_under_way VALUES (?, ?, ?)").run(owner.install_id, owner.partition_id, entryKey);
       this.placeWatch({ ...owner, entry_key: entryKey });
     });
@@ -391,20 +407,23 @@ export class DueRegistry {
     if (!partitionId || !changes.every(({ subject }) => isSubject(subject))) throw new ActionError("actions.input_invalid", "A change names its object", { text_key: "common.error.invalid" });
     return this.write(() => {
       const at = this.now().toISOString(), waiting = new Map<number, WatchRow>();
-      for (const { subject, gone, made, state: said, revision: version } of changes) {
+      for (const { subject, gone, made, state: said, revision: version, since } of changes) {
         const revision = version === undefined ? null : versionToken(version);
         const key = [partitionId, subject.plugin_uuid, subject.kind, subject.id] as const, state = said !== undefined && OBJECT_STATE_WORD.test(said) ? said : null;
-        const last = this.db.prepare(`SELECT seq, what, state, revision FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).get(...key) as Pick<ChangeRow, "seq" | "what" | "state" | "revision"> | undefined;
+        const last = this.db.prepare(`SELECT seq, what, state, revision FROM due_changes WHERE ${ONE_OBJECT}${since === undefined ? "" : " AND at >= ?"} ORDER BY seq DESC LIMIT 1`).get(...key, ...since === undefined ? [] : [iso(since)]) as Pick<ChangeRow, "seq" | "what" | "state" | "revision"> | undefined;
+        if (gone && since !== undefined && last?.what === "gone") continue;
         if (!gone && revision !== null && last && last.what !== "gone" && last.revision === revision && (state === null || last.state === null || last.state === state)) {
           if (last.state === null && state !== null) this.db.prepare("UPDATE due_changes SET state = ? WHERE seq = ?").run(state, last.seq);
           continue;
         }
         const { lastInsertRowid: seq } = this.db.prepare("INSERT INTO due_changes (partition_id, subject_plugin, subject_kind, subject_id, what, state, revision, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
           .run(...key, gone ? "gone" : made || last?.what === "gone" ? "made" : "changed", state, revision, at);
-        // Of each plugin's pieces the first that is worked for is whose change it is.
+        // Of each plugin's pieces the first that is worked for is whose change it is. A part of the platform has it done by all of its own that are worked for: a
+        // conversation that handed something out, and the one that does it (`DueSubscription.not_of`).
         const makers = new Map<string, string>();
         for (const { plugin_uuid, work, led } of by) if (!led && !makers.has(plugin_uuid)) makers.set(plugin_uuid, work);
-        for (const { plugin_uuid, work } of by) this.db.prepare("INSERT OR IGNORE INTO due_change_works VALUES (?, ?, ?, ?)").run(seq, plugin_uuid, work, makers.get(plugin_uuid) === work ? 0 : 1);
+        const only_led = ({ plugin_uuid, work, led }: PieceOfWork) => isPlatformPart(plugin_uuid) ? !!led : makers.get(plugin_uuid) !== work;
+        for (const piece of by) this.db.prepare("INSERT OR IGNORE INTO due_change_works VALUES (?, ?, ?, ?)").run(seq, piece.plugin_uuid, piece.work, only_led(piece) ? 1 : 0);
         const watches = this.db.prepare(`SELECT w.* FROM due_waits AS w JOIN due_changes AS c ON c.seq = ? WHERE w.partition_id = c.partition_id AND ${OF_CHANGE}`).all(seq) as unknown as WatchRow[];
         for (const watch of watches) waiting.set(watch.id, watch);
       }
@@ -416,8 +435,15 @@ export class DueRegistry {
       return waiting.size > 0;
     });
   }
+  /** What was told last of one object, whoever did that. `own`: this piece of work did, or had it done. */
+  lastOf(partitionId: string, { plugin_uuid, kind, id }: Subject, piece?: PieceOfWork): (ObjectChange & { readonly own?: true }) | undefined {
+    const rows = this.db.prepare(`SELECT * FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).all(partitionId, plugin_uuid, kind, id) as unknown as ChangeRow[], [last] = eachOnce(rows);
+    const own = last && piece && this.db.prepare("SELECT 1 FROM due_change_works WHERE seq = ? AND plugin_uuid = ? AND work = ? AND led = 0").get(rows[0]!.seq, piece.plugin_uuid, piece.work);
+    return last && { ...last, ...(own ? { own: true as const } : {}) };
+  }
   private watchOf({ install_id, partition_id, entry_key }: Pick<DueEntryRecord, "install_id" | "partition_id" | "entry_key">) {
-    return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way
+    return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way,
+      (SELECT n.work FROM due_waits_not_of AS n WHERE n.install_id = w.install_id AND n.partition_id = w.partition_id AND n.entry_key = w.entry_key) AS not_of
       FROM due_waits AS w WHERE install_id = ? AND partition_id = ? AND entry_key = ?`).get(install_id, partition_id, entry_key) as unknown as WatchRow | undefined;
   }
   /** Puts a watching entry where the changes that are still to be handed over have it, or takes it off when there are none. */
@@ -444,7 +470,8 @@ export class DueRegistry {
     for (const { seq, plugin_uuid, work, led: only } of pieces) {
       const name = JSON.stringify([plugin_uuid, work]);
       if (!known.has(name)) known.set(name, { plugin_uuid, work });
-      behind.add(seq);
+      // Which conversation of the Assistant did it is the platform's to know, and no piece of work that set anything off: the person may have been there.
+      if (!isPlatformPart(plugin_uuid)) behind.add(seq);
       if (plugin_uuid === own) { mine.add(seq); (only ? led : works).add(work); }
     }
     return { of: watch.subject_plugin ?? own, works: [...works], led: [...led], others: rows.some(row => !mine.has(row.seq)), ...(one && last?.what === "gone" ? { gone: true as const } : {}), watch: watch.id, upto,

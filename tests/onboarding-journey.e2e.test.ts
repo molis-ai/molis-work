@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ASSISTANT_IDENTITY_SETTING, faceOfName, type AssistantIdentity } from "@molis-ai/molis-work-contracts/services/assistant-identity";
 import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { untilPasses } from "./fixtures/until-passes.js";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
@@ -122,7 +123,7 @@ const enter = async ({ press, waitFor, navigate }: JourneyPage) => { await waitF
 test("FSS-37 118-2 a new person's first run: the opening, two questions, one sentence, a plan to look over, and the first task waiting in the new project", { timeout: 240_000 }, async t => {
   const page = await openPage(t, { round: inOrder([gateway("read-capability", tools.state.capability_id, {}), QUESTIONS, EVENT]) });
   if (!page) return;
-  const { go, press, click, navigate, evaluate, waitFor, write, everyWidth, model } = page;
+  const { go, press, click, navigate, evaluate, waitFor, write, everyWidth, model, command, sessionId } = page;
   await go("/");
   await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
   await navigate(() => click("[data-first-run-start]"));
@@ -130,7 +131,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   assert.equal(await evaluate("document.querySelector('#cx-skip').hidden"), true, "the opening is no step of the guide");
   await press("Enter");
   await waitFor(on("language"));
-  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [7, "跳过", "跳过，直接进入工作台"]);
+  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [8, "跳过", "跳过，直接进入工作台"]);
   assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none", "the step's own words take the focus without a frame around them");
   await everyWidth("language");
   await navigate(() => evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())"));
@@ -145,14 +146,50 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await click("[data-theme-option=system]");
   await everyWidth("appearance");
   await press("Enter");
-  await waitFor(on("ask"));
+  // The Assistant is met before anything is asked of the person (117-6): it is given a name, and every act goes on with Enter.
+  const act = (name: string) => `document.querySelector('.meet')?.dataset.act === '${name}'`, record = async () => (await (await fetch(page.origin + "/api/assistant/preferences")).json() as { values: { key: string; value: unknown }[] })
+    .values.find(one => one.key === ASSISTANT_IDENTITY_SETTING)!.value as AssistantIdentity;
+  await waitFor(`${act("name")} && document.activeElement?.id === 'meet-name'`);
+  // It covers the whole page, so the page under it is not looked at.
+  await evaluate("document.querySelector('.meet').dataset.auditScope = ''");
+  await command("Input.insertText", { text: "阿笺" }, sessionId);
+  await waitFor(`${text(".meet-go [data-slot=button-label]")} === '就叫阿笺'`);
+  await everyWidth("meet-name");
+  await press("Enter"); await waitFor(act("form"));
+  assert.deepEqual(await evaluate("[document.querySelector('[data-look^=shape][aria-checked=true]').dataset.look, document.querySelector('[data-look^=color][aria-checked=true]').dataset.look]"),
+    [`shape:${faceOfName("阿笺").shape}`, `color:${faceOfName("阿笺").color}`], "the name gives it its look");
+  await click('[data-look="shape:leaf"]'); await waitFor("document.querySelector('[data-look=\"shape:leaf\"]').getAttribute('aria-checked') === 'true'");
+  await everyWidth("meet-form");
+  await press("Enter"); await waitFor(act("voice"));
+  await click('[data-meet="manner:gentle"]'); await everyWidth("meet-voice");
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await command("Input.insertText", { text: "林禾" }, sessionId); await everyWidth("meet-you");
+  await press("Escape"); await waitFor(act("voice"));
+  assert.equal(await evaluate("document.querySelector('[data-meet^=manner][aria-checked=true]').dataset.meet"), "manner:gentle", "going back keeps what was chosen");
+  await press("Enter"); await waitFor(`${act("you")} && document.activeElement?.id === 'meet-call'`);
+  await command("Input.insertText", { text: "林禾" }, sessionId);
+  await press("Enter"); await waitFor(`${act("about")} && document.activeElement?.id === 'meet-about'`);
+  await command("Input.insertText", { text: "我在做社区放映会。\n<b>周六</b>有一场。" }, sessionId); await everyWidth("meet-about");
+  await press("Enter"); await waitFor(`${act("keep")} && !!document.querySelector('.meet-noted button')`); await everyWidth("meet-keep");
+  assert.equal(await evaluate("!!document.querySelector('.meet-noted b')"), false, "their words are words");
+  // What they said is not kept at the first try: it is told, and Enter tries it again before the meeting ends.
+  await evaluate(`(() => { const sent = window.fetch; let refused = false; window.fetch = (at, init) => !refused && String(at?.url ?? at).includes("/api/memory/items") ? (refused = true, Promise.reject(new TypeError("offline"))) : sent(at, init); })()`);
+  await press("Enter"); await waitFor(act("end")); await everyWidth("meet-end");
+  await waitFor("document.querySelector('.meet-refused')?.hidden === false && document.querySelector('.meet-refused').textContent.includes('按回车再试一次')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.meet-credits span')].slice(0, 2).map(node => node.textContent)"), ["阿笺", "林禾"]);
+  await press("Enter"); await waitFor(`${on("ask")} && !document.querySelector('.meet')`);
+  const met = await record();
+  assert.deepEqual({ ...met, met_on: typeof met.met_on }, { name: "阿笺", face: { ...faceOfName("阿笺"), shape: "leaf" }, picture: null, manner: "gentle", call: "林禾", met_on: "string" });
+  const { rows } = await (await fetch(page.origin + "/api/memory/board")).json() as { rows: { text: string; cards: string[]; spaces: string[] }[] };
+  assert.deepEqual(rows.map(({ text, cards }) => ({ text, cards })), [{ text: "我在做社区放映会。\n<b>周六</b>有一场。", cards: ["system.assistant/conversation/about-you"] }], "kept as written while nothing has sorted it");
+  assert.equal(await evaluate(text(".ob-who")), "阿笺", "and from here on it goes by its name");
   await everyWidth("ask");
   assert.equal(await evaluate("document.querySelector('.ob-continue').disabled"), true, "nothing to start with yet");
 
   await write("#ob-wish", WISH);
   await press("Enter");
   await waitFor(on("asking"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "让助理选择"], "the person's words stay above, exactly as written");
+  assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-said p")}, ${text(".ob-continue [data-slot=button-label]")}]`), ["听起来像要办一场活动，我按活动来摆。", WISH, "让阿笺选择"], "the person's words stay above, exactly as written");
   await click("[data-question][data-option]");
   await waitFor(`${text(".ob-continue [data-slot=button-label]")} === '提交回答'`);
   await click("[data-own-open='2'], [data-own-open='1'] ~ [data-own-open], .ob-questions section:last-child [data-own-open]");
@@ -163,7 +200,8 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   await waitFor(`${on("plan")} || ${on("failed")}`, 20_000);
   assert.equal(await evaluate("(document.querySelector('.cx-error') ?? document.querySelector('.ob-sub'))?.textContent"), "点击带下划线的内容即可修改。");
   assert.ok(model.bodies.at(-1)!.includes("12 月 19 日") && model.bodies.at(-1)!.includes("只收会员的"), "both answers reach the model");
-  assert.ok(JSON.stringify(model.bodies[0]).includes(JSON.stringify(JSON.stringify(WISH).slice(1, -1)).slice(1, -1)), "so does the sentence as it was written");
+  // The first thing the model is asked is to take the introduction apart.
+  assert.ok(model.bodies.some(body => JSON.stringify(body).includes(JSON.stringify(JSON.stringify(WISH).slice(1, -1)).slice(1, -1))), "so does the sentence as it was written");
   await everyWidth("plan");
   assert.equal(await evaluate(text("#ob-title-word")), "河岸放映会");
   assert.ok(await evaluate("document.querySelector('.ob-plan').textContent.includes('自动售票做不了')"), "what cannot be done is said before the yes");
@@ -467,7 +505,9 @@ test("111-3a the personal home resumes the chosen scene after the WebView loses 
   await waitFor(`${on("opening")} && document.querySelector('.opening')?.classList.contains('is-done')`);
   await press("Enter"); await waitFor(on("language"));
   await press("Enter"); await waitFor(on("appearance"));
-  await press("Enter"); await waitFor(on("ask"));
+  // Passed over, it stays unnamed, and the first run goes on.
+  await press("Enter"); await waitFor("!!document.querySelector('.meet [data-meet=skip]')"); await click(".meet [data-meet=skip]"); await waitFor(`${on("ask")} && !document.querySelector('.meet')`);
+  assert.equal(await evaluate(text(".ob-who")), "助理");
   await click(PICKED(uuid)); await waitFor(on("plan"));
   const journey = await evaluate("new URL(location.href).searchParams.get('journey')");
   assert.ok(journey);
@@ -802,7 +842,7 @@ test("connecting mail in the first run comes back to the first run", { timeout: 
   await openSources(page);
   await navigate(() => click("[data-bring=mail]"));
   await waitFor(`${on("ask")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
-  assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 7]);
+  assert.deepEqual(await evaluate("[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length]"), ["first_run", 8]);
 
   const id = page.seed(journey => {
     journey.oauth_status = "connected";

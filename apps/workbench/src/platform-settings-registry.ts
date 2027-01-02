@@ -40,6 +40,7 @@ const PAGE_TITLE = {
   subscription: "workbench.subscription.title",
   models: "workbench.settings-renderer.models",
   assistant: "workbench.settings-renderer.assistant",
+  names: "workbench.names.title",
   proactive: "workbench.proactive.title",
   prompts: "workbench.settings-renderer.prompts",
   library: "workbench.kit.all-capabilities",
@@ -57,6 +58,7 @@ const ROW_LABEL = {
   appearance: "workbench.settings-sections.appearance-and-language",
   "work-records": "workbench.settings-sections.work-records",
   assistant: "workbench.settings-sections.assistant",
+  names: PAGE_TITLE.names,
   proactive: PAGE_TITLE.proactive,
   characters: "workbench.settings-sections.characters",
   scenes: "workbench.kit.scenes",
@@ -84,6 +86,7 @@ const ROW_GROUP = {
   appearance: "workbench.settings-sections.personal",
   "work-records": "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
+  names: "workbench.settings-sections.ai",
   proactive: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
   scenes: "workbench.settings-sections.ai",
@@ -117,6 +120,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   { id: "work-records", title: PAGE_TITLE["work-records"],
     row: { label: ROW_LABEL["work-records"], icon: "database", group: ROW_GROUP["work-records"], order: 13 } },
   { id: "assistant", title: PAGE_TITLE.assistant, hash: "#contributions", row: { label: ROW_LABEL.assistant, icon: "message", group: ROW_GROUP.assistant, order: 30 } },
+  // names (117-6): who the Assistant is to the person and what it calls them; the page reads and changes it itself (browser/settings/names/entry.ts).
+  { id: "names", title: PAGE_TITLE.names, row: { label: ROW_LABEL.names, icon: "sparkles", group: ROW_GROUP.names, order: 31 } },
   // 主动帮手 (117-5, decision 141): the page reads and changes it itself (browser/settings/proactive/entry.ts).
   { id: "proactive", title: PAGE_TITLE.proactive, row: { label: ROW_LABEL.proactive, icon: "zap", group: ROW_GROUP.proactive, order: 32 } },
   // 用量 has no row: the Assistant's page says what it used today and leads there.

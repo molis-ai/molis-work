@@ -207,7 +207,7 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
       <div class="model-managed-warning__actions">
         ${subscribe}
-        <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
+        ${managed.space_kind === "team" ? "" : `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>`}
       </div>
     </div>` : "";
   const downgradeNote = downgraded
@@ -216,7 +216,7 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
   const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
     : !pending && managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
       : "";
-  const enabled = managed.active_track === "managed";
+  const enabled = managed.space_kind === "team" || managed.active_track === "managed";
   return renderSettingsSection({
     title: uiText.text("workbench.settings-models.managed-track-title"),
     action: `<span class="model-managed-space" data-managed-space>${spaceLabel}</span>${subscribe}`,
@@ -227,7 +227,7 @@ export function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettin
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-available-credits"), control: `<strong class="tabular-nums" data-managed-available>${credits}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, hintAttrs: { "data-managed-usage": "" }, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-billed-to"), control: billed })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: managed.space_kind === "local" ? uiText.text("workbench.settings-models.managed-enable-local-hint") : uiText.text("workbench.settings-models.managed-enable-hint"), label: true, control: renderSwitch({ checked: enabled, attrs: { "data-managed-enabled": "", "aria-label": uiText.text("workbench.settings-models.managed-enable") } }) })}
+      ${managed.space_kind === "team" ? "" : renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: managed.space_kind === "local" ? uiText.text("workbench.settings-models.managed-enable-local-hint") : uiText.text("workbench.settings-models.managed-enable-hint"), label: true, control: renderSwitch({ checked: enabled, attrs: { "data-managed-enabled": "", "aria-label": uiText.text("workbench.settings-models.managed-enable") } }) })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), className: enabled ? undefined : "model-managed-row--dim", control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
       <div data-managed-warning>${warning}</div>
       <div data-managed-downgrade>${downgradeNote}</div>

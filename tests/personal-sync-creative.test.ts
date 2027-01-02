@@ -60,7 +60,7 @@ test('Host exposes and transfers all registered creative collections through the
     const flow=s.create({title:'跨设备流程',steps:[{step_id:'step-write',type:'ai',how:'write',instructions:'写一段',uses:[]}]});
     return {id:flow.workflow_id,run:s.beginRun(flow).run_id};
   }finally{s.close();}})();
-  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now,other_title:null,body_marks:[]})).id;}finally{s.close();}})();
+  const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('item',{id:'sync-item',title:'跨设备日程',kind:'event',category_id:'uncategorized',notes:'同步内容',start_date:'2026-12-24',end_date:'2026-12-24',start_time:null,end_time:null,time_zone:null,reminder_minutes:null,completed_at:null,revision:1,created_at:now,updated_at:now})).id;}finally{s.close();}})();
   // Todo and Jelly keep a library in each partition since batch 108: these are the project's.
   const todo=(()=>{const s=openTodoStore(f.homes[0],undefined,project.project_id);try{return s.create({title:'跨设备待办'},{actor:'user',actorId:'alice'}).item.id;}finally{s.close();}})();
   const character=(()=>{const s=openCharacters(f.homes[0],LOCAL_PERSON_ACTOR_ID);try{
@@ -92,7 +92,7 @@ test('Host exposes and transfers all registered creative collections through the
     assert.throws(()=>received.assertOwnRun(workflow.run),{code:'workflows.invalid',text_key:'workflows.error.run-other-device'});
   }finally{received.close();}
   const receivedJelly=openJellyStore(f.homes[1],project.project_id);try{
-    assert.equal(receivedJelly.read(store=>store.get('note',jelly))?.title,'跨设备笔记');
+    assert.equal(receivedJelly.read(store=>store.get('item',jelly))?.title,'跨设备日程');
   }finally{receivedJelly.close();}
   const receivedTodo=openTodoStore(f.homes[1],undefined,project.project_id);try{
     assert.equal(receivedTodo.get(todo,{actor:'user',actorId:'alice'}).title,'跨设备待办');
@@ -341,7 +341,7 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     [source.home, owner, () => { throw new Error('TEST_LEASE_REVOKED'); }]] as const) {
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
-    assert.equal(registrations.length, 9, "the six of M1-B2, the person settings of batch 106, the home layout of batch 113 and what the person put on it");
+    assert.equal(registrations.length, 10, "the six of M1-B2, the person settings of batch 106, the home layout of batch 113, what the person put on it, and who the Assistant is to them");
     const refusal = authorize === noop ? { code: 'actions.forbidden', text_key: 'common.error.forbidden' } : { message: 'TEST_LEASE_REVOKED' };
     for (const registration of registrations) {
       await assert.rejects(registration.refresh(), refusal);

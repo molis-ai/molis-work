@@ -1,5 +1,8 @@
+import {sameAccess} from '../team-ai/gateway.mjs';
+
+import { messageParts, receivedContent } from './tokenizer.mjs';
 import { billingTaskContext } from './task-context.mjs';
-import { CHAT_BODY_BYTES, admitAccount, admitIp, admitTeamAi, boundedText } from './admission.mjs';
+import { CHAT_BODY_BYTES, admitAccount, admitIp, admitTeamAi, proofRevoked, boundedText } from './admission.mjs';
 import { verifySubject } from './auth-client.mjs';
 import {
   toStorageDecimal,
@@ -57,7 +60,7 @@ import {
   measureMessageBytes,
   normalizePromptId,
   mergeOfficialUsage,
-  meterUsage,
+  errorUsage,
   parseOfficialUsage,
 } from './metering.mjs';
 import {
@@ -184,9 +187,10 @@ async function guardCall(env, identity, path, body) {
   }
 }
 
-async function guardComplete(env, context) {
+async function guardComplete(env, context, terminationReason) {
   await guardCall(env, context.identity, '/complete', {
     ...context.identity,
+    terminationReason,
     requestId: context.requestId,
     attemptId: context.attemptId,
   });
@@ -194,9 +198,9 @@ async function guardComplete(env, context) {
 
 /** False when the receipt is stored but the closing is not confirmed: the open guard finishes it. */
 async function closeHold(env, context, summary) {
-  const { settled } = await finalizeWithHold(env, context, summary);
-  if (settled) await guardComplete(env, context);
-  return settled;
+  const { settled, receipt, row } = await finalizeWithHold(env, context, summary);
+  if (settled) await guardComplete(env, context, receipt.terminationReason);
+  return settled ? { ...receipt, billedUnits: row.settled_credits } : null;
 }
 
 /** For a call that has no answer to give: an unconfirmed closing is what the person hears. */
@@ -205,6 +209,7 @@ async function closeFailedCall(env, context, summary) {
   try { settled = await closeHold(env, context, summary); }
   catch (settleError) { throw billingSettlementError(settleError); }
   if (!settled) throw new GatewayError(503, 'BILLING_UNAVAILABLE', { retryable: false });
+  return settled;
 }
 
 function startHeartbeat(env, context) {
@@ -379,8 +384,93 @@ function sseSingleFrame(json, pricing) {
   return `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
 }
 
+function teamDeliveryCheck(request, admit, member, db) {
+  const {teamId, accessRevision, proof, userId} = member;
+  if (typeof accessRevision !== 'string' || !accessRevision || proof?.userId !== userId
+      || !proof.space || !proof.versions || !Object.keys(proof.versions).length) {
+    throw new GatewayError(403, 'TEAM_ACCESS_CHANGED');
+  }
+  return async () => {
+    const current = await admitTeamAi(request, admit, teamId);
+    if (current.userId !== userId || current.accessRevision !== accessRevision || !sameAccess(proof, current.proof)) {
+      throw new GatewayError(403, 'TEAM_ACCESS_CHANGED');
+    }
+    if (await proofRevoked(db, proof)) throw new GatewayError(403, 'TEAM_ACCESS_CHANGED');
+  };
+}
+
+function deliveryError(error) {
+  if (error instanceof GatewayError) {
+    if (error.status === 429 || error.status === 401 || error.status >= 500) return error;
+    if (error.status === 403) return new GatewayError(403,'TEAM_ACCESS_CHANGED');
+  }
+  return new GatewayError(503,'STORAGE_UNAVAILABLE');
+}
+
+// Keep the first read and the terminal chunk separate. Between them, deliver bounded
+// batches so transport fragmentation does not exhaust the caller's admission quota.
+// Each pull still requires a new live permit, including after a slow read.
+function nextTeamBatch(chunks, firstBatch) {
+  const first = chunks[0].bytes;
+  let end = 1;
+  let size = first.byteLength;
+  while (!firstBatch && end < chunks.length - 1 && size + chunks[end].bytes.byteLength <= 16 * 1024) {
+    size += chunks[end++].bytes.byteLength;
+  }
+  const terminal = chunks[end - 1].terminal;
+  if (end === 1) return {bytes: first, end, terminal};
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (let i = 0; i < end; i++) {
+    bytes.set(chunks[i].bytes, offset);
+    offset += chunks[i].bytes.byteLength;
+  }
+  return {bytes, end, terminal};
+}
+
+function causedByAbort(signal, error) {
+  if (!signal.aborted) return false;
+  const seen = new Set();
+  while (error != null && !seen.has(error)) {
+    if (error === signal.reason) return true;
+    seen.add(error);
+    error = error.cause;
+  }
+  return false;
+}
+
 function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
-  const { readable, writable } = new TransformStream();
+  const teamChunks = context.checkDelivery ? [] : null;
+  let downstream;
+  let denied;
+  let firstBatch = true;
+  let terminalDelivered = false;
+  const {readable, writable} = new TransformStream({
+    start(controller) { downstream = controller; },
+    async transform(batch, controller) {
+      if (batch === errorEvent || !teamChunks) {
+        controller.enqueue(batch);
+        return;
+      }
+      // A transform runs on downstream demand. Never cache the permit between pulls.
+      try {
+        await context.checkDelivery();
+        if (firstBatch && teamChunks.length) await context.checkDelivery();
+      } catch (error) {
+        if (clientGone) return;
+        denied = deliveryError(error);
+        // Refuse immediately, even when the provider has not finished metering.
+        errorEvent = encoder.encode(sseErrorEvent(denied.code, denied.code));
+        controller.enqueue(errorEvent);
+        return;
+      }
+      firstBatch = false;
+      if (!clientGone) {
+        controller.enqueue(batch.bytes);
+        terminalDelivered = batch.terminal;
+      }
+    },
+  });
   const writer = writable.getWriter();
   const encoder = new TextEncoder();
   const decoder = new TextDecoder();
@@ -396,25 +486,35 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
     endedAt: null,
   };
   const outputMeter = createOutputMeter(context.startedAt);
+  const received = receivedContent();
+  let eventId;
   let buffer = '';
-  let errorEventSent = false;
+  let errorEvent = null;
+  let clientGone = false;
   const writeErrorEvent = async (code, message, retryable = false) => {
-    if (errorEventSent) return;
-    errorEventSent = true;
-    try { await writer.write(encoder.encode(sseErrorEvent(code, message, retryable))); } catch { /* client gone */ }
+    if (errorEvent) return;
+    errorEvent = encoder.encode(sseErrorEvent(code, message, retryable));
+    if (writer) {
+      try { await writer.write(errorEvent); } catch { /* client gone */ }
+    }
   };
-  const processLine = (line) => {
-    const trimmed = line.replace(/\r$/u, '');
-    if (!trimmed.startsWith('data:')) return;
-    const payload = trimmed.slice(5).trim();
+  // Usage alone can precede the end of the answer. Only a written finish frame proves delivery.
+  let finishSeen = false;
+  let usageSinceOutput = null;
+  const processEvent = (payload) => {
     if (!payload) return;
     if (payload === '[DONE]') {
+      finishSeen = true;
       summary.terminal = true;
       return;
     }
     let chunk;
     try { chunk = JSON.parse(payload); } catch { return; }
     if (!chunk || typeof chunk !== 'object') return;
+    if (chunk.model != null) {
+      summary.reportedModel = summary.reportedModel == null || summary.reportedModel === chunk.model
+        ? chunk.model : false;
+    }
     if (chunk.error) {
       summary.upstreamError = true;
       summary.errorCode = 'UPSTREAM_ERROR';
@@ -422,29 +522,134 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
     if (typeof chunk.id === 'string' && chunk.id && summary.upstreamRequestId === null) {
       summary.upstreamRequestId = chunk.id;
     }
-    if (Object.hasOwn(chunk, 'usage')) {
-      const parsed = parseOfficialUsage(chunk.usage);
-      if (parsed.status !== 'MISSING') {
-        summary.officialUsage = mergeOfficialUsage(summary.officialUsage, parsed);
-        summary.terminal = true;
-      }
-    }
     const choice = chunk.choices?.[0];
     if (choice && choice.finish_reason !== undefined && choice.finish_reason !== null) {
+      finishSeen = true;
       summary.terminal = true;
     }
     const delta = choice?.delta;
+    const added = received.observe(delta, eventId ?? chunk.sequence_number);
+    if (added ?? (measureMessageBytes(delta) > 0)) {
+      // A later output needs fresh evidence, possibly on this same frame.
+      // Preserve the official counters for settlement even if no more arrive.
+      usageSinceOutput = null;
+      summary.usageAt = undefined;
+    }
+    if (Object.hasOwn(chunk, 'usage')) {
+      const parsed = parseOfficialUsage(chunk.usage);
+      if (parsed.status !== 'MISSING') {
+        const previous = usageSinceOutput;
+        usageSinceOutput = mergeOfficialUsage(previous, parsed);
+        summary.officialUsage = mergeOfficialUsage(summary.officialUsage, parsed);
+        // Split reports become billable together. Repeating the same counters
+        // without new output must not move the charge into a different period.
+        if (usageSinceOutput.status === 'COMPLETE' && (previous?.status !== 'COMPLETE'
+          || Object.keys(usageSinceOutput.fields).some(
+            key => usageSinceOutput.fields[key].value !== previous.fields[key].value
+          ))) summary.usageAt = Date.now();
+        summary.terminal = true;
+      }
+    }
     if (delta && typeof delta === 'object' && outputMeter.observeDelta(delta)) {
       summary.emittedBytes = outputMeter.emittedBytes;
       summary.ttftMs = outputMeter.ttftMs;
     }
   };
+  // CR ends a line immediately. An LF following it belongs to the same delimiter,
+  // even when the two bytes arrive in separate writes.
+  let afterCR = false;
+  let data = '';
+  // Bound metering state independently of passthrough. A null data buffer
+  // discards the entire oversized event, including any valid-looking suffix.
+  const append = (part) => {
+    if (data !== null && data.length + buffer.length + part.length > CHAT_BODY_BYTES) data = null;
+    if (data !== null) buffer += part;
+    else if (part) buffer = null; // Preserve nonempty lines until the next event boundary.
+  };
+  const observeSse = (text) => {
+    let start = 0;
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+      if (afterCR && char === '\n') {
+        afterCR = false;
+        start = i + 1;
+        continue;
+      }
+      afterCR = char === '\r';
+      if (!afterCR && char !== '\n') continue;
+      append(text.slice(start, i));
+      if (buffer === '') {
+        if (data) processEvent(data.trim());
+        eventId = undefined;
+        data = '';
+      } else if (data !== null && buffer.startsWith('id:')) {
+        eventId = buffer.slice(3).trim();
+      } else if (data !== null && (buffer === 'data' || buffer.startsWith('data:'))) {
+        data += buffer.slice(buffer[5] === ' ' ? 6 : 5) + '\n';
+      }
+      buffer = '';
+      start = i + 1;
+    }
+    append(text.slice(start));
+  };
   const pump = async () => {
     const reader = upstream.body?.getReader();
-    let clientGone = false;
+    // Observe failure even while the next downstream write is blocked. Cancelling
+    // a readable stream closes it normally, so our own cancel is not a read error.
+    const upstreamFailed = (error) => {
+      if (terminalDelivered) return;
+      // Fetch propagates the request's abort reason to the body. An independent
+      // failure can also be named AbortError or be observed after a later abort.
+      if (causedByAbort(request.signal, error)) return;
+      summary.upstreamError = true;
+      summary.errorCode = 'UPSTREAM_ERROR';
+    };
+    if (reader) void reader.closed.catch(upstreamFailed);
+    // Read ahead only a bounded batch while authorization or the consumer is
+    // pending. Meter bytes as received, independently of delivery or revocation.
+    let queuedBytes = 0;
+    let writing;
+    let batches = 0;
+    let nextCheckAt = 0;
+    const drain = async () => {
+      while (teamChunks.length && !clientGone && !denied) {
+        // Let short answers through immediately. For sustained traffic collect
+        // up to 125 ms of frames per delivery, leaving room in the shared 600/min
+        // bucket. Authorization still runs on demand, after each collection.
+        const sustained = batches >= 8;
+        const delay = Math.min(125, nextCheckAt - Date.now());
+        if (sustained && delay > 0) {
+          await new Promise(resolve => {
+            const timer = setTimeout(resume, delay);
+            function resume() {
+              clearTimeout(timer);
+              request.signal.removeEventListener('abort', resume);
+              resolve();
+            }
+            request.signal.addEventListener('abort', resume, {once: true});
+          });
+          if (clientGone) return;
+        }
+        const batch = nextTeamBatch(teamChunks, firstBatch || (!sustained && queuedBytes < 1024));
+        teamChunks.splice(0, batch.end);
+        queuedBytes -= batch.bytes.byteLength;
+        await writer.write(batch);
+        batches++;
+        nextCheckAt = Date.now() + 125;
+      }
+    };
+    const send = () => {
+      writing = drain().catch(() => { clientGone = true; }).finally(() => {
+        writing = null;
+        if (clientGone) void reader.cancel().catch(() => {});
+        else if (denied) teamChunks.length = 0;
+        else if (teamChunks.length) send();
+      });
+    };
     const onAbort = () => {
       clientGone = true;
-      summary.cancelled = true;
+      // Error the readable side directly: writer.abort() queues behind a backpressured write.
+      downstream?.error(request.signal.reason);
       if (reader) void reader.cancel().catch(() => {});
     };
     request.signal.addEventListener('abort', onAbort, { once: true });
@@ -454,7 +659,7 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
       let lastTouchAt = context.startedAt;
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done || clientGone) break;
         const now = Date.now();
         if (now - lastTouchAt >= 30_000) {
           lastTouchAt = now;
@@ -463,54 +668,57 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
             requestId: context.requestId,
           });
         }
-        buffer += decoder.decode(value, { stream: true });
-        let index;
-        while ((index = buffer.indexOf('\n')) >= 0) {
-          const line = buffer.slice(0, index);
-          buffer = buffer.slice(index + 1);
-          processLine(line);
-        }
+        observeSse(decoder.decode(value, { stream: true }));
+        // Refusing delivery does not erase incurred usage. Only drain and
+        // meter the original response; no further bytes enter the delivery queue.
+        if (denied) continue;
         try {
-          await writer.write(value);
+          if (teamChunks) {
+            // A trailing heartbeat or usage event can still be queued when the
+            // client reads the finish frame and disconnects. Snapshot at receipt.
+            teamChunks.push({bytes: value, terminal: finishSeen});
+            queuedBytes += value.byteLength;
+            if (!writing) send();
+            if (queuedBytes >= 64 * 1024) await writing;
+          } else {
+            await writer.write(value);
+            terminalDelivered = finishSeen;
+          }
         } catch {
           clientGone = true;
-          summary.cancelled = true;
-          try { await reader.cancel(); } catch { /* upstream already gone */ }
+          void reader.cancel().catch(() => {});
           break;
         }
       }
-      if (!clientGone) {
-        buffer += decoder.decode();
-        if (buffer.trim()) processLine(buffer);
-      }
-      if (!summary.upstreamError && !summary.cancelled && !summary.terminal) {
-        // A 200 SSE stream that ends without [DONE], finish_reason or usage was interrupted upstream.
-        summary.upstreamError = true;
-        summary.errorCode = 'UPSTREAM_ERROR';
-      }
-    } catch {
-      if (clientGone || request.signal.aborted) {
-        summary.cancelled = true;
-      } else if (!summary.upstreamError) {
-        summary.upstreamError = true;
-        summary.errorCode = 'UPSTREAM_ERROR';
-      }
-    } finally {
-      request.signal.removeEventListener('abort', onAbort);
+      // SSE discards an unterminated event at EOF.
       summary.endedAt = Date.now();
-    }
-    if (summary.upstreamError && !clientGone) {
-      await writeErrorEvent('UPSTREAM_ERROR', 'UPSTREAM_ERROR', false);
+      while (writing) await writing;
+      if (!clientGone && !summary.terminal) upstreamFailed();
+    } catch (error) {
+      if (!clientGone) upstreamFailed(error);
+    } finally {
+      // The client can abort after reading the final frame but before writer.write resumes.
+      if (clientGone && !denied && !terminalDelivered && !summary.upstreamError) {
+        if (request.signal.aborted) summary.cancelled = true;
+        else summary.terminationReason = 'UNKNOWN';
+      }
+      summary.endedAt ??= Date.now();
+      summary.parts = received.parts();
     }
     let settleError = null;
+    let receipt;
     try {
-      const settled = await closeHold(env, context, summary);
+      receipt = await closeHold(env, context, summary);
       // The answer is already with the person: an unconfirmed closing is the guard's to finish, not an error of the answer.
-      if (!settled && summary.upstreamError) settleError = new GatewayError(503, 'BILLING_UNAVAILABLE');
+      if (!receipt && summary.upstreamError) settleError = new GatewayError(503, 'BILLING_UNAVAILABLE');
     } catch (error) {
       settleError = error;
     } finally {
       stopHeartbeat?.();
+    }
+    if (summary.upstreamError && !clientGone) {
+      const code = receipt && receipt.billedUnits !== '0' ? 'UPSTREAM_CHARGED' : 'UPSTREAM_ERROR';
+      await writeErrorEvent(code, code, false);
     }
     if (settleError && !clientGone) {
       await writeErrorEvent(
@@ -519,11 +727,9 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
         false,
       );
     }
-    if (clientGone) {
-      try { await writer.abort(); } catch { /* client already gone */ }
-    } else {
-      try { await writer.close(); } catch { /* client already gone */ }
-    }
+    request.signal.removeEventListener('abort', onAbort);
+    if (clientGone) void writer.abort().catch(() => {});
+    else await writer.close().catch(() => {});
   };
   const task = pump();
   if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task.catch(() => {}));
@@ -538,10 +744,12 @@ function streamResponse(request, env, ctx, context, upstream, stopHeartbeat) {
   });
 }
 
-async function failNonStream(env, context, errorCode, gatewayError) {
+async function failNonStream(env, context, errorCode, gatewayError, json) {
   const summary = {
-    officialUsage: null,
-    upstreamRequestId: null,
+    officialUsage: parseOfficialUsage(json?.usage),
+    parts: messageParts(json?.choices?.[0]?.message),
+    reportedModel: json?.model,
+    upstreamRequestId: typeof json?.id === 'string' ? json.id : null,
     emittedBytes: 0,
     ttftMs: null,
     cancelled: false,
@@ -549,28 +757,46 @@ async function failNonStream(env, context, errorCode, gatewayError) {
     errorCode,
     endedAt: Date.now(),
   };
-  await closeFailedCall(env, context, summary);
+  const receipt = await closeFailedCall(env, context, summary);
+  if (receipt.billedUnits !== '0') {
+    throw new GatewayError(gatewayError.status, 'UPSTREAM_CHARGED', { billedUnits: receipt.billedUnits });
+  }
   throw gatewayError;
 }
 
-async function nonStreamResponse(env, context, upstream, { wrapSse = false, stopHeartbeat = null } = {}) {
+async function nonStreamResponse(env, context, upstream, { signal, wrapSse = false, stopHeartbeat = null } = {}) {
   try {
-    return await nonStreamResponseInner(env, context, upstream, { wrapSse });
+    return await nonStreamResponseInner(env, context, upstream, { signal, wrapSse });
   } finally {
     stopHeartbeat?.();
   }
 }
 
-async function nonStreamResponseInner(env, context, upstream, { wrapSse = false } = {}) {
+async function nonStreamResponseInner(env, context, upstream, { signal, wrapSse }) {
   let text;
   try {
-    text = await upstream.text();
-  } catch {
+    const body = upstream.body?.pipeThrough(new TransformStream(), { signal });
+    text = await new Response(body).text();
+    signal.throwIfAborted();
+  } catch (error) {
+    if (causedByAbort(signal, error)) {
+      await closeFailedCall(env, context, {
+        officialUsage: null,
+        upstreamRequestId: null,
+        emittedBytes: 0,
+        ttftMs: null,
+        cancelled: true,
+        upstreamError: false,
+        errorCode: null,
+        endedAt: Date.now(),
+      });
+      throw new GatewayError(499, 'CLIENT_CANCELLED');
+    }
     await failNonStream(
       env,
       context,
       'UPSTREAM_RETRYABLE',
-      new GatewayError(503, 'UPSTREAM_RETRYABLE', { retryable: true }),
+      new GatewayError(503, 'UPSTREAM_RETRYABLE'),
     );
   }
   let json;
@@ -590,6 +816,7 @@ async function nonStreamResponseInner(env, context, upstream, { wrapSse = false 
       context,
       'UPSTREAM_ERROR',
       new GatewayError(502, 'UPSTREAM_ERROR', { retryable: false }),
+      json,
     );
   }
   const parsedUsage = parseOfficialUsage(json?.usage);
@@ -600,16 +827,28 @@ async function nonStreamResponseInner(env, context, upstream, { wrapSse = false 
     officialUsage: parsedUsage.status === 'MISSING' ? null : parsedUsage,
     upstreamRequestId: typeof json?.id === 'string' ? json.id : null,
     emittedBytes,
+    parts: messageParts(message),
+    reportedModel: json?.model,
     ttftMs,
     cancelled: false,
     upstreamError: false,
     errorCode: null,
     endedAt: Date.now(),
   };
+  let receipt;
   try {
-    await closeHold(env, context, summary);
+    receipt = await closeHold(env, context, summary);
   } catch (settleError) {
     throw billingSettlementError(settleError);
+  }
+  try {
+    await context.checkDelivery?.();
+  } catch (error) {
+    // A delivery refusal is after inference. It cannot prove a free retry.
+    if (error instanceof GatewayError && error.status === 429) {
+      throw new GatewayError(429, error.code, {billedUnits: receipt?.billedUnits});
+    }
+    throw error;
   }
   if (wrapSse) {
     return new Response(sseSingleFrame(json, context.pricing), {
@@ -657,7 +896,7 @@ async function handleStatus(request, env, url, requestId, admit) {
     requestId,
   });
   if (!teamId) await admitAccount(env, subject.userId);
-  else if (member !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
+  else if (member.userId !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
   const owner = spaceKind === 'team'
     ? { kind: 'TENANT', id: teamId }
     : { kind: 'USER', id: subject.userId };
@@ -759,7 +998,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
     requestId,
   });
   if (!route.teamId) await admitAccount(env, subject.userId);
-  else if (member !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
+  else if (member.userId !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
   const owner = route.spaceKind === 'team'
     ? { kind: 'TENANT', id: route.teamId }
     : { kind: 'USER', id: subject.userId };
@@ -812,6 +1051,7 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
   const attemptId = await deriveAttemptId(identity);
   const envName = gatewayEnvName(env);
   const context = {
+    checkDelivery: route.teamId ? teamDeliveryCheck(request, admit, member, env.DB) : null,
     requestId,
     referenceId,
     attemptId,
@@ -835,9 +1075,10 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
     holdAmount: quoted.holdCredits,
     abusePolicy: ABUSE_POLICY_NORMAL,
     downgraded: false,
-    notifyMetered: (status, errorCode) => guardCall(env, identity, '/metered', {
+    notifyMetered: (status, errorCode, terminationReason) => guardCall(env, identity, '/metered', {
       ...identity,
       requestId,
+      terminationReason,
       status,
       errorCode,
     }),
@@ -1005,34 +1246,71 @@ async function handleChat(request, env, ctx, route, requestId, admit) {
   const upstreamBody = buildUpstreamBody(body, pricing, context.effectiveMaxOutput, {
     forceNonStream: restricted,
   });
+  context.upstreamBody = upstreamBody;
+  // Record the transport outcome before the adapter awaits error-body disposal
+  // or maps an independent AbortError to CLIENT_CANCELLED.
+  let providerFailed = false;
+  let failureUsage = null;
+  const observation = {};
+  const fetchImpl = async (url, init) => {
+    try {
+      const response = await (env.fetchImpl ?? fetch)(url, init);
+      providerFailed = !response.ok;
+      if (providerFailed) {
+        failureUsage = await errorUsage(response, init.signal, observation);
+        if (failureUsage) observation.usageAt = Date.now();
+      }
+      return response;
+    } catch (error) {
+      providerFailed = !causedByAbort(init.signal, error);
+      throw error;
+    }
+  };
   let upstream;
   try {
-    upstream = await callDeepSeek(env, { pricing, upstreamBody, signal: request.signal });
+    upstream = await callDeepSeek(env, { pricing, upstreamBody, signal: request.signal, fetchImpl });
   } catch (error) {
-    const cancelled = error instanceof GatewayError && error.code === 'CLIENT_CANCELLED';
+    // The provider can throw AbortError independently of the caller's signal.
+    const clientError = error instanceof GatewayError && error.code === 'CLIENT_CANCELLED';
+    const cancelled = clientError && request.signal.aborted && !providerFailed;
+    const upstreamFailure = clientError || (error instanceof GatewayError && error.code.startsWith('UPSTREAM_'));
     const summary = {
-      officialUsage: null,
+      officialUsage: failureUsage,
+      usageAt: observation.usageAt,
+      parts: observation.parts,
+      reportedModel: observation.reportedModel,
       upstreamRequestId: null,
       emittedBytes: 0,
       ttftMs: null,
       cancelled,
+      terminationReason: cancelled ? 'USER_ABORT' : upstreamFailure ? 'UPSTREAM_ERROR' : 'PLATFORM_FAULT',
       upstreamError: !cancelled,
-      errorCode: cancelled ? null : (error instanceof GatewayError ? error.code : 'UPSTREAM_ERROR'),
+      errorCode: cancelled ? null : (error instanceof GatewayError && !clientError ? error.code : 'UPSTREAM_ERROR'),
       endedAt: Date.now(),
     };
+    let receipt;
     try {
-      await closeFailedCall(env, context, summary);
+      receipt = await closeFailedCall(env, context, summary);
     } finally {
       stopHeartbeat();
     }
     if (cancelled) throw new GatewayError(499, 'CLIENT_CANCELLED');
-    if (error instanceof GatewayError) throw error;
-    throw new GatewayError(503, 'UPSTREAM_RETRYABLE', { retryable: true });
+    if (receipt.billedUnits !== '0') {
+      throw new GatewayError(clientError ? 502 : error.status, 'UPSTREAM_CHARGED', { billedUnits: receipt.billedUnits });
+    }
+    if (clientError) throw new GatewayError(502, 'UPSTREAM_ERROR');
+    if (!observation.hasContent && error instanceof GatewayError && receipt.meteringStatus === 'CONFIRMED' && receipt.costMicroCny === '0') {
+      throw new GatewayError(error.status, error.code, { retryable: error.retryable, billedUnits: '0' });
+    }
+    // HTTP status alone does not confirm a zero cost.
+    if (error instanceof GatewayError) throw new GatewayError(error.status, error.code);
+    throw new GatewayError(503, 'UPSTREAM_RETRYABLE');
   }
   if (context.streaming) {
     return streamResponse(request, env, ctx, context, upstream, stopHeartbeat);
   }
   return nonStreamResponse(env, context, upstream, {
+    signal: request.signal,
     wrapSse: streamingRequested && restricted,
     stopHeartbeat,
   });

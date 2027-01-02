@@ -48,7 +48,7 @@ test("S-irreversible-callers a workflow offers Jelly edits and cannot remove exi
   for (const workflow of [single, batch]) assert.equal((await run(workflow)).body.text_key, "workflows.error.action-gone");
   assert.equal((await run(former)).body.text_key, "workflows.error.action-field-type");
   assert.deepEqual(await items(), before);
-  for (const id of ["jelly.item.delete", "jelly.series.delete", "jelly.category.delete", "jelly.note.delete", "jelly.entries.delete"]) {
+  for (const id of ["jelly.item.delete", "jelly.series.delete", "jelly.category.delete", "jelly.entries.delete"]) {
     assert.ok(!choices.some(row => row.action.capability_id === id), id);
     assert.equal(s.log(id).filter(row => row.ok).length, 0, id);
   }

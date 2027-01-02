@@ -4,7 +4,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
 const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
-const unescapeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+const unescapeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#0?39;/gu, "'").replace(/&amp;/gu, "&");
 
 function splitTop(input: string, sep: string): string[] {
   const parts: string[] = [];
@@ -164,6 +164,7 @@ export class MiniElement {
   scrollTop = 0;
   // Nothing is laid out here: the page reads itself as narrow and starts at its list.
   readonly clientWidth = 0;
+  readonly offsetWidth = 0;
   readonly scrollHeight = 0;
   readonly style: Record<string, string> = {};
   private _text = "";
@@ -180,6 +181,24 @@ export class MiniElement {
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
   hasChildNodes(): boolean { return this.childNodes.length > 0; }
+  // What a repaint holds against its last drawing (`paintReading`).
+  get nodeType(): number { return this.tagName === "#TEXT" ? 3 : 1; }
+  get nodeName(): string { return this.tagName; }
+  get nodeValue(): string | null { return this.tagName === "#TEXT" ? this._text : null; }
+  set nodeValue(text: string | null) { if (this.tagName === "#TEXT") this._text = text ?? ""; }
+  get firstChild(): MiniElement | null { return this.childNodes[0] ?? null; }
+  get nextSibling(): MiniElement | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  cloneNode(deep = false): MiniElement {
+    const copy = new MiniElement(this.tagName, this.onMutate);
+    copy._text = this._text;
+    for (const [name, value] of this.attrs) copy.setAttribute(name, value);
+    if (deep) copy.append(...this.childNodes.map(child => child.cloneNode(true)));
+    return copy;
+  }
+  isEqualNode(other: MiniElement): boolean {
+    return this.tagName === other.tagName && this._text === other._text && this.attrs.size === other.attrs.size && [...this.attrs].every(([name, value]) => other.attrs.get(name) === value)
+      && this.childNodes.length === other.childNodes.length && this.childNodes.every((child, at) => child.isEqualNode(other.childNodes[at]!));
+  }
   set innerHTML(html: string) {
     this.replaceChildren(...parseMiniHtml(html, tag => new MiniElement(tag, this.onMutate)).childNodes);
   }
@@ -274,6 +293,7 @@ export class MiniElement {
     if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
     this.parentNode = null;
   }
+  replaceWith(node: MiniElement) { this.parentNode?.insertBefore(node, this); this.remove(); }
   focus() {}
   select() {}
   scrollIntoView() {}

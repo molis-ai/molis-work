@@ -970,7 +970,7 @@ test("the Assistant's work on a to-do that cannot be read is not taken for none:
   const shown = () => page.evaluate<{ alert: string; work: boolean; delegate: boolean }>(`(() => { const seen = selector => { const node = document.querySelector(selector); return node?.checkVisibility() ? node.textContent.trim() : ""; };
     return { alert: seen("[data-todo-works-alert-text]"), work: !!seen("[data-todo-continue-work=w1]"), delegate: !!seen("[data-todo-delegate]") }; })()`);
   const asked = () => page.evaluate<number>("window.asked"), idle = "!document.querySelector('[data-todo-delegate]').disabled";
-  const failed = "助理工作刷新失败：连不上服务";
+  const failed = "助理的工作刷新失败：连不上服务";
   await browser.setViewport(1440, 950);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${todo}` }, sessionId));
   await browser.surfaceReady(todo);

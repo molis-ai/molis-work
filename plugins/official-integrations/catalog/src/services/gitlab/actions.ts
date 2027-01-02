@@ -64,7 +64,7 @@ const readFile = serviceAction("gitlab.file.read", {
 const send = { method: "POST", path: "/api/graphql", definite_failures: authAndRateFailures } as const;
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt, errors: { ...arraySchema(str), maxItems: 0 } }) }) });
 
-const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
+const { deliver } = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("gitlab.issue.create", {
   title: "GitLab · Create an issue", description: "Create an issue in the specified GitLab project.",

@@ -1,5 +1,5 @@
 import type { UiFileResult, UiLocalePack, UiMessage, TextRef, UiFrameLanguage, UiLanguageCatalog, UiLanguageDescriptor, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
-import { assertTextOwner, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY, type TextOwner, localeChain, tryOwnedTextRef, pluginTextOwner } from "./text-lookup.js";
+import { ASSISTANT_SLOT, assertTextOwner, fillAssistantName, keyBelongsTo, keyOwnerProblem, PLATFORM_TEXT_OWNER, SHARED_OWNER, STABLE_KEY, type TextOwner, localeChain, tryOwnedTextRef, pluginTextOwner } from "./text-lookup.js";
 import { childPath, finishFile, isLocaleTag, readObject, readStrictJson, type ProblemSink } from "./file-reader.js";
 import { isRecord } from "../json-value.js";
 import { projectDeletionLine } from "../database-declarations.js";
@@ -103,9 +103,9 @@ export function parseLocalePack(source: string, options: LocalePackOptions): UiF
 
 const textsOf = (message: UiMessage): readonly string[] => (typeof message === "string" ? [message] : Object.values(message.forms));
 
-/** Every argument a message reads. */
+/** Every argument a message asks its caller for. The Assistant's name is not one: the platform fills it in, in any language that says it. */
 export function localeMessageArguments(message: UiMessage): readonly string[] {
-  const names = textsOf(message).flatMap((text) => [...text.matchAll(BRACED)].map(([, name]) => name!));
+  const names = textsOf(message).flatMap((text) => [...text.matchAll(BRACED)].map(([, name]) => name!)).filter(name => name !== ASSISTANT_SLOT);
   return [...new Set(typeof message === "string" ? names : [message.plural_arg, ...names])].sort();
 }
 
@@ -350,6 +350,12 @@ export function directoryWordProblems(manifest: PluginManifest): string[] {
 /** Directory labels are fixed lines: they have no values to format, even when a pack supplied a valid plural. */
 export function staticUiMessage(value: UiMessage | undefined): string | null {
   return typeof value === "string" && localeMessageArguments(value).length === 0 ? value : null;
+}
+
+/** Such a line as a person reads it, for a reader that takes it straight from a pack: with the Assistant's name in it. */
+export function fixedUiText(value: UiMessage | undefined, locale: string): string | null {
+  const text = staticUiMessage(value);
+  return text === null ? null : fillAssistantName(text, locale);
 }
 
 function artifactTitlePackProblems(manifest: DirectoryWordManifest, pack: UiLocalePack, file: string): LocaleSetProblem[] {

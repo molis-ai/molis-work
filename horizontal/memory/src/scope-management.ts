@@ -9,7 +9,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/memory";
 import {
   memoryActor, fromEntryMeta, isExpired, isMergedAway, MEMORY_PACKAGE_VERSION, mergedInto,
-  packageFingerprint, readPackage, readPackageCategories,
+  packageFingerprint, readPackage, readPackageCategories, workOf,
 } from "./facts.js";
 import { learnedInSession } from "./forgetting.js";
 import { belongsToMemorySession } from "./policy.js";
@@ -22,7 +22,7 @@ export interface ScopeManagementDeps {
   readonly limits: MemoryPageLimits;
   viewedSpaces(caller: MemoryCaller, asked: MemorySpaces | undefined): MemorySpaces | undefined;
   located(caller: MemoryCaller, also?: { anySession?: boolean; merged?: boolean; deciding?: boolean }): Promise<Located[]>;
-  item(caller: MemoryCaller, located: Located): MemoryItem;
+  itemsFor(caller: MemoryCaller): (located: Located) => MemoryItem;
 }
 
 function pageFilter(input: MemoryPageRequest["filter"] = {}): NonNullable<MemoryPageRequest["filter"]> {
@@ -77,6 +77,7 @@ export async function readMemoryPage(deps: ScopeManagementDeps, caller: MemoryCa
   for (;;) {
     const result = await backend.page({ filter: sdkFilter, limit: limit - items.length, scan_limit: limits.scanLimit, ...(token === undefined ? {} : { cursor: token }), ...optSignal(caller.signal) });
     caller.signal?.throwIfAborted();
+    const itemOf = deps.itemsFor(caller);
     for (const entry of result.items) {
       if (isMergedAway(entry)) { merged += 1; continue; }
       if (!belongsToMemorySession(caller, entry.meta)
@@ -88,7 +89,7 @@ export async function readMemoryPage(deps: ScopeManagementDeps, caller: MemoryCa
       if (unclassified !== undefined && unclassified !== (entry.meta.classification === undefined)) continue;
       if (query && !entry.text.toLowerCase().includes(query)) continue;
       items.push({
-        ...deps.item(caller, { entry, meta }),
+        ...itemOf({ entry, meta }),
         kind: kind as MemoryManagementKind,
         state: meta.state,
         state_reason: meta.state_reason,
@@ -120,6 +121,9 @@ export async function clearMemorySpaces(deps: ScopeManagementDeps, caller: Memor
   if (allowed && spaces.some(space => !allowed.includes(space))) {
     throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
   }
+  // First of all: whatever is being learned from what was said there until now ends, and what it kept before that is among what goes. Gone on with later,
+  // it is still from when the person asked for it.
+  if (!caller.operation_id || !ports.ledger.task("scope-clear", caller.actor_id, caller.operation_id)) ports.conversations.noteSpacesCleared(caller.actor_id, spaces);
   const { forgotten } = await ports.clear(caller, "scope-clear", spaces);
   // The person never saw the merged duplicates, so the count they read leaves them out.
   const twins = mergedInto(ports.ledger, caller.actor_id, forgotten), removed = forgotten.filter(id => !twins.has(id));
@@ -239,7 +243,7 @@ export async function importMemoryPackage(
               by: memoryActor(caller),
               rule: null,
               reason: null,
-              work: caller.work ?? null,
+              work: workOf(caller),
               at: stamp.at,
               undoable: false,
               state: "active",

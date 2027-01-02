@@ -1,5 +1,5 @@
 import { creditParts } from "../../../settings-credit.js";
-import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, escapeHtml, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { art } from "./art.js";
 import type { BillingBalance, BillingInterval, BillingOrder, BillingPlan, BillingSubscription } from "./billing.js";
 
@@ -54,7 +54,6 @@ const words = {
   "intro": "workbench.subscription.intro",
   "ends": "workbench.subscription.ends",
   "next": "workbench.subscription.next",
-  "change": "workbench.subscription.change",
   "renew": "workbench.subscription.renew",
   "choose": "workbench.subscription.choose",
   "chooseplan": "workbench.subscription.chooseplan",
@@ -67,6 +66,12 @@ const words = {
   "storage": "workbench.subscription.storage",
   "retention": "workbench.subscription.retention",
   "days": "workbench.subscription.days",
+  "history-scope": "workbench.subscription.history-scope",
+  "history-off": "workbench.subscription.history-off",
+  "history-unknown": "workbench.subscription.history-unknown",
+  "team-period": "workbench.subscription.team-period",
+  "team-catalog": "workbench.subscription.team-catalog",
+  "history-details": "workbench.subscription.history-details",
   "off": "workbench.subscription.off",
   "noplans": "workbench.subscription.noplans",
   "confirm": "workbench.subscription.confirm",
@@ -122,9 +127,22 @@ const words = {
   "monthly": "workbench.subscription.monthly",
   "yearly": "workbench.subscription.yearly",
   "savings": "workbench.subscription.savings",
-  "current": "workbench.subscription.current",
   "switchyear": "workbench.subscription.switchyear",
   "switchmonth": "workbench.subscription.switchmonth",
+  "locked": "workbench.subscription.locked",
+  "quotechanged": "workbench.subscription.quotechanged",
+  "fullprice": "workbench.subscription.fullprice",
+  "heldusage": "workbench.subscription.heldusage",
+  "loss": "workbench.subscription.loss",
+  "cloud-deletion": "workbench.subscription.cloud-deletion",
+  "capacity-full": "workbench.subscription.capacity-full",
+  "capacity-review": "workbench.subscription.capacity-review",
+  "limits": "workbench.subscription.limits",
+  "months": "workbench.subscription.months",
+  "underday": "workbench.subscription.underday",
+  "monthterm": "workbench.subscription.monthterm",
+  "yearterm": "workbench.subscription.yearterm",
+  "fullgrant": "workbench.subscription.fullgrant",
   "upgrade": "workbench.subscription.upgrade",
 } as const;
 
@@ -225,13 +243,32 @@ const meter = (pct: number | null) => pct === null
   ? ""
   : `<progress max="100" value="${pct.toFixed(2)}"${pct <= 15 ? ' data-low="true"' : ""}></progress>`;
 
-export function capacity(sub: BillingSubscription, used?: number) {
+function validDays(days: string, owner: BillingSubscription["ownerKind"]) {
+  return typeof days === "string" && /^(0|[1-9][0-9]*)$/u.test(days) && Number.isSafeInteger(Number(days))
+    // A personal edit must have an exact deadline within the Date range.
+    && (owner !== "USER" || BigInt(days) * 86_400_000n <= 8_640_000_000_000_000n - BigInt(Date.now()));
+}
+
+export function editHistory(owner: BillingSubscription["ownerKind"], days: string, purchased: boolean, names: string[]) {
+  if (owner === "TENANT" && !purchased) return t("team-catalog");
+  if (!validDays(days, owner)) {
+    return t("history-unknown");
+  }
+  if (days === "0") return t("history-off");
+  if (owner === "TENANT") return e(globalThis.t.text(words["team-period"], { days }));
+  return names.length === 2
+    ? e(globalThis.t.text(words.retention, { days, plugin: listArg(names) }))
+    : e(globalThis.t.text(words["history-scope"], { days }));
+}
+
+export function capacity(sub: BillingSubscription, used?: number, names: string[] = []) {
   const rights = sub.currentPeriod?.entitlements;
   if (!rights?.syncEnabled) {
-    return `<div class="sub-metric-head"><b>${t("storage")}</b></div><div class="sub-metric-val"><strong>${t("off")}</strong></div>`;
+    return `<div class="sub-metric-head"><b>${t("storage")}</b></div><div class="sub-metric-val"><strong>${t("off")}</strong></div>
+      ${used === undefined ? "" : `<span class="sub-metric-meta">${t("storageUsed")} ${storage(used)}</span>`}`;
   }
   const total = Number(rights.storageLimitBytes);
-  const history = t("retention") + " " + e(rights.historyRetentionDays) + " " + t("days");
+  const history = editHistory(sub.ownerKind, rights.historyRetentionDays, true, names);
   if (used === undefined) {
     return `<div class="sub-metric-head"><b>${t("storage")}</b></div>
       <div class="sub-metric-val"><strong>${storage(total)}</strong></div>
@@ -258,19 +295,35 @@ function parseBigInt(value: unknown): bigint | null {
   return typeof value === "string" && /^-?\d+$/u.test(value) ? BigInt(value) : null;
 }
 
-function moreCredits(candidate: string, current: string): boolean {
-  const next = parseBigInt(candidate);
-  const base = parseBigInt(current);
-  return next !== null && base !== null && next > base;
+export function isRenewal(current: BillingSubscription["currentPeriod"], plan: BillingPlan) {
+  return current !== null && plan.planId === current.planId && plan.tierRank === current.tierRank;
+}
+
+export function eligiblePlans(sub: BillingSubscription, plans: BillingPlan[]) {
+  if (sub.ownerKind !== "USER" || sub.futurePeriod !== null) return [];
+  const current = sub.currentPeriod;
+  const now = Date.now();
+  return plans.filter(p => {
+    if (p.product !== sub.product || p.ownerKind !== sub.ownerKind || !p.planId || !p.currency) return false;
+    if (!Number.isSafeInteger(p.tierRank) || p.tierRank < 1 || !Number.isSafeInteger(p.planVersion) || p.planVersion < 1
+      || !/^\d+$/u.test(p.monthlyCredits) || !/^\d+$/u.test(p.monthlyPriceMinor) || !/^\d+$/u.test(p.yearlyPriceMinor)) return false;
+    if (current === null) return true;
+    if (!current || !Number.isSafeInteger(current.tierRank) || current.tierRank < 1
+      || !Number.isSafeInteger(current.startsAt) || !Number.isSafeInteger(current.endsAt)
+      || (current.interval !== "MONTH" && current.interval !== "YEAR")
+      || !(current.startsAt <= now && now < current.endsAt)) return false;
+    return isRenewal(current, p) || p.tierRank > current.tierRank;
+  });
 }
 
 export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
   const current = sub.currentPeriod;
   const match = plans.find(p => current && p.planId === current.planId && p.planVersion === current.planVersion);
   const next = sub.futurePeriod;
-  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? "" :
-    btn("plans", current ? (plans.some(p => moreCredits(p.monthlyCredits, current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
-    + (match ? btn("renew", "renew") : "");
+  const offers = eligiblePlans(sub, plans);
+  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? `<p class="sub-note">${t("locked")}</p>` :
+    btn("plans", current && offers.some(p => p.tierRank > current.tierRank) ? "upgrade" : "choose", true, !offers.length)
+    + (offers.some(p => isRenewal(current, p)) ? btn("renew", "renew") : "");
   const heroMeta = current
     ? (match ? `<span class="sub-hero-price">${price(match, current.interval)}</span><span class="sub-dot" aria-hidden="true">·</span>` : "")
       + `<span>${t("ends")} ${date(current.endsAt)}</span>`
@@ -283,22 +336,28 @@ export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
     </div>`;
 }
 
-export function overview(sub: BillingSubscription, balance: BillingBalance | undefined, plans: BillingPlan[], pending = false) {
+function historyDetails(owner: BillingSubscription["ownerKind"], rights: (BillingPlan["entitlements"] | undefined)[]) {
+  return owner === "USER" && rights.some(item => item?.syncEnabled && validDays(item.historyRetentionDays, owner) && item.historyRetentionDays !== "0")
+    ? `<p class="sub-note">${t("history-details")}</p>` : "";
+}
+
+export function overview(sub: BillingSubscription, balance: BillingBalance | undefined, plans: BillingPlan[], pending = false, names: string[] = []) {
   return `<div class="sub-hero">${art()}${planSummary(sub, plans)}</div>
     <div class="sub-metrics"><div class="sub-metric" data-balance>
       ${creditMetric(balance, pending)}
-    </div><div class="sub-metric" data-cloud>${capacity(sub)}</div></div>`;
+    </div><div class="sub-metric" data-cloud>${capacity(sub, undefined, names)}</div></div>
+    ${historyDetails(sub.ownerKind, [sub.currentPeriod?.entitlements])}`;
 }
 
-export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal: boolean, sub: BillingSubscription) {
+export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal: boolean, sub: BillingSubscription, names: string[] = []) {
   const current = sub.currentPeriod;
   const annual = interval === "YEAR";
+  const allowed = new Set(eligiblePlans(sub, plans));
   const cards = plans.map((p, i) => {
-    const same = current?.planId === p.planId;
-    const unchanged = same && current.interval === interval && current.planVersion === p.planVersion;
-    const upgrade = Boolean(current && !same && moreCredits(p.monthlyCredits, current.monthlyCredits));
-    const label = renewal ? "renew" : unchanged ? "current" :
-      same && current.interval !== interval ? (annual ? "switchYear" : "switchMonth") : upgrade ? "upgrade" : "choosePlan";
+    const same = current && isRenewal(current, p);
+    const upgrade = Boolean(current && p.tierRank > current.tierRank);
+    const label = same ? (current.interval === interval ? "renew" : annual ? "switchYear" : "switchMonth")
+      : upgrade ? "upgrade" : "choosePlan";
     const amount = annual ? p.yearlyPriceMinor : p.monthlyPriceMinor;
     const monthlyMinor = parseBigInt(p.monthlyPriceMinor);
     const yearlyMinor = parseBigInt(p.yearlyPriceMinor);
@@ -309,9 +368,9 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
       <div class="sub-plan-price"><strong>${money(amount, p.currency)}</strong><span>/ ${t(interval)}</span></div>
       <ul><li>${credit(p.monthlyCredits, 2)} ${t("credits")} / ${t("MONTH")}</li>
       ${rights.syncEnabled ? `<li>${t("storage")} ${storage(rights.storageLimitBytes)}</li>
-      <li>${t("retention")} ${e(rights.historyRetentionDays)} ${t("days")}</li>` : `<li>${t("off")}</li>`}
+      <li data-history-plan="${i}">${editHistory(p.ownerKind, rights.historyRetentionDays, false, names)}</li>` : `<li>${t("off")}</li>`}
       ${annual && saved > 0n ? `<li>${t("savings")} ${money(String(saved), p.currency)}</li>` : ""}</ul>
-      ${btn("select-" + i, label, Boolean(accent || renewal), !renewal && unchanged)}</article>`;
+      ${btn("select-" + i, label, Boolean(accent || renewal), !allowed.has(p))}</article>`;
   });
   return `<button class="mw-btn mw-btn--link sub-back" type="button" data-do="back">‹ ${t("title")}</button>
     <div class="sub-head"><h2>${t(renewal ? "renew" : "choose")}</h2></div>
@@ -320,14 +379,67 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
       <button type="button" data-do="YEAR" class="sub-seg" aria-pressed="${annual}">${t("yearly")}</button>
     </div>
     <div class="sub-options">${cards.join("") || `<p class="sub-empty">${t("noPlans")}</p>`}</div>
-    ${current ? `<p class="sub-note">${t("after")} ${date(current.endsAt, true)}</p>` : ""}`;
+    ${historyDetails(sub.ownerKind, plans.map(plan => plan.entitlements))}
+    ${current && plans.some(p => isRenewal(current, p)) ? `<p class="sub-note">${t("renew")} · ${t("after")} ${date(current.endsAt, true)}</p>` : ""}`;
 }
 
-export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription) {
+// Count back from the contractual end in billing time, clamping each
+// candidate independently so February does not shift earlier month ends.
+export function remainingTime(end: number, now: number, annual: boolean, zone: string) {
+  const formatter = new Intl.DateTimeFormat(activeUiIntlLocale(), {
+    calendar: "gregory", numberingSystem: "latn",
+    timeZone: zone, year: "numeric", month: "numeric", day: "numeric",
+    hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23",
+  });
+  function civilTime(timestamp: number) {
+    const fields = Object.fromEntries(formatter.formatToParts(timestamp).map(part => [part.type, Number(part.value)]));
+    return new Date(Date.UTC(fields.year, fields.month - 1, fields.day, fields.hour, fields.minute, fields.second));
+  }
+  const start = civilTime(now);
+  const expiry = civilTime(end);
+  let months = 0;
+  let boundary = expiry;
+  if (annual) {
+    for (let count = 1; count <= 12; count++) {
+      const candidate = new Date(expiry);
+      candidate.setUTCMonth(expiry.getUTCMonth() - count + 1, 0);
+      candidate.setUTCDate(Math.min(expiry.getUTCDate(), candidate.getUTCDate()));
+      if (candidate < start) break;
+      months = count;
+      boundary = candidate;
+    }
+  }
+  const days = Math.max(0, Math.floor((boundary.getTime() - start.getTime()) / 86_400_000));
+  const tail = days === 0 && boundary > start ? t("underDay") : days + " " + t("days");
+  return (annual ? months + " " + t("months") + " " : "") + tail;
+}
+
+export function cloudLimit(plan: BillingPlan) {
+  const n = plan.entitlements?.storageLimitBytes;
+  return typeof n === "string" && /^(0|[1-9]\d*)$/u.test(n) && Number.isSafeInteger(Number(n)) ? Number(n) : undefined;
+}
+
+export function confirmation(plan: BillingPlan, interval: BillingInterval, sub: BillingSubscription, balance?: BillingBalance, used?: number) {
+  const current = sub.currentPeriod;
+  const limit = cloudLimit(plan);
+  const cloud = plan.entitlements?.syncEnabled;
+  const capacityReview = used === undefined || limit === undefined
+    ? t("capacity-review")
+    : t("storageUsed") + " " + storage(used) + " / " + storage(limit)
+      + (used >= limit ? "<br>" + t("capacity-full") : "");
+  const upgrade = current && plan.tierRank > current.tierRank;
+  const timing = upgrade ? t("fullPrice") : current ? t("after") + " " + date(current.endsAt, true) : t("onPay");
+  const loss = upgrade && balance ? `<p><strong>${t("loss")}</strong></p>
+    <p>${remainingTime(current.endsAt, Math.max(Date.now(), current.startsAt), current.interval === "YEAR", sub.billingTimeZone ?? "UTC")} · ${t("ends")} ${date(current.endsAt, true)}</p>
+    <p>${t("available")} ${decimal(balance.available)} ${t("credits")}</p>
+    ${balance.reserved && BigInt(balance.reserved) > 0n ? `<p>${t("frozen")} ${decimal(balance.reserved)} · ${t("heldUsage")}</p>` : ""}` : "";
   return `<dialog class="sub-confirm" aria-labelledby="sub-confirm"><h2 id="sub-confirm">${t("confirm")}</h2>
     <p class="sub-confirm-plan">${e(plan.name)} · ${price(plan, interval)}</p>
-    <p>${sub.currentPeriod ? t("after") + " " + date(sub.currentPeriod.endsAt, true) : t("onPay")}</p>
-    <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true)}</div></dialog>`;
+    <p>${timing} ${t(interval === "YEAR" ? "yearTerm" : "monthTerm")}</p>
+    <p>${t("fullGrant")} · ${decimal(plan.monthlyCredits)} ${t("credits")}</p>${loss}
+    ${cloud ? `<p>${capacityReview}</p><p>${t("cloud-deletion")}</p>` : ""}
+    ${!current && plan.entitlements?.syncEnabled ? `<p>${t("limits")}</p>` : ""}
+    <p>${t("pending")}</p><div class="sub-actions">${btn("cancel", "cancel")}${btn("submit", "submit", true, !!cloud && !current && (used === undefined || limit === undefined))}</div></dialog>`;
 }
 
 function orderBadgeClass(status: BillingOrder["status"]) {

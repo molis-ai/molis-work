@@ -63,6 +63,14 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   // Reworded and forgotten in the same place, and brought back within its minute.
   const pressed = (act: string) => click(`${row}[open] [data-memory-looked-act="${act}"]`), board = async () => (await evaluate<{ rows: { text: string }[] }>(`fetch("/api/memory/board").then(answer => answer.json())`)).rows.map(one => one.text).sort();
   const opened = await evaluate<string>(`document.querySelector(${JSON.stringify(row + "[open] .memory-looked__words")}).textContent`), other = WORDS.find(text => text !== opened)!, reworded = "对外的通知先给赵敏看";
+  // Two at once: rewording the second leaves what was begun on the first.
+  const nth = (at: number, inside: string) => `document.querySelectorAll(${JSON.stringify(row)})[${at}].querySelector(${JSON.stringify(inside)})`, edit = (at: number) => evaluate(`${nth(at, '[data-memory-looked-act="edit"]')}.click()`);
+  const at = await evaluate<number>(`[...document.querySelectorAll(${JSON.stringify(row)})].findIndex(one => one.open)`), beside = 1 - at;
+  await edit(at); await waitFor(`!!${nth(at, "textarea")}`); await evaluate(`${nth(at, "textarea")}.value = "写到一半"`);
+  await evaluate(`${nth(beside, "summary")}.click()`); await edit(beside); await waitFor(`!!${nth(beside, "textarea")}`);
+  assert.equal(await evaluate(`${nth(at, "textarea")}?.value`), "写到一半");
+  for (const one of [beside, at]) { await evaluate(`${nth(one, '[data-memory-looked-act="cancel"]')}.click()`); await waitFor(`!${nth(one, "textarea")}`); }
+  await evaluate(`${nth(beside, "summary")}.click()`);
   await pressed("edit"); await waitFor(`document.activeElement?.matches(${JSON.stringify(row + "[open] textarea")})`);
   const input = (text: string) => evaluate(`(() => {
     const field = document.activeElement;

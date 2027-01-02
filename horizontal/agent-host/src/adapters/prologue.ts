@@ -37,7 +37,7 @@ import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort 
 import { applyUnknownCommandOutcomes } from "./prologue-plan-progress.js";
 import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
-import { commandEndOf } from "./prologue-common.js";
+import { commandEndOf, endedAs } from "./prologue-common.js";
 
 export { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 export type {
@@ -319,6 +319,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
     const view = structuredClone(record.view);
     await hydrateCommandReceipts(this.#runtime.readCommandOutput, run, view);
+    const ended = this.#runtime.backgroundEnds?.(run, view.activity) ?? {};
+    for (const item of [...view.activity]) if (item.command_end === undefined && Object.hasOwn(ended, item.call_id)) replaceActivity(view.activity, item, endedAs(ended[item.call_id]!));
     if (this.#runtime.readToolFailures) {
       const records = await this.#runtime.readToolFailures(run).catch(() => undefined);
       if (records) applyToolFailures(view.activity, records);
@@ -343,6 +345,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }
     return view;
   }
+
+  workBefore(run: AgentRunView): Promise<AgentRunView["before"]> { return this.#runtime.workBefore?.(run) ?? Promise.resolve(undefined); }
 
   /**
    * The task board of a conversation (91-2T), with what the board itself cannot say: a task whose round is asking the person a

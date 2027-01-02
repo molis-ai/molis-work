@@ -1,6 +1,4 @@
 import { nextRecurrenceDates, recurrenceProblem } from "@molis-ai/molis-work-plugin-sdk/recurrence";
-import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import {
   addLocalDays,
   CATEGORY_COLORS,
@@ -11,7 +9,6 @@ import {
   localDate,
   renderAlert,
   renderButton,
-  renderEmpty,
   renderMenu,
   renderMenuItem,
   recurrenceTimingText,
@@ -19,7 +16,7 @@ import {
   renderSelectionBar,
   renderSwitch,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { clockLabel, noteRest } from "../ui.js";
+import { clockLabel } from "../ui.js";
 import {
   dateLabel,
   dayDate,
@@ -34,10 +31,8 @@ import {
   type JellyCategory,
   type JellyOccurrence,
   type JellyState,
-  type NoteEditor,
 } from "./util.js";
 
-const TAB_KEY = { calendar: "jelly.tab.calendar", notes: "jelly.tab.notes" } as const;
 const MODE_KEY = { month: "jelly.mode.month", week: "jelly.mode.week", list: "jelly.mode.list" } as const;
 const KIND_KEY = { event: "jelly.kind.event", task: "jelly.kind.task" } as const;
 const TONE_KEY = {
@@ -126,9 +121,9 @@ const conflictAlert = (title: string, action: string): string => renderAlert({
   actions: [{ label: uiText.text("jelly.conflict.show-latest"), variant: "secondary", attrs: { "data-jelly-act": action } }],
 });
 
-/** What never changes: the bar with the platform's 「帮助」 in it, the body, and the two side sheets. */
+/** What never changes: the bar with the period and the platform's 「帮助」 in it, the body, and the two side sheets. */
 export function renderShell(): string {
-  return `<header class="jelly-head">${slot("head")}</header>
+  return `<header class="jelly-head">${slot("period")}${slot("head")}</header>
   <p class="jelly-notice" role="status" data-jelly-notice hidden></p>
   ${slot("body")}
   <dialog class="mw-sheet jelly-sheet" data-jelly-panel aria-labelledby="jelly-panel-title">${slot("panel")}</dialog>
@@ -144,26 +139,16 @@ export function renderShell(): string {
   </form></dialog>`;
 }
 
-export function renderHead(state: JellyState): string {
-  const tabs = `<div class="mw-toggle-group jelly-tabs" data-view-switch data-slot="toggle-group" role="tablist" aria-label="${uiText("jelly.page.label")}">${(
-    [["calendar", "calendar"], ["notes", "note"]] as const
-  ).map(([id, glyph]) =>
-    `<button type="button" role="tab" class="mw-toggle${state.tab === id ? " is-current" : ""}" aria-selected="${state.tab === id}" data-jelly-tab="${id}">${icon(glyph)}<span>${uiText(TAB_KEY[id])}</span></button>`,
-  ).join("")}</div>`;
-  const cal = state.tab === "calendar";
-  const find = uiText.text(cal ? "jelly.search.placeholder" : "jelly.notes.search");
-  const items = cal
-    ? renderMenuItem({ label: uiText.text("jelly.rail.expand"), iconName: "note", attrs: { "data-jelly-act": "expand" } })
-      + renderMenuItem({ label: uiText.text("jelly.category.manage"), iconName: "tag", attrs: { "data-jelly-act": "categories" } })
-    : renderMenuItem({ label: uiText.text("jelly.note.dated"), iconName: "calendar", attrs: { "data-jelly-act": "dated" } });
-  const help = renderMenuItem({ label: uiText.text("common.help.title"), iconName: "question",
-    attrs: { "data-mw-help-trigger": true, "data-help-topic": "page", "aria-controls": "mw-help-region" } });
-  return tabs + `<span class="jelly-grow"></span>`
-    + searchInput(cal ? "data-jelly-search" : "data-jelly-note-search", esc(find), "jelly-search")
+export function renderHead(): string {
+  const find = uiText.text("jelly.search.placeholder");
+  const items = renderMenuItem({ label: uiText.text("jelly.category.manage"), iconName: "tag", attrs: { "data-jelly-act": "categories" } })
+    + renderMenuItem({ label: uiText.text("common.help.title"), iconName: "question",
+      attrs: { "data-mw-help-trigger": true, "data-help-topic": "page", "aria-controls": "mw-help-region" } });
+  return searchInput("data-jelly-search", esc(find), "jelly-search")
     + button(find, { "data-jelly-act": "find" }, { icon: "search", iconOnly: true })
     + button(uiText.text("jelly.action.close"), { "data-jelly-act": "end-find" }, { icon: "x", iconOnly: true })
-    + button(uiText.text(cal ? "jelly.item.new" : "jelly.note.new"), { "data-jelly-act": cal ? "new" : "new-note" }, { variant: "primary", icon: "plus", className: "jelly-new" })
-    + more("jelly-page-menu", items + help);
+    + button(uiText.text("jelly.item.new"), { "data-jelly-act": "new" }, { variant: "primary", icon: "plus", className: "jelly-new" })
+    + more("jelly-page-menu", items);
 }
 
 export function renderPeriod(state: JellyState): string {
@@ -223,7 +208,7 @@ const renderListRow = (state: JellyState, entry: JellyOccurrence): string => {
 const weekdayHead = (day: string): string =>
   `<span class="jelly-long">${esc(weekdayLabel(day))}</span><span class="jelly-short" aria-hidden="true">${esc(weekdayLabel(day, true))}</span>`;
 
-function month(state: JellyState, noteDays: ReadonlySet<string>): string {
+function month(state: JellyState): string {
   const { start, end } = period(state), today = localDate(), inMonth = state.anchor.slice(0, 7);
   const heads = Array.from({ length: 7 }, (_, index) =>
     `<div class="jelly-wd" role="columnheader" aria-label="${esc(weekdayLabel(addLocalDays(start, index)))}">${weekdayHead(addLocalDays(start, index))}</div>`).join("");
@@ -231,9 +216,7 @@ function month(state: JellyState, noteDays: ReadonlySet<string>): string {
     const list = onDay(state, day), on = day === state.selected;
     return `<div class="jelly-day" role="gridcell" tabindex="${on ? 0 : -1}" aria-selected="${on}" aria-label="${esc(dateLabel(day))}" ${day.slice(0, 7) !== inMonth ? "data-out" : ""} ${day === today ? 'data-today aria-current="date"' : ""} ${on ? "data-selected" : ""} data-jelly-day="${day}">
       <span class="jelly-dn">${dayDate(day).getDate()}</span>
-      <div class="jelly-day-entries">${list.slice(0, 3).map((entry) => chip(state, entry)).join("")}
-        ${noteDays.has(day) ? `<span class="jelly-day-note" title="${uiText("jelly.rail.has-note")}">${icon("note")}</span>` : ""}
-      </div>${list.length > 2 ? `<span class="jelly-more" ${list.length === 3 ? "data-third" : ""}>${uiText("jelly.month.more", { count: list.length - 2 })}</span>` : ""}</div>`;
+      <div class="jelly-day-entries">${list.slice(0, 3).map((entry) => chip(state, entry)).join("")}</div>${list.length > 2 ? `<span class="jelly-more" ${list.length === 3 ? "data-third" : ""}>${uiText("jelly.month.more", { count: list.length - 2 })}</span>` : ""}</div>`;
   };
   let rows = "";
   for (let from = start; from <= end; from = addLocalDays(from, 7))
@@ -286,30 +269,6 @@ function list(state: JellyState): string {
   return `<p class="jelly-muted jelly-pad">${!covers(state, start) ? "" : narrowed ? uiText("jelly.list.no-match") : uiText("jelly.list.empty")}</p>`;
 }
 
-/**
- * What another writer changed that the person had not seen when their save merged it in (roadmap item 75): its title when
- * both changed the title differently, and each run of its lines kept right after the person's, while those lines still stand.
- */
-export function noteMarks(editor: NoteEditor): string {
-  const note = editor.note;
-  if (!note) return "";
-  const lines = [
-    ...(note.other_title ? [uiText.text("jelly.note.other-title", { title: note.other_title })] : []),
-    ...liveMarks(editor.body, note.body_marks).map((mark) => uiText.text("jelly.note.other-edit", { line: mark.start + 1, text: mark.text.trim() })),
-  ];
-  return lines.map((text) => renderNote({ text, className: "jelly-other-edit" })).join("");
-}
-
-/** A note's text or its reading view. The text, the save line and another writer's marks are filled in place, so typing is never redrawn. */
-function noteBox(editor: NoteEditor, label: string, read: boolean): string {
-  const conflict = editor.conflict ? conflictAlert(uiText.text("jelly.conflict.note-title"), "reload-note") : "";
-  const body = read && editor.note
-    ? `<div class="jelly-md">${renderRichText(editor.body, { as_written: true })}</div>`
-    : `<textarea class="mw-textarea jelly-md-src" spellcheck="false" data-fit data-draft-kept data-jelly-note-body aria-label="${label}" placeholder="${uiText("jelly.note.placeholder")}"></textarea>`;
-  return `${conflict}<div class="jelly-note-marks" data-jelly-note-marks></div>${body}`;
-}
-const NOTE_STATUS = `<span role="status" data-jelly-note-status></span>`;
-
 /** The chosen day's entries; the day with nothing in a calendar with nothing says how to begin. */
 export function renderDay(state: JellyState): string {
   const day = state.selected, entries = onDay(state, day);
@@ -318,74 +277,27 @@ export function renderDay(state: JellyState): string {
     ? `<p class="jelly-muted" data-jelly-empty-hint>${uiText("jelly.empty.hint")}</p>` : `<p class="jelly-muted">${uiText(narrowed ? "jelly.rail.no-match" : "jelly.rail.nothing")}</p>`;
   return `${dayHeading(day, "h2")}${entries.length ? entries.map((entry) => renderRow(state, entry)).join("") : nothing}`;
 }
-export const renderDayNote = (state: JellyState): string =>
-  `<div class="jelly-sec">${button(uiText.text("jelly.rail.note"), { "data-jelly-act": "expand" }, { icon: "note", variant: "link" })}<span class="jelly-grow"></span>${NOTE_STATUS}${button(uiText.text("jelly.rail.expand"), { "data-jelly-act": "expand" }, { icon: "maximize", iconOnly: true })}</div>${noteBox(state.dayNote, uiText("jelly.rail.note"), false)}`;
 const loadFailed = (): string => `<div class="jelly-center"><div class="mw-empty mw-empty--error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><strong>${uiText("jelly.load.failed-title")}</strong><p data-jelly-load-error></p></div></div>`;
 /** Days that could not be read are not days with nothing on: the failure stands in their place, and the rest of the page stays. */
-export const renderMain = (state: JellyState, noteDays: ReadonlySet<string>): string => state.load === "failed" ? loadFailed() :
-  state.mode === "week" ? week(state) : state.mode === "list" ? list(state) : month(state, noteDays);
+export const renderMain = (state: JellyState): string => state.load === "failed" ? loadFailed() :
+  state.mode === "week" ? week(state) : state.mode === "list" ? list(state) : month(state);
 
-const noteOpen = (state: JellyState): boolean => Boolean(state.note.note || state.note.dirty || state.note.open);
-/** The tab's own frame; what it holds is drawn into it part by part. */
+/** The frame; what it holds is drawn into it part by part. */
 export function renderBody(state: JellyState): string {
-  if (state.tab === "calendar") {
-    if (state.load === "failed" && !state.loaded) return loadFailed();
-    const listing = state.mode === "list";
-    const bar = listing ? renderSelectionBar({ count: "", label: uiText.text("jelly.batch.label"), clearLabel: uiText.text("jelly.batch.clear"), hidden: true, attrs: { "data-jelly-bar": true },
-      actions: button(uiText.text("jelly.batch.complete"), { "data-jelly-batch": "complete" }, { icon: "check" })
-        + button(uiText.text("jelly.batch.delete"), { "data-jelly-batch": "delete" }, { icon: "trash" })
-        + `<label class="jelly-batch-move">${uiText("jelly.batch.move")}<input class="mw-input mw-input--sm" type="date" data-mw-date data-jelly-batch-move></label>` }) : "";
-    const tools = listing ? `<div class="jelly-list-tools">${button(uiText.text("jelly.batch.start"), { "data-jelly-act": "pick", "aria-pressed": "false" }, { icon: "list", variant: "link" })}</div>` : "";
-    return `<div class="jelly-body"><div class="jelly-left${listing ? " jelly-listing" : ""}">
-      ${slot("period")}${tools}${bar}
-      <div class="jelly-main"${listing ? ` role="listbox" aria-multiselectable="true" aria-labelledby="jelly-period" data-jelly-list` : ""}>${slot("main")}</div>
-      ${slot("filters")}</div><div class="jelly-side"><aside class="jelly-rail" aria-label="${uiText("jelly.rail.label")}">
-      <section>${slot("day")}
-        <div class="jelly-quick">${icon("plus", "jelly-quick-mark")}<input class="mw-input mw-input--sm" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}">${button(uiText.text("jelly.rail.apply"), { "data-jelly-act": "quick" }, { icon: "plus", iconOnly: true })}</div></section>
-      <section data-jelly-day-note>${slot("day-note")}</section></aside></div></div>`;
-  }
-  if (!state.notes.length && state.notesCursor === null && !state.noteQuery && !noteOpen(state))
-    return state.notesRead ? `<div class="jelly-center">${renderEmpty({
-      icon: "note", title: uiText.text("jelly.notes.empty-title"), body: uiText.text("jelly.notes.empty-text"),
-      action: renderButton({ variant: "primary", size: "sm", icon: "plus", label: uiText.text("jelly.note.new"), attrs: { "data-jelly-act": "new-note" } }),
-    })}</div>` : "";
-  return `<div class="jelly-notes"><nav class="jelly-nlist" aria-label="${uiText("jelly.tab.notes")}">
-    <h1>${uiText("jelly.note.all")}</h1>
-    ${slot("rows")}</nav><section class="jelly-editor" data-jelly-notes-editor>${slot("note")}</section></div>`;
-}
-
-export function renderNoteRows(state: JellyState): string {
-  const current = state.note.note?.id ?? "";
-  const rows = state.notes.map((note) => {
-    const about = noteRest(note);
-    const updated = uiText("common.generated.formatted", { value: dateArg(note.updated_at, "time") });
-    return `<button type="button" class="jelly-nrow" aria-current="${note.id === current}" data-jelly-note="${esc(note.id)}" data-jelly-id="${esc(note.id)}" data-frame-asset-title="${esc(note.name)}"><b class="jelly-cut">${esc(note.name || uiText.text("jelly.note.untitled"))}</b><time>${updated}</time><span class="jelly-cut">${esc(about)}</span><small>${note.day ? esc(shortDate(note.day)) : uiText("jelly.note.undated")}</small></button>`;
-  }).join("");
-  return `${rows || (state.notesRead && state.notesCursor === null ? `<p class="jelly-muted jelly-pad">${uiText("jelly.notes.no-match")}</p>` : "")}
-    ${state.notesCursor !== null ? button(uiText.text("jelly.notes.more"), { "data-jelly-act": "more-notes" }) : ""}`;
-}
-
-export function renderNoteEditor(state: JellyState): string {
-  if (!noteOpen(state)) return "";
-  const order = state.noteOrder ?? [], index = order.indexOf(state.note.note?.id ?? "");
-  const pager = !state.fromDay && order.length > 1 && index >= 0
-    ? button(uiText.text("jelly.note.previous"), { "data-jelly-note-step": "-1", disabled: index === 0 }, { icon: "chevron-up", iconOnly: true })
-      + `<span class="jelly-position">${index + 1} / ${order.length}</span>`
-      + button(uiText.text("jelly.note.next"), { "data-jelly-note-step": "1", disabled: index === order.length - 1 }, { icon: "chevron-down", iconOnly: true }) : "";
-  const back = state.fromDay ? shortDate(state.fromDay.day) : uiText.text("jelly.note.list");
-  const title = state.noteRead
-    ? `<h1>${esc(state.note.title ?? state.note.note?.title ?? "") || uiText("jelly.note.untitled")}</h1>`
-    : `<textarea rows="1" class="mw-textarea jelly-note-title" aria-label="${uiText("jelly.note.title")}" placeholder="${uiText("jelly.field.title")}" data-fit data-draft-kept data-jelly-note-title></textarea>`;
-  const menu = renderMenuItem({ label: uiText.text("jelly.note.date-link"), iconName: "calendar", attrs: { "data-jelly-act": "goto-day", hidden: true } })
-    + renderMenuItem({ label: uiText.text("jelly.note.delete"), iconName: "trash", attrs: { "data-jelly-act": "delete-note", hidden: true } });
-  return `<div class="jelly-ebar">${button(back, { "data-jelly-act": "note-back", title: uiText.text("jelly.detail.back") }, { icon: "chevron-left", variant: "link" })}${pager}
-      <span class="jelly-grow"></span>
-      <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("jelly.note.mode")}" data-view-switch><button type="button" class="mw-toggle" aria-pressed="${!state.noteRead}" data-jelly-note-mode="write">${uiText("jelly.note.write")}</button><button type="button" class="mw-toggle" aria-pressed="${state.noteRead}" data-jelly-note-mode="read">${uiText("jelly.note.read")}</button></span>
-      ${more("jelly-note-menu", menu)}
-    </div><div class="jelly-writing" data-jelly-scroll>${title}
-      <div class="jelly-meta"><button type="button" class="jelly-note-day" data-anchored-menu popovertarget="jelly-date" aria-haspopup="dialog">${icon("calendar")}<span data-jelly-date-label></span>${icon("chevron-down")}</button>
-      <div id="jelly-date" popover="auto" class="mw-menu mw-anchored-menu jelly-jump" role="dialog"><label>${uiText("jelly.note.pin-day")}<input class="mw-input mw-input--sm" type="date" data-mw-date data-jelly-note-day></label></div>${NOTE_STATUS}</div>
-      ${noteBox(state.note, uiText("jelly.note.body"), state.noteRead)}</div>`;
+  if (state.load === "failed" && !state.loaded) return loadFailed();
+  const listing = state.mode === "list";
+  const bar = listing ? renderSelectionBar({ count: "", label: uiText.text("jelly.batch.label"), clearLabel: uiText.text("jelly.batch.clear"), hidden: true, attrs: { "data-jelly-bar": true },
+    actions: button(uiText.text("jelly.batch.complete"), { "data-jelly-batch": "complete" }, { icon: "check" })
+      + button(uiText.text("jelly.batch.delete"), { "data-jelly-batch": "delete" }, { icon: "trash" })
+      + `<label class="jelly-batch-move">${uiText("jelly.batch.move")}<input class="mw-input mw-input--sm" type="date" data-mw-date data-jelly-batch-move></label>` }) : "";
+  const tools = listing ? `<div class="jelly-list-tools">${button(uiText.text("jelly.batch.start"), { "data-jelly-act": "pick", "aria-pressed": "false" }, { icon: "list", variant: "link" })}</div>` : "";
+  return `<div class="jelly-body"><div class="jelly-left${listing ? " jelly-listing" : ""}">
+    ${tools}${bar}
+    <div class="jelly-main"${listing ? ` role="listbox" aria-multiselectable="true" aria-labelledby="jelly-period" data-jelly-list` : ""}>${slot("main")}</div>
+    ${slot("filters")}</div><div class="jelly-side"><aside class="jelly-rail" aria-label="${uiText("jelly.rail.label")}">
+    <section>${slot("day")}
+      <div class="jelly-quick">${icon("plus", "jelly-quick-mark")}<input class="mw-input mw-input--sm" data-jelly-quick placeholder="${uiText("jelly.rail.quick")}" aria-label="${uiText("jelly.rail.quick")}">${button(uiText.text("jelly.rail.apply"), { "data-jelly-act": "quick" }, { icon: "plus", iconOnly: true })}</div></section>
+    </aside></div></div>`;
 }
 
 /** The entry's repeat in a line: "Every other Friday, until June 30, 2027". */

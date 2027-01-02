@@ -54,7 +54,7 @@ const read = serviceAction("linear.task.read", {
 const send = { method: "POST", path: "/graphql", definite_failures: accessFailures } as const;
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 
-const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
+const { deliver, deliverTo } = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("linear.task.create", {
   title: "Linear · Create a task", description: "Create an issue for a Linear team.",
@@ -74,7 +74,7 @@ const update = serviceAction("linear.task.update", {
     query: { type: "string", const: "mutation($id:String!,$input:IssueUpdateInput!){result:issueUpdate(id:$id,input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ id: str, input: { ...objectSchema(fields, []), minProperties: 1, additionalProperties: false } }), additionalProperties: false },
   }), output: receipt,
-}, (input, call) => deliver(input, call, input.variables.id));
+}, (input, call) => deliverTo(input, call, input.variables.id));
 
 const comment = serviceAction("linear.task.comment", {
   title: "Linear · Comment on a task", description: "Post a comment on the specified Linear issue.",

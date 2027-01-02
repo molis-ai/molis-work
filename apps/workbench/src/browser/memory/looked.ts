@@ -24,6 +24,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   // Goes with its place: an answer drawn anew, or a conversation left, takes it along.
   const own = new AbortController(), signal = AbortSignal.any([within, own.signal]);
   const kept = skipsOf(session), busy = new Set<string>(), ids = () => place.dataset.memoryLooked!.split(" ");
+  /** What the person is rewording here, each by its memory: several can be open at once. */
   const editing = new Map<string, { text: string; why?: string }>();
   let skipFailed = false;
   const path = (what: "skipped" | "skip") => conversationPath(session, what);
@@ -82,7 +83,7 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   const ACTS: Record<string, (id: string, row: HTMLElement) => unknown> = {
     always: id => change({ memory_id: id, action: "always", always: !store.row(id)?.always }),
     skip: id => setSkip(id, !kept.out?.has(id)), forget: id => forget([id]), back: id => takeBack(id), save, more: id => { openSide({ view: "one", id }); },
-    edit: (id, row) => { editing.set(id, { text: store.row(id)!.text }); draw(); row.querySelector("textarea")?.focus(); }, cancel: id => { editing.delete(id); draw(); },
+    edit: (id, row) => { editing.set(id, { text: store.row(id)?.text ?? "" }); draw(); row.querySelector("textarea")?.focus(); }, cancel: id => { editing.delete(id); draw(); },
   };
   place.addEventListener("input", event => {
     const field = event.target as HTMLTextAreaElement, id = field.closest<HTMLElement>("[data-memory-looked-row]")?.dataset.memoryLookedRow;

@@ -138,7 +138,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await waitFor("document.body.dataset.desktopSurface === 'artifacts' && Boolean(document.querySelector('[data-artifact-directory] [data-frame-asset=artifact]'))");
     await click(`[data-artifact-directory] [data-frame-asset-id="${exact!.version_uuid}"]`);
     await waitFor("Boolean(document.querySelector('[data-artifact-detail] [data-artifact-hand=assistant]'))");
-    assert.equal(await evaluate("document.querySelector('[data-artifact-hand=assistant]').textContent"), "Hand to the Assistant");
+    assert.equal(await evaluate("document.querySelector('[data-artifact-hand=assistant]').textContent"), "Hand to Assistant");
     await evaluate("window.__maintenanceHandoff=null;window.addEventListener('molis:assistant-message',event=>{window.__maintenanceHandoff=event.detail},{once:true})");
     await click("[data-artifact-hand=assistant]");
     await waitFor("Boolean(window.__maintenanceHandoff)");

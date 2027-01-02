@@ -69,7 +69,7 @@ const read = serviceAction("monday.task.read", {
 const send = { method: "POST", path: "/v2", definite_failures: authAndRateFailures } as const;
 const response = objectSchema({ data: objectSchema({ result: receipt }) });
 
-const deliver = deliverMutation(send.path, response, data => data.data.result.id);
+const { deliver, deliverTo } = deliverMutation(send.path, response, data => data.data.result.id);
 
 const create = serviceAction("monday.task.create", {
   title: "monday · Create an item", description: "Add an item to the specified monday board.",
@@ -89,7 +89,7 @@ const update = serviceAction("monday.task.update", {
     query: { type: "string", const: "mutation($board:ID!,$item:ID!,$column:String!,$value:String!){result:change_simple_column_value(board_id:$board,item_id:$item,column_id:$column,value:$value){id}}" },
     variables: { ...objectSchema({ board: str, item: str, column: { ...str, pattern: "^\\w+$" }, value: str }), additionalProperties: false },
   }), output: receipt,
-}, (input, call) => deliver(input, call, input.variables.item));
+}, (input, call) => deliverTo(input, call, input.variables.item));
 
 const comment = serviceAction("monday.task.comment", {
   title: "monday · Comment on an item", description: "Post an update on the specified monday item.",

@@ -6,6 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Server } from "node:http";
+import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { bindManagedAccount, managedSettingsView, openConfiguredModels, saveManagedPreferences, type ModelProviderStore } from "@molis-ai/molis-work-service-models";
 import type { CatalogRequestContext } from "../apps/local-host/dist/web-catalog.js";
@@ -139,8 +140,9 @@ test("模型设置经正式 HTTP 保存、验证、重开与隔离，凭据不�
   }
 });
 
-async function managedServer(t: test.TestContext) {
+async function managedServer(t: test.TestContext, team = false) {
   const home = await mkdtemp(path.join(tmpdir(), "molis-managed-http-"));
+  if (team) ensureStorageSpace(home, teamStorageSpace("https://auth.test", "app", "team"));
   const controlToken = randomUUID();
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
   const native = globalThis.fetch;
@@ -162,6 +164,24 @@ async function managedServer(t: test.TestContext) {
   const origin = `http://127.0.0.1:${address.port}`;
   return { home, origin, native, controlToken };
 }
+
+test("team model HTTP settings reject private providers and track changes before saving", async t => {
+  const { origin, native, controlToken } = await managedServer(t, true);
+  const endpoint = origin + "/api/settings/models";
+  const list = await native(endpoint + "?setup=1");
+  assert.equal(list.status, 200);
+  const view = await list.json();
+  assert.equal(view.managed.active_track, "managed");
+  assert.deepEqual(view.providers, []);
+  assert.equal(view.templates, undefined);
+  for (const path of ["/managed", "/custom", "/custom/test", "/custom/models"]) {
+    const response = await native(endpoint + path, {
+      method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
+        "x-molis-work-control-token": controlToken }, body: JSON.stringify({ active_track: "byok" }),
+    });
+    assert.equal(response.status, 403, await response.text());
+  }
+});
 
 async function modelPages(t: test.TestContext) {
   const { home, origin, native, controlToken } = await managedServer(t);

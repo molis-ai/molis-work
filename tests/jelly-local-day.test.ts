@@ -5,12 +5,11 @@ import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk
 import { createJellyPlugin } from "../plugins/native/jelly/src/plugin.js";
 import type { JellyPage } from "../plugins/native/jelly/src/browser/events.js";
 import type { JellyState } from "../plugins/native/jelly/src/browser/util.js";
-import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 (globalThis as Record<string, unknown>).t ??= uiText;
 const { bindPageEvents } = await import("../plugins/native/jelly/src/browser/events.js");
-const { blankNote, shortDate, weekStart } = await import("../plugins/native/jelly/src/browser/util.js");
-const { period, renderNoteEditor } = await import("../plugins/native/jelly/src/browser/views.js");
+const { weekStart } = await import("../plugins/native/jelly/src/browser/util.js");
+const { period } = await import("../plugins/native/jelly/src/browser/views.js");
 
 test("Jelly refuses to start without its database", async () => {
   await assert.rejects(async () => createJellyPlugin().start!({} as never),
@@ -73,92 +72,6 @@ test("the calendar week starts on the UI language's first day: Sunday for en-US 
     } finally {
       restore();
     }
-  }
-});
-
-test("P2-9② Jelly fromDay remembers the originating day on Back, restores it on note-back, and clears when switching to Calendar via top tab", async () => {
-  const restore = installTextForTest({ locale: "en-US", packs: [shippedPagePack("workbench", "en"), shippedPagePack("jelly", "en")] });
-  try {
-    const state = {
-      tab: "notes",
-      mode: "month",
-      anchor: "2026-09-25",
-      selected: "2026-09-25",
-      fromDay: { day: "2026-09-21", body: 12, main: 34, rail: 56 },
-      note: { ...blankNote("2026-09-21"), open: true, body: "Daily reflection" },
-      dayNote: blankNote("2026-09-25"),
-      noteRead: false,
-      notes: [],
-      notesRead: true,
-      notesCursor: null,
-      noteQuery: "",
-      items: [],
-      categories: [],
-      categoriesOpen: false,
-      notice: null,
-    } as unknown as JellyState;
-
-    const html = renderNoteEditor(state);
-    assert.ok(html.includes(shortDate("2026-09-21")), "Back label uses originating fromDay.day");
-    assert.ok(!html.includes(shortDate("2026-09-25")), "Back label does not follow a changed state.selected");
-
-    const listeners = new Map<string, (event: unknown) => void>();
-    const scrolls = new Map<string, { scrollTop: number; focus(): void }>([
-      [".jelly-body", { scrollTop: 0, focus() {} }],
-      [".jelly-main", { scrollTop: 0, focus() {} }],
-      [".jelly-rail", { scrollTop: 0, focus() {} }],
-    ]);
-    const view = {
-      addEventListener: (type: string, fn: (event: unknown) => void) => { listeners.set(type, fn); },
-      querySelector: (selector: string) => scrolls.get(selector) ?? null,
-    };
-    const pending: Promise<void>[] = [];
-    bindPageEvents({
-      view, state, composing: new Set(), onNoteCompositionEnd: () => {},
-      run: (fn: () => Promise<void>) => { pending.push(fn()); },
-      show: async (mutate: () => void) => { mutate(); },
-      paint: () => {}, paintStatus: () => {}, saveNote: async () => {},
-      loadDayNote: async () => {}, loadNotes: async () => {}, openNote: async () => {},
-      openEntry: () => {}, closePanel: async () => {}, closeRepeat: () => {},
-      toggleDone: async () => {}, saveCategory: async () => {}, deleteCategory: async () => {},
-      readForm: () => ({}), draftFor: () => ({}),
-    } as never);
-
-    // 1) Expanding a day's note records originating fromDay.day & scroll positions.
-    state.tab = "calendar";
-    state.selected = "2026-09-21";
-    state.dayNote = { ...blankNote("2026-09-21"), body: "Daily reflection" };
-    delete state.fromDay;
-    scrolls.get(".jelly-body")!.scrollTop = 12;
-    scrolls.get(".jelly-main")!.scrollTop = 34;
-    scrolls.get(".jelly-rail")!.scrollTop = 56;
-    const expandBtn = { dataset: { jellyAct: "expand" }, closest: (sel: string) => sel === "[data-jelly-act]" ? expandBtn : null };
-    listeners.get("click")!({ target: expandBtn });
-    await Promise.all(pending.splice(0));
-    assert.deepEqual(state.fromDay, { day: "2026-09-21", body: 12, main: 34, rail: 56 });
-    assert.equal(state.tab, "notes");
-
-    // 2) Clicking top Calendar tab clears stale fromDay and switches back to calendar.
-    const calendarTab = { dataset: { jellyTab: "calendar" }, closest: (sel: string) => sel === "[data-jelly-tab]" ? calendarTab : null };
-    listeners.get("click")!({ target: calendarTab });
-    await Promise.all(pending.splice(0));
-    assert.deepEqual([state.tab, state.fromDay], ["calendar", undefined]);
-
-    // 3) Leaving a note via note-back restores originating fromDay.day & scroll positions and clears fromDay.
-    state.tab = "notes";
-    state.selected = "2026-09-25";
-    state.fromDay = { day: "2026-09-21", body: 12, main: 34, rail: 56 };
-    state.note = { ...blankNote("2026-09-21"), open: true, body: "Daily reflection" };
-    scrolls.get(".jelly-body")!.scrollTop = 0;
-    scrolls.get(".jelly-main")!.scrollTop = 0;
-    scrolls.get(".jelly-rail")!.scrollTop = 0;
-    const backBtn = { dataset: { jellyAct: "note-back" }, closest: (sel: string) => sel === "[data-jelly-act]" ? backBtn : null };
-    listeners.get("click")!({ target: backBtn });
-    await Promise.all(pending.splice(0));
-    assert.deepEqual([state.tab, state.selected, state.fromDay], ["calendar", "2026-09-21", undefined]);
-    assert.deepEqual([scrolls.get(".jelly-body")!.scrollTop, scrolls.get(".jelly-main")!.scrollTop, scrolls.get(".jelly-rail")!.scrollTop], [12, 34, 56]);
-  } finally {
-    restore();
   }
 });
 

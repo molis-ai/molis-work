@@ -221,6 +221,8 @@ export interface RunView {
   readonly tool_previews?: AgentRunView["tool_previews"];
   /** What the person's checks and hooks did in the round. */
   readonly checks?: AgentRunView["checks"];
+  /** What the conversation's work had come to before it. */
+  readonly before?: AgentRunView["before"];
   readonly file_review?: import("../../rounds.js").FileReview;
   /** Set on the summary of a round the page has not opened. */
   readonly light?: boolean;

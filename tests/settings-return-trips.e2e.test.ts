@@ -12,6 +12,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -46,7 +47,7 @@ const closeCover = "[...document.querySelectorAll('[data-cover-close]')].find(bu
 async function open(t: TestContext, layout: "single" | "split", beforeReply?: () => Promise<void>) {
   const standIn = await startModelStandIn(standInKey, undefined, { beforeReply });
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, "seeded", seedBoard, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   await browser.setViewport(1440, 960);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -818,7 +819,7 @@ test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: 
 });
 
 test("desktop runtime switches only use the standalone update document and retain both choices after a reload", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, "seeded", seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId } = browser;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `

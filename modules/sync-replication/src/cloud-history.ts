@@ -1,3 +1,5 @@
+import type { SyncHistoryProjection, SyncHistoryRetention } from '@molis-ai/molis-work-contracts/modules/sync-replication';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { isPositiveSafeInteger as positive } from '@molis-ai/molis-work-contracts/platform/json';
 import type { SyncBlobReference, SyncConflictInspection, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sha256Json } from '@molis-ai/molis-work-plugin-sdk';
@@ -9,13 +11,30 @@ import { syncError } from './sync-errors.js';
 
 interface Page<T, C> { items: T[]; more: boolean; next: C | null }
 interface HistoryKey { key: string; currentRevision: number; versions: number; retainedAt: number }
-interface HistoryVersion { revision: number; createdAt: number; action: 'write' | 'restore' | 'archive'; retained: boolean; current: boolean }
-interface Inspection { event: SyncEvent & { attachments?: SyncBlobReference[] }; createdAt: number; currentRevision: number; retained: boolean }
-interface Scope { registration: SyncRegistration; policyRevision: number; channel: BlobChannel }
+interface HistoryVersion extends Partial<SyncHistoryRetention> { revision: number; createdAt: number; action: 'write' | 'restore' | 'archive'; retained: boolean; current: boolean }
+interface Inspection extends Partial<SyncHistoryRetention> { event: SyncEvent & { attachments?: SyncBlobReference[] }; createdAt: number; currentRevision: number; retained: boolean }
+interface Scope { registration: SyncRegistration & SyncHistoryProjection; policyRevision: number; channel: BlobChannel }
 interface Ports { home: string; scope(namespace: string): Scope; run(): Promise<void> }
 
 const keyValid = (key: unknown) => typeof key === 'string' && key.length > 0 && key.length <= 500;
 const invalid = () => syncError('invalid', 'sync.history_response_invalid');
+
+function validRetention(item: Partial<SyncHistoryRetention>, current: boolean, required: boolean) {
+  if (item.pinned === undefined && item.retainedUntil === undefined) return !required;
+  return typeof item.pinned === 'boolean' && (item.pinned || current
+    ? item.retainedUntil === null
+    : positive(item.retainedUntil) && item.retainedUntil <= 8640000000000000);
+}
+
+function historyFailure(error: unknown): never {
+  if (error instanceof ActionError) {
+    const code = error.details?.server_code;
+    if (code === 'SYNC_CONFLICT') throw syncError('conflict', 'sync.recovery_pending_changes', error.details);
+    if (code === 'SYNC_RECOVERY_MISSING' || code === 'SYNC_ITEM_EXPIRED' || code === 'SYNC_ITEM_PURGED')
+      throw syncError('conflict', 'sync.history_changed', error.details);
+  }
+  throw error;
+}
 
 function page<T, C>(value: Page<T, C>, valid: (item: T) => boolean, cursor: (value: unknown) => boolean): Page<T, C> {
   if (!value || !Array.isArray(value.items) || value.items.length > 20 || typeof value.more !== 'boolean' || value.items.some(item => !item || !valid(item)) || value.more && (!value.items.length || !cursor(value.next))) throw invalid();
@@ -31,7 +50,7 @@ export function cloudHistory(ports: Ports) {
   return {
     async keys(namespace: string, after?: string) {
       if (after !== undefined && !keyValid(after)) throw invalid();
-      const { channel } = ports.scope(namespace);
+      const { channel, registration } = ports.scope(namespace);
       const query = new URLSearchParams({ namespace, ...(after === undefined ? {} : { after }) });
       const result = await channel.json<Page<HistoryKey, string>>('/v1/history/keys?' + query);
       channel.assert();
@@ -39,38 +58,48 @@ export function cloudHistory(ports: Ports) {
       let previous = after ?? '';
       for (const item of parsed.items) { if (Buffer.compare(Buffer.from(item.key), Buffer.from(previous)) <= 0) throw invalid(); previous = item.key; }
       if (parsed.more && parsed.next !== previous) throw invalid();
-      return parsed;
+      return { ...parsed, items: parsed.items.map(item => ({ ...item, canPreview: !!registration.historyPreview })) };
     },
     async versions(namespace: string, key: string, before?: number) {
       if (!keyValid(key) || before !== undefined && !positive(before)) throw invalid();
-      const { channel } = ports.scope(namespace);
+      const { channel, registration } = ports.scope(namespace);
       const query = new URLSearchParams({ namespace, key, ...(before === undefined ? {} : { before: String(before) }) });
       const result = await channel.json<Page<HistoryVersion, number> & { currentRevision: number }>('/v1/history?' + query);
       channel.assert();
-      page(result, item => positive(item.revision) && positive(item.createdAt) && ['write', 'restore', 'archive'].includes(item.action) && typeof item.retained === 'boolean' && typeof item.current === 'boolean', positive);
+      page(result, item => positive(item.revision) && positive(item.createdAt) && ['write', 'restore', 'archive'].includes(item.action) && typeof item.retained === 'boolean' && typeof item.current === 'boolean' && validRetention(item, item.current, !!registration.historyPreview), positive);
       if (!positive(result.currentRevision)) throw invalid();
       let previous = before ?? Number.MAX_SAFE_INTEGER;
       for (const item of result.items) { if (item.revision >= previous || item.current !== (item.revision === result.currentRevision)) throw invalid(); previous = item.revision; }
       if (result.more && result.next !== previous) throw invalid();
       return result;
     },
-    async inspect(namespace: string, key: string, revision: number) {
+    async inspect(namespace: string, key: string, revision: number, inlineOnly = false) {
       if (!keyValid(key) || !positive(revision)) throw invalid();
       const { channel, registration } = ports.scope(namespace);
-      const result = await channel.json<Inspection & { permanentCleanup?: boolean }>('/v1/history/version?' + new URLSearchParams({ namespace, key, revision: String(revision) }));
+      const result = await channel.json<Inspection & { permanentCleanup?: boolean }>('/v1/history/version?' + new URLSearchParams({ namespace, key, revision: String(revision) })).catch(historyFailure);
       channel.assert();
       if (!result || !result.event || result.event.key !== key || result.event.revision !== revision || !positive(result.currentRevision) || !positive(result.createdAt) || typeof result.retained !== 'boolean' || typeof result.event.operationId !== 'string' || !result.event.operationId || !Number.isSafeInteger(result.event.base) || result.event.base < 0 || result.event.base >= revision || !Object.hasOwn(result.event, 'value')) throw invalid();
+      if (!validRetention(result, result.currentRevision === revision, !!registration.historyPreview)) throw invalid();
+      const details = { key, revision, createdAt: result.createdAt, currentRevision: result.currentRevision,
+        retained: result.retained, pinned: result.pinned, retainedUntil: result.retainedUntil,
+        ...(result.permanentCleanup === true ? { permanentCleanup: true } : {}) };
+      // A list label must never cause an attachment download.
+      if (inlineOnly && result.event.attachments?.length) return { ...details, value: undefined, preview: null };
       pinSyncProtection(ports.home, namespace, () => channel.assert(), registration.protection);
       const transfer = blobTransfer(ports.home, channel), event = await decodeContent(registration, result.event, ref => transfer.download(namespace, ref, registration.protection));
       channel.assert();
       transfer.release(namespace, result.event.attachments ?? []);
-      return { key, revision, createdAt: result.createdAt, currentRevision: result.currentRevision, retained: result.retained, value: event.value, ...(result.permanentCleanup === true ? { permanentCleanup: true } : {}) };
+      const product = event.value === null ? null : registration.historyPreview?.(key, event.value);
+      channel.assert();
+      const preview = product && typeof product.title === 'string' && typeof product.content === 'string'
+        ? { title: product.title, content: product.content } : null;
+      return { ...details, value: event.value, preview };
     },
     async restore(namespace: string, key: string, sourceRevision: number, revision: number, operationId: string) {
       identity(key, sourceRevision, revision);
       if (typeof operationId !== 'string' || !operationId || operationId.length > 150) throw invalid();
       const { channel, policyRevision } = ports.scope(namespace);
-      const receipt = await channel.json<{ accepted: boolean; revision: number }>('/v1/history/restore', { namespace, key, sourceRevision, revision, operationId, policyRevision });
+      const receipt = await channel.json<{ accepted: boolean; revision: number }>('/v1/history/restore', { namespace, key, sourceRevision, revision, operationId, policyRevision }).catch(historyFailure);
       channel.assert();
       if (receipt.accepted !== true || !positive(receipt.revision) || receipt.revision <= revision) throw invalid();
       await ports.run();

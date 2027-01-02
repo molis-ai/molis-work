@@ -76,7 +76,7 @@ const readFile = serviceAction("github.file.read", {
 const send = { method: "POST", path: "/graphql", definite_failures: authAndRateFailures } as const;
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
-const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
+const { deliver, deliverTo } = deliverMutation(send.path, response, data => data.data.result.record.id);
 
 const create = serviceAction("github.issue.create", {
   title: "GitHub · Create an issue", description: "Create a GitHub issue in the repository identified by its node ID.",
@@ -110,7 +110,7 @@ const reopenIssue = serviceAction("github.issue.reopen", {
     query: { type: "string", const: "mutation($id:ID!){result:reopenIssue(input:{issueId:$id}){record:issue{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, (input, call) => deliver(input, call, input.variables.id));
+}, (input, call) => deliverTo(input, call, input.variables.id));
 
 const closePullRequest = serviceAction("github.pull.close", {
   title: "GitHub · Close pull request", description: "Close the GitHub pull request identified by its node ID.",
@@ -120,7 +120,7 @@ const closePullRequest = serviceAction("github.pull.close", {
     query: { type: "string", const: "mutation($id:ID!){result:closePullRequest(input:{pullRequestId:$id}){record:pullRequest{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, (input, call) => deliver(input, call, input.variables.id));
+}, (input, call) => deliverTo(input, call, input.variables.id));
 
 const reopenPullRequest = serviceAction("github.pull.reopen", {
   title: "GitHub · Reopen pull request", description: "Reopen the GitHub pull request identified by its node ID.",
@@ -130,6 +130,6 @@ const reopenPullRequest = serviceAction("github.pull.reopen", {
     query: { type: "string", const: "mutation($id:ID!){result:reopenPullRequest(input:{pullRequestId:$id}){record:pullRequest{id}}}" },
     variables: { ...objectSchema({ id: str }), additionalProperties: false },
   }), output: receipt,
-}, (input, call) => deliver(input, call, input.variables.id));
+}, (input, call) => deliverTo(input, call, input.variables.id));
 
 export default { actions: [search, pulls, ...pullReads, ...pullWrites, read, readFile, create, closeIssue, reopenIssue, closePullRequest, reopenPullRequest], additional_scopes: ["repo"], scope_upgrade: "incremental" } satisfies ServiceActions;

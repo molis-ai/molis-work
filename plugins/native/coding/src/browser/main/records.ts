@@ -101,7 +101,7 @@ function whoOf(page: Page, task: AgentBoardTask): string {
 function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const { q, s } = page, place = q("[data-coding-record-work]"), state = s.board?.state, session = s.current;
   if (!task || state?.kind !== "board" || !page.lifetime.visible) { place.hidden = true; return; }
-  const next = stepWorkRead(s.stepWork, session, state.view, task);
+  const next = stepWorkRead(s.stepWork, session, state.view, task, `${s.lastRun?.ref.run_id ?? ""}:${s.lastRun?.phase ?? ""}`);
   if (next !== s.stepWork) {
     const signal = s.viewSignal;
     s.stepWork = next;

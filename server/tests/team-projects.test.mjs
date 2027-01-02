@@ -150,8 +150,23 @@ test('private viewer inference rechecks project scope after immediate revoke and
   const authority=req=>worker.request(req.url,{method:req.method,headers:req.headers});
   const started=Promise.withResolvers(),resume=Promise.withResolvers();
   let calls=0;
-  const send=()=>teamAI(request(),{TEAM_AI_INVOCATIONS:{idFromName:key=>key,get:()=>({async fetch(){
-    calls++;started.resolve();await resume.promise;return Response.json({text:'old answer'});
+  const routes=[];
+  let proof,discard,replay;
+  const send=()=>teamAI(request(),{TEAM_AI_INVOCATIONS:{idFromName:key=>key,get:()=>({async fetch(r){
+    const route=r.method+' '+new URL(r.url).pathname;
+    routes.push(route);
+    if (route==='POST /discard') {
+      discard=await r.json();
+      assert.ok(replay);
+      assert.deepEqual(discard,{proof});
+      replay=null;
+      return new Response(null,{status:204});
+    }
+    if (route!=='POST /invoke') throw new Error('Unexpected invocation request: '+route);
+    proof=(await r.json()).actor.proof;
+    calls++;started.resolve();await resume.promise;
+    replay={text:'old answer'};
+    return Response.json(replay);
   }})}},authority);
   const before=await call('new','round');
   assert.equal((await send()).status,403);
@@ -168,6 +183,12 @@ test('private viewer inference rechecks project scope after immediate revoke and
   await accept('new');
   resume.resolve();
   assert.equal((await result).status,403);
+  assert.deepEqual(routes,['POST /invoke','POST /discard']);
+  assert.equal(proof.userId,'new');
+  assert.deepEqual(proof.subject,['m-new',1,'p']);
+  assert.deepEqual(discard,{proof});
+  assert.equal(replay,null);
+  assert.ok(!(await (await result).text()).includes('old answer'));
   assert.equal(calls,1);
   assert.notEqual((await call('new','round')).projectScope,granted.projectScope);
   const latest=await call('new','team/status');
@@ -267,11 +288,39 @@ test('private project summaries use only live authorized material and stop when 
     const req=new Request('https://sync.test/v1/team/ai/invoke',{method:'POST',
       headers:{Authorization:'Bearer new','X-Molis-Team-Id':'team1','X-Molis-Project-Id':'p','X-Molis-Project-Source':source},
       body:JSON.stringify({requestId:randomUUID(),prompt:'Summarize'})});
-    return teamAI(req,{TEAM_AI_INVOCATIONS:{idFromName:key=>key,get:()=>({async fetch(r){
-      seen.push(JSON.parse((await r.json()).prompt));
+    const routes=[];
+    let proof,discard,replay;
+    const response=await teamAI(req,{TEAM_AI_INVOCATIONS:{idFromName:key=>key,get:()=>({async fetch(r){
+      const route=r.method+' '+new URL(r.url).pathname;
+      routes.push(route);
+      if (route==='POST /discard') {
+        discard=await r.json();
+        assert.ok(replay);
+        assert.deepEqual(discard,{proof});
+        replay=null;
+        return new Response(null,{status:204});
+      }
+      if (route!=='POST /invoke') throw new Error('Unexpected invocation request: '+route);
+      const {actor,prompt}=await r.json();
+      proof=actor.proof;
+      seen.push(JSON.parse(prompt));
       await beforeDelivery();
-      return Response.json({text:'Private'});
+      replay={text:'Private'};
+      return Response.json(replay);
     }})}},r=>worker.request(r.url,{method:r.method,headers:r.headers}));
+    if (response.ok) {
+      assert.deepEqual(routes,['POST /invoke']);
+    } else if (routes.length) {
+      assert.deepEqual(routes,['POST /invoke','POST /discard']);
+      assert.equal(proof.space,space);
+      assert.equal(proof.userId,'new');
+      assert.deepEqual(proof.subject,['m-new',1,'p']);
+      assert.ok(proof.material);
+      assert.deepEqual(discard,{proof});
+      assert.equal(replay,null);
+      assert.ok(!(await response.clone().text()).includes('Private'));
+    }
+    return response;
   };
   assert.equal((await invoke('guidance')).status,200);
   assert.deepEqual(seen[0].material,['Published guidance']);
@@ -401,4 +450,22 @@ test('P2-2④: /v1/changes/check aligns with /v1/changes on empty plugins agains
   // Idempotent replay of pre-template creation still succeeds after template change
   const replay=await write('new','pre-template',0,200,[],preTemplateOp);
   assert.equal(replay.revision,pre.revision);
+});
+
+test('retained seats let a project lead revoke a grant without enabling other changes',async t=>{
+  const {state,invite,accept,change,list,write}=await fixture(t);
+  const target={userId:'new',membershipId:'m-new'};
+  await invite('new','viewer');
+  await accept('new');
+  state.active=false;
+  assert.deepEqual(await list('new'),['p']);
+  await change('new',3,'remove',{userId:'bob',membershipId:'m-bob'},403);
+  await change('bob',3,'change',{...target,role:'editor'},409);
+  await change('bob',3,'invite',{userId:'other',membershipId:'m-other',role:'viewer'},409);
+  await write('bob','another',0,409);
+  await change('bob',3,'remove',target);
+  assert.deepEqual(await list('new'),[]);
+  state.active=true;
+  assert.deepEqual(await list('new'),[]);
+  assert.deepEqual(await list('bob'),['p']);
 });

@@ -94,8 +94,8 @@ export function connectorDirectory(declarations: IntegrationDeclarationsView & P
   connectorHost().text.install();
   const byService = new Map<string, Set<IntegrationKind>>();
   const declaredSources = new Set<string>();
-  for (const { plugin_id, declaration: { service_id, kind, setup } } of declarations.listIntegrations()) {
-    if (service_id === undefined || setup) continue;
+  for (const { plugin_id, declaration: { service_id, kind, setup, only_messages } } of declarations.listIntegrations()) {
+    if (service_id === undefined || setup || only_messages) continue;
     if (kind === "source") {
       declaredSources.add(service_id);
       if (declarations.connectionService(service_id)?.owner !== plugin_id) continue;

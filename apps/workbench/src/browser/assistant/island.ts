@@ -1,3 +1,4 @@
+import { ASSISTANT_SHOWN_EVENT } from "../assistant-shown.js";
 import { runStateRing, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ASSISTANT_WENT_ON_EVENT } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -321,6 +322,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const attention = createAttentionObjects({ host, island, session, you: document.querySelector<HTMLElement>("[data-bar-you]"), changed: () => { host.lineAttention?.(); } });
   const notifications = createNotifications({ host, session, panel, standsOpen: id => materials.standsOpen(id), openWork: id => { composer.askAssistant(); void switchTo(id).then(() => setPanel(true)); }, openDiscussion: place => void globalThis.molisWorkDiscussion?.openPlace(place), openOnItsPage: conversation.openOnItsPage,
     changed: () => { heading.drawHead(); paintList(); host.lineAttention?.(); }, putAway: () => attention.restorable ? () => attention.open(null) : undefined });
+  document.addEventListener(ASSISTANT_SHOWN_EVENT, () => { paintAim(); paintList(); heading.drawHead(); board.draw(); }, { signal: lifetime.signal });
   if (session.project) watchAutomationOffers(host, island, session.signal);
   document.addEventListener("molis-work:model-ready", () => { if (session.problem?.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
   const settled = afterPress(target => island.contains(target), lifetime.signal);

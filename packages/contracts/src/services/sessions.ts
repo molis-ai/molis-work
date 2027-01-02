@@ -463,7 +463,8 @@ export function externalSessionSearchEntry(row: Pick<ExternalSessionRow, "sessio
  */
 export type ExternalSessionControlState = "idle" | "unknown" | "away" | "running" | "asking" | "stopping" | "stuck";
 /** Why the last run ended without finishing its work; the tool keeps whatever it had already written. */
-export type ExternalSessionControlFailure = "tool_missing" | "folder_missing" | "needs_login" | "tool_failed";
+/** `tool_unusable`: the tool is on this computer, and did not start or say a version that is known. */
+export type ExternalSessionControlFailure = "tool_missing" | "tool_unusable" | "folder_missing" | "needs_login" | "tool_failed";
 /**
  * A message the original record does not show yet. `sending` was handed to the tool; `unconfirmed` lost its receipt, so it is checked
  * against the record before anything is sent again; `missing` was checked and is not there. A delivered message is in the history.
@@ -640,7 +641,7 @@ const controlView = { type: "object", properties: { session_key: sessionKey, con
   working_on: nullableText,
   asks_in: nullableText,
   messages: { type: "array", items: { type: "object", properties: { message_id: messageId, text, state: { enum: ["sending", "unconfirmed", "missing"] }, created_at: text }, required: ["message_id", "text", "state", "created_at"] } },
-  delivered: nullableText, failure: { enum: [null, "tool_missing", "folder_missing", "needs_login", "tool_failed"] } },
+  delivered: nullableText, failure: { enum: [null, "tool_missing", "tool_unusable", "folder_missing", "needs_login", "tool_failed"] } },
   required: ["session_key", "controllable", "state", "revision", "working_on", "asks_in", "messages", "delivered", "failure"] };
 
 const receiver = { anyOf: [
@@ -653,7 +654,7 @@ const carried = { type: "array", items: { type: "string", minLength: 1 } } as co
 const handoffView = { type: "object", properties: { handoff_id: messageId, session_key: sessionKey, project_id: nullableText, to: receiver, original, task: text, carried, whole: bool, message: nullableText,
   stage: { enum: ["stopping", "ready", "joining", "copied", "failed", "taken"] }, request_id: messageId,
   target: { anyOf: [{ type: "null" }, { type: "object", properties: { kind: { enum: ["work", "session"] }, id: text }, required: ["kind", "id"] }] },
-  failure: { enum: [null, "tool_missing", "folder_missing", "needs_login", "tool_failed"] }, created_at: text },
+  failure: { enum: [null, "tool_missing", "tool_unusable", "folder_missing", "needs_login", "tool_failed"] }, created_at: text },
   required: ["handoff_id", "session_key", "project_id", "to", "original", "task", "carried", "whole", "message", "stage", "request_id", "target", "failure", "created_at"] };
 
 const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,

@@ -66,7 +66,6 @@ function mountLingguangWorkbench(root: HTMLElement, side: boolean): void {
           <summary class="mw-btn mw-btn--primary"><span>${uiText("lingguang.convert.menu")}</span>${icon("chevron-down")}</summary>
           <div class="plugin-stage-more-actions">
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-doc title="${uiText("lingguang.convert.doc-hint")}">${icon("note")}${uiText("lingguang.convert.doc")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-jelly title="${uiText("lingguang.convert.jelly-hint")}">${icon("edit")}${uiText("lingguang.convert.jelly")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-goal title="${uiText("lingguang.convert.goal-hint")}">${icon("target")}${uiText("lingguang.convert.goal")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-other>${icon("more")}${uiText("lingguang.convert.other")}</button>
           </div>

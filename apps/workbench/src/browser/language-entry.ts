@@ -1,3 +1,4 @@
+import { pageAssistant } from "./assistant-shown.js";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UiFrameLanguage, UiLanguageCatalog, UiLanguageTag, UiLocalePack, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceHomeText } from "@molis-ai/molis-work-design-system";
@@ -254,7 +255,7 @@ function documentLanguage(initial: LanguageAsset) {
   watchTypedInputs();
   const tag = initial.pack.locale, inline = viewPacks(document);
   const settingsText = new Map<HTMLElement, readonly InlinePageText[]>();
-  const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog));
+  const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog), () => pageAssistant().name);
   globalThis.molisWorkPageConfirm = pageConfirm;
   globalThis.molisWorkPagePrompt = pagePrompt;
   if (window.parent === window && (globalThis as { molisWorkNativeDesktop?: boolean }).molisWorkNativeDesktop) globalThis.molisWorkQuit = desktopQuit();

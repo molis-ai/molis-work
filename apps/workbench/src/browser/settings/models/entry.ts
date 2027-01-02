@@ -653,7 +653,8 @@ function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
     const actions = el("div", "model-managed-warning__actions");
     const change = actionButton(text("workbench.settings-models.managed-switch-byok"));
     change.dataset.managedSwitchByok = "";
-    actions.append(slot("[data-managed-subscribe]").cloneNode(true), change);
+    actions.append(slot("[data-managed-subscribe]").cloneNode(true));
+    if (managed?.space_kind !== "team") actions.append(change);
     low.append(el("p", "", text("workbench.settings-models.managed-low-credits")), actions);
     warning.append(low);
   }
@@ -948,14 +949,15 @@ function tellSaved(view: ModelView, status: { first: boolean; ready: boolean }) 
 
 /** Turns platform credits on or off, or changes their default model; what waited for a model hears when one is there now. */
 async function saveManaged(view: ModelView, change: { active_track?: "managed" | "byok"; model_id?: string }) {
-  const enabled = view.fields.find<HTMLInputElement>("[data-managed-enabled]");
+  const enabled = view.root.querySelector<HTMLInputElement>("[data-managed-enabled]");
+  if (change.active_track !== undefined && !enabled) return;
   const model = view.fields.find<HTMLSelectElement>("[data-managed-model]");
   let ready: boolean;
   try {
     const result = await mutate<{ default_ready: boolean }>("managed", change);
     ready = result.default_ready;
     // Commit the confirmed controls before attempting a separate HTML read, which can fail.
-    if (change.active_track !== undefined) enabled.defaultChecked = change.active_track === "managed";
+    if (enabled && change.active_track !== undefined) enabled.defaultChecked = change.active_track === "managed";
     if (change.model_id !== undefined) {
       for (const option of model.options) option.defaultSelected = option.value === change.model_id;
     }
@@ -965,7 +967,7 @@ async function saveManaged(view: ModelView, change: { active_track?: "managed" |
       return;
     }
     // Markup defaults are the last server-confirmed values. Input also updates the styled picker.
-    if (change.active_track !== undefined) enabled.checked = enabled.defaultChecked;
+    if (enabled && change.active_track !== undefined) enabled.checked = enabled.defaultChecked;
     if (change.model_id !== undefined) {
       model.selectedIndex = [...model.options].findIndex(option => option.defaultSelected);
       model.dispatchEvent(new Event("input", { bubbles: true }));

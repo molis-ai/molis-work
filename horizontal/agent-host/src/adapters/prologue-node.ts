@@ -3,7 +3,7 @@ import { BOARD_CHANGED, SESSION_HANDOFF, PLAN_UPDATE, UNSETTLED, hostNote } from
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { NoteFacts } from "../material-instructions.js";
 import { createBoardChanges } from "./prologue-board-changes.js";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createPrologueError, isPrologueError, type Runtime, isSupportedProtocol, listBuiltInProtocols } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { createConversationBoards, type ConversationBoards, registerHandedOutPutDown, registerPlanKept, registerStepPause, registerStepResume, conversationSegments } from "./prologue-conversation-board.js";
@@ -26,12 +26,15 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { isAbsolute } from "node:path";
 import { createNodeHost } from "@prologue/sdk/node";
 import { billedFor } from "./prologue-billing-task.js";
-import { gatewayAnswers } from "./prologue-gateway-answers.js";
+import { gatewayAnswers, gatewayStreamErrors } from "./prologue-gateway-answers.js";
 import { commandBoundary } from "./command-boundary.js";
 import { registerFolderAlone } from "./prologue-folder-alone.js";
 import { createRoundNetwork, followNetworkCommands, type RoundNetwork } from "./prologue-network.js";
 import { createRoundChecks, type RoundChecks } from "./prologue-checks.js";
-import { unsettledNow } from "../checks/before-stopping.js";
+import { unsettledNow, type Unsettled } from "../checks/before-stopping.js";
+import type { WorkPorts } from "../checks/work-rounds.js";
+import { createWorkStandings } from "../checks/work-standing.js";
+import { backgroundEndOf } from "./prologue-common.js";
 import { createChecksDesk } from "../checks/desk.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentChecksCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sanitizeRoundReply } from "./prologue-reply-ids.js";
@@ -108,9 +111,10 @@ function createNodeCoordination(runtime: Runtime, index: SessionIndexStore, stat
       const parent = child && await index.read(child.parentSession.id).catch(() => undefined);
       return parent ? { project: parent.owner.project_id } : undefined;
     },
-    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with.
+    // The conversation's latest round names it as its plugin does now; the session's own title is the one it was made with, and does
+    // where the project's board cannot be read: a name holds up no message.
     async title(project, sessionId) {
-      return await boards.project.title(project, sessionId) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
+      return await boards.project.title(project, sessionId).catch(() => undefined) || (await index.read(sessionId).catch(() => undefined))?.title || undefined;
     },
     steer: (sessionId, text, from) => steer(sessionId, text, SESSION_HANDOFF, { note: { notice: "session-message", ...(from ? { other_session: { title: from } } : {}) } }),
     async overlapping(sessionId) {
@@ -394,7 +398,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     cancelCommand: commandId => folderChecks ? folderChecks.host.cancelCommand(commandId) : node.cancelCommand(commandId),
     async prepareModelNetwork(asked) {
       if (asked.channel !== "model" || asked.imageDownloadOf) return node.prepareModelNetwork(asked);
-      const request = asked.answerFields ? billedFor(asked) : asked;
+      const request = asked.answerFields ? billedFor({
+        ...asked, extraHeaders: { ...asked.extraHeaders, "X-Request-Id": randomUUID() },
+      }) : asked;
       const idleTimeoutMs = request.idleTimeoutMs ?? (request.timeoutMs < MAX_TIMER_MS ? undefined : dispatchGuards.getStore()?.modelIdleMs);
       // The runtime counts silence from the moment the request is out, and its limit for a connection runs until the answer begins. So connecting may be silent for
       // as long again: a model that answers in time is never cut short by the way there.
@@ -405,7 +411,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     },
     async executeModelNetwork(request) {
       const idleMs = modelCalls.get(request.handle), notify = modelCalls.has(request.handle) ? dispatchGuards.getStore()?.bindModelDispatch?.(request.handle.id) : undefined;
-      if (!notify && idleMs === undefined) return node.executeModelNetwork(request);
+      const streamErrors = gatewayCalls.has(request.handle) ? gatewayStreamErrors() : undefined;
+      if (!notify && idleMs === undefined && !streamErrors) return node.executeModelNetwork(request);
       let recorded = false, answered = false, over = false;
       // Set before the runtime sets its own for the connection, so it is over whenever that one is.
       const limit = idleMs === undefined ? undefined : setTimeout(() => { over = true; }, Math.min(2 * idleMs, MAX_TIMER_MS)), recordSent = () => { if (!recorded) { recorded = true; notify?.(); } }, recordAnswer = () => { answered = true; recordSent(); };
@@ -415,7 +422,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
           onDispatched: () => { recordSent(); request.onDispatched?.(); },
           // Supplying an onResponse callback opts the SDK into raw HTTP errors. Preserve the caller's mode.
           ...(request.onResponse ? { onResponse: info => { recordAnswer(); request.onResponse!(info); } } : {}),
-          onFrame: chunk => { recordAnswer(); request.onFrame(chunk); },
+          onFrame: chunk => { recordAnswer(); streamErrors?.(chunk); request.onFrame(chunk); },
           ...(request.onBytes ? { onBytes: bytes => { recordAnswer(); request.onBytes!(bytes); } } : {}),
         });
       } catch (error) {
@@ -466,7 +473,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Bound to the runtime once it exists; nothing is looked at before a wait is registered.
   const selectPrompt = (runId: string) => state.activeRuns.get(runId)?.selectPrompt;
   const checks = createPrologueConditionCheckers({ selectPrompt, runtime: () => runtime, online: id => network?.open(id) === true, ports: options.checks, project: async id => (await index.read(id).catch(() => undefined))?.owner.project_id,
-    owner: async id => (await index.read(id).catch(() => undefined))?.owner });
+    owner: async id => (await index.read(id).catch(() => undefined))?.owner, round: async (id, run) => (await index.read(id))?.attempts.find(attempt => attempt.run_id === run) });
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner,
     async id => { const { attempts = [], picked } = await index.read(id) ?? {}; return { alone: roundsAlone(attempts), stopped: stoppedByPerson(attempts), picked: picked?.id, let_go: attempts.flatMap(one => one.let_go ? [one.let_go.wait_id] : []) }; },
@@ -598,7 +605,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeRoundResources = onFailureClose(() => roundResources.close());
   const recovery = createPrologueRecovery({ runtime, index, state, checkpoints, observeRun: options.observeRun });
   const readQuestion = questionReader(runtime);
-  const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
+  const workRounds: WorkPorts = { rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
+    stopped: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id)?.stopped_by_person === true, ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls),
+    background: session => runtime.background.list({ session }).map(task => { const end = backgroundEndOf(task); return { id: task.id, run_id: task.run?.id, going: end === undefined, ...(end === undefined || end === "unknown" ? {} : { end }) }; }) };
+  const workStandings = createWorkStandings(index, workRounds);
+  const port: ReturnType<typeof createNodePort> = createNodePort({ runtime, workRounds, workStandings, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, folderChecks: roundChecks, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, workLifetimes,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
     shutdown: async () => {
       await closeMemoryPolicy?.();
@@ -640,11 +651,10 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       if (!active?.live() || !active.selectPrompt || !able.length) return false;
       const told = await roundChecks.looked(run_id).catch(() => false);
       // A look that cannot be made leaves the round to end as it would have: what it did is worth more than the reminder.
-      const found = await unsettledNow({ rounds: async id => (await index.read(id))?.attempts ?? [], read: run => adapter.read(run), children: async run => await port.subagents?.list(run) ?? [],
-        childRound: async run => (await index.read(run.session_id))?.attempts.find(one => one.run_id === run.run_id), ends: (run, calls) => readCommandEnds({ runtime, index, state }, run, calls) }, { session_id, run_id }).catch(() => []);
+      const found = await unsettledNow(workRounds, workStandings, { session_id, run_id }).catch((): Unsettled => ({ items: [] }));
       // One that runs no commands can still put right what a check of the person's found.
-      const items = able.includes("commands") ? found : found.filter(({ what }) => what === "check");
-      return items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", items }), UNSETTLED, { reminder: { kind: "unsettled", items } }).then(() => true, () => false) || told;
+      const said = able.includes("commands") ? found : { items: found.items.filter(({ what }) => what === "check") };
+      return said.items.length > 0 && await active.steer(hostNote(UNSETTLED, { source: "before-stopping", ...said }), UNSETTLED, { reminder: { kind: "unsettled", ...said } }).then(() => true, () => false) || told;
     },
     async writtenBefore(session_id, run, since) {
       const written: string[] = [];

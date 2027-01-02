@@ -618,6 +618,9 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0

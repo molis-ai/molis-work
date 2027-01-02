@@ -13,7 +13,7 @@ import { pageCaller, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry, DueTimer, isPlatformPart, isSubject, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
-import type { DueSubscription, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
+import type { ObjectChange, DueSubscription, DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { attentionIn } from "./attention-owners.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
@@ -275,6 +275,10 @@ export function platformDueEntries(home: string, ownerId: string) {
       if (services) { services.subscribeDue(owner(partitionId), entryKey, subscription); return; }
       read(due => { due.subscribe(owner(partitionId), entryKey, subscription); });
     },
+    /** Tells how a thing stands that nobody else reports: what this part of the platform looked at itself. That it is not there now takes nothing of it along: its owner never said so. */
+    report: (partitionId: string, { subject, ...what }: ReportedChange): void => { runningPartitionPlatformServices(home)?.objectsChanged(partitionId, subject.plugin_uuid, [{ kind: subject.kind, id: subject.id }], [], what); },
+    /** What was told last of one object there, whoever did that (`DueRegistry.lastOf`); `work`: a piece of this owner's own. */
+    last: (partitionId: string, subject: ObjectChange["subject"], work: string) => read(due => due.lastOf(partitionId, subject, { plugin_uuid: ownerId, work })),
     cancel(partitionId: string, entryKey: string): void {
       const services = runningPartitionPlatformServices(home);
       if (services) { services.cancelDue(owner(partitionId), entryKey); return; }

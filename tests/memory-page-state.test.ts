@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConversationFound } from "@molis-ai/molis-work-contracts/services/conversations";
 import { setImmediate } from "node:timers/promises";
-import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatDate, formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
@@ -505,7 +505,7 @@ for (const laterEdit of [false, true]) test("a restore receipt survives a failed
   gate.resolve(); await setImmediate();
   for (const view of [root, page]) {
     assert.ok(view.innerHTML.includes(laterEdit ? "written later" : "restored"));
-    assert.ok(!view.innerHTML.includes(formatDate(expires_at, "month-day", "zh")));
+    assert.ok(!view.innerHTML.includes(formatDate(expires_at, "date", "zh")));
     assert.ok(view.innerHTML.includes(t.text("workbench.memory-page.read-again")));
   }
   offline = false; press("reload"); await setImmediate();
@@ -537,7 +537,7 @@ test("an expiration change shows only completed steps through a switch and a fai
     return { memory: item, change: { undoable: false } };
   }, locale);
   const always = () => press("keep-for", "always");
-  const dateShown = () => !!item.expires_at && root.innerHTML.includes(formatDate(item.expires_at, "month-day", locale));
+  const dateShown = () => !!item.expires_at && root.innerHTML.includes(words("workbench.memory-page.until", { date: formatDirectoryDate(item.expires_at, { text: words }) }));
   always(); await setImmediate();
   assert.ok(dateShown());
   show({ view: "one", id: other.memory_id }); await setImmediate();
@@ -549,7 +549,7 @@ test("an expiration change shows only completed steps through a switch and a fai
   assert.deepEqual(calls, stop === "first" ? ["update"] : stop === "renew" ? ["renew"] : stop === "clear" ? ["renew", "update"] : ["renew", "update", "enable"]);
   const failure = stop === "clear" ? "workbench.memory-page.expiry-clear-unconfirmed" : stop === "enable" ? "workbench.memory-page.expiry-enable-unconfirmed" : "workbench.memory-page.expiry-unconfirmed";
   assert.deepEqual(notices, [stop === "done" ? words("workbench.memory-page.saved") : words(failure, { why: "offline" })]);
-  assert.ok(item.expires_at ? dateShown() : !root.innerHTML.includes(formatDate("2025-01-01T12:00:00Z", "month-day", locale)));
+  assert.ok(item.expires_at ? dateShown() : !root.innerHTML.includes(formatDate("2025-01-01T12:00:00Z", "date", locale)));
   assert.equal(root.innerHTML.includes(words("workbench.memory-page.put-back")), stop === "enable" || stop === "clear");
   const count = calls.length;
   offline = false; press("reload"); await setImmediate();
@@ -569,6 +569,7 @@ test("memory history retries preserve a draft and picked words, then stay with t
   let fail = true, hold = false;
   const { root, press, show, edit, refresh } = await memoryViews(async path => {
     calls.push(path);
+    if (path.endsWith("/names")) return { names: [] };
     if (path === "/api/memory/board") return { ...boardOf(""), rows: [item, other] };
     if (path === "/api/memory/items/m") return { item };
     if (path === "/api/memory/items/other") return { item: other };
@@ -584,7 +585,7 @@ test("memory history retries preserve a draft and picked words, then stay with t
   assert.ok(root.innerHTML.includes("save-offline"));
   fail = false; calls.length = 0;
   press("read-one"); await setImmediate();
-  assert.deepEqual(calls, ["/api/memory/items/m", "/api/memory/items/m/history"]);
+  assert.deepEqual(calls, ["/api/memory/items/m", "/api/memory/items/m/names", "/api/memory/items/m/history"]);
   assert.ok(root.innerHTML.includes("my  draft 🍵") && root.innerHTML.includes("previous") && !root.innerHTML.includes(retry));
   press("save-not", "text"); press("erase"); press("pick", "2");
   fail = true; await refresh();

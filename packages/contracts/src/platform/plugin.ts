@@ -345,6 +345,8 @@ export interface IntegrationProviderItem {
   material?: import("../services/connector-host.js").SourceMaterial;
   version?: string;
   externalId: string;
+  /** What it says became of one thing of the service, for who waits for it (`PluginMessageDeclaration`). */
+  message?: import("../services/connector-host.js").ConnectorMessage;
   title: string;
   summary: string;
   body?: string;

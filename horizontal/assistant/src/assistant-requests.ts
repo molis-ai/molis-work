@@ -224,7 +224,15 @@ const keyOfPermission = (name: string): string => {
   return reference ? actionKey(reference) : name.slice(ACTION_PREFIX.length);
 };
 
+/** As the permission service names an action: of its plugin, and whoever offers it. */
+const namesOf = (key: string): readonly string[] => { const name = permissionOf(key), reference = actionReferenceOfGrant(name); return reference ? [name, capability.action(reference.capability_id)] : [name]; };
+
 type Answered = ReadonlyMap<string, string>;
+
+/** Whether one of these capabilities is refused to the Assistant there, or to every AI, as the person's answers are stored. */
+export const refusedAssistant = (service: Pick<LocalPermissionService, "listGrantsSync">, projectId: string, capabilities: readonly string[]): boolean =>
+  [permissionScopeKey(HOME_SCOPE), permissionScopeKey({ kind: "partition", partitionId: projectId })].some(scopeKey => [ASSISTANT_SUBJECT, ALL_AGENTS_SUBJECT_KEY]
+    .some(subjectKey => capabilities.some(name => service.listGrantsSync({ scopeKey, subjectKey, capabilityPrefix: name, effect: "deny" }).some(row => row.capability === name))));
 
 /**
  * What the person chose for single actions, kept as the permission service keeps every answer (decision 143): an action turned off for the
@@ -274,6 +282,16 @@ export class AssistantActionPolicies {
       caller: { principal, project_id: projectId }, capability: capability.action(view.capability_id), provider_id: view.provider.provider_id,
       effect: view.action.effect, by_agent: { undoable: true },
     }).verdict === "allow";
+  }
+
+  /**
+   * Whether the person refuses the Assistant this action there, or every AI, as their answers are stored. That it cannot be used for the moment (a team that is not
+   * reached yet, a plugin that is off) is no such answer, nor is one to be asked each time or one for a single object.
+   */
+  refused(projectId: string, key: string): boolean { return refusedAssistant(this.service(), projectId, namesOf(key)); }
+  /** Whether what was taken back can be this action's there. */
+  concerns(taken: { readonly scopeKey: string; readonly capability: string }, projectId: string, key: string): boolean {
+    return [permissionScopeKey(HOME_SCOPE), permissionScopeKey({ kind: "partition", partitionId: projectId })].includes(taken.scopeKey as never) && namesOf(key).includes(taken.capability);
   }
 
   /** For one round of the Assistant in a project. */

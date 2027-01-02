@@ -67,6 +67,8 @@ export interface SessionIndex {
   queued_words?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputDraft;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
   step_pause_mode?: "ask_before_next_step";
+  /** How the commands of its rounds stand with what they have changed (checks/work-standing.ts). */
+  work?: import("../checks/work-standing.js").KeptWork;
   /** How many rounds it had when the person's hooks for a conversation's end last ran: they run again only after another. */
   checks_ended?: number;
   /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks, the parts it handed out and its branches follow it: what a part has of its own here says nothing, unless another plugin took it: that one has a page to turn it off on, and is off by its own once a conversation it came from is deleted while off. */
@@ -86,6 +88,10 @@ export interface SessionIndex {
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
+    /** What the work had come to before this round, as far as it bears on the commands of this one, each by its mark (checks/work-standing.ts). */
+    work_before?: import("@molis-ai/molis-work-contracts/services/agent-host").WorkBefore;
+    /** What the language server last found in the files this round wrote: what it left standing is its work's own, also for the next round. Stays on this device. */
+    looked_at?: import("../checks/landed-look.js").LookedAt;
     /** This round is a sub-task's and the person themselves stopped it. */
     stopped_by_person?: true;
     /** Only this parent attempt owns these exact new-child generation facts. */

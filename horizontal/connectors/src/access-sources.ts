@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { ActionError, type ExactActionReference, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationSourceBinding, PluginMessageDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { WebSearchReaderResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type {
@@ -50,6 +50,7 @@ import type { ConnectorConnectionStore, ConnectorProtocolConfiguration } from ".
 import {
   connectorBindingUseId, hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
 } from "./store-lifecycle.js";
+import { takeMessages } from "./service-messages.js";
 import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
 import {
   readWebSearchDefault, readWebSearchLastUse, readWebSearchQuotaRefusals, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse,
@@ -87,9 +88,10 @@ const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id,
 /** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
 const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
 
-function requireAccountSource(registry: ConnectorIntegrations, integration_id: string, service_id: string): void {
+/** `waits`: for who waits alone. No plugin has a source of what is only waited for (`only_messages`). */
+function requireAccountSource(registry: ConnectorIntegrations, integration_id: string, service_id: string, waits?: true): void {
   const entry = registry.integration(integration_id);
-  if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id
+  if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id || !waits && entry.declaration.only_messages
     || !acceptsAccounts(registry.connectionService(service_id))) {
     throw connectorSourcePullErrors.integration_unavailable("Integration is not a source for this slot", { key: "common.error.invalid" });
   }
@@ -98,10 +100,26 @@ function requireAccountSource(registry: ConnectorIntegrations, integration_id: s
 type SourceRequest = { readonly integration_id: string; readonly settings?: Readonly<Record<string, string>> };
 type SourceRun = Parameters<PluginConnectorPort["pull"]>[2];
 
+/** Whose account a source is read with, asked each time it matters: what the person bound to a plugin's record, or one that the Assistant may use. */
+interface AccountAsked {
+  readonly service_id: string;
+  /** The source as the integration is told of it. */
+  readonly record: string;
+  readonly partitionId?: string | undefined;
+  account(): ConnectorConnectionRecord | null;
+  /** The record's own binding; none for one of the Assistant's waits. */
+  readonly binding?: Parameters<typeof withConnectorRequest>[4];
+}
+const boundTo = (home: string, target: PluginConnectionTarget): AccountAsked => ({ service_id: target.service_id, record: target.record_key!, partitionId: target.project_id ?? undefined,
+  account: () => accountOf(home, target), binding: { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id } });
+
 /** One call on the account bound to a record, as `withAccountSource` hands it to the work it runs. */
 interface AccountSourceCall {
   readonly connection_id: string;
   readonly registry: ConnectorIntegrations;
+  readonly marker: string;
+  /** What the integration says it tells of. */
+  readonly messages: readonly PluginMessageDeclaration[] | undefined;
   readonly driver: ConnectorDriver;
   readonly signal: AbortSignal;
   readonly scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>;
@@ -121,27 +139,27 @@ interface AccountSourceCall {
 }
 
 /** Runs `work` on the account the person bound to this record, or answers `unbound` when it has none that can be used as it is. */
-async function withAccountSource<T>(options: ConnectorSourcePortOptions, target: PluginConnectionTarget, request: SourceRequest, run: SourceRun,
+async function withAccountSource<T>(options: ConnectorSourcePortOptions, target: AccountAsked, request: SourceRequest, run: SourceRun,
   unbound: () => T, work: (call: AccountSourceCall) => Promise<T>): Promise<T> {
   const { home } = options;
-  const registry = await options.registry(), source_id = target.record_key!;
-  requireAccountSource(registry, request.integration_id, target.service_id);
+  const registry = await options.registry(), source_id = target.record, waits = target.binding ? undefined : true;
+  requireAccountSource(registry, request.integration_id, target.service_id, waits);
   run.current();
-  const account = accountOf(home, target);
+  const account = target.account();
   if (!account) return unbound();
   const marker = markerOf(account);
   // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
   return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
     // Pin the account rights to the same installation we are about to bind, across every subsequent await.
-    const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
+    const scope = registry.sourceAccount(request.integration_id, target.partitionId);
     if (!scope) throw connectorSourcePullErrors.integration_unavailable("Source integration is unavailable", { key: "workbench.connectors.error.source-unavailable" });
     const current = () => {
       signal.throwIfAborted(); run.current();
-      requireAccountSource(registry, request.integration_id, target.service_id);
-      const now = accountOf(home, target);
+      requireAccountSource(registry, request.integration_id, target.service_id, waits);
+      const now = target.account();
       if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("Account changed during source pull", { key: "workbench.connectors.error.source-changed" });
     };
-    const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
+    const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.partitionId);
     // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own. A cancelled pull
     // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
     const driver = integration.connector_driver;
@@ -177,7 +195,7 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
           throw error;
         }
       } }) };
-    return work({ connection_id: account.connection_id, registry, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
+    return work({ connection_id: account.connection_id, registry, marker, messages: registry.integration(request.integration_id)?.declaration.messages, driver, signal, scope, control, current, privateAddress: () => privateAddress, accountRefused: () => accountRefused,
       async provider(step) {
         try { return await runWithMolisWorkHome(home, () => untilAborted(step(), signal)); }
         catch (error) {
@@ -190,7 +208,7 @@ async function withAccountSource<T>(options: ConnectorSourcePortOptions, target:
           throw connectorSourcePullErrors.provider_failed("Untrusted source pull result", { key: "workbench.connectors.error.source-failed" });
         }
       } });
-  }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
+  }, target.binding);
 }
 
 const sourceStopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
@@ -230,39 +248,72 @@ function holdDelivery(home: string, registry: ConnectorIntegrations, target: Plu
   return original.marker;
 }
 
+/** One request of a source for what is new since `cursor`, with its events checked; told apart is a setup that leads to this computer or a private network. */
+async function pullOnce({ driver, scope, control, current, provider, privateAddress, messages }: AccountSourceCall, run: SourceRun, { cursor, intent }: { readonly cursor: unknown; readonly intent?: Readonly<Record<string, unknown>> | undefined },
+  source: ObservationOwnerSourceClass | undefined): Promise<ConnectorPullReceipt> {
+  const started_at = new Date().toISOString();
+  const poll = () => driver.poll({ cursor: structuredClone(cursor), intent: { ...intent } }, control);
+  const addressRefusal = (): Extract<ConnectorPullReceipt["result"], { ok: false }> =>
+    ({ ok: false, mode: "live", failure: "configuration", message: readWorkbenchText("workbench.connectors.error.private-source"), action: readWorkbenchText("workbench.connectors.error.public-source") });
+  let result: ConnectorPullReceipt["result"];
+  try { result = await provider(() => source ? withObservationSource(source, poll) : poll()); }
+  catch (error) {
+    if (!privateAddress() || !(error instanceof ActionError) || error.code !== "connector.source_pull.provider_failed") throw error;
+    result = addressRefusal();
+  }
+  await run.beforeEffect(); current();
+  if (!scope.live()) throw sourceStopped();
+  assertProviderEvents(result, messages);
+  // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
+  if (!result.ok && privateAddress()) result = addressRefusal();
+  return { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(), result: structuredClone(result) };
+}
+
 async function pullAccountSource(
   options: ConnectorSourcePortOptions,
   target: PluginConnectionTarget,
   request: Parameters<PluginConnectorPort["pull"]>[1],
   run: SourceRun,
 ): Promise<ConnectorPullReceipt> {
-  const { home } = options, source = pullClass(request.cursor, request.intent);
-  return withAccountSource(options, target, request, run, () => {
+  const { home } = options, source = pullClass(request.cursor, request.intent), by = `${targetScope(target)}\0${target.plugin_id}`;
+  // A source that has no place of its own yet begins for itself.
+  const own = source !== undefined || request.intent?.sync_mode === "preview" || isRecord(request.cursor) && !Object.keys(request.cursor).length;
+  return withAccountSource(options, boundTo(home, target), request, run, () => {
     const receipt = refusal(request.integration_id);
     recordPull(home, target, null, request.integration_id, source, receipt);
     return receipt;
-  }, async ({ connection_id, registry, driver, scope, control, current, provider, privateAddress, accountRefused }) => {
-    const started_at = new Date().toISOString();
-    const poll = () => driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control);
-    const addressRefusal = (): Extract<ConnectorPullReceipt["result"], { ok: false }> =>
-      ({ ok: false, mode: "live", failure: "configuration", message: readWorkbenchText("workbench.connectors.error.private-source"), action: readWorkbenchText("workbench.connectors.error.public-source") });
-    let result: ConnectorPullReceipt["result"];
-    try { result = await provider(() => source ? withObservationSource(source, poll) : poll()); }
-    catch (error) {
-      if (!privateAddress() || !(error instanceof ActionError) || error.code !== "connector.source_pull.provider_failed") throw error;
-      result = addressRefusal();
-    }
+  }, async call => {
+    const { connection_id, marker, current } = call;
+    const receipt = await takeMessages({ home, connection_id, marker, integration_id: request.integration_id, settings: request.settings }, { cursor: request.cursor, by, own },
+      cursor => pullOnce(call, run, { cursor, intent: request.intent }, source));
+    // It may have waited for somebody else's pull, or been given what that one brought.
     await run.beforeEffect(); current();
-    if (!scope.live()) throw sourceStopped();
-    assertProviderEvents(result);
-    // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
-    if (!result.ok && privateAddress()) result = addressRefusal();
-    if (result.ok && run.onDeliveryScope && !accountRefused()) {
-      run.onDeliveryScope(holdDelivery(home, registry, target, request, scope, run));
+    if (receipt.result.ok && run.onDeliveryScope && !call.accountRefused()) {
+      run.onDeliveryScope(holdDelivery(home, call.registry, target, request, call.scope, run));
     }
-    const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
-      result: structuredClone(result) };
     recordPull(home, target, connection_id, request.integration_id, source, receipt);
+    return receipt;
+  });
+}
+
+/** What is waited for through a source, and with which account. */
+export interface MessagesAsked { readonly integration_id: string; readonly connection_id: string; readonly service_id: string; readonly settings?: Readonly<Record<string, string>>; readonly partitionId: string }
+/**
+ * Pulls what is new of it for one of the Assistant's waits (`by`), along with everybody else who takes it (S-97). `may` throws where the Assistant may not use that account
+ * for it: asked before the request goes out, as it returns and before anything is handed over. `first`: it begins to wait, and hears what was there already.
+ */
+export async function pullMessages(options: ConnectorSourcePortOptions, { integration_id, connection_id, service_id, settings, partitionId }: MessagesAsked, { cursor, by, first }: { readonly cursor: unknown; readonly by: string; readonly first?: boolean },
+  { signal, may }: { readonly signal: AbortSignal; may(): void }): Promise<ConnectorPullReceipt> {
+  const { home } = options, current = () => { signal.throwIfAborted(); may(); };
+  const run: SourceRun = { signal, current, beforeEffect: async () => current(), retainProvider: () => undefined };
+  const account = () => withConnectorConnections(home, store => {
+    const row = store.get(connection_id);
+    return row && row.service_id === service_id && usableAccount(home, store, row) ? row : null;
+  }, true) ?? null;
+  return withAccountSource(options, { service_id, record: connection_id, partitionId, account }, { integration_id, ...(settings ? { settings } : {}) }, run, () => refusal(integration_id), async call => {
+    const receipt = await takeMessages({ home, connection_id, marker: call.marker, integration_id, settings }, { cursor, by, own: first },
+      from => pullOnce(call, run, { cursor: from, ...(first ? { intent: { sync_mode: "first_read" } } : {}) }, first ? "first_read" : undefined));
+    current();
     return receipt;
   });
 }
@@ -275,7 +326,7 @@ async function pullAccountSource(
 async function saveAccountAttachment(options: ConnectorSourcePortOptions, target: PluginConnectionTarget,
   request: Parameters<NonNullable<PluginConnectorPort["saveAttachment"]>>[1], run: SourceRun, receive: AttachmentReceiver): Promise<{ byte_length: number }> {
   const unbound = (): never => { throw connectorSourcePullErrors.account_unavailable("No usable account is bound to the source", { key: "workbench.connectors.error.source-unbound" }); };
-  return withAccountSource<{ byte_length: number }>(options, target, request, run, unbound, async ({ connection_id, driver, signal, scope, control, current, provider, accountRefused }) => {
+  return withAccountSource<{ byte_length: number }>(options, boundTo(options.home, target), request, run, unbound, async ({ connection_id, driver, signal, scope, control, current, provider, accountRefused }) => {
     const { attachment } = driver;
     if (!attachment) throw connectorSourcePullErrors.integration_unavailable("Source has no attachments", { key: "workbench.connectors.error.source-unavailable" });
     const location = checkedLocation(await provider(() => attachment.call(driver, { item_id: request.item_id, attachment_id: request.attachment_id }, control))
@@ -324,9 +375,9 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
   return {
     async catalog() {
       const registry = await options.registry();
-      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
+      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation, only_messages } }) => {
         const service = registry.connectionService(service_id);
-        if (!service || (!setup && !acceptsAccounts(service))) return [];
+        if (!service || only_messages || (!setup && !acceptsAccounts(service))) return [];
         const { word } = service;
         return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
           title: word(title ?? service.declaration.title),
@@ -362,7 +413,7 @@ export function accountSources(options: ConnectorSourcePortOptions): Omit<Plugin
     async accounts(service_ids) {
       const registry = await options.registry();
       const pullable = new Set(registry.listIntegrations("source", options.partitionId)
-        .filter(({ declaration }) => !declaration.setup && acceptsAccounts(registry.connectionService(declaration.service_id)))
+        .filter(({ declaration }) => !declaration.setup && !declaration.only_messages && acceptsAccounts(registry.connectionService(declaration.service_id)))
         .map(entry => entry.declaration.service_id));
       const bound = hasConnectorsStore(home)
         ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
@@ -396,7 +447,7 @@ function validPollDetails(details: PollDetails): boolean {
 }
 
 /** A driver's answer is plugin output. Validate it before recording a failure, treating a page as empty or writing evidence. */
-export function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+export function assertProviderEvents(result: ConnectorPullReceipt["result"], messages: readonly PluginMessageDeclaration[] = []): void {
   const invalid = () => connectorSourcePullErrors.provider_invalid("Invalid source pull result", { key: "workbench.connectors.error.source-failed" });
   if (!isRecord(result) || typeof result.ok !== "boolean" || result.details !== undefined && !validPollDetails(result.details)) throw invalid();
   if (!result.ok) {
@@ -410,8 +461,11 @@ export function assertProviderEvents(result: ConnectorPullReceipt["result"]): vo
     || result.more !== undefined && typeof result.more !== "boolean" || !Array.isArray(result.events)) throw invalid();
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  // The change register keeps what it says of a thing (S-97): only the kinds and the words the plugin declared.
+  const tells = (message: unknown) => message === undefined || isRecord(message) && text(message.id) && (message.what === undefined || message.what === "made" || message.what === "gone") && (message.revision === undefined || text(message.revision))
+    && messages.some(({ kind, states }) => kind === message.kind && (message.state === undefined || !!states?.includes(message.state as string)));
   for (const event of result.events) {
-    if (!isRecord(event) || !text(event.raw_event_id) || !text(event.provider_dedupe_id) || !isRecord(event.payload)
+    if (!isRecord(event) || !text(event.raw_event_id) || !text(event.provider_dedupe_id) || !isRecord(event.payload) || !tells(event.message)
       || (event.occurred_at !== null && !when(event.occurred_at)) || !when(event.observed_at) || event.evidence !== undefined
       || event.version !== undefined && typeof event.version !== "string") throw invalid();
     const body = event.material;
@@ -445,15 +499,17 @@ function recordPull(home: string, target: PluginConnectionTarget, connectionId: 
   } catch (error) { hostLog.warn("observation", "connector_pull_record_failed", error); }
 }
 
+/** Whether a source can be read with it as it is: enabled, connected, and by the service's API. */
+const usableAccount = (home: string, store: ConnectorConnectionStore, row: ConnectorConnectionRecord): boolean => row.enabled && !row.disconnected_at && supportsAccountSource(row)
+  && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected";
+
 /** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
 function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
   // A Home that has never saved an account has bound nothing; reading must not create its registry.
   if (!hasConnectorsStore(home)) return null;
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
-    return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at
-      && supportsAccountSource(connection)
-      && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected" ? connection : null;
+    return connection && connection.service_id === target.service_id && usableAccount(home, store, connection) ? connection : null;
   }, true) ?? null;
 }
 

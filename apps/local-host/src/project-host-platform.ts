@@ -1,3 +1,4 @@
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { spaceName } from "./personal-space.js";
 import { bindLocalWebProjectAiActions, LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
@@ -243,6 +244,11 @@ export function buildHostPlatformProviders(parts: {
           if (!reference) throw new ActionError("actions.scope_mismatch", "The personal space is not open", { text_key: "common.error.unavailable" });
           const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
           return localHost.actionClient(reference).invoke(own, { capability_id, provider_id: plugin }, input);
+        }, join: async (caller, plugin, space) => {
+          const reference = await resolveProject(space);
+          if (!reference) throw new ActionError("actions.missing", "The person has no such space", { text_key: "common.error.not-found" });
+          const own = await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS, caller.signal, { assertCurrent: () => { requireSynchronous(caller.assert_authority_current?.()); } });
+          await localHost.actionClient(reference).invoke(own, { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, { changes: [{ plugin_id: plugin, enabled: true }] });
         } }) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
       pluginConsentProvider(homeConsentLedger(home), home),

@@ -136,6 +136,7 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
     if (!button) return;
     if (button.matches("[data-memory-read-again]")) void load();
     if (button.matches("[data-memory-inherit]")) void savePrefs(null);
+    if (button.matches("[data-memory-import-choose]")) at<HTMLInputElement>("import").click();
     if (button.matches("[data-memory-go-on]")) void run(async () => { await post("/upkeep", {}); });
     if (button.matches("[data-memory-forget]")) sure(at("forget-sure").hidden);
     if (button.matches("[data-memory-forget-no]")) sure(false);
@@ -168,7 +169,7 @@ export function mount(root: HTMLElement, retain?: SettingsEmbed["retain"]): void
     about.textContent = say("workbench.settings-memory.import-where", { file: file.name });
     leave.innerHTML = `<button type="button" class="mw-btn mw-btn--secondary mw-btn--sm"></button>`;
     leave.firstElementChild!.textContent = say("workbench.settings-memory.import-not");
-    leave.firstElementChild!.addEventListener("click", () => { close(); box.focus(); });
+    leave.firstElementChild!.addEventListener("click", () => { close(); at("import-choose").focus(); });
     place.replaceChildren(about, spacesPicker({ value: [], projects, confirm: say("workbench.settings-memory.import-here"), choose: chosen => {
       if (busy || mine !== fileTurn) return;
       if (!attempt || !samePlaces(attempt.spaces, chosen)) attempt = { spaces: chosen, operation_id: crypto.randomUUID() };

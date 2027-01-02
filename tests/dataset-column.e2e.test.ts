@@ -7,8 +7,7 @@ import { REPLY_LANGUAGE, composePrompt, replyLanguageLine } from "@molis-ai/moli
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { seedBoard } from "./fixtures/goal-application.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { directCallOf, pluginPromptBody } from "./fixtures/prompt-body.js";
@@ -19,7 +18,7 @@ import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract
 
 test("Dataset names a column in the open table, sharing edits across languages and sending only the naming request", { timeout: 120_000 }, async t => {
   let model: Awaited<ReturnType<typeof recordingTextModel>>, name = "", invalid = "";
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const browser = await openProject(t, undefined, {
     projectPlugins: ["dataset"],
     requireChrome: true,
     prepareHome: async home => {
@@ -164,7 +163,7 @@ test("Dataset retries an oversized naming request by reference, preserving the e
 test("Dataset retires discard on a saved column, a history entry or a model reply during confirmation", { timeout: 120_000 }, async t => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const b = await openProject(t, undefined, {
     projectPlugins: ["dataset"], requireChrome: true,
     prepareHome: async home => {
       await recordingTextModel(t, home, async () => { await held; return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Due date" } }); });
@@ -227,7 +226,7 @@ test("Dataset retires discard on a saved column, a history entry or a model repl
 });
 
 test("Dataset builds its empty table in the frame, takes a paste and filters the imported rows", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, command, sessionId, navigate } = browser;
   const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
@@ -311,7 +310,7 @@ test("Dataset builds its empty table in the frame, takes a paste and filters the
 test("91B-3 Dataset: the table stays open to typing while a column is being named, a failed save is retried in place and everything keeps one axis", { timeout: 100_000 }, async t => {
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const browser = await openProject(t, undefined, {
     projectPlugins: ["dataset"],
     prepareHome: async home => {
       await recordingTextModel(t, home, async () => { await held; return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Due date" } }); });
@@ -376,7 +375,7 @@ test("91B-3 Dataset: the table stays open to typing while a column is being name
 });
 
 test("123-2 Dataset: a long table is edited a page at a time, its sums follow, and a save without an answer is looked up before it is sent again", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");
   const { origin, projectId, web, command, sessionId, navigate } = browser;
   const base = `/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;
@@ -507,7 +506,7 @@ test("123-2 Dataset: a long table is edited a page at a time, its sums follow, a
 });
 
 test("Dataset edits one field, inserts across a page boundary and previews history before restoring it", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
+  const browser = await openProject(t, null, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser);
   const { origin, projectId, web, command, sessionId, navigate } = browser;
   const base = `/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets`;

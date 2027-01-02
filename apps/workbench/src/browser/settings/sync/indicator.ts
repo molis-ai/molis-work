@@ -1,8 +1,10 @@
+import { cloudReminder } from "../subscription/reminder.js";
 import type { Indicator } from "./dialogs.js";
-(() => {
-  if (!document.querySelector<HTMLElement>("[data-sync-indicator]")!) return;
+function initializeIndicator() {
+  if (!document.querySelector<HTMLElement>("[data-sync-indicator]")) return;
   const readText = globalThis.t.text,
     control = new AbortController();
+  const reminder = cloudReminder(control.signal);
   let pending: AbortController | undefined;
   let again = false, lastCompleted = "";
   const megabytes = (bytes: number) => globalThis.numberArg(Number((bytes / 1e6).toFixed(1)), "decimal");
@@ -43,6 +45,7 @@ import type { Indicator } from "./dialogs.js";
             time: { kind: "date", at: value.lastSuccess, style: "datetime-with-seconds" },
           })
         : "";
+      reminder(value.available && !value.expired ? value.spaceId : undefined);
       if (value.expired === true) {
         paint(
           "paused",
@@ -129,4 +132,8 @@ import type { Indicator } from "./dialogs.js";
     { once: true },
   );
   void load();
-})();
+}
+
+// The account menu creates the sync row on DOMContentLoaded when the shell runs during parsing.
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", initializeIndicator, { once: true });
+else initializeIndicator();

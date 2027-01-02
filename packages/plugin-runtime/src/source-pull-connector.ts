@@ -345,7 +345,8 @@ function plainCursor(value: unknown): unknown {
 }
 
 function checkedEvent(value: unknown): ConnectorRawEvent {
-  const event = closed(value, [...RAW_EVENT_TEXT, "payload", "cursor_after"], "Raw event");
+  // What it says to who waits for it (`message`) is no part of what its adapter makes of it.
+  const event = closed(value, [...RAW_EVENT_TEXT, "payload", "cursor_after", "message"], "Raw event");
   if (!RAW_EVENT_TEXT.every(key => key === "occurred_at" && event[key] === null || typeof event[key] === "string" && (event[key] as string).length > 0 && (event[key] as string).length <= 2_048)
     || !isRecord(event.payload)) throw errors.source_pull_connector_request_invalid("Invalid raw event fields", { key: "common.error.invalid" });
   try {

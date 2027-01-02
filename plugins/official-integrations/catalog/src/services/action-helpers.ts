@@ -36,11 +36,13 @@ export function graphErrors(result: unknown) {
 
 // Each mutation declares its own success schema. An incomplete receipt leaves delivery unknown.
 export function deliverMutation<S extends ActionSchema>(path: string, response: S, id: (data: InferActionInput<S>) => string) {
-  return async (input: unknown, { request, refuse }: ServiceCall, expectedId?: string) => {
+  const send = async (input: unknown, { request, refuse }: ServiceCall, expectedId?: string) => {
     const { data } = await request(path, { method: "POST", headers: jsonContentTypeHeader,
       body: JSON.stringify(input), response });
     const saved = id(data);
     if (graphErrors(data) || expectedId !== undefined && saved !== expectedId) return refuse();
     return { id: saved };
   };
+  // The third argument of a service action is its caller. Only the action knows the target ID.
+  return { deliver: (input: unknown, call: ServiceCall) => send(input, call), deliverTo: send };
 }

@@ -1,4 +1,5 @@
 import type { HomeTables } from "@molis-ai/molis-work-storage";
+import { assistantIdentityJournal } from "./assistant-identity.js";
 import { forgetProactiveProject } from "./assistant-proactive.js";
 
 /** The Assistant's own tables in the Home's library. */
@@ -46,6 +47,10 @@ CREATE TABLE IF NOT EXISTS assistant_requests (
 CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(actor_id, work_id, created_at, request_id);
 CREATE TABLE IF NOT EXISTS assistant_change_waits (change_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, body TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS assistant_change_waits_by_work ON assistant_change_waits(work_id);
+CREATE TABLE IF NOT EXISTS assistant_wait_checks (
+  run_id TEXT NOT NULL, work_id TEXT NOT NULL, project_id TEXT NOT NULL, look TEXT NOT NULL, PRIMARY KEY(run_id, look)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS assistant_wait_checks_by_work ON assistant_wait_checks(work_id);
 CREATE TABLE IF NOT EXISTS assistant_looks (
   look_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, nth INTEGER NOT NULL,
   started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, UNIQUE(actor_id, project_id, day, nth)
@@ -56,7 +61,7 @@ CREATE TABLE IF NOT EXISTS assistant_suggestions (
   spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn')), answered_at TEXT, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_suggestions_by_project ON assistant_suggestions(actor_id, project_id, said_at);
-`;
+${assistantIdentityJournal.schema}`;
 
 export const ASSISTANT_HOME_TABLES: HomeTables = {
   block: "home",

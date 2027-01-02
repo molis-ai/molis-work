@@ -2,7 +2,7 @@ import type { AgentContinuationStartAnswer, AgentContinuationStartRequest } from
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { catalogueRoles, type AgentSubjectReader, type AgentHost, type AgentStartAuthority, type DispatchConversation, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, actionErrorKind, OFFSET_TIMESTAMP_FORMAT, objectSchema as object, actionReferenceOf, errorCode } from "@molis-ai/molis-work-plugin-sdk";
-import { findSubjectReaders, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReaders, type PieceOfWork, type SubjectReaderOwnerFilter, type HostOfferedOriginalInput, type ActionCallContext, type ActionSubjectContext, type ActionView, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRefKey, parseCharacterChoiceRef, type CharacterRoleCatalog, type CharacterRoleResolution, CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { type AgentMemoryExecutionControl, type AgentSessionRef, type AgentTextMaterial, type AgentStartRequest, type AgentRunRef, agentRoundOver, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -47,6 +47,9 @@ export interface AssistantHostParts {
   citedMaterials(replies: readonly string[], sources: readonly (AssistantMaterial["citation"] | null)[]): ReadonlySet<number>;
 }
 
+/** Its name, what it calls the person and how it talks (117-6): the person's own setting, told in every round they have with it. */
+export interface AssistantAcquaintance { readonly your_name?: string; readonly your_look?: string; readonly call_the_person?: string; readonly how_you_talk: string }
+
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts {
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;
@@ -65,6 +68,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   chosenFolder?: (project: string, workspaceId: string) => ReturnType<import("./assistant-hosted.js").HoldFolder>;
   /** The Home's Agent Host, ready to run. */
   host(): Promise<AgentHost>;
+  /** Who the two of them are to each other, as the person set it, read as each round of theirs begins. Null: nothing set. */
+  acquaintance?(): AssistantAcquaintance | null;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): UiLanguageTag;
   /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
@@ -86,6 +91,22 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   due?: AssistantFollowUpPorts<StoredWork>["due"];
   /** The same registry's entries for what the conversations wait for that is to appear or change; without it nothing can be watched. */
   changeDue?: import("./assistant-change-waits.js").ChangeWaitsPorts["due"];
+  /** What of the computer and of other tools can be waited for though no plugin lists it: a file of the project's folders, another AI tool's session. */
+  waitedThings?: readonly import("./assistant-waited-things.js").WaitedThing[];
+  /** What of outside services can be waited for. */
+  serviceMessages?: import("./assistant-waited-messages.js").ServiceMessages;
+  /** Whether that project is open and that plugin runs there just now; neither is started to answer. */
+  pluginRuns?(projectId: string, plugin_uuid: string): boolean;
+  /** Runs `read` without it counting as use of the projects it reads. */
+  quietly?<T>(read: () => Promise<T>): Promise<T>;
+  /** Told as the person takes a permission back, whosever it was; answers how to stop. */
+  onRevoked?(listener: (event: import("./assistant-wait-rights.js").TakenBack) => void): () => void;
+  /** Which of the project's folders is at that place now. */
+  folderAt?(projectId: string, canonicalPath: string): { readonly id: string; readonly workspace_id: string } | undefined;
+  /** Whether that is the project's own default location, let go for another default (`assistantFolderReplaced`). */
+  folderLetGo?(projectId: string, folder: { readonly workspace_id: string; readonly canonical_path: string }): boolean;
+  /** What of the side panel the person lets their AI use now. */
+  surfaces?(): readonly import("./assistant-given.js").Surface[];
   /** One short judgment on the person's default text model, told apart from any round. Refused with `actions.model_required` while none is set up. */
   judge?(work: StoredWork): import("@molis-ai/molis-work-service-agent-host").AgentJudgment | undefined;
   homeDirectory?: string;
@@ -258,8 +279,18 @@ export function belongsElsewhere(projectId: string, context: ActionSubjectContex
 /** What a conversation is called as an object of the platform. */
 export const ASSISTANT_WORK_KIND = "assistant_work";
 
+/**
+ * Whose the Assistant's entries are in the platform's change register, and under which name what a conversation changes stands there, or what it handed out does
+ * (`ActionCallContext.pieces_of_work`): what it waits for itself does not hear of that (S-partition-wake-scope).
+ */
+export const CHANGE_WAITS_DUE_OWNER = "system.assistant-waits";
+export const conversationWork = ({ work_id }: Pick<StoredWork, "work_id">): PieceOfWork => ({ plugin_uuid: CHANGE_WAITS_DUE_OWNER, work: work_id });
+
 /** The work an Assistant round is acting for (its calls are audited as `assistant:<work_id>`, those a plugin makes for one of them too). */
 export const callingWork = (context: { readonly audit_actor_id?: string }): string | null => context.audit_actor_id?.startsWith("assistant:") ? context.audit_actor_id.slice("assistant:".length) : null;
+
+/** Whether its conversation may wait for anything and go on by itself: one that is put away, stopped or not its own waits for nothing. */
+export const mayWait = (work: StoredWork): boolean => !work.archived && work.continuation_hold !== "stopped" && work.executor.kind === "assistant" && !work.reply_target;
 
 /** The partition chosen at work creation (spec R15). */
 export function workPartition(work: Pick<StoredWork, "scope">): PartitionId {

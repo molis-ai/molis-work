@@ -390,6 +390,11 @@ export interface UiTextProvider {
   message(owner: string, key: string, locale: string): UiMessage | null;
   /** The owner's default language, for `locale: null` and for production with no language. */
   defaultLocale(owner: string): string | null;
+  /**
+   * The name the person gave the Assistant, empty before they gave one: a sentence then has the platform's own word (`common.assistant.name`).
+   * It fills `{assistant}` in every owner's sentences (117-6); whoever writes the sentence leaves the slot in it and passes nothing.
+   */
+  assistantName?(): string;
   /** Records a word not found, a missing language or a bad date. */
   problem?(problem: { readonly code: string; readonly owner?: string; readonly key?: string; readonly locale?: string }): void;
 }

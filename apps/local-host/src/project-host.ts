@@ -164,7 +164,9 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
   readonly homeActionInstallations: ReturnType<typeof homeActionInstallationsIn> = homeActionInstallationsIn(this);
   readonly holdAuthorizationProject: (reference: LocalHostProjectReference) => () => void = reference => this.catalog.holdAuthorizationProject(reference);
   readonly assistantFolders: HostHomeCatalog["assistantFolders"] = (projectId, selected) => this.catalog.assistantFolders(projectId, selected);
+  readonly assistantFileAccess: HostHomeCatalog["assistantFileAccess"] = projectId => this.catalog.assistantFileAccess(projectId);
   readonly assistantDefaultFolder: HostHomeCatalog["assistantDefaultFolder"] = projectId => this.catalog.assistantDefaultFolder(projectId);
+  readonly projectFolderAt: HostHomeCatalog["projectFolderAt"] = (projectId, canonicalPath) => this.catalog.projectFolderAt(projectId, canonicalPath);
   readonly assistantFolderReplaced: HostHomeCatalog["assistantFolderReplaced"] = (projectId, folder) => this.catalog.assistantFolderReplaced(projectId, folder);
   readonly readAuthorizationFolder: HostHomeCatalog["readAuthorizationFolder"] = (projectId, workspaceId) => this.catalog.readAuthorizationFolder(projectId, workspaceId);
   readonly recordPersonEnabledConsent: (projectId: string, enabled: readonly string[]) => Promise<void> = (projectId, enabled) => this.authorization.recordPersonEnabledConsent(projectId, enabled);
@@ -399,6 +401,8 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       ["joined-rules", () => this.stopJoinedRuleRefresh?.()], ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.catalog.home)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
       ["projects", async () => { if (this.host) await this.host.close(); }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()], ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-page", () => releasePluginStudioPageActivation(this)], ["studio-sandbox", async () => { if (this.options.homeDirectory) { await closePluginStudioQaBrowser(this.options.homeDirectory); await closePluginStudioSandbox(this.options.homeDirectory); } }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.catalog.home)], ["assistant", () => this.assistantStore?.close()],
     ], () => this.catalog.close(), [
+      // A page that looks at a sandbox holds its connection for as long as the sandbox stands, and the steps above wait for every connection to end.
+      ["studio-sandbox-pages", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }],
       ["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => { closeAssistantService(this); releaseSystemAgentService(this); releaseHomeSide(this); }],
     ]);

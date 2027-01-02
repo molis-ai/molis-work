@@ -3,6 +3,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition, type TransitionPurpose } from "../account-transition.js";
 import { toastFailure } from "../browser-utils.js";
 import { clearReload, offerReload, setSurfaceState, slowSurface } from "../shell/pane-messages.js";
+import { pageAssistant } from "../assistant-shown.js";
 import { displayedLanguage, frameEnvironment, openingFrameLanguage } from "./appearance.js";
 import { pageNetwork } from "./agent-network.js";
 import { pageMemory } from "./memory-kept.js";
@@ -540,7 +541,8 @@ export async function mountFrame(
       ...(code.module ? { module: code.module } : {}), searchRow: pack.searchRow, recordRow: pack.recordRow,
       nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),
       ...(task ? { task: task.input() } : {}), appearance: environment.initial,
-      text: staticFrame ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] } : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
+      text: { ...(staticFrame ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] } : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope)),
+        ...(pageAssistant().name ? { assistant: pageAssistant().name } : {}) },
       itemTab: ownItemTab(root, pack), placeKey: placeKey(),
       projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
       ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",

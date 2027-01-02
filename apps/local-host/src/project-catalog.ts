@@ -3,7 +3,7 @@ import path from "node:path";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { BindRuntimeWorkContextInput as PrivateBindRuntimeWorkContextInput, CreateAndBindRuntimeContextInput as PrivateCreateAndBindRuntimeContextInput, MolisWorkProjectBindingScope as PrivateMolisWorkProjectBindingScope, MolisWorkProjectConnection as PrivateMolisWorkProjectConnection, MolisWorkProjectSuggestion as PrivateMolisWorkProjectSuggestion, MolisWorkRuntimeContextResolution as PrivateMolisWorkRuntimeContextResolution, MolisWorkRuntimeContextSuggestionRejectionResult as PrivateMolisWorkRuntimeContextSuggestionRejectionResult, MolisWorkRuntimeContextUnbindResult as PrivateMolisWorkRuntimeContextUnbindResult, NormalizedRuntimeWorkContext as PrivateNormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext as PrivateNormalizedRuntimeWorkspaceContext, RejectRuntimeContextSuggestionInput as PrivateRejectRuntimeContextSuggestionInput, RuntimeContextBindingEventRecord, RuntimeContextBindingPage, RuntimeContextBindingRecord, RuntimeWorkContext as PrivateRuntimeWorkContext, RuntimeWorkspaceContext as PrivateRuntimeWorkspaceContext, UnbindRuntimeWorkContextInput as PrivateUnbindRuntimeWorkContextInput } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import { directoryReadOnly, projectDirectoryErrors, type ProjectPluginInput, type AddWorkspaceProjectInput, type ChangeDirectoriesInput, type DeleteProjectInput, type ProjectDeletionRecord, type ProjectDeletionResult, type ProjectDirectories, type ProjectPluginId, type ProjectPluginMembership, type ProjectRecord, type ProjectSelection, type ProjectWorkspaceDirectoryRecord, type ProjectWorkspaceMembership, type ProjectWorkspaceRef, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import { LOCAL_PERSON_ACTOR_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { exists, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
@@ -17,6 +17,7 @@ import { invalidateExecutorOffers } from "./executor-offers.js";
 import { catalogErrors, createCatalogCommit, type CatalogCommit, type CreateMolisWorkProjectInput } from "./catalog-lookup.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog, preflightProjectCatalog, projectCatalogJournal, projectPluginRequirements } from "./catalog-schema.js";
 import { createModelSecretPort, ModelProviderStore, modelProvidersChanged } from "@molis-ai/molis-work-service-models";
+import { copyHomes } from "./copy-homes.js";
 import { storedDirectoryAccess } from "./directory-access.js";
 import { homeProjectPlugins, installedProjectPlugins, pluginChanged } from "./effective-plugin-manifests.js";
 import { acquireHomeOwner } from "./home-storage-lifetime.js";
@@ -124,6 +125,15 @@ export class PersonalProjectProvisioner {
     // Sync never makes or takes the personal space (S-personal-partition-reserved): Home initialization already made it.
     if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Sync cannot provision the reserved personal space", { key: "common.error.invalid" });
     return this.files.createProject(input, true, beforeEffect);
+  }
+
+  /**
+   * The copy of a project goes by the project's own id, for what the plugins keep names it (S-studio-sandbox-contained). Only a Home made for a
+   * copy takes one so. Sync has its own door above, which stays as it is.
+   */
+  async ensureCopiedProject(input: CreateMolisWorkProjectInput): Promise<ProjectRecord> {
+    if (!copyHomes.get(this.home)) throw new ActionError("actions.forbidden", "Only a Home made for a copy takes another Home's project", { text_key: "common.error.forbidden" });
+    return this.files.createProject(input, true);
   }
 
   private acceptsReplica(teamSpaceId: string | undefined): boolean {
@@ -244,6 +254,7 @@ export class MolisWorkProjectCatalog {
   private readonly personalProjects: PersonalProjectProvisioner;
   readonly projectPluginRemovals: (projectId: string) => readonly ProjectPluginId[];
   readonly ensureSyncedProject: PersonalProjectProvisioner["ensureSyncedProject"];
+  readonly ensureCopiedProject: PersonalProjectProvisioner["ensureCopiedProject"];
   readonly stageHiddenProject: PersonalProjectProvisioner["stageHiddenProject"];
   readonly prepareSyncedProjectRestore: PersonalProjectProvisioner["prepareSyncedProjectRestore"];
   readonly projectPluginRequirements: (projectId: string) => ReturnType<typeof projectPluginRequirements>;
@@ -262,6 +273,7 @@ export class MolisWorkProjectCatalog {
   readonly personInputDirectories: ProjectsModule["workspaces"]["personInputDirectories"];
   readonly defaultDirectory: (projectId: string) => ProjectWorkspaceRef;
   readonly defaultOutputDirectoryId: (projectId: string) => string;
+  readonly defaultOutputDirectory: (projectId: string) => { readonly workspace_id: string; readonly canonical_path: string };
   readonly listWorkspaceMemberships: () => MolisWorkWorkspaceMembership[];
   readonly listWorkspaceDirectory: (projectId?: string) => MolisWorkWorkspaceDirectoryRecord[];
   readonly listProjectDeletions: () => MolisWorkProjectDeletionRecord[];
@@ -313,6 +325,7 @@ export class MolisWorkProjectCatalog {
     this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
+    this.ensureCopiedProject = this.personalProjects.ensureCopiedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);
     this.prepareSyncedProjectRestore = this.personalProjects.prepareSyncedProjectRestore.bind(this.personalProjects);
     this.projectPluginRequirements = id => {
@@ -335,6 +348,7 @@ export class MolisWorkProjectCatalog {
     this.personInputDirectories = projectId => this.projects.workspaces.personInputDirectories(projectId);
     this.defaultDirectory = projectId => this.projects.query.defaultDirectory(projectId);
     this.defaultOutputDirectoryId = projectId => this.projects.query.defaultOutputDirectoryId(projectId);
+    this.defaultOutputDirectory = projectId => this.projects.query.defaultOutputDirectory(projectId);
     this.listWorkspaceMemberships = () => this.projects.query.listWorkspaceMemberships();
     this.listWorkspaceDirectory = projectId => this.projects.query.listWorkspaceDirectory(projectId);
     this.listProjectDeletions = () => this.projects.query.listProjectDeletions();

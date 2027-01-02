@@ -9,6 +9,7 @@ import { ensureRootWorkGraph } from "./assistant-delegation.js";
 import { ownerOf, RUNTIME, workPartition } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-lifetimes.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
+import { BACKGROUND_JOB_KIND, type Standing } from "./assistant-waited-things.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
@@ -30,7 +31,16 @@ interface JobPorts {
   host(): Promise<AgentHost>;
   /** The work's own action client, as its rounds get it: the looks at its jobs call the status query through it. */
   actions(work: StoredWork): Promise<AgentActionClient | undefined>;
+  /** One has come to an end, however it did: whoever waits for it there is told. */
+  ended?(work: StoredWork): void;
 }
+
+/** What a background task can come to. */
+export const JOB_ENDS = ["done", "failed", "expired", "unchecked", "stopped"] as const;
+const standingOf = ({ title, job, ended_by_person }: JobStep): Standing => {
+  const state = ended_by_person ? "stopped" : job.ended ?? "running";
+  return { subject: { plugin_uuid: job.action.provider_id!, kind: BACKGROUND_JOB_KIND, id: job.job_id }, title, state, revision: state };
+};
 
 /**
  * Background work a work's command started (its action declares `background_job`), followed to its end on the work's
@@ -126,6 +136,13 @@ export class AssistantJobs {
       () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "The user stopped following this background task" }));
   }
 
+  /** How one of the jobs a work follows stands, by the id its plugin gave it. */
+  async stands(work: StoredWork, job_id: string, plugin_id?: string): Promise<Standing | undefined> {
+    const graph = AssistantJobs.graphOf(work);
+    const step = graph && (await this.#steps(graph)).filter(({ node_id, job }) => node_id.startsWith(`job.${work.work_id}.`) && job.job_id === job_id && (plugin_id === undefined || job.action.provider_id === plugin_id)).at(-1);
+    return step ? standingOf(step) : undefined;
+  }
+
   /** The jobs a work follows, as its view lists them. */
   async views(work: StoredWork): Promise<AssistantBackgroundJob[]> {
     const steps = await this.#own(work);
@@ -210,6 +227,7 @@ export class AssistantJobs {
     if (!work || this.ports.store.notices.told(workPartition(work), told) && !this.ports.store.cards(work.work_id).some(card => card.status === "running" && card.job_step?.node_id === at.node_id)) return;
     const step = (await this.#steps(at.taskboard_id)).find(node => node.node_id === at.node_id);
     if (this.#listening === null || !step?.job.ended) return;
+    this.ports.ended?.(work);
     if (step.ended_by_person) {
       this.#settleCards(work.work_id, step);
       return;

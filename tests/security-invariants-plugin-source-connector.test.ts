@@ -221,6 +221,12 @@ test("S-97 RAC-1020: what the Host's side returns is rebuilt, so no connection, 
   assert.equal(RECEIPT.result.ok && RECEIPT.result.events.length, 1);
 });
 
+test("S-97 120-4 an event that also says something to who waits for it is taken in by a plugin's source like any other, and its adapter is not told that", async () => {
+  const given: unknown[] = [], { client, inAction } = rig(stub(fresh(), { adapt: async (_target, _integration, event) => { given.push(event); return DRAFT; } }), { project_id: "p-1" }), { event } = adaptRequest;
+  assert.deepEqual(await inAction(() => client.adapt({ ...adaptRequest, event: { ...event, message: { kind: "mention", id: "1", what: "made" } } })), DRAFT);
+  assert.deepEqual(given, [event]);
+});
+
 test("S-97 RAC-1021: a pull whose call is cancelled, revoked, stopped or refused by the action writes nothing after that and hands back no events", { timeout: 30_000 }, async t => {
   type State = ReturnType<typeof rig>["state"];
   const faults = [

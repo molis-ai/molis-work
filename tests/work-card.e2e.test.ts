@@ -6,7 +6,8 @@ import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorAssistantModel, untilSetup, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
-import { enablePersonalPlugin, openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openProject } from "./fixtures/project-browser.js";
+import { enablePersonalPlugin } from "./fixtures/goal-browser.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -16,7 +17,7 @@ const doneLabel = pageText("zh")("workbench.home.card.done-at", { at: "" }).repl
 
 test("a personal work card shown in a project reads its rows and figures there in personal space, and opens the original item", { timeout: 120_000 }, async t => {
   const calls: ScriptedCall[] = [];
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
+  const b = await openProject(t, null, { projectPlugins: ["todo", "dataset"],
     prepareHome: async home => { await connectorAssistantModel(t, home, (_body, turn) => calls[turn - 1] ?? "已整理。"); } });
   if (!b) return;
   for (const name of ["todo", "dataset"]) await enablePersonalPlugin(b.web, builtinPluginUuid(name));
@@ -60,7 +61,7 @@ test("a personal work card shown in a project reads its rows and figures there i
 
 test("a round puts an object, a figure and an action on one card; the card shows them as they are now, is rearranged, runs its action on a press, and is kept on the home with what the person left on it", { timeout: 180_000 }, async t => {
   const calls: ScriptedCall[] = []; let requests: { messages: unknown[] }[] = [];
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo", "dataset"],
+  const b = await openProject(t, null, { projectPlugins: ["todo", "dataset"],
     prepareHome: async home => { requests = (await connectorAssistantModel(t, home, (_body, turn) => calls[turn - 1] ?? "人还差两位。")).requests as typeof requests; } });
   if (!b) return;
   const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project }), me = await b.localHost!.localPersonContext(ref);
@@ -155,7 +156,7 @@ test("a round puts an object, a figure and an action on one card; the card shows
 });
 
 test("an object on a kept card uses its own peek without asking the home to open a second row", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  const b = await openProject(t, null, { projectPlugins: ["todo"] });
   if (!b) return;
   const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
   const me = await b.localHost!.localPersonContext(ref), client = typedActionClient(b.localHost!.actionClient(ref));
@@ -181,7 +182,7 @@ test("an object on a kept card uses its own peek without asking the home to open
 });
 
 test("a kept card records a delayed result only on the action the person ran, even after reordering", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  const b = await openProject(t, null, { projectPlugins: ["todo"] });
   if (!b) return;
   const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
   const me = await b.localHost!.localPersonContext(ref), client = b.localHost!.actionClient(ref);
@@ -230,7 +231,7 @@ test("a kept card records a delayed result only on the action the person ran, ev
 });
 
 test("identical actions on a kept card are previewed, run and marked done on the selected row only", { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["todo"] });
+  const b = await openProject(t, null, { projectPlugins: ["todo"] });
   if (!b) return;
   const project = b.projectId!, ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: project });
   const me = await b.localHost!.localPersonContext(ref), client = b.localHost!.actionClient(ref);

@@ -121,11 +121,11 @@ export interface AgentBoardStepWork {
   /** The files written, each once, with the lines the step as a whole added and removed. `helper`: a sub-task wrote it last. */
   readonly files: readonly { readonly path: string; readonly added_lines: number; readonly removed_lines: number; readonly helper?: true }[];
   /**
-   * The commands run, each line once by its newest run, in the order those ran. `end`: the exit code, or how it ended without one; absent while it runs.
-   * `output`: the end of what it printed, bounded. `helper`: a sub-task ran it. `unpassed`: it ran after the step changed files and came to no success,
-   * which it had not already done before; judged by order alone, as for a round (`roundChecks`).
+   * The commands run, each line once by its newest run, in the order those ran. `end`: the exit code, or how it ended without one; absent while it runs,
+   * and where it was left in the background and has gone since (`cut_off`). `output`: the end of what it printed, bounded. `helper`: a sub-task ran it.
+   * `unpassed`: it did not pass, which the conversation's work had brought about by then (`CommandStand`), and it has not passed since.
    */
-  readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal"; readonly output?: string; readonly helper?: true; readonly unpassed?: true }[];
+  readonly commands: readonly { readonly command: string; readonly end?: number | "cancelled" | "timed-out" | "signal"; readonly cut_off?: true; readonly output?: string; readonly helper?: true; readonly unpassed?: true }[];
   /** Receipts that can no longer be read: there was more than is listed. */
   readonly unreadable?: number;
   /** Some of it was done in a conversation of another owner's, such as a plugin it was handed to: what was done there is told there, not here. */
@@ -520,6 +520,8 @@ export interface AgentRuntimeAdapter {
   readonly checks?: import("./agent-host-checks.js").AgentChecksCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
+  /** What the conversation's work had come to before a round (`AgentRunView.before`), for whoever shows what its commands came to. `read` leaves it out. */
+  workBefore?(run: AgentRunView): Promise<AgentRunView["before"]>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
   /** `heard`: the Host heard this answer from the person themselves. What they wrote in it is then theirs, as what they type is (`AgentToolActivity.said`). */
   control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer, heard?: true): Promise<void>;

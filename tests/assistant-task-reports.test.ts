@@ -416,8 +416,8 @@ test("a work goes on by itself as often as the person allows: what counts is wha
   store.addRound(work.work_id, roundOf("person"));
   // Each began at a time the person had set for this conversation: the Host wrote them, and none went on by itself.
   for (let i = 1; i <= autoRounds * 2; i++) store.addRound(work.work_id, roundOf(`at-its-time-${i}`, { written_by: "host" }));
-  const wait = { wait: { wait_id: "w", state: "satisfied", by: "agent", reason: "条件已满足" }, continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n" } };
-  const host = { adapter: () => ({ readSession: async () => ({ latest_run: null }), collaboration: { read: async () => [wait] } }) };
+  const wait = { wait: { wait_id: "w", state: "satisfied", by: "agent", reason: "条件已满足", conditions: [] }, continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n" } };
+  const host = { adapter: () => ({ readSession: async () => ({ latest_run: null, queued_inputs: [] }), collaboration: { read: async () => [wait] } }) };
   const service = new AssistantService(store, { personalSpace, host: async () => host as never, authority: async () => { throw new Error("not reached"); } }, "user");
   t.after(() => service.continuations.close());
   let runs = 0;
@@ -430,7 +430,7 @@ test("a work goes on by itself as often as the person allows: what counts is wha
     owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID }, request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone });
   assert.deepEqual(await goOn(autoRounds - 1), { run: { run_id: "run-1", session_id: "s-main" } });
   assert.deepEqual([await goOn(autoRounds), runs], [{ refused: { code: "assistant.auto_round_cap" } }, 1]);
-  assert.ok(toldNow(store.notices).some(({ work_id, text }) => work_id === work.work_id && "key" in text && text.key === "workbench.assistant-notice.handoff-blocked"));
+  assert.ok(toldNow(store.notices).some(({ work_id, text }) => work_id === work.work_id && "key" in text && text.key === "workbench.assistant-notice.waited-blocked"), "it went on from a wait of its own, and not from what it handed out");
 });
 
 test("RRC-03 a store written before opens as it is, at the same version: rounds with no mark keep their meaning, nothing is guessed from words", async () => {

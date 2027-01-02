@@ -373,8 +373,8 @@ function mountFormWorkbench(root: HTMLElement): void {
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="preview" aria-label="${preview}" title="${uiText("form.try.hint")}">${preview}</button>
           <button class="mw-toggle" type="button" role="tab" aria-selected="false" data-form-tab="results" aria-label="${results}">${results}</button>
         </div>
+        <span data-form-progress role="status"></span>
         <div class="form-tools">
-          <span data-form-progress role="status"></span>
           <button class="mw-btn mw-btn--primary" type="button" data-form-publish title="${uiText("form.collect.hint")}">${uiText("form.collect.start")}</button>
           <button class="mw-btn mw-btn--primary" type="button" data-form-fill hidden aria-label="${uiText("form.fill.open")}" title="${uiText("form.fill.open-hint")}">${stageIcon("maximize")}<span>${uiText("form.fill.open")}</span><span>${uiText("form.fill.title")}</span></button>
           <details class="plugin-stage-more">

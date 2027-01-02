@@ -172,6 +172,13 @@ pub async fn sharing(
     } else {
         let v = super::protocol::body(req).await?;
         let action = crate::validation::string(&v, "action", 20)?;
+        // The existing transaction still checks manager, target, membership,
+        // current grant and project revision before removing anyone.
+        require(
+            !team.read_only() || action == "remove",
+            409,
+            "TEAM_SYNC_READ_ONLY",
+        )?;
         require(
             matches!(
                 action,

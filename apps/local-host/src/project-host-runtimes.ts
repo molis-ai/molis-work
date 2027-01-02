@@ -31,6 +31,7 @@ import { type ActionProviderRegistration, type ActionRegistryPort } from "@molis
 import type { HostActionClient } from "./local-host-project-line.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
+import { inPluginChangeRound } from "./partition-plugin-scope.js";
 import { type PlacementHost } from "./placement-actions.js";
 import type { ShelfPart } from "./shelf-part.js";
 
@@ -114,7 +115,10 @@ export function projectRuntimeFactory(parts: ProjectRuntimeParts): LocalHostOpti
     },
     close: (runtime, reference) => {
       parts.systemFunctions()?.closeProject(reference.project_id);
-      return closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference));
+      const release = () => closeProjectRuntime(runtime, () => options.onRuntimeClose?.(reference));
+      // Each plugin stopped tells several times that the Home's plugins changed, and whoever hears it reads what every open project
+      // runs: told once for the whole project, or closing costs more with every other project that is open.
+      return options.homeDirectory ? inPluginChangeRound(options.homeDirectory, release) : release();
     },
   };
 }

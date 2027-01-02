@@ -3081,6 +3081,8 @@
     "workbench.catalog-onboarding.title": "Onboarding components",
     "workbench.catalog-onboarding.hint": "Components specific to onboarding: Assistant prompt, inline editable fields, step progress list, and miniature workbench preview.",
     "workbench.catalog-onboarding.spoken": "Assistant prompt and choices",
+    "workbench.catalog-onboarding.faces": "The Assistant’s look: eight shapes, two sizes",
+    "workbench.catalog-onboarding.look": "Choosing a look: shape, picture, color",
     "workbench.catalog-onboarding.plan": "Inline editable plan fields",
     "workbench.catalog-onboarding.ticks": "Step progress list: completed, in progress, pending, failed",
     "workbench.catalog-onboarding.mini": "Workbench miniature preview: lights up as each part is ready",

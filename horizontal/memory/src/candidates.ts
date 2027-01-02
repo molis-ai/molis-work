@@ -9,7 +9,7 @@ import type {
   MemoryKind, MemoryLedgerPort, MemoryMetaRecord, MemoryRevision, MemorySource, MemorySpaces,
 } from "@molis-ai/molis-work-contracts/services/memory";
 import { basisReason } from "./change-content.js";
-import { candidateView, disableEarlierContentUndo, evidenceAfter, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta } from "./facts.js";
+import { candidateView, disableEarlierContentUndo, evidenceAfter, formatOrigin, fromAppliesWhen, fromEntryMeta, isExpired, suggestionFromMemory, suggestionWithWords, toEntryMeta, workOf } from "./facts.js";
 import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations } from "./operations.js";
 import { matterStands, toldElsewhere } from "./matters.js";
@@ -40,7 +40,7 @@ export interface ProposalInput {
 }
 export interface ProposalOptions {
   gate?: boolean; classificationMeta?: Pick<AgentMemoryMeta, "classification" | "session_ref" | "namespace">;
-  formal_expires_at?: string | null; sources?: readonly AgentMemorySourceRef[]; combines?: string;
+  formal_expires_at?: string | null; sources?: readonly AgentMemorySourceRef[];
 }
 
 export interface MemoryCandidatesApi {
@@ -158,21 +158,15 @@ export function createMemoryCandidates(ports: {
       const live = canonical.get(note.candidate_id);
       return sameSpaces(note.spaces, [here]) && (!live || !candidateExpired(live, ports.now().getTime()));
     });
-    const work = caller.work ?? null;
+    const work = workOf(caller);
     if (options.sources && !ports.promotions.sourceAllowed(caller.actor_id, options.sources))
       throw memoryErrors.forbidden("Forgotten source cannot form a new memory", { key: "workbench.memory.error.source-forgotten" });
     const replay = ports.operations.find(caller, "propose");
-    const prior = options.combines ? (await ports.backend.withCaller(candidateCaller).candidates.list()).find(item => item.candidate_id === options.combines) : undefined;
-    const combines = prior?.sources?.length && options.sources
-      && prior.sources.every(old => options.sources!.some(ref => ref.event_id === old.event_id && ref.version === old.version))
-      && options.sources.some(ref => !prior.sources!.some(old => old.event_id === ref.event_id))
-      && earlier.some(note => note.candidate_id === prior.candidate_id && sameText(note.text, text) && note.kind === input.kind && isDeepStrictEqual(note.applies, input.applies ?? {}));
-    if (options.combines && !combines && !replay) throw memoryErrors.conflict("Combining sources requires a current suggestion and an independent original", { key: "common.error.conflict" });
     const kept = ports.scopes.located(caller, { deciding: true });
     const formal = (caller.person ? await kept : await refusedAsNothing(kept)).filter(located => usedIn(located.meta.spaces, [here, MEMORY_EVERYWHERE]));
     // Clearing what a session learned does not say no to it: an accepted one, or its twin, may be suggested again. One turned down names no memory.
     const cleared = (item: MemoryCandidateRecord) => !!item.memory_id && ports.ledger.removed(item.memory_id);
-    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !cleared(item) && !(combines && item.candidate_id === options.combines) && sameSuggestion(item, text, input.supersedes);
+    const alreadySuggested = (item: MemoryCandidateRecord) => item.state !== "expired" && !cleared(item) && sameSuggestion(item, text, input.supersedes);
     if (!replay && earlier.some(alreadySuggested)) throw memoryErrors.invalid("Memory already suggested", { key: "workbench.memory.error.already-suggested" }, { reason: "already-suggested" });
     if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("Memory already kept", { key: "workbench.memory.error.already-kept" }, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)

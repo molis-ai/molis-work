@@ -9,8 +9,10 @@ import { createProjectLines } from "@molis-ai/molis-work-app-local-host/testing"
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectLine, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PROJECT_ARRIVAL_RELATIVE_PATH, readProjectArrival } from "../apps/local-host/dist/project-arrival.js";
+import { hostBackgroundTasks } from "../apps/local-host/dist/home-overview.js";
 import { projectLinesFor } from "../apps/local-host/dist/project-lines.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -143,6 +145,57 @@ test("however often the list asks, projects are read one at a time and once each
   await Promise.all([lines.readOpen(), lines.readOpen()]);
   assert.ok(open.length >= 3);
   assert.deepEqual([peak, [...read].sort()], [1, open.sort()]);
+});
+
+// The more projects were open, the longer each look at the list and at what waits took: every look asked all of them again.
+test("an open project is asked again for the list and for its tasks only once it was used, written in, or asked in another language", { timeout: 60_000 }, async t => {
+  const home = await serveHomeRuntime(t), ids: string[] = [], references = new Map<string, Awaited<ReturnType<typeof home.project>>["reference"]>();
+  for (const name of ["甲", "乙", "丙"]) {
+    const project = await home.project(name);
+    ids.push(project.project_id); references.set(project.project_id, project.reference);
+    assert.equal((await home.request(`/projects/${encodeURIComponent(project.project_id)}/`)).status, 200);
+  }
+  const [a, b, c] = ids as [string, string, string];
+  let tasksAsked = false;
+  const actionClient = home.host.actionClient.bind(home.host), asked: Record<"lines" | "tasks", string[]> = { lines: [], tasks: [] };
+  t.mock.method(home.host, "actionClient", (reference: Parameters<typeof actionClient>[0], step?: boolean) => {
+    const client = actionClient(reference, step), call = client.invoke as (...all: unknown[]) => Promise<unknown>;
+    return { ...client, invoke: ((who: { audience: string }, action: { capability_id: string }, ...rest: never[]) => {
+      if (action.capability_id === "mainline.line.read") asked.lines.push(reference.project_id);
+      if (action.capability_id === "assistant.background.tasks" && tasksAsked) asked.tasks.push(reference.project_id);
+      return call(who, action, ...rest);
+    }) as typeof client.invoke };
+  });
+  const lines = projectLinesFor(home.host, home.home);
+  const look = async (locale: "zh" | "en" = "zh") => {
+    asked.lines = []; asked.tasks = [];
+    await new Promise<void>(resolve => setImmediate(() => setImmediate(resolve))); // a write is told once its turn of the event loop is over
+    await runWithLocale(locale, async () => {
+      await lines.readOpen();
+      tasksAsked = true;
+      try { await hostBackgroundTasks(home.host); } finally { tasksAsked = false; }
+    });
+    const own = (seen: string[]) => [...new Set(seen)].filter(id => ids.includes(id)).sort();
+    return { lines: own(asked.lines), tasks: own(asked.tasks) };
+  };
+  const only = (...some: string[]) => ({ lines: [...some].sort(), tasks: [...some].sort() });
+  const usedAt = () => ids.map(id => home.host.projectRest(references.get(id)!.storage_key).usedAt);
+
+  const before = usedAt();
+  await look();
+  assert.deepEqual(await look(), only(), "nothing happened in any of them since");
+  assert.deepEqual(usedAt(), before, "and looking keeps none of them awake");
+
+  await new Promise(resolve => setTimeout(resolve, 2)); // `usedAt` is in milliseconds
+  await home.host.withProject(references.get(b)!, () => undefined);
+  assert.deepEqual(await look(), only(b), "the one that was used");
+  attentionChanged(c);
+  assert.deepEqual(await look(), only(c), "the one something was written in, as by a sync, which uses no project");
+  const store = home.host.assistantStore!(), work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "一段对话", scope: a, project_ref: references.get(a)! } as never);
+  assert.ok(work);
+  assert.deepEqual(await look(), only(a), "the one whose conversation changed, which the Home keeps");
+  assert.deepEqual(await look("en"), only(a, b, c), "what they say is in the language it was read in");
+  assert.deepEqual(await look("en"), only());
 });
 
 test("a source that stops answering is told of, and does not hold the line where it was", { timeout: 60_000 }, async t => {

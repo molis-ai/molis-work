@@ -104,7 +104,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     skip: () => host.skip.duringSetup ? host.skip.run() : run(host.skip.run),
     "empty-project": () => run(flow.skipAction().run),
     "no-folder": () => run(() => flow.withoutFolder()),
-    back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("appearance"), render()) : run(() => flow.back()),
+    back: () => welcome.at === "appearance" ? (welcome.go("language"), render()) : page.at === "ask" ? (welcome.go("meet"), render()) : run(() => flow.back()),
     "setups-sort": () => flow.setups.sort(),
     "to-packs": () => run(async () => { page.at = "ask"; }),
     "page-done": () => run(async () => { page.adding = null; source("browser").selected = Boolean(source("browser").text?.trim()); await saves.save(); }, "ob-wish"),
@@ -137,7 +137,7 @@ function createActionMap(host: ActionHost, run: Runner, { source, bringing }: So
     }),
     resume: () => run(async () => { await saves.flush(); const url = new URL(location.href); url.searchParams.set("journey", selection.config.resume!.id); url.searchParams.delete("oauth"); location.assign(url); }),
     "intro-next": async () => {
-      if (welcome.at === "opening") await welcome.leaveOpening(); else welcome.go(welcome.at === "language" ? "appearance" : null);
+      if (welcome.at === "opening") await welcome.leaveOpening(); else welcome.go(welcome.at === "language" ? "appearance" : "meet");
       render();
     },
   };

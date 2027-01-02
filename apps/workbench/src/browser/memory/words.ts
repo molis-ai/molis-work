@@ -21,7 +21,8 @@ export const segments = (label: string, name: string, options: ReadonlyArray<rea
   `<div class="mw-toggle-group memory-segments" role="group" aria-label="${e(label)}">${options.map(([one, words]) => renderToggle({ label: words, pressed: one === value, attrs: { "data-memory-act": name, "data-memory-arg": one, disabled } })).join("")}</div>`;
 export { icon };
 
-export const shortDay = (iso: string) => globalThis.format.date(new Date(iso).toISOString(), "month-day");
+/** A day of this year needs no year, as in the directory. */
+export const shortDay = (iso: string) => { const at = new Date(iso); return globalThis.format.date(at.toISOString(), at.getFullYear() === new Date().getFullYear() ? "month-day" : "date"); };
 export const untilText = (iso: string) => say("workbench.memory-page.until", { date: shortDay(iso) });
 export const guessed = (row: Pick<MemoryBoardRow, "source" | "basis">) => row.source === "auto" && row.basis === "inferred";
 /** The one thing a row says beside its words, when there is something to say. */

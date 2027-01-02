@@ -36,13 +36,11 @@ test("JPRV-09 a project keeps the event destination for the person, even asleep,
   const { home, read, use, assistant } = await spaces(t);
   const surface = builtinPluginUuid("jelly"), id = "same-record", title = "排练 & 彩排";
   const project = await home.project("剧场", [surface]);
-  const put = (capability_id: string, input: object) => home.host.actionClient(project.reference).invoke({
+  const start_date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  await home.host.actionClient(project.reference).invoke({
     actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["jelly:read", "jelly:write"],
-  }, { capability_id }, input);
-  const start_date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
-  await put("jelly.item.create", { item: { id, title, start_date, time_zone: "UTC" } });
-  await put("jelly.note.save", { id, body: "另一篇笔记" });
+  }, { capability_id: "jelly.item.create" }, { item: { id, title, start_date, time_zone: "UTC" } });
   await use({ enabled: true, project_id: project.project_id, project_enabled: true });
   const target = (result: ElsewhereReadResult) => {
     const line = result.projects.find(row => row.project_id === project.project_id)?.line;

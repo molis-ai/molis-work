@@ -177,9 +177,9 @@ export const GATEWAY_GUIDES = {
   },
   [MEMORY_TOOLS.remember]: {
     description: internalPrompt("system:agent-host", "tool.remember",
-      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. For the Assistant, report the returned status, including any pending review or refusal. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Do not claim a pending suggestion has taken effect."),
+      "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). Use their actual request as evidence. A plugin can only propose a memory for the person to accept. It is used only in the space it is saved from: this project, or the personal space. Only the person can widen that, in their memories. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report the returned status. Do not claim a pending suggestion has taken effect."),
     text: internalPrompt("system:agent-host", "tool.remember.text",
-      "Text to remember. A unique verbatim match may let the Assistant save the person’s entire original message. Rewritten or ambiguous text may require approval. Use the returned status."),
+      "Text to remember. Word for word from one message of theirs, that whole message may be saved at once. Reworded or ambiguous, it may require approval."),
     character: internalPrompt("system:agent-host", "tool.remember.character",
       "true only when the person wants it used by the current Character alone. Omit otherwise."),
     said: internalPrompt("system:agent-host", "tool.remember.said",
@@ -191,7 +191,7 @@ export const GATEWAY_GUIDES = {
     replaces: internalPrompt("system:agent-host", "tool.remember.replaces",
       "Existing memory id to supersede, from list-memories or memory Context."),
     expires: internalPrompt("system:agent-host", "tool.remember.expires",
-      "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = the last day of the week at 23:59:59 according to the locale's week start, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term."),
+      "Future ISO 8601 timestamp with offset for time-limited items, in the situation's time zone (e.g. \"today\" = 23:59:59 today, \"this week\" = on its last day by the locale's week start, \"this month\" = at month-end). Omit for long-term."),
   },
   [MEMORY_TOOLS.list]: {
     description: internalPrompt("system:agent-host", "tool.memories",
@@ -279,6 +279,8 @@ export const TOOL_PROMPTS = {
     "This run has no authorized directory for a file check."),
   waitStep: internalPrompt("system:agent-host", "tool.wait.step",
     "This round holds no step to wait on, so nothing was registered. List a step with board-plan, take it up with board-open and its id as node, then register the wait again."),
+  waitLater: internalPrompt("system:agent-host", "tool.wait.later",
+    "Whether this run may check that could not be read just now, so nothing was registered. Register the wait again."),
   waitAuthority: internalPrompt("system:agent-host", "tool.wait.authority",
     "The run no longer has permission to check this condition."),
   childDispatch: internalPrompt("system:agent-host", "tool.child.dispatch",
@@ -419,7 +421,7 @@ export const WAIT_CHANGE = {
 
 export const WAIT_FILE = {
   description: internalPrompt("system:agent-host", "tool.wait.file",
-    "A file written since the run started, by its path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
+    "A file written since the run started, by its relative path in the run's directory. That it is there proves neither its contents nor success: keep onFailure=\"block\" for work that depends on it, and \"continue\" for what can go on after a failure."),
   path: internalPrompt("system:agent-host", "tool.wait.file.path",
     "The file."),
   marker: internalPrompt("system:agent-host", "tool.wait.file.marker",
@@ -616,6 +618,8 @@ export const GATEWAY_FEEDBACK = {
     "Forming memories is switched off here; tell the person you did not keep it."),
   memoryIncognito: internalPrompt("system:agent-host", "tool.feedback.memory-incognito",
     "No long-term memory was saved. Incognito mode preserves the conversation but prevents new memories. Turning it off does not save earlier messages retroactively. If they asked you to remember this, tell them in one sentence, and that with incognito off they can say it again. Do not save it anywhere else instead."),
+  memoryCleared: internalPrompt("system:agent-host", "tool.feedback.memory-cleared",
+    "Nothing was saved. Since that was said, the person had what was learned here forgotten, so it is not kept again. If they asked you to remember it, tell them in one sentence that what they said earlier was cleared at their request, and that they can say it again to have it kept."),
   memoryCandidate: internalPrompt("system:agent-host", "tool.feedback.memory-candidate",
     "This was not saved directly. A suggestion on the work panel is waiting for the person's approval. Saving memories is on here. The card details explain why it was held."),
   memoryWaits: internalPrompt("system:agent-host", "tool.feedback.memory-waits",

@@ -1,5 +1,7 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { btn, spokenBy, type Attributes } from "../../onboarding-parts.js";
+import { renderAssistantFace } from "../../assistant-face.js";
+import { pageAssistant } from "../assistant-shown.js";
 import type { ArrivalMotion } from "../arrival/chooser.js";
 export { esc };
 export * from "../../onboarding-parts.js";
@@ -10,17 +12,17 @@ export const size = (bytes: number) =>
   bytes < 1000 ? Math.max(1, Math.round(bytes)) + " B"
     : bytes < 1_000_000 ? Math.max(1, Math.round(bytes / 1000)) + " KB"
       : bytes < 1e9 ? (bytes / 1_000_000).toFixed(1) + " MB" : (bytes / 1e9).toFixed(1) + " GB";
-export const spoken = (heading: string, sub = "", body = "") => spokenBy(say("workbench.arrange.assistant"), heading, sub, body);
+export const spoken = (heading: string, sub = "", body = "") => spokenBy(say("workbench.arrange.assistant"), heading, sub, body, renderAssistantFace(pageAssistant()));
 
 /* ───────── The frame: one stage and one bar, whose contents change ───────── */
-export type StepId = "language" | "appearance" | "ask" | "materials" | "model" | "talk" | "plan";
+export type StepId = "language" | "appearance" | "meet" | "ask" | "materials" | "model" | "talk" | "plan";
 const stepName = (id: StepId): string => ({
-  language: say("workbench.arrange.step.language"), appearance: say("workbench.arrange.step.appearance"), ask: say("workbench.arrange.step.ask"), materials: say("workbench.arrange.step.materials"),
+  language: say("workbench.arrange.step.language"), appearance: say("workbench.arrange.step.appearance"), meet: say("workbench.arrange.step.meet"), ask: say("workbench.arrange.step.ask"), materials: say("workbench.arrange.step.materials"),
   model: say("workbench.arrange.step.model"), talk: say("workbench.arrange.step.talk"), plan: say("workbench.arrange.step.plan"),
 })[id];
 
 export interface Step {
-  /** Which of the seven this is; none for the opening and for a page that could not be read. */
+  /** Which of the eight this is; none for the opening and for a page that could not be read. */
   id: StepId | null;
   /** Names the drawn state; the same view again is painted in place, another one turns the page. */
   view: string;

@@ -45,8 +45,8 @@ const restsOn = ({ sources, occasions, unfinished }: KeptSuggestion): string => 
 
 /** What changed in a project, as the host's register has it, the first to change first. */
 export interface ChangedSince extends SettlingChanges { readonly changed: readonly ObjectChange[] }
-/** With what changed in the overviews of the projects joined to the personal space, where it is that one. */
-interface LookChanges extends ChangedSince { readonly elsewhere: readonly (NonNullable<LookEvent["elsewhere"]>[number] & { /** Which row it is, to ask for it again. */ readonly row: string })[] }
+/** With what changed in the overviews of the projects joined to the personal space, where it is that one. `late`: some of them could not be read now, or are being read again. */
+interface LookChanges extends ChangedSince { readonly late?: boolean; readonly elsewhere: readonly (NonNullable<LookEvent["elsewhere"]>[number] & { /** Which row it is, to ask for it again. */ readonly row: string })[] }
 /** How much of what changed a glance is told of by name, how many other things it is told the person has open, and how much of each one's text it reads. */
 const GLANCED = 20, OPEN_TOLD = 12, GLANCED_CHARS = 400;
 /** How long after the first change a glance waits for what cannot be read just now; then it goes by the rest. */
@@ -307,22 +307,22 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   /** What the Assistant may read there now, going by the conversation of its last look: there is none before the first one. */
   const readsThere = async (projectId: string) => { const [work] = lately(projectId), reads = work && await ports.reads(work); return work && reads ? { work, reads } : undefined; };
   /** What changed since in the overviews the Assistant may read from the personal space. No project is opened for it. */
-  const overviews = async (since: string): Promise<LookChanges["elsewhere"]> => {
+  const overviews = async (since: string): Promise<Pick<LookChanges, "elsewhere" | "late">> => {
     const there = await readsThere(PERSONAL_SPACE_PROJECT_ID);
-    if (!there) return [];
-    const changed = (await overviewsSeen(there.reads)).things.flatMap(({ row, title, space }) => { const at = row.partition_id === PERSONAL_SPACE_PROJECT_ID ? undefined : overviewChangedAt({ row, title, space }); return at !== undefined && at > since ? [{ row, title, space, at }] : []; });
+    if (!there) return { elsewhere: [] };
+    const { things, whole } = await overviewsSeen(there.reads), changed = things.flatMap(({ row, title, space }) => { const at = row.partition_id === PERSONAL_SPACE_PROJECT_ID ? undefined : overviewChangedAt({ row, title, space }); return at !== undefined && at > since ? [{ row, title, space, at }] : []; });
     // What the Assistant did there itself sets nothing off here either.
     const own = new Map([...new Set(changed.map(({ row }) => row.partition_id))].map(id => [id, ports.ownChanges(id, since)] as const));
-    return changed.filter(({ row }) => !own.get(row.partition_id)!.some(({ plugin_uuid, id }) => plugin_uuid === row.plugin_id && rowOf(row.row_id, id)))
-      .map(({ row: { partition_id, kind, row_id }, title, space, at }) => ({ space, kind, title, at, row: JSON.stringify([partition_id, kind, row_id]) })).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+    return { late: !whole, elsewhere: changed.filter(({ row }) => !own.get(row.partition_id)!.some(({ plugin_uuid, id }) => plugin_uuid === row.plugin_id && rowOf(row.row_id, id)))
+      .map(({ row: { partition_id, kind, row_id }, title, space, at }) => ({ space, kind, title, at, row: JSON.stringify([partition_id, kind, row_id]) })).sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : 0) };
   };
   const changesIn = async (project: LocalHostProjectReference, since: string): Promise<LookChanges | null> => {
     const here = await ports.changes(project, since);
-    // Overviews that cannot be read just now are no reason to leave out what changed here.
-    const elsewhere = project.project_id === PERSONAL_SPACE_PROJECT_ID ? await overviews(since).catch(() => []) : [];
+    // Overviews that cannot be read just now are no reason to leave out what changed here, which waits for them a while.
+    const { elsewhere, late = false } = project.project_id === PERSONAL_SPACE_PROJECT_ID ? await overviews(since).catch(() => ({ elsewhere: [], late: true })) : { elsewhere: [] };
     const times = [...(here ? [here.first_at, here.last_at] : []), ...elsewhere.map(({ at }) => at)].sort();
     // By when each last changed: where not all are told, what the person is at right now is.
-    return times.length ? { changed: [...here?.changed ?? []].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0), elsewhere, first_at: times[0]!, last_at: times.at(-1)! } : null;
+    return times.length ? { changed: [...here?.changed ?? []].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0), elsewhere, late, first_at: times[0]!, last_at: times.at(-1)! } : null;
   };
 
   /**
@@ -363,15 +363,16 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     const { project_id } = project, there = await readsThere(project_id), judgment = there && ports.judge(there.work);
     if (!there || !judgment) return null;
     const { work, reads } = there, told = await toldOf(project, work, changes, reads, signal);
-    if (told.unread && (!told.changes.length || Date.now() - Date.parse(changes.first_at) < UNREAD_WAITS_MS)) return "unread";
+    if ((told.unread || changes.late) && (!told.changes.length || Date.now() - Date.parse(changes.first_at) < UNREAD_WAITS_MS)) return "unread";
     // Nothing of it may be read: a whole look could not say anything of it either.
     if (!told.changes.length) return { answer: "not_worth", run_id: null };
     const begins = () => { if (notBegun(project_id)) throw switchedOff(); };
     let run_id: string | null = null;
     try {
       const reply = await judgment({ questions: { look: { instructions: GLANCE.body, options: { worth: GLANCE_WORTH.body, not_worth: GLANCE_NOT_WORTH.body, cannot_tell: GLANCE_CANNOT_TELL.body } } }, material: told.material, ...(signal ? { signal } : {}),
-        // Read a moment ago, it is asked again whether it may be: what the person took back since goes to no model (C-09).
-        beforeDispatch: async () => { begins(); if (!await told.mayStill()) throw assistantErrors.action_revoked("What may be read changed meanwhile", { key: "common.error.forbidden" }); begins(); }, assertDispatchCurrent: begins,
+        // Read a moment ago, it is asked again whether it may be: what the person took back since goes to no model (C-09). The answer is asked about as well, and is a yes or no
+        // that keeps nothing of it: only whether anything may begin counts then, and what moved on meanwhile does not have it paid for twice.
+        beforeDispatch: async () => { begins(); if (run_id === null && !await told.mayStill()) throw assistantErrors.action_revoked("What may be read changed meanwhile", { key: "common.error.forbidden" }); begins(); }, assertDispatchCurrent: begins,
         onReceipt: receipt => { run_id = receipt.run_ref.id; asked(run_id); store.usage.record(actorId, { work_id: work.work_id, run_id: `${GLANCE_USE}${run_id}`, ended_at: new Date().toISOString(), ...callUsage(receipt.usage) }); } });
       return { answer: reply.answers?.look as ProactiveGlance["answer"] | undefined ?? "cannot_tell", run_id };
     } catch (error) {
@@ -463,7 +464,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     arrive: (project, caller, holdFolder, opened = true) => asking.run(project.project_id, async () => {
       const { project_id } = project;
       if (!preference().enabled) return { hold: "off" };
-      const kinds = kindsOf(await ports.skills(project));
+      let kinds = kindsOf(await ports.skills(project));
       await ports.settleUse();
       await closeEnded();
       const from = store.preferences.lookbackStart(actorId, new Date()).toISOString();
@@ -471,8 +472,8 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
       let answer: ProactiveAnswer<LookChanges>;
       try {
         // What the person may change while a change is judged is asked for again before anything begins.
-        answer = await gate.begin<LookChanges>({ project_id, opened, from, get preference() { return preference(); }, skills: kinds.size > 0, get held_until() { return ports.heldUntil(project_id); },
-          changes: since => changesIn(project, since), glance: (changes, asked) => glance(project, changes, asked, caller.signal) });
+        answer = await gate.begin<LookChanges>({ project_id, opened, from, get preference() { return preference(); }, get skills() { return kinds.size > 0; }, get held_until() { return ports.heldUntil(project_id); },
+          changes: since => changesIn(project, since), glance: async (changes, asked) => { const answer = await glance(project, changes, asked, caller.signal); kinds = kindsOf(await ports.skills(project)); return answer; } });
       } catch (error) {
         const hold = notBegun(project_id);
         if (hold) return { hold };

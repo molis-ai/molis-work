@@ -2,9 +2,11 @@ import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
 import { hostLog, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { askingNobody, BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONVERSATIONS_PROVIDER_ID, conversationActions, type ConversationSearchResult } from "@molis-ai/molis-work-contracts/services/conversations";
+import { elsewhereActions, type ElsewhereReadResult } from "@molis-ai/molis-work-contracts/services/project-line";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { type BackgroundTaskRow, type BackgroundTasksReadResult, MAINLINE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionReaches, followedJobKey, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { readsInside } from "@molis-ai/molis-work-plugin-sdk";
@@ -334,8 +336,18 @@ export class AssistantReportRounds {
   }
 }
 
-const withoutProjects = (read: OverviewReadResult, left_out: (projectId: string) => boolean): OverviewReadResult =>
-  ({ ...read, items: read.items.filter(({ partition_id }) => !left_out(partition_id)), ...(read.spaces ? { spaces: read.spaces.filter(({ partition_id }) => !left_out(partition_id)) } : {}) });
+/** What these projects have in an answer that the personal space gets from several: their overviews, their lines of matters and the conversations held in them. */
+function withoutProjects({ capability_id, provider_id }: ActionReference, answer: unknown, left_out: (projectId: string) => boolean): unknown {
+  const from = (one: { capability_id: string }, provider: string) => capability_id === one.capability_id && provider_id === provider;
+  if (from(overviewReadAction, OVERVIEW_PROVIDER_ID)) {
+    const read = answer as OverviewReadResult, stays = ({ partition_id }: { partition_id: string }) => !left_out(partition_id);
+    return { ...read, items: read.items.filter(stays), ...(read.spaces ? { spaces: read.spaces.filter(stays) } : {}) };
+  }
+  const stays = ({ project_id }: { project_id: string }) => !left_out(project_id);
+  if (from(elsewhereActions.read, MAINLINE_PROVIDER_ID)) { const read = answer as ElsewhereReadResult; return { ...read, projects: read.projects.filter(stays) }; }
+  if (from(conversationActions.search, CONVERSATIONS_PROVIDER_ID)) { const read = answer as ConversationSearchResult; return { ...read, conversations: read.conversations.filter(stays) }; }
+  return answer;
+}
 
 /** Display origin only. The Host record, never a surface passed in by a page, identifies a report. */
 export const REPORT_SURFACE = "assistant-report";
@@ -348,7 +360,7 @@ export const REPORT_SURFACE = "assistant-report";
  * has to be changed: the round may hand work on to that one, and to nobody else (S-agent-handover). A round has one of the two at most.
  * `inside`: a look the Assistant takes by itself. It reads what is here and asks nobody outside (decision 141): a search of the web, of a connected mailbox or of an
  * outside MCP server only reads as well, and what it is asked with goes out all the same. `also`: what of outside it may read all the same, unless that costs extra.
- * `left_out`: the projects it is not to look at by itself: what the overviews have of them is not given to it.
+ * `left_out`: the projects it is not to look at by itself: what the personal space reads of several projects at once comes without them.
  */
 export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside, also, left_out }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined; readonly also?: ((view: ActionView) => boolean) | undefined; readonly left_out?: ((projectId: string) => boolean) | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
@@ -374,7 +386,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority, { report, ch
       invoke: async (action, ...args) => {
         await readable(action);
         const answer = await all.invoke(action, ...args);
-        return left_out && action.capability_id === overviewReadAction.capability_id && action.provider_id === OVERVIEW_PROVIDER_ID ? withoutProjects(answer as OverviewReadResult, left_out) : answer;
+        return left_out ? withoutProjects(action, answer, left_out) : answer;
       },
       ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
       ...(chosen && !report && all.delegate?.chosen ? { delegate: all.delegate.chosen(chosen) } : {}),

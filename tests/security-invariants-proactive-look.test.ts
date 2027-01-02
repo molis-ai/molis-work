@@ -13,6 +13,7 @@ import { AssistantNotices } from "../horizontal/assistant/dist/assistant-notices
 import { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooksPorts } from "../horizontal/assistant/dist/assistant-proactive-looks.js";
 import { suggestionListAction, suggestionListRegistration, type SuggestionListed } from "../horizontal/assistant/dist/assistant-suggestion-actions.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { CONVERSATIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/conversations";
 import { toldNow } from "./fixtures/told-now.js";
 
 // S-task-report-read-only, for a look the Assistant takes by itself (decision 141): nobody asked for it and nobody watches it, so it reads what is
@@ -31,23 +32,25 @@ function bench({ records = [] as Occasion[], habit = false } = {}) {
   const erased: string[] = [], apart: Promise<void>[] = [];
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const world = { cut: false, since: [] as string[], /** What the register has, the first to change first. */ changed: [{ id: "n2", what: "changed", at: 20 }] as { id: string; what: "made" | "changed" | "gone"; at: number; state?: string }[],
-    /** What a short judgment is asked, and answers; none: no model can be asked. */ judged: [] as { material: string; instructions: string }[], judges: undefined as string | undefined, overviews: [] as object[], /** Until when what runs by itself is held, what the person keeps from AI, and what in another project only the Assistant changed. */ held: null as string | null, refuses: false, kept: new Set<string>(), own: new Map<string, object[]>(), remembers: new Map<string, { incognito: boolean; no_earlier: boolean }>(), states: new Map<string, AssistantWorkState>(), state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
+    /** What a short judgment is asked, and answers; none: no model can be asked. */ judged: [] as { material: string; instructions: string }[], judges: undefined as string | undefined, overviews: [] as object[], /** Until when what runs by itself is held, what the person keeps from AI, and what in another project only the Assistant changed. */ held: null as string | null, updating: false, register: undefined as { changed: object[]; first_at: string; last_at: string } | undefined, forgotten: new Set<string>(), refuses: false, /** What happens once the model has answered; the kinds the person has on. */ answered: undefined as (() => void) | undefined, kinds: true, kept: new Set<string>(), own: new Map<string, object[]>(), remembers: new Map<string, { incognito: boolean; no_earlier: boolean }>(), states: new Map<string, AssistantWorkState>(), state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
   const gate = store.proactiveGate("person", () => "Asia/Shanghai");
   store.preferences.transaction({ actor_id: "person", project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PROACTIVE_SETTING, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } } } as never));
   const reads = { discover: async () => [view("note.read", "query", SUBJECT_READER)], invoke: async ({ capability_id }: { capability_id: string }, input: { subject_id: string; record_ids?: string[] }) => {
     if (capability_id === "mainline.read") return { mainline: { items: [{ item_id: "i1", name: "周六放映" }, { item_id: "i2", name: "早就办完的" }], groups: [{ items: [{ item_id: "i1" }] }] } };
-    if (capability_id === "overview.read") return { items: world.overviews, spaces: [{ partition_id: "p-b", title: "乙项目" }], next_cursor: null };
+    if (capability_id === "overview.read") return { items: world.overviews, ...(world.updating ? { updating: true } : {}), spaces: [{ partition_id: "p-b", title: "乙项目" }], next_cursor: null };
     if (capability_id === "observation.records.query") return { records: records.filter(one => input.record_ids!.includes(one.record_id)).map(({ record_id, entry, who = "human", fact = "action.call", outcome = "succeeded", operation = "command" }) => ({ record_id, entry, fact, outcome, detail: { operation }, occurred_at: "2026-12-29T01:00:00.000Z", actor: { principal_kind: who } })) };
     const content = things.get(input.subject_id);
     if (content === undefined) throw new ActionError("note.missing", "Gone", { kind: "not_found", text_key: "common.error.unavailable" });
     return { subject: { kind: "note", id: input.subject_id }, title: input.subject_id, content, truncated: false, next_cursor: null };
   } };
   const looks = createProactiveLooks({ actorId: "person", store, gate, projectTitle: async () => "甲项目", state: async (work: { work_id: string }) => world.states.get(work.work_id) ?? world.state, goesOnFromParts: async () => null, round: async () => { throw new Error("unreadable"); },
-    skills: async () => [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
-    heldUntil: () => world.held, ownChanges: (id: string) => world.own.get(id) ?? [], keptFromAi: (_work: unknown, { id }: { id: string }) => world.kept.has(id), changes: async (_project: unknown, since: string) => { world.since.push(since); await world.meanwhile.lately?.(); const changed = world.changed.map(({ id, what, at, state }) => ({ subject: { plugin_uuid: "owner", kind: "note", id }, what, at: ago(at), ...(state ? { state } : {}) })); return changed.length ? { changed, first_at: changed[0]!.at, last_at: changed.at(-1)!.at } : null; }, byHand: async () => [], settleUse: async () => {}, reads: async () => reads as never, judge: () => world.judges === undefined ? undefined : async (asked: { material: string; questions: { look: { instructions: string } }; beforeDispatch?: () => unknown; onReceipt?: (receipt: object) => void }) => {
+    skills: async () => !world.kinds ? [] : [{ ref: { source: { kind: "plugin", plugin_id: "pack" }, install_id: "i", skill_id: "reconcile" }, name: "两边对不上", description: "d", proactive: habit ? "habit" : true, state: "auto", availability: { available: true } }] as never,
+    heldUntil: () => world.held, ownChanges: (id: string) => world.own.get(id) ?? [], keptFromAi: (_work: unknown, { id }: { id: string }) => world.kept.has(id), changes: async (_project: unknown, since: string) => { world.since.push(since); await world.meanwhile.lately?.(); if (world.register) return world.register; const changed = world.changed.map(({ id, what, at, state }) => ({ subject: { plugin_uuid: "owner", kind: "note", id }, what, at: ago(at), ...(state ? { state } : {}) })); return changed.length ? { changed, first_at: changed[0]!.at, last_at: changed.at(-1)!.at } : null; }, byHand: async () => [], settleUse: async () => {}, reads: async () => reads as never, judge: () => world.judges === undefined ? undefined : async (asked: { material: string; questions: { look: { instructions: string } }; beforeDispatch?: () => unknown; onReceipt?: (receipt: object) => void }) => {
       await asked.beforeDispatch?.(); if (world.refuses) throw new Error("no answer"); world.judged.push({ material: asked.material, instructions: asked.questions.look.instructions });
       const told = (tokens: number) => ({ source: "reported", tokens });
       asked.onReceipt?.({ run_ref: { id: `glance-${world.judged.length}` }, usage: [{ input: told(200), output: told(5), cacheRead: told(0), promptIncludesCache: true }] });
+      // As the Host does: the answer is asked about once more before it is given.
+      world.answered?.(); await asked.beforeDispatch?.();
       return { answers: { look: world.judges } };
     }, stop: (async work => { stopped.push(work.work_id); }) as ProactiveLooksPorts["stop"],
     erase: (async work => { if (world.cut) throw new Error("the computer went to sleep"); erased.push(work.work_id); }) as ProactiveLooksPorts["erase"], apart: (run => { apart.push(run().catch(() => {})); }) as ProactiveLooksPorts["apart"],
@@ -453,7 +456,7 @@ test("117-7 in a project nothing of another one can be a source", async () => {
 
 /** Asks for the list of suggestions as a round does. */
 function lister(b: ReturnType<typeof bench>) {
-  const [handler] = suggestionListRegistration(() => ({ gate: b.gate, looks: b.looks, remembering: work => b.world.remembers.get(work.work_id) ?? { incognito: false, no_earlier: false }, asking: id => b.store.list("person").find(work => work.session_id === id) })).handlers;
+  const [handler] = suggestionListRegistration(() => ({ gate: b.gate, looks: b.looks, remembering: work => b.world.remembers.get(work.work_id) ?? { incognito: false, no_earlier: false }, asking: id => b.store.list("person").find(work => work.session_id === id), forgottenFrom: id => b.world.forgotten.has(id) })).handlers;
   return async (input: object, over: object = {}) => (await handler!.handle({ ...b.caller, ...over } as ActionExecutionContext, input) as { suggestions: SuggestionListed[] }).suggestions;
 }
 /** The person pressed Start on the first suggestion: its conversation, as the page opens it. */
@@ -560,6 +563,11 @@ test("S-task-report-read-only 117-7 a project the person left out is left out of
   const invoke = async () => ({ items: b.world.overviews, spaces: [{ partition_id: "p-b", title: "乙项目" }], next_cursor: null }), all = [{ ...view("overview.read", "query"), provider: { provider_id: "system.overview", kind: "system", title: "" } }];
   const authority = { actions: async () => ({ discover: async () => all, discoverOne: async () => all[0], invoke }) }, actions = await reportOnlyAuthority(authority as never, { inside: true, left_out: id => id === "p-b" }).actions!("prologue");
   assert.deepEqual(await actions!.invoke({ capability_id: "overview.read", provider_id: "system.overview" }, {}), { items: [], spaces: [], next_cursor: null }, "nor does its round read of it");
+  for (const [capability_id, provider_id, list] of [["mainline.elsewhere.read", "system.mainline", "projects"], ["conversations.search", CONVERSATIONS_PROVIDER_ID, "conversations"]] as const) {
+    const one = { ...view(capability_id, "query"), provider: { provider_id, kind: "system", title: "" } }, several = { [list]: [{ project_id: "p-a", title: "甲" }, { project_id: "p-b", title: "乙" }], sources: [] };
+    const reads = await reportOnlyAuthority({ actions: async () => ({ discover: async () => [one], discoverOne: async () => one, invoke: async () => several }) } as never, { inside: true, left_out: id => id === "p-b" }).actions!("prologue");
+    assert.deepEqual(await reads!.invoke({ capability_id, provider_id }, {}), { ...several, [list]: [{ project_id: "p-a", title: "甲" }] }, capability_id);
+  }
 });
 
 test("117-7 in a joined project neither what the Assistant did itself nor a task still at work sets a look off", async t => {
@@ -642,13 +650,14 @@ test("117-7 in the personal space what stands there itself is quoted by its own 
 test("117-7 a report lists what moved in its period, tells an archived one from a finished one, and keeps what the person keeps from later", async t => {
   const { b, over } = await lookedOver(t);
   await b.handIn(SOUTH); await over();
-  const { work } = begin(b, "failed"), list = lister(b), today = { since: "2026-12-30T16:00:00.000Z" };
+  const { work } = begin(b, "completed"), list = lister(b), today = { since: "2026-12-30T16:00:00.000Z" };
   assert.deepEqual(await list(today), []);
   t.mock.timers.setTime(Date.parse("2026-12-31T03:00:00.000Z"));
   b.store.update("person", work.work_id, null, { title: "改好的集合地点" } as never);
   assert.deepEqual((await list(today)).map(({ words }) => words), ["提醒里还写着南门"], "said yesterday, it moved today");
   assert.deepEqual(await list({ until: "2026-12-29T00:00:00.000Z" }), [], "and had not been said before");
   const told = async () => (await list({})).map(({ came_of, conversation }) => [came_of, conversation])[0];
+  b.world.states.set(work.work_id, "failed");
   assert.deepEqual(await told(), ["open", "改好的集合地点"]);
   b.store.update("person", work.work_id, null, { archived: true } as never);
   assert.deepEqual(await told(), ["put_away", "改好的集合地点"], "nothing came of it");
@@ -656,7 +665,44 @@ test("117-7 a report lists what moved in its period, tells an archived one from 
   assert.deepEqual(await told(), ["finished", "改好的集合地点"]);
   b.world.remembers.set(work.work_id, { incognito: true, no_earlier: false });
   assert.deepEqual(await told(), ["finished", undefined]);
+  b.world.remembers.clear(); b.store.update("person", work.work_id, null, { session_id: "s-gate" } as never); b.world.forgotten.add("s-gate");
+  assert.deepEqual(await told(), ["finished", undefined], "what the person had forgotten was said in it");
+  b.world.forgotten.clear(); b.world.states.set(work.work_id, "waiting"); b.store.update("person", work.work_id, null, { archived: false } as never);
+  t.mock.timers.setTime(Date.parse("2027-01-20T03:00:00.000Z"));
+  assert.deepEqual((await list({ since: "2027-01-19T00:00:00.000Z" })).map(({ came_of }) => came_of), ["waiting"], "still waited for, it is part of every day");
+  b.world.states.set(work.work_id, "completed");
+  assert.deepEqual(await list({ since: "2027-01-19T00:00:00.000Z" }), []);
   const asking = b.store.create({ actor_id: "person", title: "写日报", scope: PROJECT, project_ref: project, origin: null } as never);
   b.store.update("person", asking.work_id, null, { session_id: "s-report" } as never); b.world.remembers.set(asking.work_id, { incognito: true, no_earlier: true });
   await assert.rejects(list({}, { runtime_session_id: "s-report" }), { code: "actions.forbidden" });
+});
+
+test("117-7 an answer that was paid for counts, whatever moved on meanwhile; only what the person switched off drops it", async t => {
+  const { b, row, later } = await personalLookedOver(t);
+  b.world.overviews = [row("t1", "2027-01-02T13:00:00+00:00")]; b.world.judges = "not_worth";
+  b.world.answered = () => { b.world.overviews = []; };
+  assert.deepEqual([await later("2027-01-02T14:00:00.000Z"), b.world.judged.length], [{ hold: "not_worth" }, 1], "the to-do it was told of was done as it answered");
+  b.world.overviews = [row("t2", "2027-01-02T14:30:00+00:00")]; b.world.judges = "worth";
+  b.world.answered = () => { b.world.kinds = false; };
+  assert.deepEqual(await later("2027-01-02T15:30:00.000Z"), { hold: "no_skill" }, "the last kind was switched off as it answered");
+});
+
+test("117-7 a model that takes the question up and never answers is asked about the same change twice, not every ten minutes", async t => {
+  const { b, over, changed } = await lookedOver(t);
+  await b.handIn(); await over(); b.world.judges = "worth"; b.world.changed = [{ id: "n2", what: "changed", at: 20 }];
+  const at = new Date(Date.parse("2026-12-30T02:40:00.000Z")).toISOString(), fixed = { changed: [{ subject: { plugin_uuid: "owner", kind: "note", id: "n2" }, what: "changed", at }], first_at: at, last_at: at };
+  b.world.register = fixed; b.world.answered = () => { throw new Error("cut off"); };
+  const answers: unknown[] = [];
+  for (const hours of [2, 1 / 6, 1 / 6, 1 / 6]) { const answer = await changed(hours); answers.push(["hold" in answer && answer.hold, "hold" in answer && answer.again_at !== undefined]); }
+  assert.deepEqual([answers, b.world.judged.length], [[["unread", true], ["unread", false], ["unread", false], ["unread", false]], 2]);
+  b.world.answered = undefined; b.world.register = { ...fixed, last_at: new Date(Date.now()).toISOString() };
+  assert.ok("look" in await changed(1), "something else changed");
+});
+
+test("117-7 in the personal space what changed waits a while for overviews that are being read again", async t => {
+  const { b, row, later } = await personalLookedOver(t);
+  b.world.judges = "not_worth"; b.world.updating = true; b.world.overviews = [row("t1", "2027-01-02T13:00:00+00:00")];
+  const waits = await later("2027-01-02T13:20:00.000Z");
+  assert.deepEqual(["hold" in waits && waits.hold, b.world.judged.length], ["unread", 0], "another may have changed before this one");
+  assert.deepEqual([await later("2027-01-02T14:10:00.000Z"), b.world.judged.length], [{ hold: "not_worth" }, 1], "an hour after the first it goes by what there is");
 });

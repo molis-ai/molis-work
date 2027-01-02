@@ -2,7 +2,7 @@ import { type ActionCallContext, ActionError, type ActionExecutionContext, LOCAL
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveArrival, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, CHANGE_WAITS_DUE_OWNER, type ChangedSince, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText, suggestionRequest } from "@molis-ai/molis-work-service-assistant";
+import { type AssistantSendCaller, assistantErrors, CHANGE_WAITS_DUE_OWNER, type ChangedSince, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookReads, pageEventText, suggestionRequest, whenThere } from "@molis-ai/molis-work-service-assistant";
 import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
@@ -127,7 +127,12 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
     return result;
   };
   // A reminder leads back to the conversation it reminds of, from every window it is pressed in.
-  const before = (): ProactiveStart | undefined => one.body.unfinished ? service.gate.suggestion(project.project_id, id)?.answer === "started" ? { state: "started", work_id: one.body.unfinished.work_id } : undefined : service.looks.previousStart(one);
+  const before = (): ProactiveStart | undefined => {
+    const { unfinished } = one.body;
+    if (!unfinished) return service.looks.previousStart(one);
+    if (service.gate.suggestion(project.project_id, id)?.answer !== "started") return undefined;
+    return whenThere(() => store.get(LOCAL_PERSON_ACTOR_ID, unfinished.work_id)) ? { state: "started", work_id: unfinished.work_id } : { state: "gone" };
+  };
   const previous = before();
   if (previous) return finish(previous);
   if (one.answer !== null || service.gate.lapsed(one)) return { state: "gone" };

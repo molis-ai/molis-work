@@ -13,8 +13,8 @@ type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 const SETTLED_MS = 10 * 60_000, SETTLES_AT_MOST_MS = 30 * 60_000, AGAIN_AFTER_MS = 3_600_000;
 /** Another project is being looked over: the page asks again this much later. */
 const LOOKING_MS = 2 * 60_000;
-/** What changed could not be read or judged just now: the page asks again this much later. */
-const UNREAD_MS = 10 * 60_000;
+/** What changed could not be read or judged just now: the page asks again this much later, for so long, and a model that took it up without an answer is asked so often about the same. */
+const UNREAD_MS = 10 * 60_000, UNREAD_AT_MOST_MS = 3_600_000, ASKED_AT_MOST = 2;
 /** How long one waits to be answered. What was worth saying then says less each day, and the next look may say it again. */
 const STANDS_DAYS = 3, DAY_MS = 86_400_000, STANDS_MS = STANDS_DAYS * DAY_MS;
 
@@ -66,6 +66,8 @@ const stored = <Body>({ back_on, ...row }: Readonly<Record<string, unknown>>, to
   ({ ...row, ...(row.answer === "later" && String(back_on) <= today ? { answer: null, put_off: String(back_on) } : {}), body: JSON.parse(String(row.body)) as Body }) as unknown as StoredSuggestion<Body>;
 /** Nobody answered it, or it was put off and its day has come; one parameter: today. */
 const UNANSWERED = "(answer IS NULL OR answer='later' AND back_on <= ?)";
+/** A look came to its hand-in, also an empty one, or the person stopped it: neither is made up for. */
+const SETTLED = "(handed_in=1 OR COALESCE(outcome='stopped', 0))";
 const pauseKey = "proactive/paused-until", leftOutKey = (project: string) => `proactive/left-out/${project}`;
 /** Which card of the project's own suggestions has spoken up. */
 export const offerSaidKey = (project: string): string => `proactive/offer-said/${project}`;
@@ -97,9 +99,9 @@ export class ProactiveGate {
   leaveOut(project: string, out: boolean): void { this.settings.set(this.actorId, leftOutKey(project), out ? "1" : ""); }
   leftOut(project: string): boolean { return isLeftOut(this.settings, this.actorId, project); }
 
-  /** Today's looks of a project in their order: whether each came to its hand-in, also an empty one. One that failed or was stopped before saw nothing. */
-  private sawToday(project: string): boolean[] {
-    return this.db.prepare("SELECT handed_in FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth").all(this.actorId, project, this.today()).map(row => !!row.handed_in);
+  /** Today's looks of a project in their order: whether that was the end of it. One that failed saw nothing. */
+  private settledToday(project: string): boolean[] {
+    return this.db.prepare(`SELECT ${SETTLED} AS settled FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth`).all(this.actorId, project, this.today()).map(row => !!row.settled);
   }
   /** The last time each project was looked over, the latest first. */
   latest(): ProactiveLook[] {
@@ -111,20 +113,20 @@ export class ProactiveGate {
     return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL").get(this.actorId, project)!.at as string | null;
   }
   /**
-   * Up to when the project has been looked over. What changed before a look that saw nothing is still to be told, and is looked at once more: after two of
+   * Up to when the project has been looked over. What changed before a look that failed is still to be told, and is looked at once more: after two of
    * those in a row today it is not, or a look that cannot succeed would be paid for every hour.
    */
   private seenUpTo(project: string): string | null {
-    const latest = this.sawToday(project).slice(-2);
+    const latest = this.settledToday(project).slice(-2);
     if (latest.length === 2 && !latest.includes(true)) return this.lastRun(project);
-    return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND handed_in=1").get(this.actorId, project)!.at as string | null;
+    return this.db.prepare(`SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND ${SETTLED}`).get(this.actorId, project)!.at as string | null;
   }
   said(day = this.today()): number {
     return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);
   }
-  /** Only a day of completed reports can be described as having nothing to say. */
+  /** By the last look of each project, as `lastToday`. Only a day of completed reports can be described as having nothing to say. */
   progress(): "running" | LookOutcome | null {
-    const rows = this.db.prepare("SELECT outcome FROM assistant_looks WHERE actor_id=? AND day=?").all(this.actorId, this.today());
+    const rows = this.db.prepare(`SELECT outcome FROM assistant_looks l WHERE actor_id=? AND day=? AND nth=(SELECT MAX(nth) FROM assistant_looks m WHERE m.actor_id=l.actor_id AND m.project_id=l.project_id AND m.day=l.day)`).all(this.actorId, this.today());
     const states = new Set(rows.map(row => row.outcome ?? "running"));
     return (["running", "failed", "unknown", "stopped", "done"] as const).find(state => states.has(state)) ?? null;
   }
@@ -143,8 +145,8 @@ export class ProactiveGate {
     const row = this.db.prepare(`SELECT COUNT(*) AS looks, COALESCE(SUM(${LOOK_TOKENS}), 0) AS tokens,
       COUNT(*) FILTER (WHERE l.ended_at IS NOT NULL AND l.work_id IS NOT NULL AND (${LOOK_TOKENS}) IS NULL) AS untold
       FROM ${LOOK_USAGE} WHERE l.actor_id=? AND l.day=?`).get(this.actorId, day)!;
-    // A glance is no look, but what it used counts against the same limit.
-    const glances = this.db.prepare(`SELECT COALESCE(SUM(u.fresh + u.output), 0) AS tokens, COUNT(*) FILTER (WHERE g.run_id IS NOT NULL AND (u.fresh IS NULL OR u.output IS NULL)) AS untold
+    // A glance is no look, but what it used counts against the same limit. One that failed and told of no use is not waited for to tell.
+    const glances = this.db.prepare(`SELECT COALESCE(SUM(u.fresh + u.output), 0) AS tokens, COUNT(*) FILTER (WHERE g.run_id IS NOT NULL AND g.answer<>'cannot_tell' AND (u.fresh IS NULL OR u.output IS NULL)) AS untold
       FROM assistant_glances g LEFT JOIN assistant_usage u ON u.actor_id=g.actor_id AND u.run_id='${GLANCE_USE}' || g.run_id WHERE g.actor_id=? AND g.day=?`).get(this.actorId, day)!;
     // Glanced at only, as where it stood open overnight, a project was still seen to.
     const { projects } = this.db.prepare(`SELECT COUNT(*) AS projects FROM (SELECT project_id FROM assistant_looks WHERE actor_id=? AND day=? UNION SELECT project_id FROM assistant_glances WHERE actor_id=? AND day=? AND answer='not_worth')`).get(this.actorId, day, this.actorId, day)!;
@@ -177,13 +179,13 @@ export class ProactiveGate {
     if (held_until !== null && Date.parse(held_until) > now.getTime()) return { hold: "held" };
     if (this.leftOut(project_id)) return { hold: "left_out" };
     if (this.db.prepare("SELECT 1 FROM assistant_looks WHERE actor_id=? AND ended_at IS NULL LIMIT 1").get(this.actorId)) return { hold: "looking", again_at: new Date(now.getTime() + LOOKING_MS).toISOString() };
-    const saw = this.sawToday(project_id);
+    const settled = this.settledToday(project_id);
     if (this.said() >= preference.daily_suggestions) return { hold: "said_enough" };
     const spent = this.spent(preference);
     if (spent) return { hold: spent };
     // The day's first look needs no change. One that failed is made up for once the person is there again, no sooner than any other.
-    const first = opened && saw.length < 2 && !saw.includes(true) && now.getTime() >= this.again(project_id);
-    return { since: first ? null : [from, this.seenUpTo(project_id) ?? "", this.glancedUpTo(project_id) ?? ""].sort().at(-1)!, nth: saw.length + 1 };
+    const first = opened && settled.length < 2 && !settled.includes(true) && now.getTime() >= this.again(project_id);
+    return { since: first ? null : [from, this.seenUpTo(project_id) ?? "", this.glancedUpTo(project_id) ?? ""].sort().at(-1)!, nth: settled.length + 1 };
   }
   /** An hour after the look before, however that ended. */
   private again(project: string): number { const last = this.lastRun(project); return last === null ? 0 : Date.parse(last) + AGAIN_AFTER_MS; }
@@ -202,12 +204,14 @@ export class ProactiveGate {
       if (!changes) return { hold: "unchanged" };
       const ready = this.ready(ask.project_id, changes);
       if (this.now().getTime() < ready) return { hold: "settling", again_at: new Date(ready).toISOString() };
-      const glance_id = randomUUID(), { last_at } = changes;
+      const glance_id = randomUUID(), { last_at } = changes, asked = () => Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_glances WHERE actor_id=? AND project_id=? AND upto=? AND answer='cannot_tell'").get(this.actorId, ask.project_id, last_at)!.n);
+      // Paid for and never answered, it is left until something else changes or the next day.
+      if (asked() >= ASKED_AT_MOST) return { hold: "unread" };
       const keep = ({ answer, run_id }: ProactiveGlance) => { this.db.prepare("INSERT INTO assistant_glances(glance_id,actor_id,project_id,day,at,upto,run_id,answer) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(glance_id) DO UPDATE SET answer=excluded.answer")
         .run(glance_id, this.actorId, ask.project_id, this.today(), this.now().toISOString(), last_at, run_id, answer); };
       // Kept as the model is asked: what it used counts also where no answer comes back.
       const glance = await ask.glance(changes, run_id => keep({ answer: "cannot_tell", run_id }));
-      if (glance === "unread") return { hold: "unread", again_at: new Date(this.now().getTime() + UNREAD_MS).toISOString() };
+      if (glance === "unread") { const now = this.now().getTime(); return { hold: "unread", ...(asked() < ASKED_AT_MOST && now < ready + UNREAD_AT_MOST_MS ? { again_at: new Date(now + UNREAD_MS).toISOString() } : {}) }; }
       if (glance) keep(glance);
       if (glance?.answer === "not_worth") return { hold: "not_worth" };
     }

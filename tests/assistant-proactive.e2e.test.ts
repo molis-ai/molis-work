@@ -261,6 +261,8 @@ test("117-7 one back from yesterday and one that reminds of what was started say
   await waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
   assert.deepEqual([gate.suggestion(projectId, reminder!.suggestion_id)!.answer, store.list(actor).map(one => one.work_id)], ["started", [work_id]], "no second conversation is opened");
   assert.deepEqual(await evaluate(`molisWorkRequest('/projects/${projectId}/api/assistant/proactive/start', { method: 'POST', body: { suggestion_id: '${reminder!.suggestion_id}' } })`), { state: "started", work_id }, "pressed in another window as well, it leads to the same one");
+  store.discard(actor, work_id);
+  assert.deepEqual(await evaluate(`molisWorkRequest('/projects/${projectId}/api/assistant/proactive/start', { method: 'POST', body: { suggestion_id: '${reminder!.suggestion_id}' } })`), { state: "gone" }, "deleted since, there is none to lead to");
   // The settings say what came of the look, project by project.
   for (const [language, width] of [["en", 390], ["zh", 1280]] as const) {
     await f.setViewport(width, 860);

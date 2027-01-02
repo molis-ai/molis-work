@@ -382,3 +382,20 @@ test("117-7 tomorrow is the next day also in the night that has an hour more", a
   clock.now = new Date("2026-11-02T09:00:00.000Z");
   assert.equal(gate.suggestions("p1").length, 1);
 });
+
+test("117-7 a glance that failed and told of no use does not stop the day under a limit; a look made up for is what the day is told by", async () => {
+  const { gate, look, ask, later, done } = gateAt(), limited = { ...on, daily_tokens: 1000 };
+  const failed = await look({ preference: limited }, { fresh: 10, output: 1 }); gate.end(failed.look_id, "failed"); later(1);
+  assert.equal(gate.progress(), "failed");
+  const again = await look({ preference: limited }, { fresh: 20, output: 2 }); done(again); later(2);
+  assert.equal(gate.progress(), "done");
+  assert.deepEqual(await gate.begin(ask({ preference: limited, glance: async (_changes, asked) => { asked("g1"); return "unread"; } })).then(answer => "hold" in answer && answer.hold), "unread");
+  assert.deepEqual([gate.used().tokens, gate.spent(limited)], [33, null]);
+});
+
+test("117-7 a look the person stopped is not made up for", async () => {
+  const { gate, look, hold, later } = gateAt(), since: string[] = [];
+  const stopped = await look(); gate.end(stopped.look_id, "stopped"); later(2);
+  assert.equal(await hold({ changes: async from => { since.push(from); return null; } }), "unchanged");
+  assert.deepEqual(since, [stopped.started_at]);
+});

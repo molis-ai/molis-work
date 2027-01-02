@@ -307,8 +307,7 @@ export class PartitionPlatformServices {
   private readonly resolveLibraries?: PartitionPlatformServicesOptions["libraries"];
   private readonly home: string;
   private unwatchWake?: () => void;
-  /** What came in by sync and is not in the register yet, by partition. */
-  /** `again`: they could not be noted once. */
+  /** What came in by sync and is not in the register yet, by partition. `again`: it could not be noted once. */
   private readonly synced = new Map<string, { changes: readonly ReportedChange[]; again?: true }>();
   private syncedTimer?: ReturnType<typeof setTimeout>;
 

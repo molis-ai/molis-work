@@ -21,6 +21,8 @@
     "github.notification.context.help": "アカウントに届いた通知を 1 件読みます：内容、届いた理由、そこでの最新のコメント。",
     "github.pull.context": "GitHub · プルリクエストの本文を読む",
     "github.pull.context.help": "プルリクエストの現在の状態、レビュー、コメントを読みます。",
+    "github.pulls.context": "GitHub · リポジトリのプルリクエストの動きを読む",
+    "github.pulls.context.help": "リポジトリで最近変化のあったプルリクエストを読みます（プッシュ、レビュー、コメントを含む）。",
     "github.checks.context": "GitHub · チェックの結果を読む",
     "github.checks.context.help": "コミットのチェック結果を読みます：実行中か、すべて成功か、失敗があるか、そして各項目。",
     "github.issue.context": "GitHub · Issue の本文を読む",

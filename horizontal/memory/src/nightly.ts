@@ -1,5 +1,5 @@
 import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
-import type { MemoryChangeRecord, MemoryLedgerPort, MemoryNightCalls } from "@molis-ai/molis-work-contracts/services/memory";
+import type { MemoryChangeRecord, MemoryKept, MemoryLedgerPort, MemoryNightCalls } from "@molis-ai/molis-work-contracts/services/memory";
 
 /*
  * How often the model is asked in one night, by tidying, summing up and the accounts of matters together (specs/memory-redesign/step-116-4.md §7.5).
@@ -49,19 +49,21 @@ export function createNightlyCalls(ledger: Notes & Pick<MemoryLedgerPort, "trans
 }
 export type MemoryNightlyApi = ReturnType<typeof createNightlyCalls>;
 
-/** Something new of the night's: a pattern, an account of a matter, a way of naming. Not what was only tidied, or put on a card. */
-const added = ({ kind, by, account }: MemoryChangeRecord): boolean => (kind === "auto_kept" || kind === "auto_replaced") && (by === "maintenance" || !!account);
+/** Drawn from what the person wrote for a plugin's AI in one call (`calls.ts`): that has no conversation to say so in. */
+const fromCall = ({ by, account, session_id }: MemoryChangeRecord): boolean => by === "policy" && !account && !session_id;
+/** Something new nobody was told of as it was kept: the night's (a pattern, an account of a matter, a way of naming), or from a call. Not what was only tidied, or put on a card. */
+const added = (one: MemoryChangeRecord): boolean => (one.kind === "auto_kept" || one.kind === "auto_replaced") && (one.by === "maintenance" || !!one.account || fromCall(one));
 const TOLD = "night-told", TELLS_FOR = 14 * 86_400_000;
 /**
- * What the night added and the person was not told of yet, for the first answer they get after it (decision 149). It stays under that answer for as long as
+ * What the night added, or a call did, and the person was not told of yet, for the first answer they get after it (decision 149). It stays under that answer for as long as
  * nothing newer is said there (`under`), and is told nowhere else.
  */
 export function tellOfNight(ledger: Pick<MemoryLedgerPort, "changes" | "prefsNotes" | "savePrefsNote" | "dropPrefsNote" | "transaction">, actorId: string, here: (spaces: readonly string[]) => boolean,
-  under: { conversation: string; since: string }, now: Date): { since: string; change_ids: ReadonlySet<string>; /** It has been told here; what another answer told meanwhile, and this one does not. */ done(): ReadonlySet<string> } {
+  under: { conversation: string; since: string }, now: Date): { since: string; /** Each by its id, with where it came about. */ changes: ReadonlyMap<string, NonNullable<MemoryKept["away"]>>; /** It has been told here; what another answer told meanwhile, and this one does not. */ done(): ReadonlySet<string> } {
   const since = new Date(now.getTime() - TELLS_FOR).toISOString(), at = `${under.conversation} ${under.since}`, told = new Map(ledger.prefsNotes(actorId, TOLD).map(({ name, body }) => [name, (body as { at: string }).at]));
   const all = ledger.changes(actorId, 200, { since, include: added }), mine = all.filter(one => told.has(one.change_id) ? told.get(one.change_id) === at : one.state === "active" && one.at <= under.since && here(one.spaces));
   const fresh = mine.filter(one => !told.has(one.change_id)), over = [...told.keys()].filter(id => !all.some(one => one.change_id === id));
-  return { since, change_ids: new Set(mine.map(one => one.change_id)),
+  return { since, changes: new Map(mine.map(one => [one.change_id, fromCall(one) ? "plugin" : "night"])),
     done: () => ledger.transaction(() => {
       const elsewhere = new Set(ledger.prefsNotes(actorId, TOLD).filter(one => (one.body as { at: string }).at !== at).map(one => one.name));
       for (const one of fresh) if (!elsewhere.has(one.change_id)) ledger.savePrefsNote(actorId, TOLD, one.change_id, { at });

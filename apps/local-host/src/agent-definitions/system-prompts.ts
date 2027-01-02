@@ -77,6 +77,14 @@ export const MEMORY_RENAMES = definePlatformPrompt({
   body: promptBody("memory.renames"),
 });
 
+/** 从改排版里学: whether the person laid out what an AI wrote in one way (`horizontal/memory/src/layouts.ts`). */
+export const MEMORY_LAYOUTS = definePlatformPrompt({
+  owner_id: MEMORY_OWNER, prompt_id: "memory.layouts", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-memory-prompt.memory-layouts.title" }, purpose: { key: "workbench.agent-memory-prompt.memory-layouts.purpose" },
+  used_by: [{ key: "workbench.agent-memory-prompt.memory-layouts.used-by-1" }],
+  body: promptBody("memory.layouts"),
+});
+
 /** Upkeep asks for possible duplicates and contradictions among one scope's memories; the person decides each pair. */
 export const MEMORY_TIDY = definePlatformPrompt({
   owner_id: MEMORY_OWNER, prompt_id: "memory.tidy", kind: "instruction", class: "editable", reply_language: "follow",

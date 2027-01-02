@@ -1,7 +1,7 @@
 import { subtaskOver } from "./prologue-round-over.js";
 import { pushUniqueReceipt, sayStopping, stopControl } from "./prologue-common.js";
 import { appliedSupplements, runControls, steerNotice, childGrant, verifySubagentStart } from "./prologue-subagents.js";
-import { canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
+import { attemptEnded, canonicalCallerOpening, SESSION_INDEX_SCHEMA, type SessionIndex } from "./prologue-session-index.js";
 import { isTerminalEventType, type ExactRef, type Runtime, type DynamicTool, type SubagentHandle } from "@prologue/sdk";
 import { requireSynchronous, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
@@ -231,6 +231,7 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
         }
         state.runRefs.delete(childRun.run_id);
         state.runRoots.delete(childRun.run_id);
+        attemptEnded(deps.index, childRun);
         void deps.folderChecks?.roundEnded(childRun.run_id).catch(() => undefined);
       }
     });

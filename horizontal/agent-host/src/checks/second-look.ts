@@ -3,12 +3,12 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { DiffOp } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
-import { personalSupplement, stepsInOrder, type AgentCommandOutput, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { changedFiles, personalSupplement, stepsInOrder, type AgentCommandOutput, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
 import { keptEnd } from "../adapters/whole-keys.js";
 import { insideOf } from "./command-line.js";
-import { goesOn, pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
+import { goesOn, helpedAfter, pieceFrom, readPiece, unseenBefore, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
 
 /**
  * The second look at a piece of work (115-8): once the records show nothing unsettled any more, another AI looks over what was changed since the person
@@ -246,21 +246,34 @@ const heardIn = (piece: readonly ReadRound[]) => { const state = piece.flatMap((
 /** Whether the person added something to the work after this time: what that brought about is work of its own. */
 const addedSince = (piece: readonly ReadRound[], then: string) => piece.some(({ run }) => run.turns.some(turn => personalSupplement(turn) !== undefined && turn.at !== null && Date.parse(turn.at) > Date.parse(then)));
 
-/** A piece of work as it is to be looked over: its rounds, its folder, the files it changed as they are now, and the looks the conversation has on record. */
-async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef) {
+/**
+ * A piece of work as it is to be looked over: its rounds, its folder, the files it changed as they are now, and the looks the conversation has on record.
+ * With it goes what stands before it and nobody has seen (`unseenBefore`): work that was cut off, and what sub-tasks of earlier rounds did when they were sent
+ * on. `asked`: the person asks for it. Unasked, nobody looks where the piece changed nothing itself: an answer is not kept waiting for what was there before.
+ */
+async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef, asked: boolean) {
   const rounds: readonly ListedRound[] = (await ports.rounds.rounds(session_id)).filter(one => !one.refused), at = rounds.findIndex(one => one.run_id === run_id);
   if (at < 0) return undefined;
-  const from = pieceFrom(rounds, at), piece = await readPiece(ports.rounds, session_id, rounds.slice(from, at + 1)), folder = piece.at(-1)?.run.frozen.directory?.canonical_path;
-  if (!folder) return undefined;
+  const own = pieceFrom(rounds, at), mine = await readPiece(ports.rounds, session_id, rounds.slice(own, at + 1)), last = mine.at(-1), folder = last?.run.frozen.directory?.canonical_path;
+  if (!last || !folder) return undefined;
+  // Where the platform goes on once a sub-task is back, what that did is what it goes on with; otherwise only one this work sent on itself is its own.
+  if (!asked && !changedFiles(mine) && !(await helpedAfter(ports.rounds, session_id, rounds.slice(0, own), mine[0]!.run.started_at, folder, own < at ? "worked" : "sent")).length) return undefined;
+  const looks = await ports.looks(session_id), { before, helped } = await unseenBefore(ports.rounds, session_id, rounds, own, folder, id => { const look = looks.get(id); return look && (ports.goesOn(id) ? look : settledLook(look)); }, asked), from = before.length ? rounds.findIndex(one => one.run_id === before[0]!.run.ref.run_id) : own;
+  // What a sub-task did that an earlier round had first sent off stands at the end: no step of these rounds names it.
+  const piece = [...before, ...mine.slice(0, -1), helped.length ? { ...last, children: [...last.children ?? [], ...helped] } : last];
   // A sub-task answers for all its attempts (`childWork`), and the step that names it has only one of them.
-  const runs = new Set(piece.map(({ run }) => run.ref.run_id)), helpers = new Set(piece.flatMap(({ children = [] }) => children.map(child => child.session_id)));
+  const runs = new Set([...piece.map(({ run }) => run.ref.run_id), ...helped.flatMap(({ attempts = [] }) => attempts.map(one => one.run_id))]), helpers = new Set([...before, ...mine].flatMap(({ children = [] }) => children.map(child => child.session_id)));
   const written = ports.written(run => runs.has(run.run_id) || helpers.has(run.session_id)).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
   /** A sub-task's step names a long path cut short; the record of the write has all of it. */
   const whole = (path: string) => cutShort(path) ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
-  const looks = await ports.looks(session_id), last = piece.flatMap(({ run }) => { const kept = looks.get(run.ref.run_id); return kept ? [{ run: run.ref, look: kept.before ? settledLook(kept) : kept as AgentSecondLook }] : []; }).at(-1);
-  return { session_id, piece, folder, paths, looks, last, shape: structure(piece),
+  const lookIn = (rounds: readonly ReadRound[]) => rounds.flatMap(({ run }) => { const kept = looks.get(run.ref.run_id); return kept && !kept.review ? [{ run: run.ref, look: kept.before ? settledLook(kept) : kept as AgentSecondLook }] : []; }).at(-1);
+  // That nobody had begun to look says nothing of what was found before that.
+  const cut = lookIn(before.filter(({ run }) => looks.get(run.ref.run_id)?.missing !== "not-begun"))?.look;
+  return { session_id, piece, mine, folder, paths, looks, last: lookIn(mine), shape: structure(piece),
+    /** What had been found before the work was cut off and is not put right: it is asked about again, and where it still holds, whoever goes on with the work hears of it. */
+    due: (cut?.findings ?? []).filter(one => one.stands === "open" || one.stands === "left"), there: cut?.session_id,
     /** Those nobody has looked at for that alone yet. */
     shapeSince: (look: AgentSecondLook | undefined) => structure(piece, look?.looks.filter(one => one.part === "structure" && one.found !== undefined).at(-1)?.started_at),
     now: () => Promise.all(paths.map(path => digestOf(folder, path))),
@@ -301,20 +314,20 @@ const overAt = (looks: AgentSecondLook["looks"], run_id: string | undefined, end
  */
 export const secondLook: typeof lookOnce = (ports, of, look, signal, wish) => together(signal, signal => lookOnce(ports, of, look, signal, wish));
 async function lookOnce(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLookAsked) => Promise<AgentLookAnswer>, signal: AbortSignal, wish?: Pick<AgentLookWish, "only">): Promise<LookToTell | "waits" | undefined> {
-  const work = await workOf(ports, of);
+  const work = await workOf(ports, of, wish !== undefined);
   // What the person stopped is theirs: nobody looks over what it left, unless they ask for it.
-  if (!work || !wish && work.piece.some(one => one.stopped)) return undefined;
-  const { piece, last } = work, keep = async (run: AgentRunRef, kept: AgentSecondLook | undefined) => { if (!signal.aborted) await ports.keep(run, kept); };
+  if (!work || !wish && work.mine.some(one => one.stopped)) return undefined;
+  const { mine, last } = work, keep = async (run: AgentRunRef, kept: AgentSecondLook | undefined) => { if (!signal.aborted) await ports.keep(run, kept); };
   /** Nobody has looked yet, whatever is on record: the round was to go on first. */
   const unbegun = last?.look.missing === "not-begun", held = unbegun ? undefined : last;
-  if (!wish && unreadIn(piece.at(-1)?.run)) {
+  if (!wish && unreadIn(mine.at(-1)?.run)) {
     // Should it have no reply left to go on with, it ends here: then it is on record that nobody looked.
     if (!last) await keep(of, notBegun(ports.now()));
     return "waits";
   }
   const files = await work.now(), moved = held ? changedSince(held.look.files, files) : [];
   // One that reads as going on, and with nothing known before it, was cut off with the Host.
-  const anew = wish !== undefined || !held || held.look.state === "looking" || moved.length > 0 && addedSince(piece, held.look.started_at), before = anew ? undefined : held?.look, open = before?.findings.some(one => one.stands === "open") === true;
+  const anew = wish !== undefined || !held || held.look.state === "looking" || moved.length > 0 && addedSince(mine, held.look.started_at), before = anew ? undefined : held?.look, open = before?.findings.some(one => one.stands === "open") === true;
   // Once for what was asked, and once more for what was put right.
   if (held && before) {
     if (before.state !== "done") return undefined;
@@ -323,17 +336,17 @@ async function lookOnce(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLo
       if (moved.length && !ports.goesOn(held.run.run_id) && JSON.stringify(moved) !== JSON.stringify(before.changed_since)) await keep(held.run, { ...before, changed_since: moved });
       return undefined;
     }
-    if (!heardIn(piece) || !moved.length) { await keep(held.run, leftAsItIs(before)); return undefined; }
+    if (!heardIn(mine) || !moved.length) { await keep(held.run, leftAsItIs(before)); return undefined; }
   }
   const run = before ? held!.run : of, only = wish?.only === "changed" && held ? moved : undefined;
   // What was found before and is not put right is asked about by number, also where more was asked for since: none of it may drop out of sight.
-  const isDue = (one: AgentLookFinding) => (one.stands === "open" || one.stands === "left") && (!only || only.includes(one.file)), known = held?.look.findings ?? [], due = known.filter(isDue), settled = known.filter(one => !isDue(one));
+  const isDue = (one: AgentLookFinding) => (one.stands === "open" || one.stands === "left") && (!only || only.includes(one.file)), known: readonly AgentLookFinding[] = held?.look.findings ?? work.due.map(one => ({ ...one, stands: wish ? "left" : "open" })), due = known.filter(isDue), settled = known.filter(one => !isDue(one));
   const changes = (await work.changes(only)).filter(change => before || !change.same);
   // All of it was put back as it was, or nothing of it has changed since.
   if (!changes.length) { if (unbegun) await keep(last!.run, undefined); return undefined; }
 
   // What was asked for since is looked at in the same place: it has seen the rest.
-  const taken = held !== undefined && ports.goesOn(held.run.run_id), there = taken ? undefined : held?.look.session_id, part = before ? "again" as const : "whole" as const, asked = [material("asked", "What was asked for", JSON.stringify(await work.asked()))];
+  const taken = held !== undefined && ports.goesOn(held.run.run_id), there = taken ? undefined : held ? held.look.session_id : work.there, part = before ? "again" as const : "whole" as const, asked = [material("asked", "What was asked for", JSON.stringify(await work.asked()))];
   const { missing: _missing, stop_category: _category, changed_since: _changed, ended_at: _ended, deeper: _deeper, ...was }: AgentSecondLook = before ? { ...before, again: true }
     : { state: "looking", files, looks: taken ? [] : held?.look.looks ?? [], findings: known, unverified: [], started_at: ports.now(), ...(there ? { session_id: there } : {}), ...(wish ? { by_person: true as const } : {}) };
   const record = recordOf(ports, run, signal, { ...was, state: "looking", files, ...(wish && held?.look.state === "done" ? { before: held.look } : {}) });
@@ -355,7 +368,7 @@ async function lookOnce(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLo
   const still = new Map(result.findings.flatMap(one => one.earlier === undefined ? [] : [[one.earlier, one] as const]));
   // One the round has answered already is not told to it again, and where there is no round to tell, it is the person's.
   const next = before || wish ? "left" : "open", fresh = result.findings.filter(one => one.earlier === undefined);
-  const findings = [...settled, ...due.map((one, n): AgentLookFinding => { const now = still.get(n + 1); return now ? keptFinding(now, one.stands === "left" || heardIn(piece) ? "left" : next, activity, changes, one.id) : { ...one, stands: "fixed" }; }),
+  const findings = [...settled, ...due.map((one, n): AgentLookFinding => { const now = still.get(n + 1); return now ? keptFinding(now, one.stands === "left" || heardIn(mine) ? "left" : next, activity, changes, one.id) : { ...one, stands: "fixed" }; }),
     ...fresh.map(one => keptFinding(one, next, activity, changes)), ...besides(next)], tell = findings.filter(one => one.stands === "open");
   await record.change(one => ({ ...shownLook(one), state: "done", ended_at, findings, covered: result.covered, unverified: result.unverified, ...(meanwhile.length ? { changed_since: meanwhile } : {}) }));
   return !tell.length || signal.aborted ? undefined : { findings: tell, untold: () => record.change(leftAsItIs) };
@@ -380,11 +393,11 @@ async function oneLook(asked: Omit<AgentLookAsked, "opened" | "began">, look: (a
  */
 export const deeperLook: typeof lookFrom = (ports, of, look, signal, angles) => together(signal, signal => lookFrom(ports, of, look, signal, angles));
 async function lookFrom(ports: LookPorts, of: AgentRunRef, look: (asked: AgentLookAsked) => Promise<AgentLookAnswer>, signal: AbortSignal, angles: readonly AgentLookAngle[]): Promise<void> {
-  const work = await workOf(ports, of), changes = work ? (await work.changes()).filter(change => !change.same) : [];
+  const work = await workOf(ports, of, true), changes = work ? (await work.changes()).filter(change => !change.same) : [];
   if (!work || !changes.length) return;
   const { last } = work, files = await work.now(), started_at = ports.now();
   const then = last && settledLook(last.look);
-  const record = recordOf(ports, last?.run ?? of, signal, { ...(then ?? { state: "not-done", missing: "not-begun", looks: [], started_at, files, findings: [], unverified: [] }), ...(then ? { before: then } : {}), deeper: { state: "looking", started_at, angles, looks: [], refuted: [] } });
+  const record = recordOf(ports, last?.run ?? of, signal, { ...(then ?? { state: "not-done", missing: "not-begun", looks: [], started_at, files, findings: work.due.map(one => ({ ...one, stands: "left" as const })), unverified: [] }), ...(then ? { before: then } : {}), deeper: { state: "looking", started_at, angles, looks: [], refuted: [] } });
   const deeper = (made: (deeper: AgentDeeperLook) => AgentDeeperLook) => record.change(one => ({ ...one, deeper: made(one.deeper!) }));
   await deeper(one => one);
   const asked = [material("asked", "What was asked for", JSON.stringify(await work.asked()))], given = [...asked, ...waivedIn(work), ...changesIn(work, changes), ...structureIn(work)];

@@ -11,6 +11,7 @@ import { spaceName } from "../personal-space.js";
 import { automationOfferKey } from "../automation-recommendations.js";
 import type { HostObservation } from "../observation-host.js";
 import { platformDueEntries } from "../partition-platform-services.js";
+import { serviceKinds } from "../service-kinds.js";
 import type { AssistantHttpPorts, assistantServiceFor } from "./assistant-http.js";
 
 type Assistant = Pick<ReturnType<typeof assistantServiceFor>, "service" | "store" | "defaultFolder">;
@@ -176,9 +177,12 @@ const within = (since: string, days: number) => {
   return since > oldest ? since : oldest;
 };
 
-/** The same changes decide whether to look again and tell the Assistant what changed: what the platform's register has, without what the Assistant did itself. */
+/**
+ * The same changes decide whether to look again and tell the Assistant what changed: what the platform's register has, without what the Assistant did itself. What an outside
+ * service told of stands there for whoever waits for it: it is nothing of the project's, a look may not read it, and much of it would leave no room for what did change here.
+ */
 export function changedSince(home: string, project: string, since: string): ChangedSince | null {
-  const found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7));
+  const outside = serviceKinds(home), found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7), subject => !outside.some(({ plugin_uuid, kind }) => plugin_uuid === subject.plugin_uuid && kind === subject.kind));
   return found && { changed: found.changes, first_at: found.first_at, last_at: found.last_at };
 }
 /** What changed in another project since by the Assistant alone: an overview does not say whose a change is. */

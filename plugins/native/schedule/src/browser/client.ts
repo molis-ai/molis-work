@@ -19,8 +19,9 @@ type ListPage = Page<ScheduleItem> & { readonly model_ready: boolean };
 const pageOf = (answer: UiPageData): ListPage | undefined => answer.data as unknown as ListPage | undefined;
 
 function createScheduleCaller(host: ScheduleHost) {
-  return async function call<O>(capability: ScheduleAction, input: unknown): Promise<O> {
-    try { return await host.invokeAction<O>({ capability_id: capability }, input); }
+  /** `pressed`: the person has just pressed for it. */
+  return async function call<O>(capability: ScheduleAction, input: unknown, pressed = false): Promise<O> {
+    try { return await host.invokeAction<O>({ capability_id: capability }, input, pressed ? { pressed } : undefined); }
     catch (error) {
       if (isAbort(error)) throw error;
       const failure = (error && typeof error === "object" ? error : new Error(uiText.text("schedule.error.action"))) as Failure;

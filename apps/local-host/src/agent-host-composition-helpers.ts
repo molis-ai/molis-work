@@ -46,6 +46,7 @@ import { draftMaterials } from "./model-draft.js";
 import { continuePluginRound } from "./partition-plugin-hosts.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { pluginStudioRoundsFor } from "./plugin-studio/rounds.js";
+import { memoryHostFor } from "./memory/memory-host.js";
 import { conversationsChanged, endPartsOfTurnedOff } from "./plugin-subagent-recovery.js";
 import { readDerivedDirectories } from "./plugin-vcs-files.js";
 import { installationCredentialFolders, resolveConfiguredHome } from "./product-home.js";
@@ -274,6 +275,7 @@ export function prologueAdapterOptions(
     ...(codeServers === undefined ? {} : { codeIntelligence: { ...codeServers, findProgram: (name: string) => resolveLocalExecutable(name, hostSearchPathNow()) } }),
     reviewQueue: agentHost.reviews,
     actionTitle: ({ provider, capability_id }) => provider.kind === "system" ? SYSTEM_LIBRARY_WORDS[`${provider.provider_id}/${capability_id}`]?.title : undefined,
+    roundCompleted: run => void memoryHostFor(options.localHost)?.learnFromPluginRound(run).catch(error => hostLog.warn("memory", "learning_not_queued", error)),
     unwoken: (what, id, error) => hostLog.warn("agent-host", "waiting_not_woken", error, { what, id }),
     // 75-A: a request whose provider sent no cost is estimated at the person's own price for that model, and only then.
     modelPrice: options.prologue!.modelPrice ?? modelPriceEstimator(home),

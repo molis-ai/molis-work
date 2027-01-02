@@ -1,6 +1,8 @@
 /** The Assistant waits for an answer in a Slack thread, and then to be written to, and goes on by itself (S-97, 120-4): the whole way through Slack's real plugin; only Slack's answers and the model's replies are written here. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { changedSince } from "../apps/local-host/dist/assistant/assistant-proactive-http.js";
 import { keyOf, servicePluginOf, serviceWaits, waitsOn, watchFor } from "./fixtures/assistant-service-waits.js";
 import { slackThings } from "./fixtures/slack-things.js";
 
@@ -51,4 +53,20 @@ test("S-97 120-4 a channel the account is not in is refused with the reason; one
   world.messages.push({ channel: "C1", ts: now(), user: "U1", text: "4800 元" }); world.shut.clear();
   await c.hear(); await c.quiet();
   assert.equal((await c.stands(2, "completed")).rounds[1]!.turns.at(-1)!.text, "4800 元。");
+});
+
+test("120-4 what a service told of is no change of the project's: however much of it there is, what did change there is what is looked over, and alone it is no reason to look", { timeout: 120_000 }, async t => {
+  const slack = servicePluginOf("slack"), c = await serviceWaits(t, slack, slackThings().answer, ["好。"]), { f: { home }, project: { project_id } } = c, services = runningPartitionPlatformServices(home)!, since = new Date(Date.now() - 1_000).toISOString();
+  const told = (plugin_uuid: string, kind: string, ids: readonly string[]) => services.objectsChanged(project_id, plugin_uuid, ids.map(id => ({ kind, id })), [], {});
+  const messages = Array.from({ length: 30 }, (_, at) => `account:D1/${at}`);
+  told(slack, "slack_message", messages);
+  assert.equal(changedSince(home, project_id, since), null);
+  told("todo", "todo_item", ["hall"]);
+  const begun = changedSince(home, project_id, since)!.first_at;
+  await new Promise(resolve => setTimeout(resolve, 5));
+  told(slack, "slack_message", messages.map(id => `${id}.again`)); told("todo", "todo_item", ["hall"]);
+  // What is still being written is looked at in the end: it counts from when it began, whatever came from outside in between.
+  const found = changedSince(home, project_id, since)!, [hall] = found.changed;
+  assert.deepEqual([found.changed.map(({ subject }) => subject.id), found.first_at, found.last_at], [["hall"], begun, hall!.at]);
+  assert.ok(begun < hall!.at);
 });

@@ -786,21 +786,19 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 });
 
 
-test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
+test("MEM-V0-A4-L a plugin's source stands only while its plugin does, whatever its conversation says", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
   const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", role_id: "assistant", title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
-  const blocked = new Set<string>(), checked = new Set<string>();
-  const binding = formationSourceBinding(adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, sources => {
-    for (const source of sources) { checked.add(source.session_id); if (blocked.has(source.session_id)) throw new Error("original business source archived"); }
-  });
+  let off = false;
+  const binding = formationSourceBinding(adapter, { actor_id: actor, project_id: owner.project_id, consumer: "agent", plugin_id: owner.plugin_id }, () => { if (off) throw new Error("plugin turned off"); });
   try {
     await binding.bind([ref(a.session_id)]); await binding.bind([ref(b.session_id)]);
-    assert.deepEqual([...checked].sort(), [a.session_id, b.session_id].sort());
-    blocked.add(a.session_id);
-    assert.throws(binding.assert_current, /original business source archived/);
-    assert.equal((await adapter.sessionLifecycle!.read(a)).view.state, "active", "the regression specifically exercises a business-only change");
+    binding.assert_current();
+    off = true;
+    assert.throws(binding.assert_current, /plugin turned off/);
+    assert.equal((await adapter.sessionLifecycle!.read(a)).view.state, "active");
   } finally { binding.dispose(); }
   assert.throws(binding.assert_current, { code: "memory.forbidden", text_key: "common.error.forbidden" });
 });

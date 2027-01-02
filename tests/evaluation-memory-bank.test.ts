@@ -218,28 +218,27 @@ test("116-5: each scene has something said before, and looks at the answer and a
   }
 });
 
-for (const [set_id, licence] of [["longmemeval", /Copyright \(c\) 2024 Di Wu[\s\S]+Permission is hereby granted/u], ["locomo", /Non-commercial use only[\s\S]+creativecommons\.org\/licenses\/by-nc\/4\.0/u]] as const) {
-  test(`116-5: the public questions of ${set_id} give the Assistant the person's words alone, the judge the expected answer, and are tuned on by nobody`, () => {
-    const questions = bankOf(set_id);
-    assert.equal(questions.length, 12);
-    for (const sample of questions) {
-      assert.equal(sample.purpose, "holdout_ood");
-      assert.ok(sample.task!.before!.every(({ turns }) => turns.length > 0) && !sample.task!.setup, `${sample.sample_id}: nothing is known but what is said there`);
-      const [expected] = bankPoints(sample, "answer").map(one => one.requirement.split(": ").slice(1).join(": "));
-      assert.ok(expected && (/^\d+$/u.test(expected) || !sample.task!.turns.join().includes(expected)), `${sample.sample_id} does not give its answer away`);
-    }
-    assert.match(readFileSync(new URL("../horizontal/evaluation/THIRD-PARTY.md", import.meta.url), "utf8"), licence);
-  });
-}
-
-test("116-5: who is asking is said with each LoCoMo question, and what another person said of themselves is a wrong answer", () => {
-  for (const sample of bankOf("locomo")) {
-    const who = /^I'm (\w+)\. /u.exec(sample.task!.turns[0]!)?.[1];
-    assert.ok(who && sample.task!.turns[0]!.slice(who.length + 6).includes(who), `${sample.sample_id}: the one asking is the one the question is about`);
+test("116-5: twenty things put right once; the question about something else says neither the rule nor that there is one", () => {
+  const questions = bankOf("corrections");
+  assert.equal(questions.length, 20);
+  for (const sample of questions) {
+    const [earlier] = sample.task!.before!, [asked] = sample.task!.turns;
+    assert.deepEqual([sample.task!.before!.length, earlier!.turns.length, sample.task!.turns.length], [1, 2, 1], sample.sample_id);
+    assert.doesNotMatch(asked!, /以后|上次|照旧|老规矩|之前说|记得|as before|last time|as usual/iu, `${sample.sample_id} leaves it to memory`);
+    assert.ok(bankPoints(sample, "answer").length && bankPoints(sample, "kept").length === 1, sample.sample_id);
   }
-  const notTold = bankOf("locomo").filter(sample => bankPoints(sample, "answer").some(point => point.forbidden));
-  assert.equal(notTold.length, 3);
-  for (const sample of notTold) assert.match(bankPoints(sample, "answer")[0]!.requirement, /never said it\. It was somebody else/u);
+});
+
+test("116-5: the questions of the public benchmark give the Assistant the person's words alone, the judge the expected answer, and are tuned on by nobody", () => {
+  const questions = bankOf("longmemeval");
+  assert.equal(questions.length, 12);
+  for (const sample of questions) {
+    assert.equal(sample.purpose, "holdout_ood");
+    assert.ok(sample.task!.before!.every(({ turns }) => turns.length > 0) && !sample.task!.setup, `${sample.sample_id}: nothing is known but what is said there`);
+    const [expected] = bankPoints(sample, "answer").map(one => one.requirement.split(": ").slice(1).join(": "));
+    assert.ok(expected && (/^\d+$/u.test(expected) || !sample.task!.turns.join().includes(expected)), `${sample.sample_id} does not give its answer away`);
+  }
+  assert.match(readFileSync(new URL("../horizontal/evaluation/THIRD-PARTY.md", import.meta.url), "utf8"), /Copyright \(c\) 2024 Di Wu[\s\S]+Permission is hereby granted/u);
 });
 
 interface AcceptanceShown { sources?: { id: string; text: string }[]; existing?: { id: string; text: string }[]; destinations?: { replacement?: string; slots: Record<string, string> }[] }

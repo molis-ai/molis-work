@@ -175,7 +175,7 @@ export function organizePrompt(prompt_id: string, input: {
   const byReference = request && fencedMaterialText(pointer).text.length > available(scope);
   const data = byReference ? JSON.stringify({ request_material_id: requestId }) : scope;
   const evidence = planPromptMaterials(materials, "Todo evidence", available(data), pointer.material_id);
-  const prompt = { prompt_id, data, materials: evidence.materials };
+  const prompt = { prompt_id, data, materials: evidence.materials, person_words: request ? [request] : [] };
   const text_materials = [];
   if (request && byReference) text_materials.push({ material_id: requestId, title: "Requested scope", text: request, delivery: "on-demand" as const });
   if (evidence.text_materials) text_materials.push(...evidence.text_materials);

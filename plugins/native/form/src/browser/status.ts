@@ -18,7 +18,7 @@ export type FormClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElem
   "bindDirectoryPage" | "root" | "scope" | "onRefresh" | "actionAvailability" | "download" | "pluginId" | "projectId" | "route" | "pluginRoute" | "interaction" | "confirm" | "confirmBox" | "showToast">;
 
 /** One request to the Forms routes; `path` follows `/forms`. A failure is an Error with the Host's `code` and `details`. */
-export type FormRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
+export type FormRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean) => Promise<T>;
 export type FormFailure = Error & { code?: string; details?: unknown };
 export type FormList = Page<FormRecord> & { ai_available?: boolean; ai_unavailable_reason?: string | null };
 export type FormAnswer = { form: FormRecord };
@@ -36,9 +36,9 @@ export function formRequest(host: FormClientHost): FormRequest {
   const request = pluginRequest(host, {
     project: { id: () => host.projectId(), missing: () => uiText.text("form.error.no-project"), includeInRequest: true },
   });
-  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => {
+  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string, pressed?: boolean) => {
     try {
-      return await request<T>(method, "/forms" + path, body, signal, key);
+      return await request<T>(method, "/forms" + path, body, signal, key, pressed);
     } catch (error) {
       const failure = error as UiRequestFailure & FormFailure;
       const answer = failure?.body;

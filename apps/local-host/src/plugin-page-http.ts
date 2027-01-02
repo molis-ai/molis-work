@@ -627,7 +627,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
           workspace: () => projectWorkspaceContext(context.composition.withCatalog, serverOptions.homeDirectory, page.project_id),
         } : {}),
       });
-      const control = { project_id: page.project_id, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}), ...(context_reader ? { context_reader } : {}) };
+      const control = { project_id: page.project_id, pressed: page.pressed, signal: page.signal, assertCurrent: page.assertCurrent, beforeEffect, beforeBackgroundEffect, ...(person ? { person } : {}), ...(context_reader ? { context_reader } : {}) };
       const result = await page.invoke({ ...control, reference: body.reference as ActionReference, input: body.input, changedNothing: () => markSyncUnchanged(response), ...(availability ? { mode: "availability" } : {}) });
       if (availability) markSyncUnchanged(response);
       sendLocalWebJson(response, 200, result); return true;

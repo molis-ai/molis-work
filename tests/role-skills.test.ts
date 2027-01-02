@@ -91,7 +91,7 @@ test("a role's Skills are readable whatever their default state, and not once th
 test("an instruction that follows a Skill sends its body after the instructions and before the reply language, refuses when it is gone, and follows only its own plugin's or the platform's", async () => {
   await withHome(async home => {
     const definitions = homeAgentDefinitions(home), owner = "c0d3c0d3-1111-4222-8333-944444444444", other = "0dd0dd00-1111-4222-8333-944444444444";
-    const follows = (skill_id: string, plugin_id = owner) => ({ prompt_id: `example.${skill_id}`, kind: "instruction" as const, class: "editable" as const, reply_language: "follow" as const,
+    const follows = (skill_id: string, plugin_id = owner) => ({ prompt_id: `example.${skill_id}`, kind: "instruction" as const, class: "editable" as const, reply_language: "follow" as const, person_words: false,
       title: { literal: "Example" }, purpose: { literal: "Example" }, body: "Do the requested thing.", skills: [{ source: { kind: "plugin" as const, plugin_id }, skill_id }] });
     definitions.register({ owner_id: other, source: { kind: "plugin", plugin_id: other, title: "Other", state: "enabled" }, roles: [], prompts: [],
       methods: [{ skill_id: "private", name: "Private", summary: "Theirs", tools: [], body: "Another plugin's method." }] });

@@ -2,7 +2,7 @@ import { type ActionCallContext, ActionError, type ActionExecutionContext, LOCAL
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROACTIVE_OCCASIONS, type ProactiveChange, ProactiveStart, ProactiveStanding, ProactiveStatus } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions as skillsContract, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookEvent, type LookReads, pageEventText } from "@molis-ai/molis-work-service-assistant";
+import { type AssistantSendCaller, assistantErrors, type HoldFolder, type KeptSuggestion, offerSaidKey, type LookEvent, type LookReads, pageEventText, suggestionRequest } from "@molis-ai/molis-work-service-assistant";
 import { localDate, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hostHasTextModel } from "@molis-ai/molis-work-service-models";
@@ -20,7 +20,7 @@ const skillActions = pinProvider(skillsContract, SKILLS_PROVIDER_ID);
 function personReads({ localHost }: AssistantHttpPorts, project: LocalHostProjectReference, { signal, assertCurrent }: Control): LookReads {
   let asked: ReturnType<typeof localWebActionContext> | undefined;
   const context = () => asked ??= localWebActionContext(localHost, project, LOCAL_OWNER_PERMISSIONS, signal, { assertCurrent }), client = localHost.actionClient(project);
-  return { discover: async () => client.discover(await context()), invoke: async (reference, input) => client.invoke(await context(), reference, input) };
+  return { assertCurrent, discover: async () => client.discover(await context()), invoke: async (reference, input) => client.invoke(await context(), reference, input) };
 }
 
 /** The kinds as the person has them, in one project or for all of them. */
@@ -42,7 +42,7 @@ export async function proactiveStatus(ports: AssistantHttpPorts, { service, stor
   const { gate } = service, places = await ports.localHost.partitions();
   await service.usage.today();
   const { projects, tokens } = gate.used();
-  return { today: { projects, said: gate.said(), tokens }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
+  return { today: { projects, said: gate.said(), tokens, progress: gate.progress() }, per_look: gate.perLook(), paused_until: gate.pausedUntil(), stopped: gate.spent(store.preferences.proactive(LOCAL_PERSON_ACTOR_ID)),
     model: hostHasTextModel({ homeDirectory: ports.homeDirectory }),
     kinds: (await kindsFor(ports, undefined, control)).map(({ ref, name, description, state }) => ({ install_id: ref.install_id, skill_id: ref.skill_id, name, description, on: state === "auto" })),
     places: places.map(place => ({ project_id: place.project_id, title: spaceName(place), out: gate.leftOut(place.project_id) })) };
@@ -63,24 +63,36 @@ async function switchKind(ports: AssistantHttpPorts, project: LocalHostProjectRe
 export async function changeProactive(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, change: ProactiveChange, caller: ActionExecutionContext, control: Control): Promise<object> {
   const { gate, looks } = service, one = "suggestion_id" in change ? gate.suggestion<KeptSuggestion>(project.project_id, String(change.suggestion_id)) : undefined;
   if ("suggestion_id" in change && !one) throw assistantErrors.not_found("No such suggestion", { key: "common.error.not-found" });
-  await caller.beforeEffect(); control.assertCurrent();
+  // A card still open in another window cannot dismiss a request that already has a conversation.
+  const assertCurrent = () => {
+    control.assertCurrent();
+    if (one && (change.do === "decline" || change.do === "mute") && looks.previousStart(one)) {
+      throw assistantErrors.stale("Suggestion already has a conversation", { key: "common.error.conflict" });
+    }
+  };
+  await caller.beforeEffect(); assertCurrent();
   switch (change.do) {
     case "decline": gate.answer(one!.suggestion_id, "declined"); break;
     case "reopen": gate.reopen(one!.suggestion_id); break;
     case "mute": case "unmute": {
       const { install_id, skill_id } = one!.body.kind.skill, on = change.do === "unmute";
-      await switchKind(ports, project, { install_id, skill_id }, on, caller, control);
+      await switchKind(ports, project, { install_id, skill_id }, on, caller, { ...control, assertCurrent });
+      assertCurrent();
       if (on) gate.reopen(one!.suggestion_id); else gate.answer(one!.suggestion_id, "declined");
       break;
     }
     // Asked here and not in the page: of two windows one speaks, and what is quiet now is quiet in both.
     case "speak": {
-      const quiet = store.notices.all.quiet(null);
-      if (!Array.isArray(change.suggestion_ids) || !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || quiet === true || typeof change.surface === "string" && quiet.includes(change.surface)) return { speaks: [] };
-      // One whose kind was switched off in another window stands no more, whatever this one still shows.
-      const stands = new Set(change.suggestion_ids.length ? await looks.standing(project) : []);
+      const silent = () => {
+        const quiet = store.notices.all.quiet(null);
+        return !store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).speak_up || quiet === true || typeof change.surface === "string" && quiet.includes(change.surface);
+      };
+      if (!Array.isArray(change.suggestion_ids) || silent()) return { speaks: [] };
+      const ready = change.suggestion_ids.length ? await looks.toSpeak(project, change.suggestion_ids, personReads(ports, project, control)) : [];
       control.assertCurrent();
-      const speaks = change.suggestion_ids.filter(id => stands.has(id) && gate.speak(id)), { card_id } = change, said = offerSaidKey(project.project_id);
+      if (silent()) return { speaks: [] };
+      const active = store.preferences.proactive(LOCAL_PERSON_ACTOR_ID).enabled && !gate.leftOut(project.project_id);
+      const speaks = active ? ready.filter(id => gate.speak(id)) : [], { card_id } = change, said = offerSaidKey(project.project_id);
       if (typeof card_id === "string" && store.setting(LOCAL_PERSON_ACTOR_ID, said) !== card_id && service.offers.standingForPerson(automationOfferKey(project.project_id))?.card.card_id === card_id) {
         store.setSetting(LOCAL_PERSON_ACTOR_ID, said, card_id); speaks.push(card_id);
       }
@@ -103,20 +115,39 @@ export async function changeProactive(ports: AssistantHttpPorts, { service, stor
 /** 「开始办」: what it rests on is read once more, then it goes on in an ordinary conversation. Pressed twice, it is the same one. */
 export async function startSuggestion(ports: AssistantHttpPorts, { service, store }: Assistant, project: LocalHostProjectReference, id: string, caller: Omit<AssistantSendCaller, "page_event">, control: Control): Promise<ProactiveStart> {
   const one = service.gate.suggestion<KeptSuggestion>(project.project_id, id);
-  if (!one || one.answer === "withdrawn" || one.answer === "declined") return { state: "gone" };
-  if (one.answer === null && !await service.looks.holds(one, personReads(ports, project, control))) { attentionChanged(project.project_id); return { state: "gone" }; }
   control.assertCurrent();
-  const { words, inferred, first_step, sources } = one.body, request_id = `suggestion-${id}`;
-  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
+  if (!one) return { state: "gone" };
+  // The first window can close between delivery and recording the answer. A late receipt settles it on the next press.
+  const finish = (result: ProactiveStart): ProactiveStart => {
+    control.assertCurrent();
+    if (result.state === "unconfirmed" || result.state === "started" && one.answer === null && service.gate.answer(id, "started")) attentionChanged(project.project_id);
+    return result;
+  };
+  const previous = service.looks.previousStart(one);
+  if (previous) return finish(previous);
+  if (one.answer !== null || service.gate.lapsed(one)) return { state: "gone" };
+  const supported = await service.looks.holds(one, personReads(ports, project, control));
+  control.assertCurrent();
+  // A second window can have started or dismissed it while the sources were being read.
+  const concurrent = service.looks.previousStart(one);
+  if (concurrent) return finish(concurrent);
+  if (!supported || service.gate.suggestion(project.project_id, id)?.answer !== null || service.gate.lapsed(one)) {
+    attentionChanged(project.project_id);
+    return { state: "gone" };
+  }
+  const { words, inferred, first_step, sources, occasions } = one.body, request_id = suggestionRequest(id);
+  const page_event = { source: "suggestion" as const, words, ...(inferred ? { inferred } : {}), first_step, occasions, sources: sources.map(({ subject, title }) => ({ kind: subject.kind, id: subject.id, title })) };
   try {
     const { work } = await service.send({ request_id, written_by: "page", text: pageEventText(page_event) }, { ...caller, page_event, project_ref: project }, "page", () => { control.signal?.throwIfAborted(); return true; });
-    service.gate.answer(id, "started");
-    attentionChanged(project.project_id);
-    return { state: "started", work_id: work.work_id };
+    return finish({ state: "started", work_id: work.work_id });
   } catch (error) {
+    control.assertCurrent();
     // Whether the model has it nobody can tell: its conversation stays, for the person to see what came of it, and it is not begun a second time.
-    const unsure = error instanceof ActionError && error.code === "assistant.pending_request" && store.requests.workOf(LOCAL_PERSON_ACTOR_ID, request_id);
-    if (unsure) return { state: "unconfirmed", work_id: unsure };
+    if (error instanceof ActionError && error.code === "assistant.pending_request") {
+      const bound = service.looks.previousStart(one);
+      if (bound) return finish(bound);
+      throw error;
+    }
     // Nothing went on: the conversation opened for it holds nobody's words, so it goes, and the suggestion stays to be pressed again.
     const left = (error as { details?: { work?: { work_id?: unknown } } }).details?.work?.work_id;
     if (typeof left === "string" && !store.rounds(left, 1).length) store.discard(LOCAL_PERSON_ACTOR_ID, left);

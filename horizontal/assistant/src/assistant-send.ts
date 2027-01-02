@@ -195,7 +195,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     const named = caller.page_event?.source === "suggestion" ? caller.page_event.words : text;
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(named, context, caller, partition, serves, workItemId);
     // The person goes on where the Assistant had looked by itself: from here on it is a conversation of theirs.
-    if (work.look && !author) { service.looks.over(work); work = store.update(actorId, work.work_id, null, { look: undefined }); }
+    if (work.look && !author) { service.looks.over(work, "stopped"); work = store.update(actorId, work.work_id, null, { look: undefined }); }
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
     if (!existing && input.done_when !== undefined) { await service.dispatcher.setDoneWhen(work.work_id, input.done_when); work = store.get(actorId, work.work_id); }

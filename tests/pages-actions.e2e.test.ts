@@ -917,6 +917,47 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
   assert.deepEqual(await read(), expected);
 });
 
+test("Pages says when the goals cannot be read, keeps the document's link, and reads them again as the menu opens", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const store = openPagesStore(homeDirectory, projectId!);
+  t.after(() => store.close());
+  const doc = store.create({ title: "周报", body: { type: "doc", content: [{ type: "paragraph" }] } });
+  const url = (item: string) => `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${item}`;
+  const goal = "document.querySelector('[data-pages-goal]')", shown = `[${goal}.value, ${goal}.selectedOptions[0].textContent]`;
+  await browser.navigate(() => command("Page.navigate", { url: url(doc.id) }, sessionId));
+  await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
+  const [target, title] = await frame.evaluate<[string, string]>(`[${goal}.options[1].value, ${goal}.options[1].textContent]`);
+  store.update(doc.id, { goal_id: target });
+  let dropped = 0, offline = true;
+  const off = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== sessionId) return;
+    const drop = offline && Boolean((event.request as { postData?: string }).postData?.includes("goals.collection.read"));
+    if (drop) dropped++;
+    void command(drop ? "Fetch.failRequest" : "Fetch.continueRequest", { requestId: String(event.requestId), ...(drop ? { errorReason: "ConnectionFailed" } : {}) }, sessionId);
+  });
+  await command("Fetch.enable", { patterns: [{ urlPattern: "*/plugin-page-actions*" }] }, sessionId);
+  try {
+    await browser.navigate(() => command("Page.navigate", { url: url(doc.id) }, sessionId));
+    await frame.waitFor(`document.querySelector('.ProseMirror') && ${goal}?.selectedOptions[0]?.textContent === "暂时无法读取目标"`);
+    assert.deepEqual(await frame.evaluate(shown), [target, "暂时无法读取目标"]);
+    assert.ok(dropped > 0);
+    // Still not there as the menu opens: the link is said to be unread, and nothing is written.
+    const before = dropped;
+    await frame.click("[data-pages-more]");
+    for (const deadline = Date.now() + 10_000; dropped === before;) { assert.ok(Date.now() < deadline, "the goals are read again"); await new Promise(resolve => setTimeout(resolve, 25)); }
+    assert.deepEqual(await frame.evaluate(shown), [target, "暂时无法读取目标"]);
+    await frame.click("[data-pages-more]");
+    offline = false;
+    await frame.click("[data-pages-more]");
+    await frame.waitFor(`${goal}.selectedOptions[0].textContent === ${JSON.stringify(title)}`);
+    assert.equal(await frame.evaluate(`[...${goal}.options].some(option => option.textContent === "暂时无法读取目标")`), false);
+    assert.equal(store.get(doc.id).goal_id, target);
+  } finally { off(); await command("Fetch.disable", {}, sessionId); }
+});
+
 test("Pages linking and unlinking a goal alone preserve the order saved by another window", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;

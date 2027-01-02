@@ -250,13 +250,13 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 现在写的：
 
-> (`S-94`) … and afterwards no audience and no entry point can switch them item by item, except that the person turns on again what they themselves had taken back ([S-closed-permissions](S-closed-permissions.md), user decision, 2026-12-24)
+> (`S-94`) … and afterwards no audience and no entry point can switch them item by item, except that the person turns on again what they themselves had taken back ([S-closed-permissions](../../docs/system/security-invariants/S-closed-permissions.md), user decision, 2026-12-24)
 >
 > (`S-94` ②) … and the plugins page offers no switch but the one that turns those on again …
 
 改成：
 
-> (`S-94`) … except that the person turns on again what they themselves had taken back, and agrees to what a version that took the installed one's place asks for where they have not agreed to it yet (both in [S-closed-permissions](S-closed-permissions.md))
+> (`S-94`) … except that the person turns on again what they themselves had taken back, and agrees to what a version that took the installed one's place asks for where they have not agreed to it yet (both in [S-closed-permissions](../../docs/system/security-invariants/S-closed-permissions.md))
 >
 > (`S-94` ②) … and the plugins page offers no switch but those two …
 
@@ -286,7 +286,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 改成：
 
-> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held. Every entry that was there is to be there still and to say what it said, and every row of an old table that a declared step (`moved`) copies is to be recorded as copied. What the version before says otherwise when it is asked twice is not held against the new one, and an entry that came besides is no loss. Before any of this the version was tried on copies of what the plugin keeps ([S-studio-sandbox-contained](S-studio-sandbox-contained.md)), and it goes in with nobody pressing only when all of it was found there as it was.
+> … are made as the person right before the change and right after it, for at most thirty seconds in all while the installation is held. Every entry that was there is to be there still and to say what it said, and every row of an old table that a declared step (`moved`) copies is to be recorded as copied. What the version before says otherwise when it is asked twice is not held against the new one, and an entry that came besides is no loss. Before any of this the version was tried on copies of what the plugin keeps ([S-studio-sandbox-contained](../../docs/system/security-invariants/S-studio-sandbox-contained.md)), and it goes in with nobody pressing only when all of it was found there as it was.
 
 **D. 新加 `S-plugin-earlier-version`：留着上一版，换回去，清掉旧的**
 
@@ -294,7 +294,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 > When another package takes an installed plugin's place, the package before it is kept, one and no more, and the installation's record names it (`previous`), written in the same commit as the new one. A replacement that is undone leaves the record as it was.
 >
-> **Going back** is a replacement like any other ([S-84](S-84.md)): the person's own press on the sheet, for the installation they saw. The platform does it by itself only where [S-plugin-trial](S-plugin-trial.md) says so. The package comes from the platform's own store and is checked against the digest in the record; nobody hands it in. Going back gives no permission that was not agreed to, turns on none that was taken back, and changes no table.
+> **Going back** is a replacement like any other ([S-84](../../docs/system/security-invariants/S-84.md)): the person's own press on the sheet, for the installation they saw. The platform does it by itself only where [S-plugin-trial](../../docs/system/security-invariants/S-plugin-trial.md) says so. The package comes from the platform's own store and is checked against the digest in the record; nobody hands it in. Going back gives no permission that was not agreed to, turns on none that was taken back, and changes no table.
 >
 > **Clearing what is left of the earlier version** cannot be undone. It is the person's own act with the credential of the project settings entry; agents, plugins, a plugin's page, workflows and MCP are refused. It is for exactly the installation they saw. It ends the way back first, and then empties, in every space, the old tables that the installed version's declared steps copy from. The record of what was copied stays, so that none of it comes back. Nothing is cleared where the rows of any space, one in the recycle bin among them, are not all recorded as copied or cannot be read; where the installed version is one the person went back to; where a table that stays refers to an old one or a trigger stands on one; and where the old rows have numbers that SQLite gives and the person has gone back since, as one number may then be two entries. All spaces are looked at before the first is cleared, and each once more in the transaction that clears it.
 

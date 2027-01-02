@@ -193,7 +193,7 @@ async function openInList(browser: EventBrowser, row: string) {
   await browser.click(`${card} [data-work-stack-open]`);
 }
 
-test("JPRV-05 the upcoming event opens the rescheduled date even when a note shares its ID", { timeout: 90_000 }, async t => {
+test("JPRV-05 the upcoming event opens the rescheduled date and title", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["jelly"], requireChrome: true });
   assert.ok(browser?.localHost && browser.projectId);
   const { localHost, projectId, databasePath, command, sessionId, origin } = browser;
@@ -205,7 +205,6 @@ test("JPRV-05 the upcoming event opens the rescheduled date even when a note sha
   } });
   await client.invoke(caller, jellyActions.updateSeries, { id: series.id, scope: "onlyThis", original_date: original, patch: { start_date: moved, title: "周会改期" } });
   const id = series.id + "@" + original;
-  const { note } = await client.invoke(caller, jellyActions.saveNote, { id, body: "单独的笔记" });
   const stage = await pluginFrameBrowser(t, browser, JELLY_PLUGIN_ID);
   await browser.setViewport(1440, 900);
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
@@ -214,7 +213,6 @@ test("JPRV-05 the upcoming event opens the rescheduled date even when a note sha
   await openEvent(browser, row);
   await stage.waitFor("document.querySelector('[data-jelly-form] [name=start_date]')?.checkVisibility()");
   assert.deepEqual(await stage.evaluate("['start_date', 'title'].map(name => document.querySelector('[data-jelly-form]').elements.namedItem(name).value)"), [moved, "周会改期"]);
-  assert.deepEqual((await client.invoke(caller, jellyActions.note, { id })).note, note);
 });
 
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;

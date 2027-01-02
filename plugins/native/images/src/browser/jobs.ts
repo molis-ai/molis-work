@@ -128,7 +128,8 @@ export function loadJobs(page: ImagesPage, signal = page.life.signal, options: {
         if (!current()) continue;
         const retry = () => { if (current()) void loadJobs(page, signal, options).catch(() => undefined); };
         listFailure(page, { error, fallback: uiText.text("images.error.history"), retry });
-        if (s.jobId) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
+        // Beside the list, that note says it for both.
+        if (s.jobId && !page.field("history-failed").checkVisibility()) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
         throw error;
       }
       if (current()) {

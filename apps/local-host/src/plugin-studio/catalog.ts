@@ -2,7 +2,7 @@ import { ACTION_RECOVERY_SETTINGS, type ActionCallContext, actionReachesAudience
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import type { StudioCapability, StudioCatalogPort, StudioOffer } from "@molis-ai/molis-work-plugin-studio";
+import { partsOf, type StudioCapability, type StudioCatalogPort, type StudioOffer } from "@molis-ai/molis-work-plugin-studio";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { resolveActionLibraryWords } from "../action-words.js";
 import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
@@ -10,7 +10,9 @@ import { isAvailableInstallState } from "../installed-release.js";
 import { declarationText } from "../ui-text-provider.js";
 import type { HostActionDirectory, HostHomeParts } from "../project-host-ports.js";
 import { closedPluginPermissions } from "../permission-host.js";
+import { PluginPackageStore } from "../plugin-package-store.js";
 import { packageWords } from "./package-words.js";
+import { keptCopy } from "./sandbox-copy.js";
 import { DECLARED_SERVICES, HELD_SERVICES, hostServiceEffect } from "../plugin-callers.js";
 
 interface Offered { readonly capability_id: string; readonly action: ActionView["action"]; readonly title: string }
@@ -87,6 +89,19 @@ export function pluginStudioCatalog(ports: {
         does: [...new Set(doesOf(list).filter(({ action }) => actionReachesAudience(action, "user") || actionReachesAudience(action, "agent")).map(({ title }) => title))], offers: offersOf(list, manifest) };
     },
     permission: name => hostServiceEffect(name) === undefined && !DECLARED_SERVICES.has(name) ? undefined : { asked: HELD_SERVICES.includes(name) || DECLARED_SERVICES.has(name) },
+    parts(pluginUuid, { locale }) {
+      const entry = homeInstallationDirectory(ports.home).get(pluginUuid);
+      return !entry?.manifest || entry.record?.state === "uninstalled" ? [] : partsOf(entry.manifest, packageWords(entry.manifest, declarationText(entry, ports.home), locale));
+    },
+    package(pluginUuid) {
+      const entry = homeInstallationDirectory(ports.home).get(pluginUuid), digest = entry?.record?.package_digest;
+      if (!entry?.manifest || !digest || entry.record!.state === "uninstalled") return undefined;
+      return { name: packageWords(entry.manifest, declarationText(entry, ports.home), null)(entry.manifest.name, entry.manifest.name_text), bundle: new PluginPackageStore(ports.home).bundleOf(pluginUuid, digest) };
+    },
+    left(pluginUuid) {
+      const { record } = homeInstallationDirectory(ports.home).get(pluginUuid) ?? {};
+      return record?.package_digest && keptCopy(ports.home, record) ? { content: record.package_digest, trial: false } : undefined;
+    },
     installed(pluginUuid) {
       const entry = homeInstallationDirectory(ports.home).get(pluginUuid), service = ports.permissions();
       if (!entry?.manifest || !entry.record || entry.record.state === "uninstalled") return undefined;

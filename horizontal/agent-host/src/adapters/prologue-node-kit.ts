@@ -195,6 +195,7 @@ export interface RoundState {
     usePolicy?(id: string, assertCurrent: () => void): void;
     stop?(): Promise<void>; /** Compact before the round's next model call. */ compact?(): void; readonly policy?: PolicySnapshot; readonly mcp?: RoundMcp;
     readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
+    readonly secondLook?: NonNullable<AgentStartExecution["secondLook"]>;
     /** What the round can do itself of what a goal may ask for besides its tasks (`goalAbles`). */
     readonly ables?: readonly import("./prologue-board-view.js").GoalAsk[];
     /** The person's own words opened it. */
@@ -498,6 +499,8 @@ export interface PrologueStartInput {
   round_tail?: readonly InstructionPart[];
   /** The plugin's own check of the conversation's goal, for this round (prologue-board-view.ts). */
   goal_check?: import("./prologue-board-view.js").GoalCheck;
+  second_look?: NonNullable<AgentStartExecution["secondLook"]>;
+  refuse_result?: NonNullable<AgentStartExecution["refuseResult"]>;
   compaction?: { prompt: string; above_tokens: number; keep_ratio?: number };
   /** Replies in a row that moved nothing on before the round stops (`AgentFrozenRole.stuck_after`). */
   stuck_after?: number;
@@ -702,7 +705,7 @@ export interface PrologueAdapterOptions extends PrologueAdapterPorts {
   approvals?: PrologueApprovalBridge;
   /** Delivers an answer to one pending question the Run is stopped on; `queued` when the Run was parked and the answer waits for the session's next round. */
   answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer,
-    heard?: (add: (held: import("./prologue-questions.js").HeardAnswers | undefined) => import("./prologue-questions.js").HeardAnswers) => void): Promise<"delivered" | "queued">;
+    heard?: { readonly what: true | "written"; keep(add: (held: import("./prologue-questions.js").HeardAnswers | undefined) => import("./prologue-questions.js").HeardAnswers): void }): Promise<"delivered" | "queued">;
   /**
    * Narrows the matrix further. Writes and commands stay off until the
    * approval bridge is attached for this Runtime.

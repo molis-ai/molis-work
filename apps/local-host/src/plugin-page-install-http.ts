@@ -2,14 +2,14 @@ import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
 import { spaceName } from "./personal-space.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import type { ClosedPluginPermission, PluginArtifactReadView, PluginInstallDetails, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginArtifactReadView, PluginEarlierKept, PluginInstallDetails, PluginInUseBy, PluginReplaceEffects, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { skillAuthoringActions, skillImportActions } from "@molis-ai/molis-work-contracts/services/skills";
-import { dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { activeLocale, dropHomeTable, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
 import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } from "./installed-plugin-consent-actions.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -23,6 +23,9 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import type { SkillInstallPreview } from "@molis-ai/molis-work-contracts/services/skills";
 import type { PluginInstallConfirmResult, PluginRequirementPreview } from "./plugin-install-service.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
+import { parsePluginPackage, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { BUILDER_PLUGIN_ID, isNote, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, saidAlready, stopsReplacement, studioDraftOf } from "@molis-ai/molis-work-plugin-studio";
+import { pluginUsedBy } from "./plugin-studio/installed.js";
 import { studioSandboxPreviewHandle } from "./plugin-studio/sandbox.js";
 import type { TrialPreview } from "./plugin-trial.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
@@ -126,6 +129,27 @@ export const pageInstallErrors = defineErrorCodes("host.package_install", {
 
 const MAX_SHEETS = 64;
 
+/** What takes longer than this is said before it is begun. */
+const LONG_START_MS = 10_000;
+
+/** What the Studio found as it tried this very package on copies, asked as the person at its page. Not tried, or not with this package, it is not known to be safe. */
+async function triedOnCopies(client: BoundActionClient, draft: string, bundle: unknown, replacing: boolean, locale: string | null): Promise<PageInstallTried | undefined> {
+  const untried = { said: [], spaces: [], found: [], stops: [{ space: "", text: readWorkbenchText("workbench.plugin-update.found.not-tried", locale) }], way_back: false };
+  const ask = <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => client.invoke({ ...definition, provider_id: PLUGIN_STUDIO_PROVIDER_ID }, input);
+  const { told, said: words } = await ask(pluginStudioActions.updateTold, { build_uuid: draft }), latest = await ask(pluginStudioActions.package, { build_uuid: draft });
+  const { payload } = parsePluginPackage(bundle), has = new Set(payload.manifest.actions?.map(({ capability_id }) => capability_id));
+  // What wrote the data that was kept is gone, and there is nothing to hold this version against: it goes in over it like any package.
+  if (!told && !replacing) return undefined;
+  if (!told || pluginPackageDigest(parsePluginPackage(latest.bundle).payload) !== pluginPackageDigest(payload)) return untried;
+  const spaces = told.spaces.filter(({ held_back }) => !held_back), all = spaces.flatMap(({ name, findings }) => findings.filter(one => !isNote(one) && !saidAlready(one, findings, id => !has.has(id))).map(one => ({ space: name, one })));
+  const said = (stops: boolean) => all.filter(({ one }) => stopsReplacement(one) === stops).map(({ space, one }) => ({ space, text: one.text! })), slow = Math.max(0, ...spaces.map(({ started_ms = 0 }) => started_ms));
+  return {
+    said: words,
+    spaces: spaces.map(({ name, entries }) => ({ name, ...(entries ? { before: entries.before, ...(entries.after === undefined ? {} : { after: entries.after }) } : {}) })),
+    found: said(false), stops: said(true), way_back: !all.some(({ one }) => one.code === "no-way-back"), ...(slow > LONG_START_MS ? { minutes: Math.max(1, Math.round(slow / 60_000)) } : {}),
+  };
+}
+
 const isTrialRef = (value: unknown): value is { ref: string } =>
   isRecord(value) && Object.keys(value).join() === "ref" && typeof value.ref === "string" && value.ref.length > 0 && value.ref.length <= 200;
 
@@ -136,6 +160,23 @@ interface Sheet {
   home: boolean;
   /** It marked what the person had turned off, so agreeing on it turns that on again. */
   marks_closed: boolean;
+  /** It said why this version cannot take the installed one's place, and had no press for it. */
+  stopped?: true;
+}
+
+/** How a draft of the person's own did in the place of their plugin on copies of what it keeps (S-studio-sandbox-contained), for the sheet that asks them. */
+export interface PageInstallTried {
+  /** What they said they wanted, build by build since the installed one, the latest first. */
+  said: readonly string[];
+  /** Each space it was tried for, with how many entries it shows now and then. */
+  spaces: readonly { name: string; before?: number; after?: number }[];
+  /** What is otherwise or could not be told, in the space it was found in; with any of `stops` there is no putting it in. */
+  found: readonly { space: string; text: string }[];
+  stops: readonly { space: string; text: string }[];
+  /** Going back to the installed one worked there too. */
+  way_back: boolean;
+  /** About how many minutes the plugin is not there for, where that is long enough to be said. */
+  minutes?: number;
 }
 const homeSheets = homeSlot("plugin-install-sheets", () => new Map<string, Sheet>());
 const homelessSheets = new WeakMap<object, Map<string, Sheet>>();
@@ -184,7 +225,7 @@ export interface PageInstallView extends PluginInstallDetails {
   already_installed: boolean;
   permissions: PageInstallPermission[];
   artifact_reads?: readonly PluginArtifactReadView[];
-  jobs: Array<{ reason: string }>;
+  jobs: Array<{ reason: string; fresh?: true }>;
   /** The package's own code reads and writes this computer's files or goes online by itself, and why (Manifest `local_access`). */
   local_access?: { files: boolean; network: boolean; reason: string };
   /** The categories of the person's memories it brings, and those of others its AI asks to read. */
@@ -197,6 +238,11 @@ export interface PageInstallView extends PluginInstallDetails {
   trial?: TrialPreview;
   /** A draft of the person's own, as the Host found it: only then does the sheet say that they made it. */
   own_work?: true;
+  /** What it changes besides, where it takes the installed one's place. */
+  effects?: PluginReplaceEffects;
+  /** It is the version before the installed one, kept for the person to go back to. */
+  goes_back?: { replaced_at: string; untried?: true };
+  tried?: PageInstallTried;
   /** The Skills it brings, which AI may use by itself once installed; `runs_scripts` ones run code of the package. */
   skills?: Pick<SkillInstallPreview, "skill_id" | "name" | "description" | "runs_scripts" | "change">[];
   /** The capabilities it needs that this project does not offer now. */
@@ -228,26 +274,49 @@ const sheetClient = (
     },
   });
 
+/** The preview this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing. */
+function heldSheet(context: WebRequestContext, previewId: string, pageId: string, projectId: string): Sheet {
+  const sheet = sheetsForContext(context, false).sheets?.get(previewId);
+  if (!sheet || sheet.page_id !== pageId || sheet.project_id !== projectId)
+    throw pageInstallErrors.preview_unknown("Install preview expired or belongs to a different page or project", { key: "workbench.plugin-page.error.preview-expired" });
+  return sheet;
+}
+
 /** `POST /api/host/plugin-page-install`: preview the package a page handed the shell, or install the one the person just confirmed in the sheet. */
 export async function pagePackageInstall(
   context: WebRequestContext,
   reference: LocalHostProjectReference | undefined,
   body: Record<string, unknown>,
-): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget; shut_out?: readonly string[] }> {
+): Promise<PageInstallView | (PluginInstallConfirmResult & { open_surface?: string }) | { plugin_id: string; name: string; target: PluginUninstallTarget; shut_out?: readonly string[]; kept?: PluginEarlierKept } | { in_use: readonly PluginInUseBy[] }> {
   const { page, project } = trustedPluginPage(context, reference);
   const pageId = String(context.request.headers["x-molis-context-page"]);
   const keys = Object.keys(body ?? {});
   await page.beforeEffect();
+  if (body?.operation === "earlier" && typeof body.plugin_id === "string" && keys.every((key) => ["operation", "plugin_id"].includes(key))) {
+    const sheetActions = await sheetClient(context, project, page), { plugins } = await sheetActions.invoke(pluginInstallActions.installed, {});
+    const row = plugins.find((one) => one.plugin_id === body.plugin_id && one.uninstall_target && one.state !== "uninstalled");
+    if (!row) throw new ActionError("actions.provider_changed", "The plugin is not installed here", { text_key: "workbench.installed.error.changed" });
+    return { plugin_id: row.plugin_id, name: row.name, target: row.uninstall_target!, kept: await sheetActions.invoke(pluginControlActions.earlier, { plugin_id: row.plugin_id, target: row.uninstall_target! }) };
+  }
+  if (body?.operation === "wait" && typeof body.preview_id === "string" && keys.every((key) => ["operation", "preview_id"].includes(key))) {
+    heldSheet(context, body.preview_id, pageId, project.project_id);
+    return (await sheetClient(context, project, page)).invoke(pluginInstallActions.wait, { preview_id: body.preview_id });
+  }
+  // The version before comes from the platform's own store, by the installation the sheet showed: nobody hands it in.
+  const back = body?.operation === "back" && typeof body.plugin_id === "string" && isRecord(body.target) && keys.every((key) => ["operation", "plugin_id", "target"].includes(key));
   if (
-    body?.operation === "preview" &&
+    back || body?.operation === "preview" &&
     keys.every((key) => ["operation", "bundle", "trial"].includes(key)) &&
     isRecord(body.bundle) &&
     (body.trial === undefined || isTrialRef(body.trial))
   ) {
+    const trial = !back && isTrialRef(body.trial) ? body.trial : undefined;
     const sheetActions = await sheetClient(context, project, page);
-    const shown = await sheetActions.invoke(pluginInstallActions.preview, { bundle: body.bundle,
+    const shown = await sheetActions.invoke(pluginInstallActions.preview, back ? { previous: { plugin_id: body.plugin_id as string, target: body.target as unknown as PluginUninstallTarget } } : { bundle: body.bundle as Record<string, unknown>,
       // Whose work it is comes from the page the Host opened; the page only names which of its own pieces of work this is.
-      ...(body.trial ? { trial: { plugin_id: page.plugin_id, ref: body.trial.ref } } : {}) });
+      ...(trial ? { trial: { plugin_id: page.plugin_id, ref: trial.ref } } : {}) });
+    const personHome = context.serverOptions.homeDirectory, draft = !back && personHome !== undefined && page.plugin_id === BUILDER_PLUGIN_ID ? studioDraftOf(personHome, shown.preview.plugin_id) : null;
+    const own = draft !== null && (trial === undefined || trial.ref === draft), tried = own && (shown.replacing || shown.takes_over_uninstalled?.data_kept) ? await triedOnCopies(sheetActions, draft, body.bundle, shown.replacing, activeLocale()) : undefined;
     const home = shown.runtime_scope === "home";
     const { plugins } = home
       ? await sheetActions.invoke(pluginInstallActions.homeInstalled, {})
@@ -262,14 +331,17 @@ export async function pagePackageInstall(
     const elsewhere = shown.already_installed && !installed, closed_permissions = elsewhere ? [] : shown.closed_permissions ?? [];
     const { sheets } = sheetsForContext(context, true);
     if (sheets!.size >= MAX_SHEETS) sheets!.delete(sheets!.keys().next().value!);
-    sheets!.set(shown.preview_id, {
+    // With something left behind there is nothing to put in: what the Host holds of it is named to nobody, so that no other way takes it either.
+    const preview_id = tried?.stops.length ? randomUUID() : shown.preview_id;
+    sheets!.set(preview_id, {
       page_id: pageId,
       project_id: project.project_id,
       home,
       marks_closed: closed_permissions.length > 0 && !shown.replacing,
+      ...(tried?.stops.length ? { stopped: true as const } : {}),
     });
     return {
-      preview_id: shown.preview_id,
+      preview_id,
       project_id: project.project_id,
       already_installed: shown.already_installed && Boolean(installed),
       plugin_id: shown.preview.plugin_id,
@@ -285,20 +357,22 @@ export async function pagePackageInstall(
       permissions: shown.preview.permissions.map((row) => ({
         permission: row.permission,
         reason: row.reason,
-        fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
+        // Agreed on already only where somebody did so in this space; what takes another's place from elsewhere asks for all of it.
+        fresh: shown.asks_here ? shown.asks_here.includes(row.permission) : installed ? !installed.permissions.some((item) => item.permission === row.permission) : shown.replacing,
       })),
       // The package's own use of this computer's files and network is agreed on the same sheet (spec §3.4), one row each.
       ...(shown.local_access ? { local_access: shown.local_access } : {}),
       ...(shown.memory ? { memory: shown.memory } : {}),
       ...(closed_permissions.length ? { closed_permissions } : {}),
       ...(shown.trial ? { trial: shown.trial } : {}),
-      ...(shown.own_work ? { own_work: true as const } : {}),
+      ...(own ? { own_work: true as const } : {}),
+      ...(shown.effects ? { effects: shown.effects } : {}), ...(shown.goes_back ? { goes_back: shown.goes_back } : {}), ...(tried ? { tried } : {}),
       ...(shown.predecessor ? { predecessor: shown.predecessor } : {}),
       // The addresses an integration reaches with the person's account are on this sheet too, by service name (never its id).
       ...(shown.auth_pins?.length ? { auth_pins: shown.auth_pins } : {}),
       ...(shown.origins?.length ? { origins: shown.origins.map(({ title, origins, added }) => ({ title, origins, ...(added ? { added } : {}) })) } : {}),
       artifact_reads: shown.preview.artifact_reads,
-      jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      jobs: shown.preview.jobs.map((job) => ({ reason: job.reason, ...(shown.effects?.more.jobs.includes(job.job_id) ? { fresh: true as const } : {}) })),
       ...(shown.skills?.length ? { skills: shown.skills.map(({ skill_id, name, description, runs_scripts, change }) => ({ skill_id, name, description, runs_scripts, ...(change ? { change } : {}) })) } : {}),
       ...(missing.length ? { requires: missing.map(({ capability_id, reason, provider }) => ({ capability_id, reason, ...(provider ? { provider } : {}) })) } : {}),
       ...(shown.turns_on?.length ? { turns_on: shown.turns_on, ...(shown.turns_on_ids?.length ? { turns_on_ids: shown.turns_on_ids } : {}) } : {}),
@@ -310,17 +384,13 @@ export async function pagePackageInstall(
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
     (body.inherit_predecessor_grants === undefined || typeof body.inherit_predecessor_grants === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "inherit_predecessor_grants"].includes(key))
+    (body.now === undefined || body.now === true) &&
+    keys.every((key) => ["operation", "preview_id", "inherit_predecessor_grants", "now"].includes(key))
   ) {
-    const { sheets, dropIfEmpty } = sheetsForContext(context, false);
-    const sheet = sheets?.get(body.preview_id);
-    // The preview is the one this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing.
-    if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
-      throw pageInstallErrors.preview_unknown("Install preview expired or belongs to a different page or project", { key: "workbench.plugin-page.error.preview-expired" });
+    const { sheets, dropIfEmpty } = sheetsForContext(context, false), sheet = heldSheet(context, body.preview_id, pageId, project.project_id);
+    if (sheet.stopped) throw new ActionError("actions.precondition_failed", "This version would leave something behind", { text_key: "workbench.plugin-studio.error.data-left-behind" });
     if (sheet.home && sheet.project_id !== PERSONAL_SPACE_PROJECT_ID)
       throw new ActionError("actions.scope_mismatch", "Personal-space plugins must be installed from Settings", { text_key: "workbench.install-review.unavailable" });
-    sheets!.delete(body.preview_id);
-    dropIfEmpty();
     const preview_id = body.preview_id;
     const sheetActions = await sheetClient(context, project, page);
     await page.beforeEffect();
@@ -329,7 +399,12 @@ export async function pagePackageInstall(
       consent: true,
       ...(body.inherit_predecessor_grants === true ? { inherit_predecessor_grants: true } : {}),
       ...(sheet.marks_closed ? { reopen_permissions: true } : {}),
+      // Somebody is in the middle of something with the version that is there: the sheet stands, and says who.
+      ...(body.now === true ? {} : { unless_in_use: true }),
     });
+    if (done.in_use) return done;
+    sheets?.delete(preview_id);
+    dropIfEmpty();
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
       ? undefined
@@ -445,15 +520,23 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot confirm an installation", { text_key: "workbench.plugin-install.error.person-required" });
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.confirm, body) };
       }
+      if (route === "install/wait") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.wait, body) };
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
+      // Told before it is turned off or taken off: the person's own places in every space, never a plugin's page (`actions.usages.plugin`).
+      if (route === "installed/usages") {
+        if (pluginPageRequest(request) || !isRecord(body) || typeof body.plugin_id !== "string") throw new ActionError("actions.forbidden", "Only the person reads who uses a plugin", { text_key: "common.error.forbidden" });
+        const locale = activeLocale();
+        return { status: 200, body: await pluginUsedBy(ports.localHost, body.plugin_id, { signal, ...(locale ? { locale } : {}) }) };
+      }
       if (route === "installed/earlier") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.earlier, body) };
-      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions" || route === "installed/earlier/clear") {
+      if (route === "installed/uninstall" || route === "installed/repair" || route === "installed/restore" || route === "installed/permissions" || route === "installed/earlier/rows" || route === "installed/earlier/clear") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair, restore or uninstall plugins or turn permissions on", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/restore") ? pluginControlActions.restore
           : route.endsWith("/permissions") ? pluginControlActions.permissions
+          : route.endsWith("/rows") ? pluginControlActions.earlierRows
           : route.endsWith("/clear") ? pluginControlActions.clearEarlier
           : route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>

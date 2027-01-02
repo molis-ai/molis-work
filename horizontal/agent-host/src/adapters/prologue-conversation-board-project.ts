@@ -379,7 +379,9 @@ export function createProjectBoardProjection(
       return undefined;
     },
     async begin(session: string, round: { run_id: string; title?: string; task: string; directory: string; paths: string[] }, stillCurrent: () => void): Promise<void> {
-      const projectId = (await ctx.indexOf(session)).owner.project_id;
+      const { owner: { project_id: projectId }, looks_over } = await ctx.indexOf(session);
+      // One that only looks over another's work is nobody's conversation, and has no place among them.
+      if (looks_over) return;
       await ctx.serial(projectId, async () => {
         const held = await ctx.scopesOf(projectId), before = held[session];
         stillCurrent();

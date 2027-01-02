@@ -161,7 +161,7 @@ async function handle(on: WritingPage, id: string): Promise<void> {
   const handled = !said.handled, show = (to: boolean) => { if (state.talk) state.talk = { ...state.talk, comments: state.talk.comments.map(comment => comment.id === id ? { ...comment, handled: to } : comment) }; on.draw(); };
   show(handled);
   try { await request(page, "/pulls/handled", "POST", { comment_id: id, handled }); }
-  catch (error) { if (on.current() && !isAbort(error)) show(!handled); }
+  catch (error) { if (on.current() && !isAbort(error)) { show(!handled); page.failure(error); } }
 }
 
 /** A press on a line's number: a comment there, on one's own pull request; a note for the review, on one that asks for it. */

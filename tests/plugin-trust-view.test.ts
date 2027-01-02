@@ -623,6 +623,7 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     Set,
     Map,
     Error,
+    AbortController,
     encodeURIComponent,
   };
   const { pluginPage } = browserModule("settings/plugins/page", realm);

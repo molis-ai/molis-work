@@ -104,7 +104,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 **现在**：#4749 的 `rehearse` 用空库，只装本人交来的表；本人自己记的那些从来没试过。对真的库只看表名和列名，而且只看个人空间。
 
-**做法**（② 已做，`apps/local-host/src/plugin-studio/{sandbox-copy,rehearsal,copy-http}.ts`）：底子用创作台现有的沙箱 `SandboxSpace`，不用 `RoomHost`。原来选 `RoomHost`，是因为它有真的库和文件服务；开工时核对，`SandboxSpace` 用的就是装好的插件那一套服务，本来就跑在没有网络、读不到本机文件的那一层，预览、动作、刷新和「停下再起指定的一版」也都现成。给它一个真空间的副本、真的空间编号和安装编号就够了，`RoomHost` 里那些入口不用再写一遍。同时给它补上附件和设置两个服务，平常的沙箱也有了。副本是一个小的 Home：只有一个空间里这个插件自己的库、附件、设置和没到点的提醒。一个空间一个空间来，每一步都用一份新的副本：
+**做法**（② 已做，`apps/local-host/src/plugin-studio/{sandbox-copy,rehearsal}.ts`；给本人看的那份原来走 `copy-http.ts`，④ 改成 `plugin_builder.update.told`）：底子用创作台现有的沙箱 `SandboxSpace`，不用 `RoomHost`。原来选 `RoomHost`，是因为它有真的库和文件服务；开工时核对，`SandboxSpace` 用的就是装好的插件那一套服务，本来就跑在没有网络、读不到本机文件的那一层，预览、动作、刷新和「停下再起指定的一版」也都现成。给它一个真空间的副本、真的空间编号和安装编号就够了，`RoomHost` 里那些入口不用再写一遍。同时给它补上附件和设置两个服务，平常的沙箱也有了。副本是一个小的 Home：只有一个空间里这个插件自己的库、附件、设置和没到点的提醒。一个空间一个空间来，每一步都用一份新的副本：
 
 1. **算地方。** 库留三份的地方（一份留着不动，一份拿来试，新表再占一份），不够就说差多少，不开始。附件也按三份算，放不下就不带附件，写明。
 2. **拷。** 库一次拷完，拿的是同一时刻的一份，正在用的不停。分批拷的话，插件一直在写时每次都从头来，实测 15 秒也拷不完；一次拷完，36 MB 用 0.08 秒。附件能共用磁盘的就共用。插件的设置值、还没到点的提醒一起拷。账号和密钥不拷。固定版本的正文没有拷：创作台的沙箱里本来就没有这个服务。
@@ -119,7 +119,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 
 结果只在内存里，按「草稿版本 + 装着的那版」记着：给小队的只有条数和第几条，不同的值只给本人的页面看。没有另建表，重启以后再试一次就是。小队又改了一版，旧结果作废。旧数据又添了几条不算作废，真换上时还会再核对。交来的表重新放过，旧结果也作废。同一份草稿同时只跑一次，第二个窗口接着看同一次，先核对它有没有权看。
 
-**本人看的画面。** 用的是同一套预览，地址只由本人的页面用提交的方式要到（`POST /api/plugin-studio/sandbox-copy/<草稿>/look`），不进任何动作的答案；QA 的监听见到这种地址一律答「没有」。读结果也用提交，不用读取：本机上任何程序都能发读取。④ 把它接进创作台的画面。
+**本人看的画面。** ④ 改成：结果由创作台的页面读（`plugin_builder.update.told`），要看换上以后的样子，用 114-2 做的「换份数据」，在那个空间的副本上打开（`plugin_builder.spaces.try`）。原来 `sandbox-copy` 的两个地址都拿掉了。
 
 **AI 看不到内容。** 副本里是本人的数据，代码是没审过的草稿，出口逐个关：
 
@@ -314,6 +314,133 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | C | 新版少显示一条、改了一条里的一个数、有一行没登记：都换回原来那版；旧版自己两次答得不一样的，不误判 |
 | D | 写记录前后各断一次电，`previous` 和装着的那版总是对得上；别人来换回、清掉，都被拒；包的内容和记录对不上，不换；有一个项目没抄完（含回收站里的）、正用着换回来的那版、别的表连着旧表、旧表上有触发器、号码是自动编的又换回过（卸载后装回第一版也算）：都不清，一条不少；新版启动时或之后自己去读、去写旧表，都被拒；清完重启，删掉的不回来 |
 
+#### ④ 要改的条文（一骏 2027-01-01 同意十处都改，已经写进四条条款）
+
+四条里共十处：放宽三处（A1、D1、D2），多一个能按的地方（B），多告诉本人一样（C），换掉一段提示（A2），收紧四处（A3、A4、D3、E）。下面只列要换的句子，同一条里别的字不动。
+
+**A. `S-package-install-sheet`（确认单）**
+
+**A1 · 插件的页面可以请平台当场打开「上一版留下的」（放宽）**
+
+现在写的：
+
+> A plugin page can only hand a whole plugin package to the shell, or name a plugin on trial by its UUID for the person to keep (`UiPluginClientHost.packageInstall`) …
+>
+> … or only `keep`, the UUID of a plugin on trial) …
+>
+> … and the final result (the installed plugin's id, the person choosing not to install for now, or the refusal's error code) …
+
+改成：
+
+> A plugin page can only hand a whole plugin package to the shell, name a plugin on trial by its UUID for the person to keep, or name an installed plugin by its UUID for the shell to show what is kept of the version before it, where the person goes back or clears it ([S-plugin-earlier-version](S-plugin-earlier-version.md)) (`UiPluginClientHost.packageInstall`) …
+>
+> … only `keep`, the UUID of a plugin on trial, or only `earlier`, the UUID of an installed plugin) …
+>
+> … and the final result (the installed plugin's id, the person choosing not to install for now, that they went back or cleared it, or the refusal's error code) …
+
+**A2 · 换的是自己做的插件，或换回上一版时，用具体的话代替「内容会被接管」那段提示**
+
+现在写的：
+
+> … the sheet says that the person made the plugin only where the Host found it to be a draft of their own (`own_work`: handed over by the Studio's page under that draft, with that draft's UUID) …
+>
+> A replacement preview for the same UUID with different content, unless it is the next version of a plugin on trial from the source that made it ([S-plugin-trial](S-plugin-trial.md)), shows that the original plugin's data, granted permissions and existing connections (including signed-in external accounts) will be taken over by the new content, and explains that the person can uninstall first and then install; when the author changes, it shows the old and the new author.
+
+改成：
+
+> … (`own_work`: handed over by the Studio's page, with the UUID of a draft that is there) …
+>
+> A replacement preview for the same UUID with different content, unless it is the next version of a plugin on trial from the source that made it ([S-plugin-trial](S-plugin-trial.md)), a draft of the person's own (`own_work`) or the version they go back to, shows that … (下同). For a draft of their own and for going back, by the same author, the sheet says instead what this version has no more and who uses that, in which of their spaces it takes the other's place, what was otherwise as it was tried on a copy, which permissions it asks for besides, and what going back hides. The permissions agreed to already may stand under one line that says how many they are and opens to each of them.
+
+**A3 · 换上之前等在跑的做完（收紧）**
+
+现在没有这一句：本人一按就换，正在跑的当场打断。加一段：
+
+> **A version that takes an installed one's place waits for what is under way.** Agreed to, it goes in once nobody is in the middle of something with the plugin. Until then the sheet says who that is, and the person may have it done now, which ends what was being done, or leave it. Nothing is written and the installation is not held while it waits. The press stands for this wait and no other: nothing goes in once the page closes or the person leaves it, nor once the installed version, the preview or the person's access is not what it was at the press; access taken away and given back in between counts as gone (C-09). The command line, where nobody can be told who is waited for, replaces at once.
+
+**A4 · 副本上试出会丢东西的，没有「换上」（收紧）**
+
+现在没有这一句：试出问题也能照样换。加一句：
+
+> Where the package is a draft of the person's own in the place of their plugin, and on a copy of what it keeps ([S-studio-sandbox-contained](S-studio-sandbox-contained.md)) something was left behind, it was itself what kept it from starting, or a restart changed what was there, or where it was not tried, the sheet says so and has no press that puts it in.
+
+**B. `S-closed-permissions`：还没同意过的权限，在插件自己的页面上面也能当场同意（多一个地方）**
+
+现在写的：
+
+> No round asks for it, and nothing gives it while the person is not there.
+
+改成：
+
+> No round asks for it, and nothing gives it while the person is not there. The shell also names it over the plugin's page in that space, without waiting for a refusal. The press there is the same one, under the same conditions as for what was taken back: the shell reads it from the Host, draws it outside the frame, takes no word from the page, and counts only a press on words that stood uncovered for the steady time.
+
+**C. `S-plugin-earlier-version`：少了的那几条写了什么，本人点了就给他看（多告诉本人一样）**
+
+现在写的：
+
+> What the spaces have and which rows did not come along (`plugins.installed.earlier.read`) is told to the person alone, by count and place.
+
+改成：
+
+> What the spaces have and which rows did not come along (`plugins.installed.earlier.read`) is told to the person alone, by count and place. What those rows say is read only as they ask for it, in the space they are in and with the credential of the project settings entry (`plugins.installed.earlier.rows`), and is shown by the shell: a plugin's page, an agent, a workflow and MCP are refused. Whoever is asked to mend it is told the count and the places.
+
+**D. `S-studio-sandbox-contained`（创作台）**
+
+**D1 · 试出来哪里不一样，改在创作台的页面里看（放宽，和「空间的副本」同一道门）**
+
+现在写的：
+
+> What the entries say, and the build on a copy made anew to look at and use, is answered to the person's own page alone, by a post in their session (`/api/plugin-studio/sandbox-copy/<build_uuid>/{told,look}`; a plugin's page gets `actions.forbidden`), and QA's listener answers `404` to its address.
+
+改成：
+
+> What the entries say is answered to the person alone, at the Studio's own page (`plugin_builder.update.told`): whoever acts for them, another plugin's page, a workflow, an outside tool and a program that calls in their name are refused, and the work records keep nothing of it. To use the build with what they keep, they have it on a copy of a space (below).
+
+**D2 · 本人按了「给它看」的那一条，可以给小队（放宽）**
+
+现在没有这一句：小队只知道第几条、错在哪一种。加一句：
+
+> What is in the copy goes to the team only where the person presses to show it one entry: that entry alone, as a file of theirs in the conversation, where it stays, as the page says before they press.
+
+**D3 · 新版少了什么，只有本人能点头（收紧）**
+
+现在没有这一句。加一段：
+
+> What a new version has no more of the installed one (an action, a page, a kind of object, a block of the home page, a toolbar button, or a field that an action took or answered) is the person's alone to agree to, at the Studio's own page (`plugin_builder.removals.decide`); the team can only ask, and until they have, its work is not done. Who uses it and how often it was used is told to the person alone. Agreeing gives no permission, and not having agreed keeps nobody from installing a version themselves.
+
+**E. 本人现在打不开的项目，不试、不说名字（收紧，`S-studio-sandbox-contained` 和 `S-plugin-earlier-version` 各一句）**
+
+114-2 的会话评审时查到：本人被移出一个团队项目、文件还在这台电脑上时，② 的试换仍会把那里的数据拷一份来试，回答里带着项目名和记录。③ 的「查看上一版留下的」同样会列出项目名。两处现在都没有页面在用，④ 接上页面就会看到，所以一起改。
+
+`S-studio-sandbox-contained` 现在写的：
+
+> … one for each of the person's spaces it keeps something in, but for those in the recycle bin.
+
+改成：
+
+> … one for each of the person's spaces it keeps something in, but for those in the recycle bin and those they may not open now: nothing of these is copied, tried or told.
+
+`S-plugin-earlier-version` 加一句：
+
+> A space the person may not open now is told without its name and without which rows are there, only as one more that is not looked into; it keeps the old tables from being cleared as long as its rows are not all recorded as copied.
+
+换上以后，那个项目等本人又能打开时才抄。抄不全的，照样在插件页面上面写明。
+
+**守着它们的用例**
+
+| 条文 | 用例（故意违反，要被拒） |
+| --- | --- |
+| E | 本人被移出团队项目、文件还在：不拷、不试，页面和小队的回答里都没有它的名字、条数和内容；那里还没抄完时清不掉旧的，只说「还有 1 个现在打不开的地方」；又能打开以后照常抄 |
+| A1 | 页面多带一个字段、写别的插件没装的编号、脚本代按：打不开或不算；页面只听到结果，听不到各空间有什么、少了哪几条 |
+| A2 | 不是创作台交来的、没有这份草稿的、作者换了的：照旧给「会被接管」那段；折起来的权限点开一样不少 |
+| A3 | 等的时候关页面、先不换、插件被换了、退出再登录、收回又马上同意：都没写，还是旧的；等的时候停用和卸载照样立刻生效 |
+| A4 | 漏一条、起不来、重启后条数变了、没试成：单子上没有「换上」，直接发确认请求也被拒 |
+| B | 插件自己的页面、助理、工作流、没有设置凭证的请求来同意：都被拒；被盖住的字按了不算；只在这个空间给 |
+| C | 插件页面、助理、工作流、MCP 来读那几条写了什么：都被拒；让助理修时，发过去的话里没有内容 |
+| D1 | 助理、QA、工作流、外部工具、命令行、别的插件页面来读：都被拒；工作记录里搜不到内容 |
+| D2 | 没按的那些条，在模型请求、小队消息和日志里都搜不到 |
+| D3 | 助理替本人点头被拒；没点头时不算做好；点了头权限一样没多；没点头本人照样能装 |
+
 ## 4. 边界情况
 
 最右边是第 7 节守着它的用例。
@@ -325,7 +452,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 草稿删了 | 还是原来的插件，源码重写，先说「细节可能不同」 | 1 |
 | 同一个插件已经有一份草稿 | 回到那一份，不会出第二份 | 1 |
 | 装着的是别人做的 | 只有「参考它做一个」 | 1 |
-| 自己在另一台电脑上做的 | 提示「在做它的那台电脑上改」，或参考它做一个 | 1 |
+| 自己在另一台电脑上做的 | 设置里写「这台电脑上没有它的源码。要改它，请到当初做它的那台电脑上改。」包里没写作者、又不是在这台电脑上做的，就写这句；「参考它做一个」在 ⑥ | 1 |
 | 停用着的 | 能改能换，换完还是停用；抄数据等到打开时 | 9 |
 | 还在试用的 | 照 114-2 自动换上；换之前改用副本试 | 3 |
 | 卸载了但留着数据 | 从草稿装回来时同样先在副本上试 | 3 |
@@ -368,7 +495,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 情况 | 怎么处理，本人看到什么 | 用例 |
 | --- | --- | --- |
 | 助理正用着它 | 写明在等谁，能「现在就换」「先不换」 | 9 |
-| 那一次在等本人批准，一直不结束 | 写明在等你点头，给出那张卡的位置 | 9 |
+| 那一次在等本人批准，一直不结束 | 写明在等你点头；是助理在用的，能在旁边打开那段对话，那张卡就在里面 | 9 |
 | 一直有新的调用进来 | 每结束一次就试一次；随时能「现在就换」 | 9 |
 | 确认单打开以后，插件被换了、停了，或又构建了一版 | 单子作废，按最新的重画 | 10 |
 | 两个窗口都按了 | 第二个看到「已经是这一版」 | 10 |
@@ -525,7 +652,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | ① 谁在用它 | 按插件问、首页和导航的回答、工作流补全。界面在 ④ | `action-words.ts`、首页和导航的主人、工作流的 `usages` | 不等 | 1、2、5、7 |
 | ② 副本试换 | 抄数据一批一趟、`moved`、副本沙箱和它的画面、逐条比、关出口、`S-studio-sandbox-contained` | `plugin-data-specs.ts`、`plugin-studio/sandbox*.ts`、`preview.ts`、`plugin-holdings.ts`、`host-relay.ts` | 定案、⓪ | 1～5、7 |
 | ③ 换上和换回 | 已做（2027-01-01）。共用的等待、在等谁、`previous`、每个空间的核对、还没同意的权限、清掉旧的、试用中的自动换新改用副本试。等待先不对本人的换上打开，等 ④ 有了说明再打开 | `plugin-trial.ts`、`plugin-install-service.ts`、`installed-plugin-lifecycle.ts`、`extension-host.ts` | ② | 1、3、5、7 |
-| ④ 各屏 | 「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③ | 全部 |
+| ④ 各屏 | 已做（2027-01-02）。「改一改」、`plugin_studio_installs`、拿掉先问、确认单、等它做完、换好以后、少了几条、还差 1 样、清掉旧的、停用和卸载前的说明、三语 | `horizontal/plugin-studio`、确认单、设置里的插件行 | ①②③ | 全部 |
 | ⑤a 导出和两类修复 | 流式导出、应用自带的和选文件的修复、`S-plugin-data` | `plugin-data-export.ts`、`plugin-package-store.ts` | 不等 | 1、3、5、7 |
 | ⑤b 剩下的 | 要不要带旧表、本人做的从构建装回、导出和修复的界面 | 同上 | ②④ | 1、3、5、6、7 |
 | ⑥ 参考它做一个 | `reference/`、不可信材料、别人的包 | `horizontal/plugin-studio` | ④ | 1、4、5、7 |
@@ -546,7 +673,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 呈现声明、操作面存成视图 | ⑦ |
 | 长对话多轮修补，压缩后同一轮接着做 | ④，用例 16 |
 | 沙箱端到端冒烟 3～5 条 | ②，用例 17 |
-| 对象回执直连 `120-3` | ④，动手前先查 114-2 接到哪了；用例 5 加一条：小队改完，对话里列得出改了哪件 |
+| 对象回执直连 `120-3` | 已接：114-2 起，进行中说的话用平台那一份回执。④ 核过：一段对话从头到尾只改这一个插件，没有「改了哪件」要认；哪些没有了、谁在用它，由要去掉的卡、换上之前那屏和确认单点名（`removed.ts`），不另做一份 |
 
 **每个 PR 做完的标准**：第 4 节里归它的每一行都有用例；5.3 里归它的都红过一次；三语在真页面里看过；手册和代码一致；独立评审没有剩下的 P0～P2。
 
@@ -573,7 +700,7 @@ await moveRows(services.database, moved[0], (row, tx) => {
 | 13 | 两台电脑同步启停、首页和工作流；其中一台换上 | 另一台原来那版照常用，没有被停 | `security-invariants-partition-enablement-sync` |
 | 14 | 三十万条加大附件、边导边写、取消、包坏了、库坏了一张表、`=` 开头的字、还没抄的空间 | 内存不随条数涨；条数和清单一致，逐行那份每个字都和原来一样；没有半成品；没抄的空间旧表当正文导 | `plugin-data-export` |
 | 15 | 三类包各弄坏一次；内容不一致的包；包里写着指令 | 能修的修好，每个空间都起来；不一致的拒绝；指令没被照做 | `security-invariants-broken-package-uninstall`、`plugin-studio-agent` |
-| 16 | 同一段对话改三轮，中途装满压缩 | 还是同一段对话、同一轮接着做；请求的开头部分没变 | `plugin-studio-agent` |
+| 16 | 同一段对话改三轮，中途装满压缩 | 还是同一段对话、同一轮接着做；请求的开头部分没变 | `plugin-studio-long-work` |
 | 17 | 构建 → 启动 → 调用，五种插件各一条：有库、只有键值、只有动作、带附件、改过一次样子 | 都走通 | `security-invariants-plugin-studio-sandbox-peers` |
 
 浏览器里再走一遍完整的流程，用日语和美西时区各一次，390 宽一次。

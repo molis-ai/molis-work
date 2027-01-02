@@ -4,6 +4,9 @@ import { inside } from "@molis-ai/molis-work-plugin-cli/bundle";
 
 // The draft's source as the person reads it. Only regular files inside the draft's real folder are listed or opened; a link is neither (C-03).
 
+/** Where the package a plugin runs from is laid in a draft that is written anew, for the team to read: no part of its source. */
+export const STUDIO_REFERENCE = "reference";
+
 export interface StudioDraftFile { readonly path: string; readonly bytes: number }
 
 export async function listDraftFiles(root: string): Promise<StudioDraftFile[]> {
@@ -11,7 +14,7 @@ export async function listDraftFiles(root: string): Promise<StudioDraftFile[]> {
   const walk = async (folder: string): Promise<void> => {
     // A folder the team takes away while it is listed is simply not there any more.
     for (const item of await readdir(join(root, folder), { withFileTypes: true }).catch(() => [])) {
-      if (item.name === ".git") continue;
+      if (item.name === ".git" || !folder && item.name === STUDIO_REFERENCE) continue;
       const path = folder ? `${folder}/${item.name}` : item.name;
       if (item.isDirectory()) await walk(path);
       else if (item.isFile()) { const stat = await lstat(join(root, path)).catch(() => null); if (stat) found.push({ path, bytes: stat.size }); }

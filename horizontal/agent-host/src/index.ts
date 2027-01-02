@@ -219,6 +219,8 @@ export interface AgentStartAuthority {
   assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
   revocationSignal?: AbortSignal;
+  /** Why a result this round hands in does not stand (`AgentStartExecution.refuseResult`). */
+  refuseResult?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["refuseResult"];
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */

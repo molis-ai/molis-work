@@ -306,10 +306,10 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
 }
 
 /** Whether what this answer says in words is what the person wrote on the plugin's page: the Host's stamp on this very call has the same card and the same words, in order. */
-async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: SupplementAuthority | undefined, install_id: string): Promise<true | undefined> {
+async function answeredByPerson(adapter: AgentRuntimeAdapter, run: AgentRunRef, control: AgentAnswerControl, offered: SupplementAuthority | undefined, install_id: string): Promise<"written" | undefined> {
   if (offered?.use !== "answer" || offered.written_by !== "person" || offered.install_id !== install_id || offered.input_id !== control.pending_id) return undefined;
   const asked = (await adapter.read(run)).awaiting_input.find(one => one.pending_id === control.pending_id);
-  return !!asked && answerWords(writtenAnswers(asked.questions ?? [], control)) === offered.text || undefined;
+  return !!asked && answerWords(writtenAnswers(asked.questions ?? [], control)) === offered.text ? "written" : undefined;
 }
 
 /**

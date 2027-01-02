@@ -1,0 +1,79 @@
+import { randomUUID } from "node:crypto";
+import { hostToolWithin, SECOND_LOOK_ROLE_ID, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { agentRoundOver, type AgentRunRef, type AgentRunView, type AgentSessionOwner, type AgentSessionRef, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_LOOK_RESULT_SCHEMA, type AgentLookResult } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import { composePrompt, fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import type { AgentHost, AgentStartAuthority } from "./index.js";
+import { startedLike, type AgentDeclaration, type AgentRole } from "./rounds/going-on.js";
+import { SECOND_LOOK, SECOND_LOOK_AGAIN, SECOND_LOOK_AGAIN_TASK, SECOND_LOOK_LANGUAGE, SECOND_LOOK_TASK } from "./run-prompts.js";
+
+/** What a look may hold, for what it needs to see: it reads, and runs what shows whether something holds. Nothing here edits a file, asks the person or hands work out. */
+const LOOKS_WITH = ["context-remaining", "read-file", "list", "search", "find-symbol", "run-command"] as const;
+
+/** The role a look is made as: the platform's own, or with the prompts of the one the plugin named, and no tool either it or the round whose work it is lacks. */
+export function lookRole(manifest: AgentDeclaration, round: { readonly host_tools: readonly string[]; readonly execution: AgentRole["execution"] }): AgentRole | undefined {
+  const asked = manifest.conversation.second_look;
+  if (!asked) return undefined;
+  const like = manifest.roles.find(role => role.role_id === asked.role_id), tools = LOOKS_WITH.filter(tool => round.host_tools.includes(tool) && (!like || like.host_tools.includes(tool)));
+  const execution = tools.every(tool => hostToolWithin(tool, "read-only")) ? "read-only" : round.execution;
+  return { role_id: SECOND_LOOK_ROLE_ID, name: SECOND_LOOK_ROLE_ID, execution, prompts: like ? [...like.prompts ?? []] : [], host_tools: [...tools, SUBMIT_RESULT_TOOL], result_schema: AGENT_LOOK_RESULT_SCHEMA };
+}
+
+/**
+ * Asks another AI to look over what a round's work changed (115-8): a conversation of its own beside the round's, which the person is not asked
+ * anything in and nothing goes on from. It is given the changes and the person's words, never what the round said or thought.
+ */
+export function secondLooker(host: AgentHost, runtimeId: string, owner: AgentSessionOwner, session: AgentSessionRef, given: AgentStartAuthority, { conversation: rules }: AgentDeclaration, role: AgentRole,
+  pieces_of_work: NonNullable<AgentStartExecution["pieces_of_work"]>): NonNullable<AgentStartExecution["secondLook"]> {
+  // What the call that started the round carried is that round's: the person's words in it, what goes with its task, who was there, the side panel, what it remembers of them,
+  // and the round that handed it its work, whose tools the role above is held to already.
+  const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, sidePanelOff: _off, turn_context: _context, saw_pick: _pick, goes_on: _goes, handing: _handing,
+    delivered_questions: _questions, caller_tells: _tells, memory: _memory, undone: _undone, disposeDispatch: _dispose, work: _work, childSlot: _slot, call_id: _call, within: _within, beforeStart: _before, assertBeforeStart: _assert, ...rest } = given;
+  // So is what the plugin gives its own rounds to read and holds their goals to.
+  const { second_look: _look, materials_action: _materials, done: _done, ...conversation } = given.manifest.conversation ?? {};
+  const manifest = { ...given.manifest, conversation, roles: [...given.manifest.roles.filter(one => one.role_id !== role.role_id), role] }, adapter = host.adapter(runtimeId);
+  return async ({ of, session_id, again, materials, refuse, signal, opened, began }) => {
+    const authority: AgentStartAuthority = { ...rest, manifest, one_call: true, nobody_there: true, pieces_of_work, task_instruction: again ? SECOND_LOOK_AGAIN : SECOND_LOOK,
+      refuseResult: async (result, run) => refuse(result as unknown as AgentLookResult, (await adapter.read(run)).activity),
+      // Asked as the round itself was before it started: a plugin whose leave to run Agents was taken back since has none run for it here either.
+      assertBeforeStart: () => { signal.throwIfAborted(); given.assertBeforeDispatch?.(); given.assertMayStart?.(); } };
+    let run: AgentRunRef | undefined;
+    try {
+      signal.throwIfAborted();
+      // In the round's place and on the model the person has it on by now.
+      const { directory, model_selection, reasoning_effort } = startedLike(await adapter.read(of), rules);
+      const at = session_id === undefined ? await host.createSession(runtimeId, { ...owner, title: role.name, role_id: role.role_id, asked_in: session.session_id, looks_over: session.session_id, ...(directory ? { directory } : {}) }, authority) : { runtime_id: runtimeId, session_id };
+      await opened(at.session_id);
+      const task = composePrompt((again ? SECOND_LOOK_AGAIN_TASK : SECOND_LOOK_TASK).body, ...(given.reply_language ? [fillPrompt(SECOND_LOOK_LANGUAGE.body, { language: given.reply_language.name })] : []));
+      run = (await host.start(runtimeId, { ...owner, session: at, role_id: role.role_id, ...(directory ? { directory } : {}), ...(model_selection ? { model_selection } : {}), ...(reasoning_effort ? { reasoning_effort } : {}), auto_skills: false, action_gateway: false, queued: "carry", task,
+        original_input: { input_id: randomUUID(), text: task, written_by: "host", occurred_at: new Date().toISOString() }, text_materials: [...materials] }, authority)).ref;
+      await began(run);
+      const view = await over(run, signal);
+      if (signal.aborted) return { missing: "stopped" };
+      if (view.phase !== "completed") return { missing: "failed" };
+      return view.submitted_result ? { result: view.submitted_result as unknown as AgentLookResult, activity: view.activity } : { missing: "no-result" };
+    } catch {
+      // Nobody waits for it any more.
+      if (run) await adapter.control(run, { kind: "cancel" }).catch(() => undefined);
+      return { missing: signal.aborted ? "stopped" : "failed" };
+    }
+  };
+
+  /** The end of the look, which the end of the round it is made for brings about at once. */
+  function over(run: AgentRunRef, signal: AbortSignal): Promise<AgentRunView> {
+    return new Promise((resolve, reject) => {
+      let off: (() => void) | undefined, done = false;
+      const stop = () => { void adapter.control(run, { kind: "cancel" }).catch(() => undefined); };
+      const settle = (view: AgentRunView) => {
+        if (done || !agentRoundOver(view)) return;
+        done = true;
+        signal.removeEventListener("abort", stop);
+        queueMicrotask(() => off?.());
+        resolve(view);
+      };
+      signal.addEventListener("abort", stop, { once: true });
+      if (signal.aborted) stop();
+      try { off = adapter.observe(run, settle); } catch (error) { signal.removeEventListener("abort", stop); reject(error); }
+    });
+  }
+}

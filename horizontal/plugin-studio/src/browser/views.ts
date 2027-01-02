@@ -8,7 +8,7 @@ import type { StudioDraftFile } from "../files.js";
 import type { StudioPlan } from "../plan.js";
 import type { StudioRequirementState } from "../qa.js";
 import type { StudioOffer, StudioUse, StudioUses } from "../uses.js";
-import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
+import { against, asked, connected, doesSomething, done, foundWrong, latestRound, leavesBehind, missing, notDone, renewalLost, ruleParts, type StudioFacts, type StudioStage, toLookAt, unseen, working } from "./facts.js";
 import { afterView, type ChangeFacts, type ChangeState, cutView, updateView } from "./change.js";
 import { esc, glyph, key, press, t } from "./page.js";
 import { lettersOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -39,14 +39,21 @@ const EXAMPLES = [
 export const EXAMPLE_INDEXES = EXAMPLES.map((_example, index) => index);
 export const exampleWords = (index: number): string => t(EXAMPLES[index]!.said);
 
+/** One draft as the start list shows it: `kept` when installed as a permanent plugin. */
+export type ListedStudioDraft = StudioDraft & { readonly kept?: boolean };
+
 /** The start: the work somebody keeps doing by hand, not a plugin's name. Set as the project list is: what is done by hand small at the left, what it becomes at the right. */
-export function startView(drafts: readonly StudioDraft[], failed: boolean): string {
+export function startView(drafts: readonly ListedStudioDraft[], failed: boolean): string {
   const credit = (act: string, value: string, small: string, name: string, at: number) => `<button type="button" class="as-credit" data-act="${act}" data-value="${esc(value)}" aria-label="${esc(`${small} · ${name}`)}" style="--d:${at}"><span class="as-credit__small">${esc(small)}</span><span class="as-name">${named(name)}</span></button>`;
-  const twice = (draft: StudioDraft) => drafts.some(other => other !== draft && other.title === draft.title);
+  const twice = (draft: ListedStudioDraft) => drafts.some(other => other !== draft && other.title === draft.title);
+  const meta = (draft: ListedStudioDraft) => {
+    const style = twice(draft) ? "datetime-with-seconds" : "month-day-time";
+    return draft.kept ? t("plugin-builder.page.start.kept", { at: dateArg(draft.created_at, style) }) : format.date(draft.created_at, style);
+  };
   return `<div class="as-start"><h1>${esc(t("plugin-builder.page.start.title"))}</h1><p class="as-note">${esc(t("plugin-builder.page.start.note"))}</p>`
     + `<div class="as-credits">${EXAMPLE_INDEXES.map(index => credit("example", String(index), t(EXAMPLES[index]!.was), t(EXAMPLES[index]!.will), index)).join("")}</div>`
-    + (failed ? `<div class="as-drafts" data-load-failed role="alert"></div>` : drafts.length ? `<section class="as-drafts"><h2>${esc(t("plugin-builder.page.start.unfinished"))}</h2><ul>${drafts.map((draft, index) =>
-      `<li ${key(draft.build_uuid)}>${credit("open", draft.build_uuid, format.date(draft.created_at, twice(draft) ? "datetime-with-seconds" : "month-day-time"), draft.title, Math.min(index, 2))}</li>`).join("")}</ul></section>` : "") + "</div>";
+    + (failed ? `<div class="as-drafts" data-load-failed role="alert"></div>` : drafts.length ? `<section class="as-drafts"><h2>${esc(t("plugin-builder.page.start.list"))}</h2><ul>${drafts.map((draft, index) =>
+      `<li ${key(draft.build_uuid)}>${credit("open", draft.build_uuid, meta(draft), draft.title, Math.min(index, 2))}</li>`).join("")}</ul></section>` : "") + "</div>";
 }
 
 /** What the person does by hand now, and whose each step is afterwards. */
@@ -193,11 +200,14 @@ const agreedView = ({ qa, builds }: StudioFacts): string => !qa.requirements.len
   summary: t("plugin-builder.page.made.agreed", { all: qa.requirements.length, seen: qa.requirements.filter(({ result }) => result === "passed").length }), body: `<ul class="as-lines">${qa.requirements.map(one => requirementLine(one, { qa, builds })).join("")}</ul>` });
 
 /** What only the person can see: said once, with the two answers beside it. */
-function lookAtView({ installed, qa }: StudioFacts, { onTrial }: PanelState): string {
+function lookAtView({ installed, qa }: StudioFacts, { onTrial, answering }: PanelState): string {
   if (!installed?.current || !qa.version || installed.version !== qa.version || installed.content !== onTrial) return "";
   const all = toLookAt(qa);
-  const answer = (id: string, result: "right" | "wrong") => press("seen", t(result === "right" ? "plugin-builder.page.look.right" : "plugin-builder.page.look.wrong"),
-    { variant: "secondary", value: `${id} ${result} ${qa.version} ${onTrial}` });
+  const answer = (id: string, result: "right" | "wrong") => {
+    const saving = answering?.get(id);
+    return press("seen", t(result === "right" ? "plugin-builder.page.look.right" : "plugin-builder.page.look.wrong"),
+      { variant: "secondary", value: `${id} ${result} ${qa.version} ${onTrial}`, loading: saving === result, disabled: saving !== undefined && saving !== result });
+  };
   return !all.length ? "" : `<div ${key("look")}>${heading(t("plugin-builder.page.look"))}${all.map(one => `<div class="as-look" ${key(`look:${one.requirement_id}`)}>${renderStateRing({ state: "answer", label: "" })}<span>${esc(one.expected)}</span><span class="as-buttons">${answer(one.requirement_id, "right")}${answer(one.requirement_id, "wrong")}</span></div>`).join("")}</div>`;
 }
 
@@ -260,7 +270,7 @@ export const turnsView = (at: number, all: number): string => {
   return `${step(at - 1, "chevron-left", t("plugin-builder.page.turns.before"))}<span>${esc(t("plugin-builder.page.turns.of", { at: at + 1, all }))}</span>${step(at + 1, "chevron-right", t("plugin-builder.page.turns.after"))}`;
 };
 
-export interface PanelState { /** A plugin in use that is being changed. */ readonly change: ChangeFacts & Pick<ChangeState, "stays" | "trying" | "shown">; readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null; /** The project the person tried it on a copy of last, which does not have it yet, or has by now. */ readonly join?: { readonly name: string; readonly joined: boolean } | null }
+export interface PanelState { /** A plugin in use that is being changed. */ readonly change: ChangeFacts & Pick<ChangeState, "stays" | "trying" | "shown">; readonly stage: StudioStage; readonly onTrial: string | null; readonly working: boolean; readonly now: string; readonly picking: Picking; readonly drawing: boolean; readonly busy: string | null; /** Requirements whose person confirmation is currently being saved. */ readonly answering?: ReadonlyMap<string, "right" | "wrong">; readonly stopped: string | null; /** The round as it is followed, ahead of what was read. */ readonly live?: AgentRunView | null; /** The project the person tried it on a copy of last, which does not have it yet, or has by now. */ readonly join?: { readonly name: string; readonly joined: boolean } | null }
 
 /** A draft just opened, before anything of it is read. */
 export const openingView = (): string => nowView(t("plugin-builder.page.now.reading"));
@@ -317,7 +327,12 @@ function standing(facts: StudioFacts, state: PanelState): string {
         + (unchecked ? `<p class="as-note" ${key("unseen")}>${esc(t("plugin-builder.page.ready.unseen", { count: unchecked }))}</p>` : "")
         + change + place + (busy === "sheet" ? "" : buttons(press("try", t("plugin-builder.page.ready.try"), { variant: "primary", size: "md", loading: busy === "try" })));
     }
-    case "trial": return now + change + (busy === "sheet" ? "" : cutOf(state)) + waitingView(facts, state) + tablesView(facts, state) + lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")) + place + (busy === "sheet" ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    case "trial": {
+      const lost = renewalLost(facts);
+      return now + change + (busy === "sheet" ? "" : cutOf(state)) + waitingView(facts, state) + tablesView(facts, state)
+        + (lost ? "" : lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")))
+        + place + (busy === "sheet" || lost ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+    }
     case "kept": {
       const { removals, update, after } = state.change, newer = !!facts.installed && !facts.installed.current && !state.working && facts.builds.length > 0;
       if (busy === "sheet") return now + place;
@@ -356,7 +371,7 @@ export function panelView(facts: StudioFacts, state: PanelState): string {
 /** What the draft is tried with: what is really theirs (`own`), once it is installed; the start data; or a copy of one of the person's spaces. */
 export type OnData = { readonly kind: "own" } | { readonly kind: "start" } | { readonly kind: "space"; readonly space: string; readonly name: string };
 /** The names of plugins and spaces as they stand in a sentence. */
-const quoted = (names: readonly string[]) => listArg(names.map(name => t("common.punctuation.quoted", { value: name })));
+export const quoted = (names: readonly string[]) => listArg(names.map(name => t("common.punctuation.quoted", { value: name })));
 /** Whether the plugins the draft works with are used in a space, and so would have something in them. */
 function usesWords({ uses }: StudioSpace): string {
   const [there, not] = [uses.filter(({ used }) => used), uses.filter(({ used }) => !used)].map(all => quoted(all.map(({ name }) => name))) as [ReturnType<typeof quoted>, ReturnType<typeof quoted>];

@@ -5973,7 +5973,7 @@
     "workbench.assistant-notice.task-report-failed": "后台任务「{title}」失败（{from}）",
     "workbench.assistant-notice.folder-unused": "回答已送达。这次没有用到「{name}」，需要时请重新选择。",
     "workbench.assistant-notice.waited-blocked": "「{title}」等的事有结果了，但未能自动继续：",
-    "workbench.assistant-notice.waited-cut-off": "「{title}」在等 {service} 的消息，有的现在收不到：账号断开了，或少了权限。重新连接或补上权限后会接着等，不用再说一遍。",
+    "workbench.assistant-notice.waited-cut-off": "「{title}」在等 {service} 的消息，有的现在收不到：账号断开了、少了权限，或不再看得到要等的东西。重新连接、补上权限，或让它重新看得到以后，会接着等，不用再说一遍。",
     "workbench.assistant-notice.waited-out-of-reach": "「{title}」里有一件等待已结束：它在等的东西，助理现在看不到了，可能是不再跟进、移出了项目、不让 AI 读了，或这段对话改用了别的账号。需要时请让助理再等。",
     "workbench.assistant-notice.waited-revoked": "「{title}」里有一件等待已结束：你收回了它要用的读取权限。重新给了也不会自己恢复，需要时请让助理再等。",
     "workbench.assistant-notice.waited-unread": "「{title}」等的事有结果了。你还有话助理没读到，它先等你：发送消息，它就带上你的话接着办。",

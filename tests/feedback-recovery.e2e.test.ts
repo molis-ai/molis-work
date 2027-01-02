@@ -120,8 +120,21 @@ test("A quiet pause has one pending write. Ending it leaves independent quiet ho
   })()`);
   const rules = () => b.evaluate<Parameters<typeof quietNow>[0][]>("receipts.at(-1)");
   await b.click(hour);
-  await b.waitFor("!!window.proceed");
-  await b.click(hour, { allowDisabled: true });
+  await b.waitFor(`!!window.proceed && document.querySelector('${hour}:disabled[data-loading]')?.checkVisibility()`);
+  // The busy button lets pointer events through. Press its visible centre and verify where the press landed.
+  const point = await b.evaluate<{ x: number; y: number }>(`(() => {
+    const button = document.querySelector('${hour}'), box = button.getBoundingClientRect();
+    document.addEventListener("pointerdown", event => {
+      const current = button.getBoundingClientRect();
+      window.pressedAgain = event.isTrusted && button.disabled && event.target === button.parentElement &&
+        event.clientX >= current.left && event.clientX < current.right && event.clientY >= current.top && event.clientY < current.bottom;
+    }, { capture: true, once: true });
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })()`);
+  for (const type of ["mousePressed", "mouseReleased"])
+    await b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, b.sessionId);
+  assert.equal(await b.evaluate("window.pressedAgain"), true);
+  assert.ok(await b.evaluate("document.querySelector('[data-quiet-mute=morning]').disabled"));
   await b.click("[data-quiet-mute=morning]", { allowDisabled: true });
   assert.equal(await b.evaluate("posts"), 1);
   assert.equal((await rules()).length, 1);

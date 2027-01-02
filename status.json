@@ -1,6 +1,6 @@
 {
-  "revision": "22b591d0938681f4c28c9dbaf42349e24551f16c",
-  "generatedAt": "2027-01-02T08:43:25Z",
+  "revision": "2ec06ae86766cce860c83b80c93e078295abfaad",
+  "generatedAt": "2027-01-02T09:01:09Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 5,
@@ -9277,7 +9277,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/22b591d0938681f4c28c9dbaf42349e24551f16c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2ec06ae86766cce860c83b80c93e078295abfaad/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10201,10 +10201,6 @@
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
     },
     {
-      "number": 5131,
-      "title": "修复团队成员名册异常导致在职成员工作台被误归档"
-    },
-    {
       "number": 5133,
       "title": "重启后再读一轮对话，不再把每条命令的回执重读一遍"
     },
@@ -10238,7 +10234,7 @@
     },
     {
       "number": 5149,
-      "title": "测试 · 对话等待先读到知识卡再隐藏，关闭 Host 后再清理临时目录"
+      "title": "测试 · 对话结束时先关闭 Host 和模拟模型，再清理临时目录"
     },
     {
       "number": 5150,

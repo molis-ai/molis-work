@@ -22,7 +22,7 @@ import { materialsActions } from "@molis-ai/molis-work-contracts/platform/projec
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { knowledgeActions, knowledgeStandingAction } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { isMemoryLookUp } from "@molis-ai/molis-work-contracts/services/memory";
+import { isMemoryLookUp, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { SESSIONS_HISTORY_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -406,7 +406,7 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
     const answers = new Set([...given, ...(session ? await answered?.(runtimeId, sent_from ?? session.session_id) ?? [] : [])]);
     answers.delete(pluginId);
     const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}), ...(without?.length ? { reads_without: without } : {}) };
-    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces], ...(memory.skipped ? { skipped: [...memory.skipped] } : {}) } : undefined;
+    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces], ...(memory.skipped ? { skipped: [...memory.skipped] } : {}), ...(memory.character ? { character: memory.character } : {}) } : undefined;
     // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
     // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
     // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
@@ -473,7 +473,8 @@ function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, 
         { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
         { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
       budgetSkills: chars => { autoChars = chars; },
-      discover: async () => { const authorized = await current(), views = await authorized.service.discover(authorized.context); views.forEach(noted); return changes?.all(views) ?? views; },
+      // Memories are looked up and kept with the round's own tools, as the Assistant's are: a second way in would be held to less, and offer what no AI may do.
+      discover: async () => { const authorized = await current(), views = (await authorized.service.discover(authorized.context)).filter(view => view.provider.provider_id !== MEMORY_PROVIDER_ID); views.forEach(noted); return changes?.all(views) ?? views; },
       discoverOne: async action => withUndo(await lookUp(action)),
       ...(changes ? { direct: (view: ActionView) => changes.direct(view) } : {}),
       prepareReview: async (view, input, automaticPolicy) => {

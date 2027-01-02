@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MemoryKept } from "@molis-ai/molis-work-contracts/services/memory";
 import { AssistantMemoryBridge } from "../horizontal/assistant/dist/assistant-memory-bridge.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -159,19 +160,16 @@ test("User Decision 5 memory card renders naming empty guidance and always-refer
   type Page = typeof import("../apps/workbench/src/browser/memory/page.js");
   type Words = typeof import("../apps/workbench/src/browser/memory/words.js");
   const zh = pageText("zh");
-  const text = (key: string, args?: Record<string, string | number>) => {
-    if (key === "workbench.memory-page.naming-empty") return "还没有命名习惯。可以直接告诉助理，例如「以后对话名写成『事｜要点』」。";
-    if (key === "workbench.memory-page.always-usage-notice") return `已设置 ${args?.count} 条「每次都参考」的记忆，都会随每轮对话发送，可能会增加模型用量。`;
-    return zh(key, args as never);
-  };
+  const text = (key: string, args?: Record<string, string | number>) => zh(key, args as never);
+  const has = (html: string, key: string, args?: Record<string, number>) => assert.ok(html.includes(escapeHtml(text(`workbench.memory-page.${key}`, args))), `${key}: ${html}`);
   const { ALWAYS_USAGE_NOTICE_AT, NAMING_CARD_ID } = browserModule("memory/words", { t: { text }, Intl, URL }) as Words;
   const { cardHtml } = browserModule("memory/page", { t: { text }, Intl, URL }) as Page;
   const emptyState = { category: "", query: undefined, selected: new Set<string>(), opened: new Set<string>(), adding: undefined, choosing: undefined };
 
   const namingEmpty = cardHtml(NAMING_CARD_ID, "命名习惯", [], emptyState, undefined, true, 0);
-  assert.match(namingEmpty, /还没有命名习惯。可以直接告诉助理，例如「以后对话名写成『事｜要点』」。/u);
+  has(namingEmpty, "naming-empty");
   const genericEmpty = cardHtml("system.assistant/conversation/notices", "写通知", [], emptyState, undefined, true, 0);
-  assert.match(genericEmpty, /此卡片中还没有记忆。/u);
+  has(genericEmpty, "card-empty");
 
   const row = (n: number) => ({
     memory_id: `m-${n}`, version: 1, text: `规则 ${n}`, cards: ["c1"], spaces: ["*"], kind: "convention", source: "manual",
@@ -184,7 +182,7 @@ test("User Decision 5 memory card renders naming empty guidance and always-refer
 
   const atThreshold = cardHtml("c1", "写通知", [row(1)], emptyState, undefined, true, ALWAYS_USAGE_NOTICE_AT);
   assert.match(atThreshold, /data-memory-always-notice/u);
-  assert.match(atThreshold, new RegExp(`已设置 ${ALWAYS_USAGE_NOTICE_AT} 条「每次都参考」`, "u"));
+  has(atThreshold, "always-usage-notice", { count: ALWAYS_USAGE_NOTICE_AT });
 
   // What goes along with its card is in use every day, though no AI ever has to look it up.
   const noted = (n: number, looked_at: string) => ({ ...row(n), always: undefined, source: "auto" as const, looked_at }), rows = [noted(1, "2000-01-01T00:00:00.000Z"), noted(2, new Date().toISOString())];

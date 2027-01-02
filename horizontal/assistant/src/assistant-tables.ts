@@ -1,4 +1,5 @@
 import type { HomeTables } from "@molis-ai/molis-work-storage";
+import { assistantIdentityJournal } from "./assistant-identity.js";
 import { forgetProactiveProject } from "./assistant-proactive.js";
 
 /** The Assistant's own tables in the Home's library. */
@@ -60,7 +61,7 @@ CREATE TABLE IF NOT EXISTS assistant_suggestions (
   spoken_at TEXT, answer TEXT CHECK (answer IN ('started','declined','withdrawn')), answered_at TEXT, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_suggestions_by_project ON assistant_suggestions(actor_id, project_id, said_at);
-`;
+${assistantIdentityJournal.schema}`;
 
 export const ASSISTANT_HOME_TABLES: HomeTables = {
   block: "home",

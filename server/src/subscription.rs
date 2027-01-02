@@ -5,6 +5,31 @@ use crate::{admission, http};
 use serde_json::{Map, Value};
 use worker::*;
 
+/// Only the Auth console binding can submit a verified owner. This interface
+/// carries space usage and reminders, never file content or seat privileges.
+pub(crate) async fn console(mut req: Request, env: Env) -> ApiResult<Response> {
+    let key = env.secret("AUTH_INTERNAL_SECRET")?.to_string();
+    require(
+        req.method() == Method::Post
+            && !key.is_empty()
+            && req.headers().get("X-Molis-Internal-Secret")?.as_deref() == Some(&key),
+        403,
+        "FORBIDDEN",
+    )?;
+    let value: Value = serde_json::from_slice(&http::bounded_body(&mut req, 2048).await?)?;
+    let kind = crate::validation::string(&value, "ownerKind", 10)?;
+    let id = crate::validation::string(&value, "ownerId", 200)?;
+    require(matches!(kind, "USER" | "TENANT"), 400, "INVALID_OWNER")?;
+    let notice = if value.get("noticeId").is_some() {
+        require(crate::write_mode::writable(&env)?, 503, "SYNC_READ_ONLY")?;
+        Some(crate::validation::string(&value, "noticeId", 256)?)
+    } else {
+        None
+    };
+    let data = crate::sync::lifecycle::for_owner(&env, kind, id, notice).await?;
+    Ok(Response::from_json(&data)?)
+}
+
 const OFFLINE: Failure = Failure(503, "BILLING_UNAVAILABLE");
 
 fn idempotency_key(value: Option<&str>) -> ApiResult<&str> {
@@ -37,9 +62,12 @@ fn create_order_body(raw: &[u8]) -> ApiResult<String> {
     let value: Value = serde_json::from_slice(raw).map_err(|_| Failure(400, "INVALID_REQUEST"))?;
     let object = value.as_object().ok_or(Failure(400, "INVALID_REQUEST"))?;
     require(
-        object
-            .keys()
-            .all(|key| matches!(key.as_str(), "planId" | "interval" | "billingTimeZone")),
+        object.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "planId" | "interval" | "billingTimeZone" | "cloudHistoryDisclosureAccepted"
+            )
+        }),
         400,
         "INVALID_REQUEST",
     )?;
@@ -60,6 +88,10 @@ fn create_order_body(raw: &[u8]) -> ApiResult<String> {
     let mut sanitized = Map::new();
     sanitized.insert("planId".into(), Value::String(plan_id.into()));
     sanitized.insert("interval".into(), Value::String(interval.into()));
+    if let Some(disclosure) = object.get("cloudHistoryDisclosureAccepted") {
+        require(disclosure == true, 400, "INVALID_REQUEST")?;
+        sanitized.insert("cloudHistoryDisclosureAccepted".into(), Value::Bool(true));
+    }
     if let Some(raw_tz) = object.get("billingTimeZone") {
         let tz = valid_order_text(raw_tz)?;
         sanitized.insert("billingTimeZone".into(), Value::String(tz.into()));
@@ -250,6 +282,19 @@ mod tests {
         assert_eq!(
             parsed,
             serde_json::json!({"planId": "pro", "interval": "YEAR", "billingTimeZone": "Asia/Shanghai"})
+        );
+
+        let accepted =
+            br#"{"planId":"pro","interval":"YEAR","cloudHistoryDisclosureAccepted":true}"#;
+        let parsed: Value =
+            serde_json::from_str(&create_order_body(accepted).expect("disclosed order"))
+                .expect("valid JSON");
+        assert_eq!(parsed["cloudHistoryDisclosureAccepted"], true);
+        assert!(
+            create_order_body(
+                br#"{"planId":"pro","interval":"YEAR","cloudHistoryDisclosureAccepted":"true"}"#
+            )
+            .is_err()
         );
 
         let long_plan = format!(r#"{{"planId":"{}","interval":"MONTH"}}"#, "p".repeat(129));

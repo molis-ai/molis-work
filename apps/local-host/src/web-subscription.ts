@@ -66,7 +66,8 @@ function invalidateOrderReads(home: string) {
 
 function billingSubject(home: string, lease: Lease) {
   const { space, teamId, ownerKind, spaceKind } = managedSpaceOf(home);
-  const spaceId = space && space.kind !== "local" && space.ownerUserId === lease.userId
+  const spaceId = space && space.kind !== "local"
+    && (space.kind === "team" ? space.teamId === teamId : space.ownerUserId === lease.userId)
     && space.applicationId === lease.applicationId && space.issuer === lease.authOrigin ? space.spaceId : undefined;
   const ownerId = teamId ?? lease.userId;
   const endpoint = cloudServiceEndpoint()?.endpoint;
@@ -223,7 +224,8 @@ export async function subscriptionSettings(
         || (input.interval !== "MONTH" && input.interval !== "YEAR")
         || typeof input.key !== "string" || !/^[a-f0-9-]{36}$/iu.test(input.key)) return reply({ error: "forbidden" });
       const body = JSON.stringify({ planId: input.planId, interval: input.interval,
-        billingTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        billingTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...(input.cloudHistoryDisclosureAccepted === true && { cloudHistoryDisclosureAccepted: true }) });
       result = await billing(lease, subject, path, target, assertCurrent, { key: input.key, body });
     } else {
       const cursor = url.searchParams.get("cursor") || null;

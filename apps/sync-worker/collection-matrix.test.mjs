@@ -25,6 +25,7 @@ const platform = new Set([
   'system.blueprints/blueprints',
   'system.judgment-rules/judgment_rules',
   'system.person-settings/person_settings',
+  'system.assistant-identity/assistant_identity',
   'system.attention/attention',
 ]);
 const plugins = [

@@ -43,6 +43,8 @@ export const studioErrors = defineErrorCodes("plugin_builder", {
   sandbox_unavailable: "unavailable",
   /** Only the person answers a question the builder stopped on. */
   answer_person_only: "forbidden",
+  /** Only the person, at their own page, tries a draft on a copy of one of their spaces or is told of it. */
+  copy_person_only: "forbidden",
   /** A control the builder's round cannot take as written. */
   control_invalid: "invalid",
   /** The requirement list may be changed only in a turn that began with a message, by the creation assistant it was sent to. */

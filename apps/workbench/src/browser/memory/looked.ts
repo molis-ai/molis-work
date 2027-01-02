@@ -24,12 +24,14 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   // Goes with its place: an answer drawn anew, or a conversation left, takes it along.
   const own = new AbortController(), signal = AbortSignal.any([within, own.signal]);
   const kept = skipsOf(session), busy = new Set<string>(), ids = () => place.dataset.memoryLooked!.split(" ");
-  let editing: { id: string; why?: string } | undefined;
+  /** What the person is rewording here, each by its memory: several can be open at once. */
+  const editing = new Map<string, { text: string; why?: string }>();
   const path = (what: "skipped" | "skip") => conversationPath(session, what);
   const failed = (error: unknown) => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); };
   const body = (row: MemoryBoardRow): string => {
     if (store.leaving(row.memory_id)) return `<div class="memory-noted"><span>${e(say("workbench.memory-page.forgotten"))}</span>${button(say("common.control.undo"), "back")}</div>`;
-    if (editing?.id === row.memory_id) return `<div class="memory-looked__edit"><textarea class="mw-input" rows="3" aria-label="${e(say("workbench.memory-page.words"))}">${e(row.text)}</textarea>${editing.why ? `<p class="memory-hint" role="alert">${e(editing.why)}</p>` : ""}
+    const mine = editing.get(row.memory_id);
+    if (mine) return `<div class="memory-looked__edit"><textarea class="mw-input" rows="3" aria-label="${e(say("workbench.memory-page.words"))}">${e(mine.text)}</textarea>${mine.why ? `<p class="memory-hint" role="alert">${e(mine.why)}</p>` : ""}
       <div class="memory-noted">${button(say("common.control.save"), "save")}${button(say("common.control.cancel"), "cancel", undefined, true)}</div></div>`;
     const out = !!kept.out?.has(row.memory_id), off = row.state !== "active" || isOver(row);
     const since = place.dataset.memoryChanged?.split(" ").includes(row.memory_id);
@@ -59,16 +61,16 @@ export const mountLooked: MountLooked = (place, { session }, within, opened) => 
   const readMissing = () => { if (!store.reading && (!store.board || ids().some(id => !store.row(id)))) void store.load(); };
   const save = async (id: string, row: HTMLElement) => {
     const text = row.querySelector("textarea")!.value.trim();
-    if (!text || text === store.row(id)?.text) { editing = undefined; draw(); return; }
+    if (!text || text === store.row(id)?.text) { editing.delete(id); draw(); return; }
     // Refused, the words stay where the person wrote them, with why.
-    try { await applyChange({ memory_id: id, action: "update", text }); editing = undefined; store.patch(id, { text }); }
-    catch (error) { editing = { id, why: molisWorkRequest.text(error) }; }
+    try { await applyChange({ memory_id: id, action: "update", text }); editing.delete(id); }
+    catch (error) { editing.set(id, { text: row.querySelector("textarea")?.value ?? text, why: molisWorkRequest.text(error) }); }
     draw();
   };
   const ACTS: Record<string, (id: string, row: HTMLElement) => unknown> = {
     always: id => change({ memory_id: id, action: "always", always: !store.row(id)?.always }).then(done => { if (done) store.patch(id, { always: done.memory?.always }); }),
     skip: id => setSkip(id, !kept.out?.has(id)), forget: id => forget([id]), back: id => takeBack(id), save, more: id => { openSide({ view: "one", id }); },
-    edit: (id, row) => { editing = { id }; draw(); row.querySelector("textarea")?.focus(); }, cancel: () => { editing = undefined; draw(); },
+    edit: (id, row) => { editing.set(id, { text: store.row(id)?.text ?? "" }); draw(); row.querySelector("textarea")?.focus(); }, cancel: id => { editing.delete(id); draw(); },
   };
   place.addEventListener("click", event => {
     const pressed = (event.target as Element).closest<HTMLButtonElement>("[data-memory-looked-act]"), row = pressed?.closest<HTMLElement>("[data-memory-looked-row]"), id = row?.dataset.memoryLookedRow;

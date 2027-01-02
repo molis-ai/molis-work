@@ -380,6 +380,48 @@ test("116-4: closing the card of one thing it rests on closes the pattern to tha
   assert.deepEqual(await seen(), []);
 });
 
+test("116-5: what a pattern rests on reworded while its card is closed puts it out of use without asking the model, and it is written anew once that may be shown", { timeout: 60_000 }, async t => {
+  const { service, asked, card, shut, write, tell, night, list, seen } = await nights(t), pattern = async () => { const one = (await list()).find(item => item.pattern)!; return [one.text, one.state_reason]; };
+  const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);
+  tell(data => sum(data));
+  await night();
+  shut.add(card);
+  await night();
+  assert.deepEqual([asked.length, await pattern()], [1, [SUM, null]], "closed alone changes nothing of it");
+  await service.change({ ...person, operation_id: "reword" }, { action: "update", memory_id: time, text: "发通知绝不写时间" });
+  await night();
+  assert.equal(asked.length, 1, "nothing on a closed card is shown to the model");
+  assert.deepEqual(await pattern(), [SUM, "basis-gone"]);
+  shut.delete(card);
+  assert.ok(!(await seen()).includes(SUM));
+  const LATER = "写给别人的通知，先写要做的事。";
+  tell(data => ({ ...nothing, patterns: [{ of: data.patterns![0]!.id, kind: "preference", text: LATER, rests_on: data.memories.map(one => one.id) }] }));
+  await write("通知发出前念一遍", card);
+  await night();
+  assert.deepEqual(await pattern(), [LATER, null]);
+});
+
+test("116-5: what a plugin keeps for itself is summed up for that plugin alone, and never together with what others may read", { timeout: 60_000 }, async t => {
+  const { service, asked, card, write, tell, night, list } = await nights(t), plugin = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "plugin", plugin_id: CODING, operation_id });
+  const keep = async (id: string, text: string) => {
+    const { candidate_id, version: expected_version } = await service.propose(plugin(id), { text, kind: "preference", basis: "inferred", why: "做的时候看到的", from: "work" });
+    const { memory } = await service.accept({ ...person, operation_id: `yes-${id}` }, candidate_id, { expected_version });
+    await service.changeCards({ ...person, operation_id: `file-${id}` }, { action: "file", id: card, memory_ids: [memory!.memory_id] });
+    return memory!;
+  };
+  const own = [await keep("one", TIME), await keep("two", ASK)];
+  assert.deepEqual(own.map(one => one.plugin_id), [CODING, CODING]);
+  await write(SHORT, card); await write("通知发出前念一遍", card);
+  tell(data => data.memories.some(one => one.text === TIME) ? { ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: data.memories.map(one => one.id) }] } : nothing);
+  assert.equal((await night()).patterns, 1);
+  const texts = (all: readonly string[]) => [...all].sort().join("|");
+  assert.deepEqual(new Set(asked.map(data => texts(data.memories.map(one => one.text)))), new Set([texts([TIME, ASK]), texts([SHORT, "通知发出前念一遍"])]), "asked about apart");
+  assert.equal((await list()).find(one => one.pattern)!.plugin_id, CODING);
+  const given = async (reader: MemoryCaller) => (await service.list({ ...reader, asked_for: true } as MemoryCaller, { query: "通知" })).items.map(one => one.text);
+  assert.ok((await given(plugin("read"))).includes(SUM));
+  for (const other of [assistant, { ...plugin("other"), plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }]) assert.ok(!(await given(other)).includes(SUM));
+});
+
 test("116-4: a duplicate it was merged from, brought back and forgotten, takes the pattern along all the same", { timeout: 60_000 }, async t => {
   const { service, basis, card, write, tell, night, list } = await nights(t);
   const time = await write(TIME, card); await write(ASK, card); await write(SHORT, card);

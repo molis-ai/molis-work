@@ -138,7 +138,7 @@ export const pptAggregates: readonly SyncAggregateDefinition[] = [{
 export const pptSync: PluginSyncDeclaration = {
   protocol_version: 1,
   collections: [{
-    id: "presentations", title: "演示稿", schema_version: 1, requires: [],
+    id: "presentations", history_preview: "slides", title: "演示稿", schema_version: 1, requires: [],
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", availability: "active", local_copy: true, location: { surface: PPT_PLUGIN_ID, project: true, record: 2 } },
     aggregates: syncAggregateDeclaration(pptAggregates),

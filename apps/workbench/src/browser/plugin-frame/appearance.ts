@@ -167,6 +167,8 @@ export function frameAppearance(origin: string, initial: AppearanceProjection | 
 /** A frame receives the page's language once, when it opens. Switching language reloads the page, so a frame never changes language in place. */
 export interface FrameLanguage {
   readonly language: UiFrameLanguage;
+  /** What the person calls the Assistant, for the plugin's own sentences about it. Absent: not named. */
+  readonly assistant?: string;
   readonly owner: string;
   readonly packs: readonly UiLocalePack[];
 }
@@ -301,7 +303,7 @@ export function openingFrameLanguage(route: string, grant: PendingLanguage["gran
 export function frameLanguage(initial: FrameLanguage): void {
   const { language } = initial;
   if (!isFrameUiLanguage(language)) throw new Error("View language is invalid");
-  installLanguageText(language.tag, initial.packs, tag => tag === language.tag ? language.intl : undefined);
+  installLanguageText(language.tag, initial.packs, tag => tag === language.tag ? language.intl : undefined, () => initial.assistant);
   document.documentElement.lang = language.html_lang;
   document.documentElement.dir = language.direction;
   document.documentElement.dataset.uiLanguageTag = language.tag;

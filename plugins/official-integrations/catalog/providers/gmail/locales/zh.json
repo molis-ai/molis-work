@@ -50,6 +50,6 @@
     "gmail.oauth.note": "首次连接仅可读取邮件，保存草稿或发送需另行授权。若使用自己的应用，请配置 Google Cloud 客户端和本机回调地址。",
     "gmail.does.things": "邮件",
     "gmail.does.writes": "保存草稿、发送或回复邮件",
-    "gmail.does.watches": "符合所选条件的邮件，以及助理在等的来信和回复"
+    "gmail.does.watches": "符合所选条件的邮件，以及{assistant}在等的来信和回复"
   }
 }

@@ -6,6 +6,7 @@ export class GatewayError extends Error {
     this.status = status;
     this.code = code;
     this.retryable = Boolean(config.retryable);
+    this.billedUnits = config.billedUnits ?? null;
     this.details = config.details ?? null;
     this.available = config.available ?? null;
   }
@@ -29,7 +30,10 @@ export function errorResponse(error, requestId) {
   const retryable = error instanceof GatewayError ? Boolean(error.retryable) : false;
   const details = error instanceof GatewayError ? error.details : null;
   const available = error instanceof GatewayError ? error.available : null;
+  // Only a retryable admission refusal predates the hold and provider dispatch.
+  const billedUnits = code === 'SYNC_RATE_LIMITED' && retryable ? '0' : error?.billedUnits;
   const payload = {
+    ...(billedUnits != null ? { billedUnits } : {}),
     error: {
       code,
       message,

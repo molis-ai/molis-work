@@ -26,7 +26,7 @@ export {
   type MemoryExtractionModelDraft, type PreparedMemoryExtraction,
 } from "./formation.js";
 export {
-  memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask,
+  memoryObjectKey, memoryUpkeepSlots, parseMemoryTidyPairs, queueMemoryUpkeep, readerOutcome, runMemoryUpkeepTask, tidyPortion,
   type MemoryUpkeepSlot, type QueueMemoryUpkeepInput,
 } from "./upkeep.js";
 export {

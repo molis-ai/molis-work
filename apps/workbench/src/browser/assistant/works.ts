@@ -66,7 +66,7 @@ export function createWorks({
     }
     failure = undefined;
     // One opened though it is in no list stays while the page does.
-    for (const work of session.works) if (work.unlisted) found.set(work.work_id, work);
+    for (const work of session.works) if (work.unlisted && !found.has(work.work_id)) found.set(work.work_id, work);
     if (session.curId && session.curId !== current && !found.has(session.curId)) { void loadWorks(true); return; }
     const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
     const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state + ":" + (work.pending_control ?? "")).join(" "), was = states(session.works);

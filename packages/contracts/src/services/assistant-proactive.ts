@@ -73,6 +73,8 @@ export interface ProactiveSuggestion {
   readonly words: string; readonly inferred?: string; readonly first_step: string;
   readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
+  /** The previous press has a conversation. The only next step is to open it. */
+  readonly resume?: "started" | "unconfirmed";
   /** It has not spoken up above the composer yet. */
   readonly unspoken: boolean;
 }
@@ -84,9 +86,11 @@ export interface ProactiveStanding { readonly suggestions: readonly ProactiveSug
 
 /** One kind it may bring up: a Skill that may be used proactively, with the person's switch for it. */
 export interface ProactiveKind { readonly install_id: string; readonly skill_id: string; readonly name: string; readonly description: string; readonly on: boolean }
+/** A completed round counts as done only with a verified hand-in, including an empty report. */
+export type LookOutcome = "done" | "failed" | "stopped" | "unknown";
 /** What the settings page says of today, besides the preference itself. */
 export interface ProactiveStatus {
-  readonly today: { readonly projects: number; readonly said: number; /** None when a round did not say what it used. */ readonly tokens: number | null };
+  readonly today: { readonly progress: "running" | LookOutcome | null; readonly projects: number; readonly said: number; /** None when a round did not say what it used. */ readonly tokens: number | null };
   /** What one look has used lately, on average. None before any did say. */
   readonly per_look: number | null;
   readonly paused_until: string | null;

@@ -247,8 +247,8 @@ export type MemoryPatternsApi = ReturnType<typeof createMemoryPatterns>;
 /** Something the night found by itself that rests on no memory. */
 export interface NightlyGuess { text: string; kind: MemoryFormalKind; space: string; card_id: string | undefined; why: string; evidence: MemoryEvidence[]; /** The person said it themselves: only the sorting is the night's. */ said?: true }
 type NightlyWrites = { ledger: MemoryLedgerPort; backend: MemoryBackendPort; cards: Pick<MemoryCardsApi, "has" | "file">; recordChange: Parameters<typeof recordOf>[0]["recordChange"]; beforeEffect?: MemoryServicePorts["beforeEffect"]; now(): Date; newId(): string };
-/** Kept as the person's own maintenance, with its card and its line in the tidying record, by which it is taken back. */
-export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { text, kind, space, card_id, why, evidence, said }: NightlyGuess): Promise<void> {
+/** Kept as the person's own maintenance, with its card and its line in the tidying record, by which it is taken back. Answers with the memory's id. */
+export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { text, kind, space, card_id, why, evidence, said }: NightlyGuess): Promise<string> {
   const operation_id = `guess:${ports.newId()}`, at = ports.now().toISOString(), meta = toEntryMeta({ kind, source: "auto", basis: said ? "explicit" : "inferred", evidence, applies: {}, expires_at: null,
     approved_by: { by: "policy", policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION }, plugin_id: null, spaces: [space], character_id: null }, { classification: { scenes: ["common"], lifecycle: "long-term" } });
   await ports.beforeEffect?.(); caller.signal?.throwIfAborted();
@@ -258,6 +258,7 @@ export async function keepGuess(ports: NightlyWrites, caller: MemoryCaller, { te
     if (card_id && ports.cards.has(caller.actor_id, card_id)) ports.cards.file(caller.actor_id, card_id, [entry.memory_id]);
     recordOf(ports)(caller, entry, undefined, why);
   });
+  return entry.memory_id;
 }
 
 /** Its line in the tidying record: undone, a new one is forgotten and a rewritten one goes back. */

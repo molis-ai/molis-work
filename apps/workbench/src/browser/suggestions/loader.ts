@@ -8,8 +8,8 @@ import type { SuggestionProgram } from "./entry.js";
 
 /** What the rows are to the list of the circle, whose card stands in the open one. */
 export const SUGGESTION = "proactive-suggestion";
-/** The page is there before the Assistant looks; coming back asks again no sooner than this, and the gate decides (decision 141 ①). */
-const AFTER_OPEN_MS = 1500, ASK_AGAIN_MS = 30 * 60_000;
+/** Give the initial page time to open. Only the Host knows the local day and when a second look is due. */
+const AFTER_OPEN_MS = 1500;
 /** The page hears of every change in the project; these are read again no more often than this. */
 const READ_GAP_MS = 4000;
 /** In a quiet time nothing is said; whether it is over is asked this much later, when the page next has a reason to look. */
@@ -50,7 +50,7 @@ interface Settled { readonly words: string; readonly undo?: ProactiveChange }
  * How one is drawn, and how it speaks up, is a program of its own that comes only once there is something to say.
  */
 export function createSuggestions(host: SuggestionsHost): Suggestions {
-  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, known = "", askedAt = 0, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
+  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, known = "", arrived = false, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
   let stage: SuggestionStage | undefined, open = false, loading: Promise<SuggestionProgram> | undefined;
   /** What became of one, in its place until the list is closed. */
   const settled = new Map<string, Settled>();
@@ -61,17 +61,22 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
 
   const settle = (one: ProactiveSuggestion, now: Settled) => { settled.set(one.suggestion_id, now); told(); };
   const act = async (one: ProactiveSuggestion, body: ProactiveChange, now: Settled): Promise<void> => {
-    try { await change(body); settle(one, now); } catch (error) { host.toast(error, true); }
+    try { await change(body); settle(one, now); } catch (error) { host.toast(error, true); void read(); }
   };
+  const suggestion = (id: string) => list.find(one => one.suggestion_id === id);
   const program = () => loading ??= (import(settingsPath("suggestions")) as Promise<typeof import("./entry.js")>).then(entry => entry.createSuggestionProgram({
     kinds: () => molisWorkRequest<{ glyphs: Record<string, string> }>(host.route("/api/assistant/surface-kinds")).then(({ glyphs }) => glyphs, () => ({})),
-    openObject: host.openObject,
+    openObject: host.openObject, suggestion,
     async start(one) {
       try {
         const answer = await post<ProactiveStart>("/start", { suggestion_id: one.suggestion_id });
-        if (answer.state === "started") { list = list.filter(({ suggestion_id }) => suggestion_id !== one.suggestion_id); stage?.close(); host.openWork(answer.work_id); }
-        else if (answer.state === "unconfirmed") { stage?.close(); host.openWork(answer.work_id); host.toast(t.text("workbench.assistant.error.pending-request"), true); }
-        else settle(one, { words: t.text("workbench.suggestions.gone") });
+        if (answer.state === "gone") { settle(one, { words: t.text("workbench.suggestions.gone") }); return; }
+        // The circle can reopen before the next read. It already knows where this one leads.
+        known = "";
+        list = answer.state === "started" ? list.filter(item => item.suggestion_id !== one.suggestion_id)
+          : list.map(item => item.suggestion_id === one.suggestion_id ? { ...item, resume: "unconfirmed", unspoken: false, sources: [], occasions: [] } : item);
+        stage?.close(); host.openWork(answer.work_id);
+        if (answer.state === "unconfirmed") host.toast(t.text("workbench.assistant.error.pending-request"), true);
       } catch (error) { host.toast(error, true); }
     },
     skip: one => act(one, { do: "decline", suggestion_id: one.suggestion_id }, { words: t.text("workbench.suggestions.skipped"), undo: { do: "reopen", suggestion_id: one.suggestion_id } }),
@@ -109,7 +114,9 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       do {
         stale = false; readAt = Date.now();
         try {
+          const before = list;
           const now = await molisWorkRequest<ProactiveStanding | { same: true }>(at(known && `?known=${known}`));
+          if (before !== list) { stale = true; continue; } // Start overtook this read.
           if (!("same" in now)) ({ suggestions: list, project, known } = now);
           failed = false;
         } catch { failed = true; }
@@ -117,24 +124,31 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     })().finally(() => { reading = undefined; told(); speakUp(); });
   };
   const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
+  let covered = false, arriving = false, returned = false;
   const arrive = async () => {
-    if (document.hidden || Date.now() - askedAt < ASK_AGAIN_MS) return;
-    askedAt = Date.now();
-    void read();
-    await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
+    if (document.hidden || covered) return;
+    clearTimeout(initial);
+    if (arriving) { returned = true; return; }
+    arriving = arrived = true;
+    try {
+      do {
+        returned = false;
+        void read();
+        await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
+      } while (returned && !document.hidden && !covered);
+    } finally { arriving = false; }
   };
-  setTimeout(() => void arrive(), AFTER_OPEN_MS);
+  const initial = setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
-  document.addEventListener("molis-work:attention", () => { if (askedAt) readSoon(); });
+  document.addEventListener("molis-work:attention", () => { if (arrived) readSoon(); });
   // Settings and the like cover the project in the same page: closing them is coming back to it, as from another window.
-  let covered = false;
   document.addEventListener("molis-work:place-changed", event => {
     const was = covered;
     covered = Boolean((event as CustomEvent<{ cover?: string | null }>).detail?.cover);
     if (was && !covered) void arrive();
   });
   // Changed in the settings of this window: what stands may be gone, and coming back counts as opening the project, however lately that was.
-  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; known = ""; if (covered) readSoon(); else void arrive(); });
+  document.addEventListener("molis-work:proactive-changed", () => { known = ""; if (covered) readSoon(); else void arrive(); });
 
   document.addEventListener("click", event => {
     const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again]") : null;
@@ -160,10 +174,14 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
       return [...unread, ...over, ...standing, ...offer];
     },
     mount(slot, id) {
-      const one = list.find(({ suggestion_id }) => suggestion_id === id) ?? (project?.card_id === id ? project : undefined);
       let card: StackObject | undefined, over = false;
-      if (one) void program().then(now => { if (!over) card = now.mount(slot, one); }).catch(error => host.toast(error, true));
-      return { update: () => card?.update(), destroy() { over = true; card?.destroy(); } };
+      const update = () => card?.update();
+      void program().then(now => {
+        if (over) return;
+        const one = suggestion(id) ?? (project?.card_id === id ? project : undefined);
+        if (one) { card = now.mount(slot, one); listeners.add(update); }
+      }).catch(error => host.toast(error, true));
+      return { update, destroy() { over = true; listeners.delete(update); card?.destroy(); } };
     },
     stand(now) { stage = now; speakUp(); },
     opened() { open = true; void read(); void loading?.then(now => now.quiet(), () => { /* It never came, so it says nothing. */ }); speakUp(); },

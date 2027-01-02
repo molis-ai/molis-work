@@ -593,7 +593,7 @@ export interface AssistantWorkView {
   /** Background work this work started in plugins, and how each stands. */
   jobs?: AssistantBackgroundJob[];
   /**
-   * What this work used, as the runtime reported its finished rounds (input plus output tokens; its sub-tasks counted
+   * What this work used, as the runtime reported its finished rounds and the calls made for it outside any (input plus output tokens; its sub-tasks counted
    * with it, and a sub-task shows its delegating work's total). `unreported_rounds` of the
    * `rounds` were not fully reported by the provider: `tokens` leaves out what they did not report, and marks estimated portions in `coverage`.
    */
@@ -789,7 +789,8 @@ export interface AssistantUsageTotals extends AssistantTokenUsage {
 
 export interface AssistantUsage {
   /**
-   * Today in the person's time zone: finished rounds' reported tokens. Cached input is shown apart and not counted.
+   * Today in the person's time zone: the reported tokens of finished rounds, and of calls made for a conversation outside any round, which are not among `rounds`.
+   * Cached input is shown apart and not counted.
    * `unreported_rounds` of the `rounds` were not fully reported by the provider, so the sums describe only known portions, never a 0 in
    * place of an unknown.
    */

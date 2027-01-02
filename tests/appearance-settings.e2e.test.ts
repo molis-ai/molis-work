@@ -8,6 +8,7 @@ import test from "node:test";
 import { tightenServedCss } from "@molis-ai/molis-work-app-local-host";
 import { BASELINE_SKIN, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import { installedAppearance, installedAppearanceChoices } from "@molis-ai/molis-work-service-appearance";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -94,6 +95,11 @@ function luminance(color: string | number[]): number {
   }, 0);
 }
 
+function assertReadable(ink: string | number[], background: string | number[]) {
+  const a = luminance(ink), b = luminance(background);
+  assert.ok((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5, JSON.stringify({ ink, background }));
+}
+
 test("the personal plugin enable prompt follows the workbench theme and skin while it stays open", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome });
   if (!b) return;
@@ -171,8 +177,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
       return [sample(), background];
     })()`);
     assert.equal(colors[1][3], 255, `the ${theme} background is fully resolved`);
-    const text = luminance(colors[0]), ground = luminance(colors[1]);
-    assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
+    assertReadable(colors[0], colors[1]);
   }
   await issue.type("保留这段 Issue 草稿");
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
@@ -205,9 +210,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
       const host = ${toast};
       return { ground: getComputedStyle(host).backgroundColor, message: getComputedStyle(host.querySelector('span')).color, undo: getComputedStyle(host.querySelector('[data-toast-action]')).color };
     })()`);
-    const text = luminance(colors.message), ground = luminance(colors.ground), undo = luminance(colors.undo);
-    assert.ok((Math.max(text, ground) + 0.05) / (Math.min(text, ground) + 0.05) >= 4.5, JSON.stringify(colors));
-    assert.ok((Math.max(undo, ground) + 0.05) / (Math.min(undo, ground) + 0.05) >= 4.5, JSON.stringify(colors));
+    assertReadable(colors.message, colors.ground);
+    assertReadable(colors.undo, colors.ground);
     await issue.shot(`workbench-issues-toast-${theme}`);
   }
 
@@ -543,4 +547,30 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   assert.deepEqual(await b.evaluate("JSON.parse(sessionStorage.getItem('lookFadeClick'))"), { trusted: true, animation: "running", skin: folio });
   assert.deepEqual(await b.evaluate(`[location.pathname, ${pageSkin}, document.documentElement.dataset.uiFont, ${shown}]`),
     ["/settings/appearance", folio, "system-sans@1", "folio"]);
+});
+
+test("the project chooser shows a readable count for the tasks it opens", async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["coding"] });
+  if (!b) return;
+  assert.ok(b.projectId);
+  const library = codingLibrary(b.homeDirectory, b.projectId), at = new Date().toISOString();
+  try {
+    await library.sessions.create(noEffect, { project_id: b.projectId, session_id: "r1", title: "Prepare invoices", runtime_id: "prologue", at });
+    await library.sessions.setState(noEffect, b.projectId, "r1", "running", at);
+  } finally { library.close(); }
+  await b.setViewport(1800, 990);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/" }, b.sessionId));
+  const count = "document.querySelector('[data-side-tool=tasks] [data-background-tasks-count]')";
+  await b.waitFor(`${count}?.checkVisibility() && ${count}.textContent === "1"`);
+  for (const theme of ["light", "dark"]) {
+    await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+    await b.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
+    const [ink, ground] = await b.evaluate<[string, string]>(`[getComputedStyle(${count}).color, getComputedStyle(${count}).backgroundColor]`);
+    assert.ok(ground.startsWith("rgb("), ground);
+    assertReadable(ink, ground);
+  }
+  await b.click("[data-side-tool=tasks]");
+  const titles = "[data-background-tasks-list] .background-task-title";
+  await b.waitFor(`document.querySelector("${titles}")?.checkVisibility()`);
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll("${titles}")].map(el => el.textContent)`), ["Prepare invoices"]);
 });

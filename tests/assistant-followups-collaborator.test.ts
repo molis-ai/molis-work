@@ -338,8 +338,9 @@ test("an Agent runtime that becomes ready long after startup attaches the timed 
   t.after(() => { server.emit("close"); return rm(directory, { recursive: true, force: true }); });
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let available = false, attempts = 0, attached = false;
-  const notices = { hasTimedWork: () => true, attachSchedule: async () => { attempts++; attached = available; return attached; }, scanNewMaterial: async () => 0 };
-  attachWebAssistant(listenerAttachments(server).closed, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja");
+  const periodic: string[] = [], notices = { hasTimedWork: () => true, attachSchedule: async () => { attempts++; attached = available; return attached; }, scanNewMaterial: async () => 0 };
+  attachWebAssistant(listenerAttachments(server).closed, directory, () => ({ notices }) as never, { ready: Promise.resolve(), started: started.promise }, () => "ja", { every: (task: { id: string; intervalMs: number }) => { periodic.push(`${task.id} ${task.intervalMs}`); return () => undefined; } } as never);
+  assert.deepEqual(periodic, ["assistant.waited-things 60000"]);
   const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   await turn();
   for (let i = 0; i < 51; i++) { t.mock.timers.tick(60_000); await turn(); }

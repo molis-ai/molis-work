@@ -255,6 +255,11 @@ function withPreferenceDatabase<T>(home: string, create: boolean, run: (read: (k
 }
 
 export function readManagedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
+  const preferences = storedPreferences(home, store);
+  return managedSpaceOf(home).spaceKind === "team" ? { ...preferences, active_track: "managed" } : preferences;
+}
+
+function storedPreferences(home: string, store?: Pick<ModelProviderStore, "getPreference"> | null): ManagedPreferences {
   const keys = preferenceKeys(home);
   if (!keys) return { model_id: DEFAULT_MANAGED_MODEL_ID };
   if (store) return readPreferences(keys, key => store.getPreference(key));
@@ -271,20 +276,25 @@ export function saveManagedPreferences(
   store?: Pick<ModelProviderStore, "getPreference" | "setPreference"> | null,
 ): ManagedPreferences {
   const keys = preferenceKeys(home);
+  const team = managedSpaceOf(home).spaceKind === "team";
+  if (team && patch.active_track !== undefined && patch.active_track !== "managed") {
+    throw new ActionError("actions.forbidden", "Team inference requires platform models", { kind: "forbidden", text_key: "common.error.forbidden" });
+  }
   if (!keys || (keys !== MANAGED_PREFERENCE_KEYS && !managedAccountLease(home))) {
     throw new ActionError("actions.forbidden", "managed model binding ended", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const save = (read: (key: string) => string | null, write: (key: string, value: string) => void) => {
     if (patch.active_track !== undefined) write(keys.activeTrack, patch.active_track);
     if (patch.model_id !== undefined) write(keys.modelId, patch.model_id);
-    return readPreferences(keys, read);
+    const preferences = readPreferences(keys, read);
+    return team ? { ...preferences, active_track: "managed" as const } : preferences;
   };
   return store ? save(key => store.getPreference(key), (key, value) => store.setPreference(key, value)) : withPreferenceDatabase(home, true, save);
 }
 
 export function managedSpaceOf(home: string): { space: StorageSpace | null; spaceKind: ManagedSpaceKind; teamId: string | null; ownerKind: "USER" | "TENANT" } {
   const space = readStorageSpace(home);
-  if (space?.kind === "team" && space.teamId) {
+  if (space?.kind === "team") {
     return { space, spaceKind: "team", teamId: space.teamId, ownerKind: "TENANT" };
   }
   if (space?.kind === "personal") {
@@ -708,7 +718,7 @@ function assembleManagedSettings(
 ): ManagedSettingsView {
   const available = payload ? payload.available_credits : null;
   const balance = available === null ? null : BigInt(available);
-  const activeTrack = effectiveManagedTrack(preferences);
+  const activeTrack = spaceKind === "team" ? "managed" : effectiveManagedTrack(preferences);
   const models: ManagedModelChoice[] = MANAGED_MODEL_DEFINITIONS.map(definition => {
     const remote = payload?.models.get(definition.model_id);
     const defaultMax = remote?.default_max_output ?? definition.max_output_tokens;

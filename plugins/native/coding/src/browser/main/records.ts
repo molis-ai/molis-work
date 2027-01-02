@@ -1,14 +1,18 @@
-import type { AgentBoardStepWork, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { renderRecordPath, renderRecordTabs, renderStepWork, stepWorkRead, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { bindReadingChanges, putRecord } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { sessionTitle } from "../dom.js";
 import { childIdOf } from "../task-lines.js";
 import { subtaskRecord, type Child } from "../subagents.js";
-import { boardVerified, drawBoardTab, tasksOf, tellColumn } from "./board.js";
+import { boardVerified, drawBoardTab, planOf, tasksOf, tellColumn } from "./board.js";
 import { api, controls, focusWhenHere, following, sessionPath, status } from "./helpers.js";
 import type { Page } from "./page.js";
 import { closeReport, uncoverConversation } from "./report.js";
+import { keepSaying, mountVerdict, verdictHtml, type ReadStep } from "./step-verdict.js";
+import { hasRecord } from "../../active-steps.js";
+import { planStepOf } from "../../page/recovery-parts.js";
 
 /** What a record shows: a subtask's own conversation, a round of this one, the plan a round carries out, or the task board itself. */
 export type RecordTarget =
@@ -59,7 +63,7 @@ function drawTabs(page: Page) {
 }
 const focusTab = (page: Page) => focusWhenHere(page, () => page.q("[data-coding-records]").querySelector<HTMLElement>("[role=tab][aria-selected=true]"));
 
-/** From the conversation down to the task whose record is open; a task above it with a record of its own can be gone back to. */
+/** From the conversation down to the task whose record is open; a task above it with a record of its own can be gone back to, and so can the plan it is a step of. */
 function drawPath(page: Page, tab: RecordTab | undefined) {
   const { q } = page, place = q("[data-coding-record-path]"), tasks = tasksOf(page), above: AgentBoardTask[] = [];
   for (let at = tasks.find(task => task.id === tab?.task)?.parent; at !== undefined;) {
@@ -68,8 +72,9 @@ function drawPath(page: Page, tab: RecordTab | undefined) {
     above.unshift(task);
     at = task.parent;
   }
-  const html = tab && tab.target.kind !== "board" ? renderRecordPath({ label: uiText.text("coding.records.path"), steps: [{ label: uiText.text("coding.records.talk"), attrs: { "data-record-tab": "" } },
-    ...above.map(task => ({ label: task.title, ...(task.attempt ? { attrs: { "data-coding-record-task": task.id } } : {}) })), { label: tab.title }] }) : "";
+  const plan = tab?.task && tab.target.kind !== "plan" ? planOf(page, tab.task) : undefined, name = plan?.entry.plan?.content.title;
+  const html = tab && tab.target.kind !== "board" ? renderRecordPath({ label: uiText.text("coding.records.path"), steps: [{ label: uiText.text("coding.records.talk"), attrs: { "data-record-tab": "" } }, ...(plan && name ? [{ label: name, attrs: { "data-coding-plan-record": plan.run, "data-title": name } }] : []),
+    ...above.map(task => ({ label: task.title, ...(hasRecord(task) ? { attrs: { "data-coding-record-task": task.id } } : {}) })), { label: tab.title }] }) : "";
   if (place.dataset.drawn !== html) { place.dataset.drawn = html; place.innerHTML = html; }
   place.hidden = !html;
 }
@@ -99,17 +104,22 @@ function drawWork(page: Page, task: AgentBoardTask | undefined) {
   const next = stepWorkRead(s.stepWork, session, state.view, task);
   if (next !== s.stepWork) {
     s.stepWork = next;
-    void api<AgentBoardStepWork>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; },
-      error => { if (!isAbort(error)) next.failed = true; }).finally(() => { if (s.stepWork === next && page.lifetime.alive) drawRecords(page); });
+    void api<ReadStep>(page, sessionPath(session) + "/steps?step=" + encodeURIComponent(task.id)).then(work => { next.work = work; },
+      // A page that went out of sight broke the reading off: it is read when the page is drawn again.
+      error => { if (isAbort(error)) delete next.revision; else next.failed = true; }).finally(() => { if (s.stepWork === next && next.revision !== undefined && page.lifetime.alive) drawRecords(page); });
   }
   const run = s.allRuns.find(item => item.ref.run_id === task.attempt?.run_id), settled = run && isTerminalOrReconcilingAgentPhase(run.phase);
-  const there = childOf(page, task)?.works_in;
-  const { work, failed } = next, html = work || failed ? renderStepWork({ who: whoOf(page, task), ...(there ? { there: { plugin: there.title,
+  const there = childOf(page, task)?.works_in, plan = planOf(page, task.id), acceptance = plan && planStepOf(plan.entry.plan, plan.node).acceptance;
+  const { work, failed } = next, verdict = work ? verdictHtml(page, task, work) : "";
+  const html = work || failed ? renderStepWork({ title: task.title, who: whoOf(page, task), ...(acceptance ? { acceptance } : {}), ...(verdict ? { verdict } : {}), ...(there ? { there: { plugin: there.title,
     open: { label: uiText.text("coding.sub.open-there", { plugin: there.title }), attrs: { "data-step-work-there": "" } } } } : {}), ...(work ? { work } : {}), ...(failed ? { failure: uiText.text("common.board.work.failed") } : {}),
     // The comparison of a round's changes can be read once the round is over.
     ...(settled ? { file: (path: string) => ({ "data-coding-change-open": run.ref.run_id, "data-coding-change-path": path }) } : {}) }) : "";
   if (place.dataset.drawn !== html) {
-    place.dataset.drawn = html; place.innerHTML = html;
+    const held = place.contains(document.activeElement);
+    place.dataset.drawn = html;
+    putRecord(place, html, next.step);
+    keepSaying(page, place, held);
     place.querySelector("[data-step-work-again]")?.addEventListener("click", () => { delete s.stepWork?.revision; drawRecords(page); });
     place.querySelector("[data-step-work-there]")?.addEventListener("click", () => { if (there) openThere(page, there, task.title); });
   }
@@ -121,9 +131,11 @@ export function drawRecords(page: Page) {
   const { refs, root, s, turns } = page, tab = tabOf(page), target = tab?.target;
   drawTabs(page);
   drawPath(page, tab);
-  root.dataset.codingShowing = target?.kind ?? "";
   const verified = boardVerified(page);
   const task = tab?.task ? tasksOf(page).find(one => one.id === tab.task) : undefined;
+  // What a round did at a step that is over is all in its record; while it is under way it is followed below.
+  // With no board to read it from there is no record, and the round is all there is to show.
+  root.dataset.codingShowing = target?.kind === "round" && task?.ended_at_ms !== undefined && s.board?.state.kind === "board" ? "step" : target?.kind ?? "";
   drawWork(page, target?.kind === "board" ? undefined : task);
   const blocked = Boolean(tab?.task && !verified);
   const missing = Boolean(tab?.task && verified && !task);
@@ -210,6 +222,7 @@ export function forgetRecords(page: Page) {
   page.q("[data-coding-record]").replaceChildren();
   s.records = [];
   s.record = "";
+  s.stepSaying = "";
   s.talkPlace = null;
   drawRecords(page);
 }
@@ -217,6 +230,10 @@ export function forgetRecords(page: Page) {
 /** The tabs, the path and the keyboard of the records. */
 export function mountRecords(page: Page) {
   const { host, lifetime, q, refs, root, s } = page;
+  const place = q("[data-coding-record-work]"), shown = () => { const task = tasksOf(page).find(one => one.id === tabOf(page)?.task), work = s.stepWork?.work; return task && work && boardVerified(page) ? { task, work } : undefined; };
+  mountVerdict(page, place, shown, () => drawRecords(page));
+  const outputs = bindReadingChanges(place);
+  lifetime.own(() => outputs.dispose());
   refs.subtaskRecord = subtaskRecord(host, lifetime, q("[data-coding-record-child]"), () => closeRecord(page, s.record));
   lifetime.listen(q("[data-coding-records]"), "keydown", event => {
     const { key } = event as KeyboardEvent, keys = ["", ...s.records.map(tab => tab.key)], at = keys.indexOf(s.record);

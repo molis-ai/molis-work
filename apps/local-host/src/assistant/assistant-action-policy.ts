@@ -1,4 +1,5 @@
-import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { callingWork, pressedByPerson, type SetBy, type AssistantProjectLive, purgeAssistantWorks, assistantRoundActions, actionKey, assistantErrors, AssistantStore, ASSISTANT_STORE_NAME, type StoredWork, ASSISTANT_HOME_TABLES, mayWait, workPartition, AssistantRelations, assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions, type ExecutorHanded } from "@molis-ai/molis-work-service-assistant";
+import { partitionHeldUntil } from "../partition-platform-services.js";
 import { HostAssistantStore, relationsLedger } from "./assistant-host-store.js";
 import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
@@ -11,7 +12,7 @@ import { type WorkExecutorTelling, type ActionCallContext, type ActionView, type
 import type { LocalHostProjectReference, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { openHomeSqliteDatabase, homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { PrologueNodeAdapterOptions, RelayedWords, TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
+import { changeArrivedChecker, type PrologueNodeAdapterOptions, type RelayedWords, type TaskPromptDelivery } from "@molis-ai/molis-work-service-agent-host";
 import {
   connectorManagementActions, connectorReadyChecker, connectorSetupChecker, type ConnectorSetupCheckScope, type ManagedConnectorView,
 } from "@molis-ai/molis-work-service-connectors";
@@ -96,9 +97,7 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
   try {
     const store = new HostAssistantStore(db, undefined, () => activePermissionService(home));
-    const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
-    if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || work.archived || work.continuation_hold === "stopped" || work.executor.kind !== "assistant" || work.reply_target
-      || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
+    const work = scopedWork(store, scope);
     const grants = () => JSON.stringify([...store.disabledActions(scope.actor_id)].sort()), expectedGrants = grants();
     const nonDraftState = ({ revision: _r, draft_revision: _dr, updated_at: _u, draft: _d, draft_base: _db, draft_view_base: _dvb, held_drafts: _hd, question_drafts: _qd, ...rest }: StoredWork) => rest;
     const expectedState = nonDraftState(work);
@@ -119,9 +118,32 @@ async function withConnectionActions<T>(home: string, localHost: HostActionClien
   } finally { db.close(); }
 }
 
+/** Whose conversation a look is for, as the Assistant's own record has it: one that is put away, stopped or not its own waits for nothing. */
+function scopedWork(store: AssistantStore, scope: ConnectorSetupCheckScope): StoredWork {
+  const work = store.list(scope.actor_id, { limit: Number.MAX_SAFE_INTEGER }).find(row => row.session_id === scope.session_id);
+  if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !work || !mayWait(work) || workPartition(work) !== scope.project_id) throw new ActionError("actions.forbidden", "Original assistant work unavailable", { text_key: "workbench.assistant.error.work-unavailable" });
+  return work;
+}
+
+/** `molis.change-arrived` (S-27): reads only the answer the Assistant keeps for that wait of that very conversation. It calls no action and no model, and needs no service running. */
+const assistantChangeChecker = (home: string) => changeArrivedChecker({ async kept(scope, change_id) {
+  let db: ReturnType<typeof openHomeSqliteDatabase> | undefined;
+  try {
+    db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);
+    const store = new HostAssistantStore(db, undefined, () => activePermissionService(home)), work = scopedWork(store, scope), wait = store.changeWaits.get(change_id);
+    if (wait?.work_id !== work.work_id) throw new ActionError("actions.forbidden", "This conversation has no such wait", { text_key: "common.error.forbidden" });
+    // While the person holds back what runs by itself it is not there yet, so that nothing else the conversation goes on from takes it along.
+    return partitionHeldUntil(home, scope.project_id) === null ? wait.answer?.outcome : undefined;
+  } catch (error) {
+    // A library that cannot be read just now says no to nobody: this look tells nothing, and the next one reads it again.
+    if (error instanceof ActionError && error.code === "actions.forbidden") throw error;
+    throw new ActionError("actions.conflict", "What is kept of the wait cannot be read now", { text_key: "common.error.unavailable", cause: error });
+  } finally { db?.close(); }
+} });
+
 /** The factory is shared by the composition root and isolated integration verification. */
 export function assistantConnectionCheckers(home: string, localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts): NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]> {
-  return [connectorSetupChecker(home, scope => withConnectionActions(home, localHost, scope, connectorManagementActions.authorization, async () => undefined)),
+  return [assistantChangeChecker(home), connectorSetupChecker(home, scope => withConnectionActions(home, localHost, scope, connectorManagementActions.authorization, async () => undefined)),
     connectorReadyChecker((scope, signal) => withConnectionActions(home, localHost, scope, connectorManagementActions.list, async (actions, work) => {
       const result = await actions.invoke({ capability_id: connectorManagementActions.list.capability_id, provider_id: "system.connectors" }, {}, signal) as { connections: ManagedConnectorView[] };
       return { connections: result.connections, paused: work.continuation_hold === "paused" || work.continuation_hold === "input" };

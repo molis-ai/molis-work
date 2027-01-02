@@ -80,6 +80,7 @@ export interface TurnView {
   /** With a Host notice: the facts the page words it from. */
   readonly recovered?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["recovered"];
   readonly history?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["history"];
+  readonly reminder?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["reminder"];
   readonly sequence?: number;
   readonly steer?: { readonly id: string; readonly key?: string };
 }

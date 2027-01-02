@@ -318,7 +318,7 @@ test("FSS-71 a continuation reads the language last used, not the page whose rou
   a.service.continuations.attach();
   await until(() => starter !== undefined, "the Assistant serves the Home's starter");
   const session_id = a.store.get("web-user", sent.work.work_id).session_id!;
-  const reading = t.mock.method(a.adapter.collaboration!, "read", async () => [{ session_id, wait: { state: "satisfied", by: "agent", reason: "条件满足", wait_id: "w" },
+  const reading = t.mock.method(a.adapter.collaboration!, "read", async () => [{ session_id, wait: { state: "satisfied", by: "agent", reason: "条件满足", wait_id: "w", conditions: [] },
     continuation: { state: "eligible", auto: true, request_key: "k", taskboard_id: "g", node_id: "n", session_id } }]);
   const answer = await starter!({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id, owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: "k", wait_id: "w", taskboard_id: "g", node_id: "n", rounds_alone: 0 });

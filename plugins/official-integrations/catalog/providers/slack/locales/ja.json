@@ -24,6 +24,12 @@
     "slack.channel.list.description": "閲覧できる Slack の公開チャンネルと非公開チャンネルを表示します。",
     "slack.channel.messages": "Slack のチャンネルのメッセージを読む",
     "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。",
+    "slack.channel.context": "Slack · チャンネルを文章で読む",
+    "slack.channel.context.help": "Slack のチャンネルまたはプライベートグループの最近のメッセージを読みます。誰が、いつ、何を書いたかです。",
+    "slack.thread.context": "Slack · スレッドを文章で読む",
+    "slack.thread.context.help": "Slack のスレッドを読みます。最初のメッセージと最近の返信です。",
+    "slack.message.context": "Slack · メッセージを文章で読む",
+    "slack.message.context.help": "あなた宛ての Slack メッセージ（ダイレクトメッセージ、またはあなたへのメンション）を読みます。誰が、いつ、何を書いたかです。",
     "slack.does.things": "チャンネルとメッセージ",
     "slack.does.writes": "メッセージの送信",
     "slack.does.watches": "チャンネル一覧"

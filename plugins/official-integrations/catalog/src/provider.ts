@@ -141,7 +141,8 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
   const { json, headers } = answer;
   // The service's clock, not this computer's. An entry dated ahead of it must not hide what comes in until then.
   const clock = Date.parse(headers.get("date") ?? "") || now.getTime();
-  const items = feed.read(json, ctx);
+  // Each pull lists the newest page again.
+  const items = feed.read(json, ctx).map(entry => entry.message ? { ...entry, message: { ...entry.message, listed: true as const } } : entry);
   const times = items.map(entry => Date.parse(entry.occurredAt ?? "")).filter(Number.isFinite);
   const met = progress.newest ? [Date.parse(progress.newest), ...times] : times;
   const latest = met.length ? new Date(Math.min(Math.max(...met), clock)).toISOString() : undefined;
@@ -170,19 +171,40 @@ interface CatalogProviderOptions {
   fetchForCall(control: ConnectorCallControl): CatalogFetch;
 }
 
+const now = () => new Date();
+/** Asks the service with the call's own account, as long as the call may. */
+const liveContext = (opts: CatalogProviderOptions) => async <T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> => {
+  control.current();
+  const token = opts.resolveToken(control);
+  await control.beforeEffect(); control.current();
+  if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
+  const http = createCatalogHttp(controlledConnectorFetch(opts.fetchForCall(control), control), now);
+  try { return await run({ ...tokenContext(token, { ...await opts.resolveAuthExtras(control) }), locale: activeUiLocale() }, http); }
+  finally { await control.beforeEffect(); control.current(); }
+};
+
+/** What of a service is only waited for (`CatalogThings`). */
+export function createCatalogThings(spec: CatalogServiceSpec & Required<Pick<CatalogServiceSpec, "things">>, opts: CatalogProviderOptions, settings: Readonly<Record<string, unknown>>): IntegrationProviderPort {
+  const withLiveContext = liveContext(opts);
+  return {
+    type: spec.id,
+    async health() { return { ok: true, status: "connected", message: "" }; },
+    async sync({ cursor, since }, control) {
+      const at = now();
+      try {
+        const { items, cursor: after, more } = await withLiveContext(control, (ctx, http) => spec.things.read(ctx, http, { cursor, since: since ?? at.toISOString(), settings, now: at }));
+        return { ok: true, mode: "live", items, cursor: after, ...(more ? { more } : {}) };
+      } catch (error) {
+        await control.beforeEffect(); control.current();
+        return classify(error);
+      }
+    },
+  };
+}
+
 /** A service's Feed and health, read the way its catalog entry says. */
 export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: CatalogProviderOptions): IntegrationProviderPort {
-  const now = () => new Date();
-
-  async function withLiveContext<T>(control: ConnectorCallControl, run: (ctx: CatalogAuthContext, http: CatalogHttp) => Promise<T>): Promise<T> {
-    control.current();
-    const token = opts.resolveToken(control);
-    await control.beforeEffect(); control.current();
-    if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
-    const http = createCatalogHttp(controlledConnectorFetch(opts.fetchForCall(control), control), now);
-    try { return await run({ ...tokenContext(token, { ...await opts.resolveAuthExtras(control) }), locale: activeUiLocale() }, http); }
-    finally { await control.beforeEffect(); control.current(); }
-  }
+  const withLiveContext = liveContext(opts);
 
   /** The name the source shows for its account. Some entries read what the feed's address needs (an organization, a user id) from the same answer. */
   const accountOf = async (control: ConnectorCallControl, ctx: CatalogAuthContext, http: CatalogHttp): Promise<{ login?: string; account_id?: string }> => spec.identity_needs_token
@@ -211,7 +233,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
         };
       }
     },
-    async sync({ cursor, mode }, control) {
+    async sync({ cursor, mode, since }, control) {
       control.current();
       if (spec.source_available === false) {
         const locale = activeUiLocale();
@@ -237,7 +259,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
           // Another account's position says nothing of this one: its entries would be skipped, and its marks refused.
           const same = previous && (previous.account_id && account.account_id ? previous.account_id === account.account_id : previous.account_login === account.login);
           // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
-          const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
+          const progress: FeedProgress = !previous || !same ? since ? { since } : {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
           return { ...account, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
         });
         return {

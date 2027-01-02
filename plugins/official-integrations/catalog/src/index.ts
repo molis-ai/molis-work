@@ -142,10 +142,11 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
 function catalogIntegrations(connectorId: string): PluginIntegrationDeclaration[] {
   const integrations: PluginIntegrationDeclaration[] = [];
   if (getCatalogSpec(connectorId).source_available !== false) {
-    const { read_posts } = getCatalogSpec(connectorId);
-    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(read_posts ? { read_methods: READ_AND_POST, read_posts } : {}) });
+    const { read_posts, messages } = getCatalogSpec(connectorId);
+    integrations.push({ integration_id: connectorId, kind: "source", service_id: connectorId, ...(messages ? { messages } : {}), ...(read_posts ? { read_methods: READ_AND_POST, read_posts } : {}) });
   }
-  const search = getCatalogSpec(connectorId).web_search;
+  const { things, web_search: search } = getCatalogSpec(connectorId);
+  if (things) integrations.push({ integration_id: `${connectorId}-things`, kind: "source", service_id: connectorId, only_messages: true, messages: things.messages, ...(things.read_posts ? { read_methods: READ_AND_POST, read_posts: things.read_posts } : {}) });
   if (search) integrations.push({ integration_id: `${connectorId}-web`, kind: "web_search", service_id: connectorId, read_methods: [search.read_method],
     ...(search.max_query_characters !== undefined ? { max_query_characters: search.max_query_characters } : {}) });
   for (const [source, { service, methods, title }] of Object.entries(DOCUMENT_SOURCES)) {

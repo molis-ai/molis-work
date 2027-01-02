@@ -44,7 +44,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
   const instructions: string[] = [], rests = new Map<string, readonly string[]>(); let began = START;
   /** As the host does once the person refuses it. */
   const refuse = (name: string) => { s.barred.add(name); for (const [id, names] of rests) rests.set(id, names.filter(one => one !== name)); host.waits.soon("w"); };
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, to_read: [] as boolean[], as_read: undefined as (() => void) | undefined, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -67,7 +67,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; }, report: (partition, change) => { due.report(partition, [change]); } },
-      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), cutOff: (_work, _account, service) => { s.cut_off.push(service !== undefined); },
+      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string, { to_read }: { to_read?: boolean } = {}) => { s.looks += 1; s.to_read.push(to_read ?? false); const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), cutOff: (_work, _account, service) => { s.cut_off.push(service !== undefined); },
       services: { kinds: () => TELLS, account: async (_work, { use }, account) => { if (use.scopes?.length && !s.tracker.granted) throw new ActionError("service.scope_required", "no", { text_key: "common.service.scope-required" }); return account ?? ACCOUNT; }, async pull(_work, { kind }, { connection_id, target }, { cursor, first }, signal) {
         const { tracker } = s, at = (cursor as { told: number } | null)?.told ?? 0, upto = Math.min(at + tracker.page, tracker.told.length);
         tracker.asked.push(`${kind}${target ? `:${target}` : ""}${first ? " first" : ""}`);
@@ -85,6 +85,7 @@ async function rig(t: TestContext, { judge = holds, account, views = account ? [
       reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS], ["mention", TRACKER], ["ticket", TRACKER]].map(([kind, plugin]) => { const read = reader(plugin!, kind!, !s.off.has(kind!)), one = kind === account ? { ...read, action: { ...read.action, account: { service_id: "tracker", methods: ["token"] } } } as ActionView : read; return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
         invoke: async (_reference, input) => {
           s.reads += 1;
+          s.as_read?.();
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
           if (s.no_text.has(subject_id)) throw new ActionError("actions.subject_incompatible", "No text", { text_key: "common.error.invalid" });
           if (!one && subject_id.startsWith(ACCOUNT)) throw new ActionError("service.not_found", "gone", { kind: "not_found", text_key: "common.service.not-found" });
@@ -498,6 +499,34 @@ test("120-4 what the conversation wrote into a file itself is no news to it, and
   for (const [text, revision, digest] of [["再改", "4", "theirs"], ["再改，改了错字", "4b", "mine"]] as const) { file.says(text, revision, { digest: async () => digest }); r.due.report(PROJECT, [{ subject: file.subject, revision }]); }
   await r.pass(3);
   assert.equal(r.asked.length, 3);
+  await r.pass(31);
+  // Two of its own, each of which it knew for its own, are none of somebody else's for being told by another conversation.
+  for (const revision of ["5", "5b"]) { file.says("自己改", revision, { digest: async () => "mine" }); await r.waits.lookAfter(); r.due.report(PROJECT, [{ subject: file.subject, revision }]); }
+  await r.pass(3); await r.pass(31);
+  assert.equal(r.asked.length, 3);
+});
+
+test("120-4 a file is looked at to be read only where what is in it is waited for, and not where that it is there is", async t => {
+  const r = await rig(t), file = fileOf(r);
+  file.says("草稿", "1");
+  await file.watch();
+  r.s.to_read.length = 0;
+  await r.waits.lookAfter();
+  const read = r.s.to_read.splice(0);
+  r.s.stands.set("out/logo.svg", { subject: subjectOf(FILES, "workspace_file", "out/logo.svg"), title: "logo.svg", absent: true });
+  await r.watch({ waits_for: "出现", kind: "workspace_file", id: "out/logo.svg", states: ["present"] });
+  r.s.to_read.length = 0;
+  await r.waits.lookAfter();
+  assert.deepEqual([[...new Set(read)], [...new Set(r.s.to_read)].sort()], [[true], [false, true]]);
+});
+
+test("S-97 C-09 120-4 what came of a service is read one after the other, and nothing more is once it was given up", async t => {
+  const r = await rig(t, { judge: () => "none", account: "mention" });
+  await r.watch({ waits_for: "合同", kind: "mention" });
+  for (let n = 1; n <= 6; n += 1) r.happens("mention", `M-${n}`, `第 ${n} 条`, { what: "made" });
+  r.s.as_read = () => { r.s.waiting.clear(); };
+  await r.waits.hearServices(); await r.pass(3);
+  assert.deepEqual([r.s.reads, r.asked.length], [1, 0]);
 });
 
 test("120-4 how a thing stood as somebody began to wait for it is told to nobody: only what becomes of it is, and that is nothing that came for who waits for anything in the project", async t => {
@@ -828,6 +857,11 @@ test("S-97 120-4 a thing that changed several times is told as it stands by now,
   await r.waits.hearServices(); await r.pass(3);
   assert.deepEqual(reported.slice(0, 2), [["M-1", true, "2"], ["M-2", true, "1"]]);
   assert.equal(r.asked.length, 1, "one judgment for both");
+  // Some list what came last first: it is told as it stands by now all the same.
+  const later = { kind: "mention", id: "M-3", at: r.now().getTime(), revision: "b" } as const;
+  r.s.tracker.told.push(later, { ...later, at: later.at - MINUTE, revision: "a", what: "made" });
+  await r.waits.hearServices();
+  assert.deepEqual(reported.at(-1), ["M-3", true, "b"]);
   assert.deepEqual(Object.values(r.asked[0]!.things).map(one => [one.title, one.happened]), [["M-1", "appeared"], ["M-2", "appeared"]]);
 });
 

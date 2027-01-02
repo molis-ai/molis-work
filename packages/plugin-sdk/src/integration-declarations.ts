@@ -344,11 +344,11 @@ function integrationProblems(value: unknown, serviceIds: ReadonlyMap<string, Rea
   return problems;
 }
 
-const MESSAGE_KIND = /^[a-z][a-z0-9_]{0,63}$/u, MESSAGE_FIELDS = new Set(["kind", "target", "states", "scopes", "private_scopes"]), scopeName = (scope: string) => scope.length <= 200 && !/\s/u.test(scope);
+const MESSAGE_KIND = /^[a-z][a-z0-9_]{0,63}$/u, MESSAGE_FIELDS = new Set(["kind", "target", "settings", "states", "scopes", "private_scopes"]), scopeName = (scope: string) => scope.length <= 200 && !/\s/u.test(scope);
 function validMessages(value: unknown): boolean {
   const words = (list: unknown, one: (word: string) => boolean) => list === undefined || Array.isArray(list) && list.length > 0 && list.every(word => typeof word === "string" && one(word)) && new Set(list).size === list.length;
   return Array.isArray(value) && value.length > 0 && value.every(entry => isRecord(entry) && Object.keys(entry).every(key => MESSAGE_FIELDS.has(key)) && typeof entry.kind === "string" && MESSAGE_KIND.test(entry.kind)
-    && (entry.target === undefined || entry.target === true) && words(entry.states, word => OBJECT_STATE_WORD.test(word)) && words(entry.scopes, scopeName) && words(entry.private_scopes, scopeName))
+    && (entry.target === undefined || entry.target === true) && (entry.settings === undefined || entry.target === undefined && isRecord(entry.settings) && Object.entries(entry.settings).every(([name, setting]) => name.length <= 200 && typeof setting === "string" && setting.length <= 200)) && words(entry.states, word => OBJECT_STATE_WORD.test(word)) && words(entry.scopes, scopeName) && words(entry.private_scopes, scopeName))
     && new Set(value.map(entry => (entry as { kind: string }).kind)).size === value.length;
 }
 

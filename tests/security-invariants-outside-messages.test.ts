@@ -32,7 +32,7 @@ async function tracker(t: TestContext) {
     bind: (connection_id: string) => withConnectorConnections(home, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: FEED, slotId: "account", serviceId: "tracker", connectionId: connection_id })),
     feed: (cursor: unknown, integration_id = "tracker") => sources.pull(target as never, { integration_id, cursor } as never, { ...live, signal: new AbortController().signal } as never),
     wait: (connection_id: string, cursor: unknown, { may = () => {}, first, ticket, signal = new AbortController().signal }: { may?: () => void; first?: true; ticket?: string; signal?: AbortSignal } = {}) =>
-      pullMessages(options, { integration_id: ticket ? "tracker-ticket" : "tracker", service_id: "tracker", connection_id, partitionId: project_id, ...(ticket ? { settings: { target: ticket } } : {}) }, { cursor, by: "wait", ...(first ? { first } : {}) }, { signal, may }) };
+      pullMessages(options, { integration_id: ticket ? "tracker-ticket" : "tracker", service_id: "tracker", connection_id, partitionId: project_id, ...(ticket ? { settings: { target: ticket } } : {}) }, { cursor, by: "wait", since: at, ...(first ? { first } : {}) }, { signal, may }) };
 }
 const told = ({ result }: ConnectorPullReceipt) => result.ok ? result.events.map(({ message }) => message) : result.failure;
 const made = (id: string) => ({ kind: "tracker_mention", id, what: "made" });

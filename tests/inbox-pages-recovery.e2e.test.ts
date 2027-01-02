@@ -11,8 +11,7 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { seedBoard } from "./fixtures/goal-application.js";
+import { openProject } from "./fixtures/project-browser.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -37,7 +36,7 @@ async function prepareInbox(t: TestContext) {
     t.after(() => pending.resolve(""));
     return pending.resolve;
   };
-  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+  const b = await openProject(t, undefined, {
     projectPlugins: ["feed", "inbox", "pages"],
     requireChrome: true,
     prepareHome: async home => { model = await recordingTextModel(t, home, () => answer); },

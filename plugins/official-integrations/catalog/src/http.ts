@@ -1,5 +1,5 @@
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginMessageDeclaration, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -107,6 +107,19 @@ export interface CatalogConnectorSpec {
   /** Its identity request takes only a pasted token, so a source shows the account's saved name instead of asking. */
   readonly identity_needs_token?: true;
   feed: CatalogFeed;
+  /** What of it can be waited for: the feed gives these items their `message`. */
+  readonly messages?: readonly PluginMessageDeclaration[];
+  /** What else of the service can be waited for. */
+  readonly things?: CatalogThings;
+}
+
+/** What of a service can be waited for that its feed does not tell (S-97): a source of its own (`<service>-things`), which nobody is offered in Feed. */
+export interface CatalogThings {
+  readonly messages: readonly PluginMessageDeclaration[];
+  readonly read_posts?: readonly SourceReadPost[];
+  /** What became of them since `cursor`, which is none as somebody begins to wait: only what happened from `since` on is news to them. `settings`: which kind, and which one of it. */
+  read(ctx: CatalogAuthContext, http: CatalogHttp, asked: { readonly cursor: unknown; readonly since: string; readonly settings: Readonly<Record<string, unknown>>; readonly now: Date }):
+    Promise<{ readonly items: IntegrationProviderItem[]; readonly cursor: unknown; readonly more?: boolean }>;
 }
 
 /** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */
@@ -151,6 +164,8 @@ export class CatalogLiveError extends Error {
     message: string = kind,
     readonly retryAfterAt?: string,
     readonly text_key: string = retryAfterAt ? "catalog.error.retry-at" : steps[kind],
+    /** What the service itself called it. */
+    readonly code?: string,
   ) {
     super(message);
     this.name = "CatalogLiveError";
@@ -264,7 +279,9 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       }
       if (refusal) throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
       if (!response.ok) {
-        throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status");
+        const said = asRecord(await response.json().catch(() => undefined));
+        throwIfProviderPayloadFailed(said, response.status);
+        throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status", undefined, undefined, text(said?.error, said?.code) || undefined);
       }
       let json: unknown;
       try { json = exactJson(await response.text()); }
@@ -280,16 +297,18 @@ function throwIfProviderPayloadFailed(json: unknown, status: number): void {
   const record = asRecord(json);
   if (!record) return;
   const refused = (auth: boolean) => new CatalogLiveError(auth ? "needs_auth" : "provider", status,
-    auth ? "Catalog credentials refused" : "Provider reported a failure");
+    auth ? "Catalog credentials refused" : "Provider reported a failure", undefined, undefined, text(record.error, record.code) || undefined);
   if (record.ok === false) {
     if (record.error === "ratelimited") throw new CatalogLiveError("rate_limited", status, "Provider reported a rate limit");
-    throw refused(["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "missing_scope"].includes(text(record.error)));
+    throw refused(["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "missing_scope", "not_allowed_token_type"].includes(text(record.error)));
   }
   if (typeof record.errcode === "number" && record.errcode !== 0) {
     throw refused([40014, 40001, 42001, 41001].includes(record.errcode));
   }
   if (typeof record.code === "number" && record.code !== 0 && ("msg" in record || "tenant_access_token" in record)) {
-    throw refused(record.code === 99991663 || record.code === 99991661);
+    // Feishu and Lark: asked too often, and a sign-in that is over.
+    if (record.code === 99991400) throw new CatalogLiveError("rate_limited", status, "Provider reported a rate limit");
+    throw refused([99991661, 99991663, 99991668, 99991677].includes(record.code));
   }
   if (record.success === false || (Array.isArray(record.errors) && record.errors.length > 0 && record.data == null)) throw refused(false);
 }

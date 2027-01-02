@@ -7,6 +7,8 @@
     "outlook.message.search.description": "Outlook を検索し、メール ID と会話 ID を取得します。Microsoft が返す結果は最大 1,000 件です。",
     "outlook.thread.read": "Outlook の会話を読む",
     "outlook.thread.read.description": "会話 ID を指定して Outlook の本文を読みます。添付ファイルは含みません。",
+    "outlook.conversation.context": "Outlook · メールのスレッドをテキストで読み取る",
+    "outlook.conversation.context.help": "Outlook のスレッドの最近のメールを読み取ります。差出人、日時、本文がわかります。",
     "outlook.event.list": "Outlook の予定を確認",
     "outlook.event.list.description": "Outlook の既定のカレンダーで指定期間の予定を確認します。開始と終了の日時には UTC オフセットを含めてください。",
     "outlook.draft.create": "Outlook の下書きを保存",
@@ -35,6 +37,6 @@
     "outlook.permission.secret.reason": "安全に保存された Outlook の接続認証情報を使用します",
     "outlook.does.things": "メールと予定",
     "outlook.does.writes": "メールの下書き保存・送信・返信や予定の作成",
-    "outlook.does.watches": "受信トレイのメール"
+    "outlook.does.watches": "受信トレイのメールと、アシスタントが待っている新着メールや返信"
   }
 }

@@ -3,7 +3,7 @@ import { type ActionMetadata, ActionError, bindActionHandler, type ActionCallCon
 import { isDirectLocalPerson, type LocalPersonCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { UiPageContribution, UiSlotDescriptor, UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectActionDeclarations } from "./action-declarations.js";
-import { canonicalJsonText } from "./json-value.js";
+import { canonicalJsonText, isRecord } from "./json-value.js";
 import { withAudiences } from "./open-actions.js";
 import { PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { assertJsonMatches, assertJsonSchema } from "./json-schema.js";
@@ -113,7 +113,15 @@ function refuse(reason: Failure, details?: Record<string, unknown>): never {
   throw errors[reason]("Service request refused: " + reason, { key: SERVICE_REFUSAL_KEYS[reason] }, details);
 }
 
-function checkRead({ status, headers }: PluginConnectionResponse) {
+/** What the service itself calls its refusal, where it does so in a word or by a number. */
+function saidOf(body: string): { provider_code?: string } {
+  try {
+    const said: unknown = JSON.parse(body), code = isRecord(said) ? typeof said.error === "string" ? said.error : said.code : undefined;
+    return typeof code === "number" || typeof code === "string" && /^[\w.-]{1,64}$/u.test(code) ? { provider_code: String(code) } : {};
+  } catch { return {}; }
+}
+
+function checkRead({ status, headers, body }: PluginConnectionResponse) {
   if (status >= 200 && status < 300) return;
   if (status === 401) refuse("reauth_required");
   if (status === 429 || status === 403 && (headers["x-ratelimit-remaining"] === "0" || headers["retry-after"])) {
@@ -122,9 +130,9 @@ function checkRead({ status, headers }: PluginConnectionResponse) {
     // Match the Host's one-hour bound on an upstream Retry-After hint.
     refuse("rate_limited", seconds > 0 ? { retry_after: Math.min(3600, Math.ceil(seconds)) } : {});
   }
-  if (status === 403) refuse("forbidden");
-  if (status === 404) refuse("not_found");
-  refuse(status >= 400 && status < 500 ? "invalid" : "upstream");
+  if (status === 403) refuse("forbidden", saidOf(body));
+  if (status === 404) refuse("not_found", saidOf(body));
+  refuse(status >= 400 && status < 500 ? "invalid" : "upstream", saidOf(body));
 }
 
 /**

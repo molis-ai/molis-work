@@ -125,7 +125,7 @@ interface ItemIntake {
 | 灵光 | `lingguang.create` + 内容站 | ● 「记下灵光」；同上（`lingguang.fragment.offers`） |
 | Pages | `pages.create` + 内容站 | ● 「存为文档」「追加到文档」 |
 | Inbox | 内容站 `receive`（沿用 Feed 条目或交给 Feed） | ● 「放进收件箱」 |
-| Jelly | `jelly.item.create`、`jelly.note.save` + 内容站 | ◐ 日程、随手记两个入口；含时间时日程最有用 |
+| Jelly | `jelly.item.create` | ◐ 日程一个入口；含时间时最有用。随手记归灵光（决定 146 ⑧） |
 | Feed | 内容站 `receive`（`feed.content.receive`）、`feed.rules.create`（原写的 `feed.out-rules.create` 是路由 id；`feed.capture` 是场景，不是动作） | ◐ 「加入 Feed」（`receive`）与「建规则」（`feed.rules.create`）两个入口 |
 | Dataset | `dataset.create`（只收可选的标题）+ 内容站 | ◐ 「建成数据表」更适合选中表格文字；带内容的创建走 `receive` |
 | Form | `form.create`（只收可选的标题）+ 内容站 | ◐ 「拟成问卷」；带内容的创建走 `receive` |

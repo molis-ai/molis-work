@@ -1,8 +1,10 @@
 import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema, objectSchema, serviceAction, serviceSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { readMessageBody } from "./provider-sync.js";
+import { conversationText, ifTooLarge, type Letter } from "../thing-text.js";
+import { GMAIL_THREAD, readMessageBody } from "./provider-sync.js";
+import { gmailSays } from "./scope.js";
 import { accessFailures, cursor, definite_failures, idReceiptSchema as receipt, str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "gmail", methods: ["oauth"] } as const;
@@ -47,6 +49,31 @@ const thread = serviceAction("gmail.thread.read", {
   return { messages };
 });
 
+const LATEST = 8, LEFT_OUT = new Set(["DRAFT", "TRASH", "SPAM"]);
+const context = serviceSubject("gmail.thread.context", GMAIL_THREAD, {
+  title: "Gmail · Read a conversation as text", description: "Read the latest mails of one Gmail conversation: who wrote each, when and what. Its subject id is <account>:<threadId>, with the connection id of the Gmail account.",
+  title_text: { key: "gmail.thread.context" }, description_text: { key: "gmail.thread.context.help" }, account: read, tells_of: MAIL,
+}, async (name, { request, refuse }) => {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/u.test(name)) return refuse("not_found");
+  const listed = objectSchema({ id: str, internalDate: text, labelIds: arraySchema(str) }, ["id"]);
+  const { data: { messages } } = await request(`/gmail/v1/users/me/threads/${name}?format=minimal`, { response: objectSchema({ messages: arraySchema(listed) }) });
+  // What was not sent, or was thrown away, was said to nobody.
+  const all = messages.filter(({ labelIds = [] }) => !labelIds.some(label => LEFT_OUT.has(label))), latest = all.slice(-LATEST), letters: Letter[] = [], getPart = async (path: string) => (await request(path, { response: objectSchema({ data: text }) })).data;
+  if (!latest.length) return refuse("not_found");
+  let subject = "";
+  // One by one: a whole conversation may be more than one answer brings.
+  for (const { id, internalDate } of latest) {
+    const read = async (format: string) => (await request(`/gmail/v1/users/me/messages/${id}?format=${format}`, { response: objectSchema({ payload, snippet: text }, ["payload"]) })).data;
+    const mail = await read("full").then(async one => { const { body, text: words } = await readMessageBody(id, one.payload, getPart); return { ...one, words, cut: body !== words }; }).catch(ifTooLarge(async () => { const one = await read("metadata"); return { ...one, words: one.snippet ?? "", cut: true }; }));
+    const header = (wanted: string) => mail.payload.headers.find(one => one.name.toLowerCase() === wanted)?.value ?? "";
+    subject ||= header("subject");
+    letters.push({ from: header("from"), at: internalDate && /^\d{1,16}$/u.test(internalDate) ? new Date(Number(internalDate)).toISOString() : header("date"), body: mail.words, cut: mail.cut });
+  }
+  // Its version is the latest that came in: what the person writes in it is no news to who waits for an answer.
+  const title = subject || gmailSays("gmail.mail.no-subject"), came = [...all].reverse().find(({ labelIds = [] }) => !labelIds.includes("SENT") || labelIds.includes("INBOX"));
+  return { title, revision: came?.id ?? "none", content: conversationText(title, letters, all.length - latest.length) };
+});
+
 const scopes = ["https://www.googleapis.com/auth/gmail.compose"];
 const send = { method: "POST", path: "/upload/gmail/v1/users/me/drafts?uploadType=media",
   upload: { field: "file", content_type: "message/rfc822" },
@@ -86,4 +113,4 @@ const reply = serviceAction("gmail.message.reply", {
   return { id: data.id, threadId: data.threadId };
 });
 
-export default { actions: [search, thread, draft, message, reply], additional_scopes: [...scopes, ...writer.scopes], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [search, thread, context, draft, message, reply], additional_scopes: [...scopes, ...writer.scopes], scope_upgrade: "reconnect" } satisfies ServiceActions;

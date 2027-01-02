@@ -7,6 +7,8 @@
     "outlook.message.search.description": "Search Outlook mail and return message and conversation IDs. Microsoft returns up to 1,000 matches.",
     "outlook.thread.read": "Read an Outlook conversation",
     "outlook.thread.read.description": "Read Outlook messages by conversation ID without attachments.",
+    "outlook.conversation.context": "Outlook · Read a conversation as text",
+    "outlook.conversation.context.help": "Read the latest mails of one Outlook conversation: who wrote each, when and what.",
     "outlook.event.list": "List Outlook events",
     "outlook.event.list.description": "List events in the default Outlook calendar for a time range. Include a UTC offset in both timestamps.",
     "outlook.draft.create": "Save an Outlook draft",
@@ -35,6 +37,6 @@
     "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials",
     "outlook.does.things": "mail and events",
     "outlook.does.writes": "saving drafts, sending or replying to mail, or creating events",
-    "outlook.does.watches": "inbox messages"
+    "outlook.does.watches": "inbox messages, and the mail and replies the Assistant waits for"
   }
 }

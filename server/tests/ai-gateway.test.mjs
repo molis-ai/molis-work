@@ -82,9 +82,9 @@ function makeAuth(state) {
       return Response.json({ error: { code: state.authError.code } }, { status: state.authError.status });
     }
     const token = request.headers.get('Authorization');
-    const user = token === 'Bearer bob-token'
+    const user = state.members?.get(token) ?? (token === 'Bearer bob-token'
       ? { userId: 'bob', displayName: 'Bob' }
-      : token === 'Bearer alice-token' ? { userId: 'alice', displayName: 'Alice' } : null;
+      : token === 'Bearer alice-token' ? { userId: 'alice', displayName: 'Alice' } : null);
     if (!user) return Response.json({ error: { code: 'UNAUTHENTICATED' } }, { status: 401 });
     if (body.owner.kind === 'TENANT') {
       if (body.owner.id !== 'team-1') {
@@ -226,7 +226,7 @@ function makeBilling(state) {
       }
       if (state.creditAvailable !== null && state.creditAvailable !== undefined) {
         const available = toBig(state.creditAvailable);
-        if (toBig(body.amount) > available) {
+        if (toBig(body.amount) > available || (state.rejectReduced && key.endsWith('.reduced'))) {
           return Response.json({
             error: { code: 'INSUFFICIENT_CREDITS' },
             data: { available: state.creditAvailable },
@@ -250,6 +250,7 @@ function makeBilling(state) {
         renewCount: 0,
         createdAt: now(),
       };
+      if (state.sharedPool) state.creditAvailable = String(BigInt(state.creditAvailable) - BigInt(hold.reserved));
       holds.set(id, hold);
       const json = {
         data: {
@@ -359,6 +360,7 @@ function makeBilling(state) {
       }
       const settled = requested < reserved ? requested : reserved;
       const released = reserved - settled;
+      if (state.sharedPool) state.creditAvailable = String(BigInt(state.creditAvailable) + released);
       hold.reserved = '0';
       hold.settled = (toBig(hold.settled) + settled).toString();
       hold.released = (toBig(hold.released) + released).toString();
@@ -497,7 +499,9 @@ function fixture(t, { guards = true } = {}) {
   const admit = async (request) => {
     teamAccess.requests.push(request);
     if (teamAccess.answer) return teamAccess.answer();
-    return Response.json({ userId: 'alice', teamId: request.headers.get('X-Molis-Team-Id'), proof: {} });
+    const userId = state.members?.get(request.headers.get('Authorization'))?.userId ?? 'alice';
+    return Response.json({ userId, teamId: request.headers.get('X-Molis-Team-Id'), accessRevision: 'original',
+      proof: {space:'s',userId,versions:{membership:0}} });
   };
   const guardObjects = new Map();
   const guardBinding = {
@@ -3271,3 +3275,242 @@ test('billing metadata rejects invalid titles and never sends team titles', asyn
   assert.equal(use('title', 'TENANT').taskDetail, undefined);
   assert.deepEqual(use('title', 'USER', 'INVALID'), {taskId:'id', taskType:'OTHER', callType:'OTHER'});
 });
+
+for (const stream of [false,true]) {
+  for (const scenario of ['seat','revision','proof']) {
+    test('team chat forbids stale output after '+scenario+' change stream='+stream, async t => {
+      const f=fixture(t);
+      f.deepseek.handler=async()=>{
+        f.teamAccess.answer=()=>scenario==='seat'
+          ? Response.json({error:'TEAM_AI_SEAT_REQUIRED'},{status:403})
+          : Response.json({userId:'alice',teamId:'team-1',accessRevision:scenario==='revision'?'new':'original',
+            proof:{space:'s',userId:'alice',versions:{membership:scenario==='proof'?1:0}}});
+        const answer={id:'ds',...usageSuccess(),choices:[{message:{content:'secret-answer'},delta:{content:'secret-answer'}}]};
+        return stream ? new Response('data: '+JSON.stringify(answer)+'\n\ndata: [DONE]\n\n',
+          {headers:{'Content-Type':'text/event-stream'}}) : Response.json(answer);
+      };
+      const response=await f.call('/v1/ai/team/team-1/chat/completions',{body:{
+        model:'molis/deepseek-flash',messages:[{role:'user',content:'hi'}],stream}});
+      const text=await response.text();
+      assert.equal(text.includes('secret-answer'),false);
+      if(stream) assert.ok(text.includes('TEAM_ACCESS_CHANGED'));
+      else assert.equal(response.status,403);
+      assert.equal(f.billing.calls.filter(c=>c.action==='settle').length,1);
+      assert.equal(f.ledgerRows()[0].usage_source,'OFFICIAL');
+      assert.equal(f.ledgerRows()[0].settled_credits,'25990000');
+    });
+  }
+}
+
+test('five members share 10000 team credits across callers above a fifth of the pool', async t => {
+  const f = fixture(t);
+  const unit = 100_000_000n;
+  const pool = 10000n * unit;
+  const members = ['alice','bob','carl','dani','eve'];
+  f.state.members = new Map(members.map(userId => ['Bearer '+userId+'-token',{userId,displayName:userId}]));
+  f.state.sharedPool = true;
+  f.state.creditAvailable = String(pool);
+  f.deepseek.handler = async () => Response.json({...usageSuccess(),usage:{
+    prompt_tokens:1000,prompt_cache_hit_tokens:0,prompt_cache_miss_tokens:1000,completion_tokens:30000,
+  }});
+  const call = token => f.call('/v1/ai/team/team-1/chat/completions',{token,body:{
+    model:'molis/deepseek-flash',messages:[{role:'user',content:'hello'}],max_tokens:32768,stream:false}});
+  const used = () => f.ledgerRows().reduce((sum,row)=>sum+BigInt(row.settled_credits),0n);
+  for(let i=0;i<720;i++) assert.equal((await call('alice-token')).status,200);
+  assert.ok(used()>2000n*unit);
+  assert.equal((await call('bob-token')).status,200);
+  assert.equal(BigInt(f.state.creditAvailable),pool-used());
+  for(const action of ['holds','settle']){
+    const calls=f.billing.calls.filter(c=>c.action===action);
+    assert.deepEqual(calls.map(c=>c.body.actorUserId),[...Array(720).fill('alice'),'bob']);
+    for(const c of calls) assert.deepEqual(c.body.owner,{kind:'TENANT',id:'team-1'});
+  }
+  assert.equal(f.ledgerRows().filter(row=>row.actor_user_id==='bob').length,1);
+});
+
+test('team chat checks durable revocation even if authority still returns the old proof',async t=>{
+  const f=fixture(t);
+  f.deepseek.handler=async()=>{
+    f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
+    return Response.json(usageSuccess());
+  };
+  const response=await f.call('/v1/ai/team/team-1/chat/completions',{body:{
+    model:'molis/deepseek-flash',messages:[{role:'user',content:'hi'}],stream:false}});
+  assert.equal(response.status,403);
+  assert.equal(f.ledgerRows()[0].usage_source,'OFFICIAL');
+});
+
+for (const [available, rejectReduced, expectedHolds] of [['10000000',false,2],['1',false,1],['10000000',true,2]]) {
+  test('team chat budget '+available+' second refusal='+rejectReduced, async t => {
+    const f = fixture(t);
+    Object.assign(f.state,{creditAvailable:available,rejectReduced});
+    const messages = [{role:'user',content:'完整输入'.repeat(200)}];
+    f.deepseek.handler = async () => Response.json({...usageSuccess(),usage:{
+      prompt_tokens:1000,prompt_cache_hit_tokens:0,prompt_cache_miss_tokens:1000,completion_tokens:100,
+    }});
+    const response = await f.call('/v1/ai/team/team-1/chat/completions',{body:{
+      model:'molis/deepseek-flash',messages,stream:false}});
+    const success = expectedHolds===2 && !rejectReduced;
+    assert.equal(response.status,success?200:402);
+    const holds = f.billing.calls.filter(c=>c.action==='holds');
+    assert.equal(holds.length,expectedHolds);
+    for(const c of holds) assert.deepEqual(c.body.owner,{kind:'TENANT',id:'team-1'});
+    assert.equal(f.deepseek.requests.length,success?1:0);
+    assert.equal(f.billing.calls.filter(c=>c.action==='settle').length,success?1:0);
+    const row = f.ledgerRows()[0];
+    assert.equal(row.settled_credits,success?'3220000':'0');
+    assert.equal(BigInt(row.held_credits),BigInt(row.settled_credits)+BigInt(row.released_credits));
+    if(success){
+      const sent=f.deepseek.requests[0].body;
+      assert.deepEqual(sent.messages,messages);
+      assert.ok(sent.max_tokens>=512 && sent.max_tokens<16384);
+    }
+  });
+}
+
+for (const change of ['membership revocation', 'seat removal', 'immediate regrant']) {
+  test(`team stream withholds all content after mid-stream ${change}`, async t => {
+    const f = fixture(t);
+    const encode = new TextEncoder();
+    const frame = content => encode.encode('data: ' + JSON.stringify({choices: [{delta: {content}}]}) + '\n\n');
+    let first = true;
+    let started;
+    f.deepseek.handler = async () => new Response(new ReadableStream({
+      pull(controller) {
+        if (first) {
+          first = false;
+          started = performance.now();
+          controller.enqueue(frame('before'));
+          return;
+        }
+        // With no prefetch, the second pull follows processing of the first frame.
+        if (change === 'membership revocation') {
+          f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','membership');
+        } else if (change === 'seat removal') {
+          f.teamAccess.answer = () => Response.json({error: 'TEAM_AI_SEAT_REQUIRED'}, {status: 403});
+        } else {
+          f.teamAccess.answer = () => Response.json({
+            userId: 'alice', teamId: 'team-1', accessRevision: 'regranted',
+            proof: {space: 's', userId: 'alice', versions: {membership: 0}},
+          });
+        }
+        controller.enqueue(frame('forbidden-text'));
+        controller.enqueue(encode.encode('data: ' + JSON.stringify(usageSuccess()) + '\n\ndata: [DONE]\n\n'));
+        controller.close();
+      },
+    }, {highWaterMark: 0}), {headers: {'Content-Type': 'text/event-stream'}});
+    const response = await f.call('/v1/ai/team/team-1/chat/completions', {body: {
+      model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hi'}], stream: true,
+    }});
+    const text = await response.text();
+    assert.ok(performance.now() - started < 1000);
+    assert.match(text, /TEAM_ACCESS_CHANGED/u);
+    assert.doesNotMatch(text, /before|forbidden-text|\[DONE\]|"choices"/u);
+    assert.equal(f.teamAccess.requests.length, 2);
+    assert.equal(f.ledgerRows()[0].usage_source, 'OFFICIAL');
+    assert.equal(f.ledgerRows()[0].settled_credits, '25990000');
+    assert.equal(f.billing.calls.filter(c => c.action === 'settle').length, 1);
+  });
+}
+
+for (const change of ['seat removal', 'projects revocation', 'immediate regrant']) {
+  test(`slow team reader stops after first chunk on ${change}`, async t => {
+    const f = fixture(t);
+    const access = revision => Response.json({
+      userId: 'alice', teamId: 'team-1', accessRevision: revision,
+      proof: {space: 's', userId: 'alice', versions: {membership: 0, projects: 0}},
+    });
+    f.teamAccess.answer = () => access('original');
+    const encoder = new TextEncoder();
+    const frame = content => 'data: ' + JSON.stringify({choices: [{delta: {content}}]}) + '\n\n';
+    f.deepseek.handler = async () => new Response(new ReadableStream({
+      start(controller) {
+        for (const content of ['first', 'second', 'late', 'final']) controller.enqueue(encoder.encode(frame(content)));
+        controller.enqueue(encoder.encode('data: ' + JSON.stringify(usageSuccess()) + '\n\ndata: [DONE]\n\n'));
+        controller.close();
+      },
+    }), {headers: {'Content-Type': 'text/event-stream'}});
+    const response = await f.call('/v1/ai/team/team-1/chat/completions', {body: {
+      model: 'molis/deepseek-flash', messages: [{role: 'user', content: 'hi'}], stream: true,
+    }});
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    assert.equal(decoder.decode((await reader.read()).value), frame('first'));
+    if (change === 'seat removal') {
+      f.teamAccess.answer = () => Response.json({error: 'TEAM_AI_SEAT_REQUIRED'}, {status: 403});
+    } else if (change === 'projects revocation') {
+      f.sql.prepare('INSERT INTO team_revocations(space,user_id,scope,version) VALUES(?,?,?,1)').run('s','alice','projects');
+    } else {
+      f.teamAccess.answer = () => access('regranted');
+    }
+    await new Promise(resolve => setTimeout(resolve, 40));
+    const error = decoder.decode((await reader.read()).value);
+    assert.match(error, /TEAM_ACCESS_CHANGED/u);
+    assert.equal(f.teamAccess.requests.length, 4);
+    assert.doesNotMatch(error, /second|late|final|\[DONE\]|"choices"/u);
+    assert.equal((await reader.read()).done, true);
+    assert.equal(f.ledgerRows()[0].usage_source, 'OFFICIAL');
+    assert.equal(f.ledgerRows()[0].settled_credits, '25990000');
+    assert.equal(f.billing.calls.filter(c => c.action === 'settle').length, 1);
+  });
+}
+
+for (const singleChunk of [true, false]) {
+  test(`team stream preserves authorized frames with singleChunk=${singleChunk}`,async t=>{
+    const f=fixture(t);
+    const frames = [
+      'data: '+JSON.stringify({choices:[{delta:{content:'hello'}}]})+'\n\n',
+      'data: '+JSON.stringify(usageSuccess())+'\n\n',
+      'data: [DONE]\n\n',
+    ];
+    f.deepseek.handler = async () => new Response(new ReadableStream({
+      start(controller) {
+        for (const frame of singleChunk ? [frames.join('')] : frames) controller.enqueue(new TextEncoder().encode(frame));
+        controller.close();
+      },
+    }), {headers: {'Content-Type': 'text/event-stream'}});
+    const response=await f.call('/v1/ai/team/team-1/chat/completions',{body:{
+      model:'molis/deepseek-flash',messages:[{role:'user',content:'hi'}],stream:true}});
+    assert.equal(await response.text(), frames.join(''));
+    assert.equal(f.teamAccess.requests.length, singleChunk ? 2 : 2 + frames.length);
+    assert.equal(f.ledgerRows()[0].settled_credits,'25990000');
+  });
+}
+
+for (const mode of ['joined','split','limited','unavailable']) {
+  test('605 team SSE frames with 600 admissions per minute: '+mode,async t=>{
+    const f=fixture(t);
+    const frames=Array.from({length:603},()=> 'data: '+JSON.stringify({choices:[{delta:{content:'hello '}}]})+'\n\n');
+    frames.push('data: '+JSON.stringify(usageSuccess())+'\n\n','data: [DONE]\n\n');
+    const limited=()=>Response.json({error:'SYNC_RATE_LIMITED'},{status:429});
+    f.teamAccess.answer=()=>{
+      if(f.teamAccess.requests.length>600 || (mode==='limited' && f.teamAccess.requests.length===3)) return limited();
+      if(mode==='unavailable' && f.teamAccess.requests.length===2) throw new Error('offline');
+      return Response.json({userId:'alice',teamId:'team-1',accessRevision:'original',
+        proof:{space:'s',userId:'alice',versions:{membership:0}}});
+    };
+    f.deepseek.handler=async()=>new Response(new ReadableStream({
+      start(controller){
+        for(const part of mode==='joined'?[frames.join('')]:frames) controller.enqueue(new TextEncoder().encode(part));
+        controller.close();
+      },
+    }),{headers:{'Content-Type':'text/event-stream'}});
+    const requestId='req_605_'+mode;
+    const response=await f.call('/v1/ai/team/team-1/chat/completions',{requestId,body:{
+      model:'molis/deepseek-flash',messages:[{role:'user',content:'hi'}],stream:true}});
+    const text=await response.text();
+    t.diagnostic(requestId+' admissions='+f.teamAccess.requests.length+' bytes='+text.length);
+    if(mode==='limited'||mode==='unavailable'){
+      assert.match(text,mode==='limited'?/SYNC_RATE_LIMITED/u:/AUTH_UNAVAILABLE/u);
+      assert.doesNotMatch(text,/TEAM_ACCESS_CHANGED|hello|\[DONE\]/u);
+    }else{
+      assert.ok(text===frames.join(''));
+      assert.ok(f.teamAccess.requests.length<=600);
+    }
+    const row=f.ledgerRows()[0];
+    assert.equal(row.request_id,requestId);
+    assert.equal(BigInt(row.held_credits),BigInt(row.settled_credits)+BigInt(row.released_credits));
+    assert.equal(row.settled_credits,'25990000');
+    assert.equal(f.billing.calls.filter(c=>c.action==='settle').length,1);
+  });
+}

@@ -8,6 +8,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { setTouchInput } from "./fixtures/touch-input.js";
@@ -59,7 +60,7 @@ async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof ope
 }
 
 test("Pages exports and prints the current draft, headings and dated cards while a save is pending", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 1050);
   const { projectId, homeDirectory, command, sessionId, origin } = browser;
@@ -148,7 +149,7 @@ test("Pages exports and prints the current draft, headings and dated cards while
 });
 
 test("Pages: a meeting template opens in the editor, pins a version and shares its document with the comments frame", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   await browser.setViewport(1440, 960);
   const id = builtinPluginUuid("pages");
@@ -199,7 +200,7 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
 });
 
 test("Pages comments: new drafts stay with the document, replies keep their target and block notes save in place", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, homeDirectory, sessionId, command, origin } = browser;
   await browser.setViewport(1024, 780);
@@ -421,7 +422,7 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
 });
 
 test("Pages comments: opening another whole-document draft during a send creates two separate discussions", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, homeDirectory, sessionId, command, origin } = browser;
   const id = builtinPluginUuid("pages"), editor = await pluginFrameBrowser(t, browser, id);
@@ -489,7 +490,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
   const answer = Promise.withResolvers<string>();
   const answered = Promise.withResolvers<void>();
   t.after(() => answer.resolve("late answer"));
-  const first = await openGoalBrowser(t, true, undefined, async (prompt, options) => {
+  const first = await openGoalBrowser(t, true, seedBoard, async (prompt, options) => {
     if (!prompt.includes("fixture text shared by both editors")) return "";
     assert.ok(options?.signal);
     started.resolve(options.signal);
@@ -498,7 +499,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
     return late;
   }, undefined, undefined, { chrome });
   if (!first) return;
-  const second = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const second = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!second) return;
 
   const sharedText = "fixture text shared by both editors", sharedBlockId = crypto.randomUUID();
@@ -585,7 +586,7 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
 });
 
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;
   browser.observePageClient(builtinPluginUuid("pages"), `if (!host.side) {
     const editor=page.Editor;
@@ -683,7 +684,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
 });
 
 test("Pages writing surface keeps the title, body and hovered paragraph unframed", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, origin, projectId } = browser;
   const id = builtinPluginUuid("pages");
@@ -736,7 +737,7 @@ test("Pages writing surface keeps the title, body and hovered paragraph unframed
 });
 
 test("91B-3 Pages: several documents are picked and handled together, a failed save is retried in place, and nothing lies over the text or the list", { timeout: 100_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, homeDirectory, command, sessionId, origin } = browser;
   const id = builtinPluginUuid("pages"), text = pageText("en", "pages");
@@ -965,7 +966,7 @@ test("Pages linking and unlinking a goal alone preserve the order saved by anoth
 });
 
 test("Pages checklist clicks keep the box and text in step before the pointer leaves and after reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, seedBoard, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, homeDirectory, command, sessionId, origin } = browser;
   const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
@@ -1007,7 +1008,7 @@ test("Pages checklist clicks keep the box and text in step before the pointer le
 for (const width of [1440, 390]) {
   test(`Pages ${width}px: real create/edit, model candidate, restart and a save merged over another window's change`, { timeout: 90_000 }, async t => {
     const prompts: string[] = [];
-    const browser = await openGoalBrowser(t, true, undefined, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
+    const browser = await openGoalBrowser(t, true, seedBoard, async prompt => { prompts.push(prompt); return "整理后的文稿：把讨论转成可执行的下一步。"; }, undefined, undefined, { chrome });
     if (!browser) return;
     const { command, sessionId, navigate, reloadPage, origin, projectId, homeDirectory } = browser;
     const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));

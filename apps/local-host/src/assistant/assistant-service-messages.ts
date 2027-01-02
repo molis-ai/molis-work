@@ -22,7 +22,7 @@ export function assistantServiceMessages(home: string, localHost: Pick<MolisWork
       on();
       const partitionId = askedIn(home, permissions, plugin_uuid, project);
       return withDeclaringPlugins(home, partitionId, one => one.integration_id === integration_id, () => pullMessages({ home, registry: () => homeIntegrationRegistry(home) },
-        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
+        { integration_id, service_id, connection_id, partitionId, ...(target === undefined ? of.settings ? { settings: of.settings } : {} : { settings: { kind: of.kind, target } }) }, at, { signal, may() {
           on();
           if (!asking.account_visible || asking.account_visible(connection_id)) chosen(asking, of, connection_id);
           else throw new ActionError("actions.forbidden", "This conversation uses another account of the service", { kind: "forbidden", text_key: "common.error.forbidden" });

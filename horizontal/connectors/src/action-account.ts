@@ -501,7 +501,8 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
             if (scopeDenied) throw error;
             if (dispatched) throw serviceOutcomeUnknown();
             current();
-            if (error instanceof ActionError && (error.code === "actions.outcome_unknown" || error.code.startsWith("plugin."))) throw error;
+            // One that is too large says so: the reader can ask for less.
+            if (error instanceof ActionError && (error.code === "actions.outcome_unknown" || error.code.startsWith("plugin.") || error.kind === "too_large")) throw error;
             refuse("upstream", id);
           }
         },

@@ -1,5 +1,5 @@
 import {
-  readManagedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId,
+  managedSpaceOf, readManagedPreferences, managedSettingsView, saveManagedPreferences, isManagedModelId, type ManagedTrack, type ManagedModelId,
   MANAGED_PROVIDER_ID, modelSettingActions, modelSettingOwner, captureModelProviderRevisions, commitModelProvider, fetchModelsForSettings,
   modelCheckReason, modelCheckTarget, modelListKey, modelPriceChoices, modelSetupOffer, planConnectionCheck,
   readModelListBody, rememberModelCheck, removeModelProvider, verifyModelConnection, withModelChecks, type ModelProviderSave,
@@ -41,12 +41,19 @@ interface ModelSettingsEntry {
 
 const modelSettingsDoor = webEntryDoor<ModelSettingsEntry>("models");
 
+function assertPersonalProviderAllowed(entry: ModelSettingsEntry) {
+  if (managedSpaceOf(entry.homeDirectory ?? resolveConfiguredHome()).spaceKind === "team") {
+    throw new ActionError("actions.forbidden", "Team model settings require platform models", { text_key: "common.error.forbidden" });
+  }
+}
+
 async function executeModelPriceSet(
   entry: ModelSettingsEntry,
   input: { readonly provider_id: string; readonly model_id?: string; readonly protocol?: string; readonly updated_at?: string; readonly price: unknown },
   assertCurrent: () => void,
 ) {
   assertCurrent();
+  assertPersonalProviderAllowed(entry);
   if (!isModelPrice(input.price)) throw modelSettingsErrors.settings_invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
   const price: ModelPrice = input.price;
   return await entry.withCatalog({ homeDirectory: entry.homeDirectory }, catalog => {
@@ -105,6 +112,7 @@ async function executeModelProviderTest(
   signal?: AbortSignal,
 ) {
   assertCurrent();
+  assertPersonalProviderAllowed(entry);
   const selection = await entry.withCatalog({ homeDirectory: entry.homeDirectory }, (catalog) => {
     assertCurrent();
     return catalog.models.resolveConfiguration({
@@ -138,6 +146,7 @@ async function executeModelProviderDelete(
   assertCurrent();
   return await entry.withCatalog({ homeDirectory: entry.homeDirectory }, (catalog) => {
     assertCurrent();
+    assertPersonalProviderAllowed(entry);
     return removeModelProvider(catalog, entry.homeDirectory, input.provider_id, input.expected_updated_at);
   });
 }
@@ -309,17 +318,23 @@ async function handleModelListGet(
   response: ServerResponse, url: URL, withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined,
 ): Promise<void> {
   const home = homeDirectory ?? resolveConfiguredHome();
+  const team = managedSpaceOf(home).spaceKind === "team";
   const read = await withCatalog({ homeDirectory }, (catalog) => ({
-    providers: catalog.models.list(), health: catalog.models.health(), preferences: readManagedPreferences(home, catalog.models),
+    ...(team ? { providers: [], health: [] } : { providers: catalog.models.list(), health: catalog.models.health() }),
+    preferences: readManagedPreferences(home, catalog.models),
     default_ready: selectConfiguredTextModel(home, catalog.models) !== undefined,
   }));
+  const managed = await managedSettingsView(home, { preferences: read.preferences });
+  if (team || managed.space_kind === "team") {
+    sendLocalWebJson(response, 200, { providers: [], health: [], managed, default_ready: defaultReady(read.default_ready, managed) });
+    return;
+  }
   const connectionRevisions = connectionUpdatedAtByRef(homeDirectory);
   const providers = read.providers.map((provider) => {
     const updatedAt = provider.credential_ref ? connectionRevisions.get(provider.credential_ref) : undefined;
     return updatedAt ? { ...provider, connection_updated_at: updatedAt } : provider;
   });
   // Each provider's last real check comes with it, so the page can tell "never verified" from "verified" (PF-A04).
-  const managed = await managedSettingsView(home, { preferences: read.preferences });
   const listed = { providers, health: withModelChecks(homeDirectory, read.providers, read.health), managed, default_ready: defaultReady(read.default_ready, managed) };
   if (url.searchParams.get("setup") !== "1") {
     sendLocalWebJson(response, 200, listed);
@@ -494,6 +509,9 @@ export async function handleModelSettingsHttp(
   try {
     const providerId = match[1];
     const choices = request.method === "GET" && !providerId && url.searchParams.get("prices") === "1";
+    const list = request.method === "GET" && !providerId && !choices;
+    const platform = providerId === "managed" && !match[2] && (request.method === "GET" || request.method === "POST");
+    if (!list && !platform) assertPersonalProviderAllowed(entry);
     if ((choices || match[2] === "/price") && pluginPageRequest(request)) {
       throw new ActionError("actions.forbidden", "Model prices require the workbench", { text_key: "common.error.forbidden" });
     }

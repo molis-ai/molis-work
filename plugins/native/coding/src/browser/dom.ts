@@ -91,6 +91,7 @@ export interface StepNode {
   readonly unknown_outcome?: boolean;
   readonly owner?: AgentStepBoard["nodes"][number]["owner"];
   readonly held_by?: "person";
+  readonly replaces?: string;
   readonly depends_on?: readonly string[];
   readonly reports: readonly StepReport[];
 }

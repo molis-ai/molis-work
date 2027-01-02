@@ -2317,6 +2317,7 @@
     "coding.action.plans-document.description": "現在の計画がどの文書として保存されたかを記録し、計画から開けるようにします。",
     "coding.plan.save-document": "文書として保存",
     "coding.plan.save-again": "もう一度保存",
-    "coding.reading.plan-asks": "計画はあなたの判断を待っています"
+    "coding.reading.plan-asks": "計画はあなたの判断を待っています",
+    "coding.plan.done-some": "終わりました。{count} ステップは行っていません。"
   }
 }

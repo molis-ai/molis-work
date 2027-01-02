@@ -2172,6 +2172,7 @@
     "coding.action.plans-document.description": "记下当前计划存成了哪篇文档，方便从计划打开。",
     "coding.plan.save-document": "存为文档",
     "coding.plan.save-again": "再存一份",
-    "coding.reading.plan-asks": "计划等你决定"
+    "coding.reading.plan-asks": "计划等你决定",
+    "coding.plan.done-some": "结束了，有 {count} 步没做。"
   }
 }

@@ -78,6 +78,10 @@ async function startForPlan(page: Page, intent: "execute" | "plan", extra: Recor
     // The plan is being carried out: what is said next goes on with that, not with planning.
     if (intent === "execute" && s.intent === "plan") chooseIntent(page, "execute");
     await followStarted(page);
+  } catch (error) {
+    // Refused, the plan may be another than the page shows.
+    if (s.current === id && page.lifetime.alive) void readCurrent(page).catch(() => undefined);
+    throw error;
   } finally {
     s.sendingSessions?.delete(id);
     controls(page);
@@ -103,14 +107,16 @@ function planActs(page: Page) {
   };
 }
 
-/** One change to a plan, and the code it names: asked of the server by whichever page shows it. `counted`: what the conversation says of the plan changed with it. */
-export const planRequests = (request: <Answer>(path: string, method?: "GET" | "POST", body?: unknown) => Promise<Answer>, session: () => string, counted: () => void) => ({
+/** One change to a plan, and the code it names: asked of the server by whichever page shows it. `read`: the conversation reads its plan again, where what it says of it has changed or the change was not taken. */
+export const planRequests = (request: <Answer>(path: string, method?: "GET" | "POST", body?: unknown) => Promise<Answer>, read: () => void) => ({
   edit: async ({ source }: CodingPlanView, change: CodingPlanChange) => {
-    const next = await request<Pick<CodingPlanView, "revision" | "content">>(`/sessions/${encodeURIComponent(session())}/plan`, "POST", { run_id: source.run_id, change });
-    if (["answer", "skip", "add"].includes(change.kind)) counted();
-    return next;
+    try {
+      const next = await request<Pick<CodingPlanView, "revision" | "content">>(`/sessions/${encodeURIComponent(source.session_id)}/plan`, "POST", { run_id: source.run_id, change });
+      if (["answer", "skip", "add"].includes(change.kind)) read();
+      return next;
+    } catch (error) { read(); throw error; }
   },
-  code: async ({ source }: CodingPlanView) => (await request<{ code: Record<string, readonly CodingPlanCodeView[]> }>(`/sessions/${encodeURIComponent(session())}/plan/code?run_id=${encodeURIComponent(source.run_id)}`)).code,
+  code: async ({ source }: CodingPlanView) => (await request<{ code: Record<string, readonly CodingPlanCodeView[]> }>(`/sessions/${encodeURIComponent(source.session_id)}/plan/code?run_id=${encodeURIComponent(source.run_id)}`)).code,
 });
 /** Hands the plan to the platform as a new document; the conversation hears what was made of it. */
 export function handDocument(session: string, { title, body }: { readonly title: string; readonly body: string }) {
@@ -184,11 +190,11 @@ export function planCard(page: Page, run: RunView, previous: HTMLElement | null)
 
 /** The plan's tab in the conversation, what the side view asks for, and the documents made of it. */
 export function mountPlan(page: Page) {
-  const { host, lifetime, q, s } = page, acts = planActs(page), requests = planRequests((path, method, body) => api(page, path, method, body), () => s.current, () => void readCurrent(page).catch(error => status(page, { error })));
+  const { host, lifetime, q, s } = page, acts = planActs(page), requests = planRequests((path, method, body) => api(page, path, method, body), () => void readCurrent(page).catch(error => status(page, { error })));
   const ports: PlanPorts = { scope: lifetime, ...acts, ...requests, change: (change: AgentBoardChange) => changeStep(page, change).then(async told => { await readCurrent(page); return told; }),
-    saveDocument: (plan, document) => { acts.document(plan.source.run_id, document.of); handDocument(s.current, document); },
+    saveDocument: (plan, document) => { acts.document(plan.source.run_id, document.of); handDocument(plan.source.session_id, document); },
     openDocument: ({ kind, id, title }) => { const surface = host.surfaceFor?.(kind); if (surface) host.openItem(surface, id, title); },
-    failed: error => status(page, { error }) };
+    failed: error => status(page, typeof error === "string" ? error : { error }) };
   page.refs.plan = planPage(q("[data-coding-record-plan]"), ports);
   // Hidden, the page cannot hear the column go; the column asks again when the two are side by side once more.
   lifetime.whenVisible(() => () => { s.planBeside = false; s.planAsk = null; });

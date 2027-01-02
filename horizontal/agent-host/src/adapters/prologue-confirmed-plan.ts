@@ -115,10 +115,19 @@ export function stepTitle(node: TaskNode, place: PlanPlace): string {
   return place.plan.steps.find(step => step.id === canonicalLocalId(place, node.id))?.title ?? node.title;
 }
 
+/** The step this one took the place of when the person changed its words. */
+function replacedBy(board: SdkBoard, place: PlanPlace, id: string): string | undefined {
+  const from = board.nodes.find(node => node.id === fullId(place, id))?.from, before = from?.board === place.ref.id ? canonicalLocalId(place, from.node) : undefined;
+  return before === id ? undefined : before;
+}
+
 function executionOrder(board: SdkBoard, place: PlanPlace): TaskNode[] {
   const rank = (id: string) => {
     const canonical = canonicalLocalId(place, id);
-    const index = place.plan.steps.findIndex(step => step.id === canonical);
+    // In other words, a step keeps its place.
+    let first = canonical;
+    for (let before = first && replacedBy(board, place, first); before; before = replacedBy(board, place, before)) first = before;
+    const index = place.plan.steps.findIndex(step => step.id === first);
     const baseFull = canonical ? fullId(place, canonical) : id;
     return index < 0 ? place.plan.steps.length + board.nodes.findIndex(node => node.id === baseFull) : index;
   };
@@ -288,7 +297,7 @@ export function shape(
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
     const stepLog = stepFacts?.[id] ?? [];
-    const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion;
+    const inserted = stepLog.find(fact => fact.kind === "insert")?.insertion, replaces = replacedBy(board, place, id);
     const facts = stepLog.filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
@@ -324,6 +333,7 @@ export function shape(
       title: stepTitle(activeNode, place),
       depends_on: [...new Set(activeNode.dependsOn.flatMap(dep => { const c = canonicalLocalId(place, dep); return c && c !== id ? [c] : []; }))],
       ...(inserted ? { inserted } : {}),
+      ...(replaces ? { replaces } : {}),
       ...(place.plan.steps.some(step => step.id === id && step.held_by) ? { held_by: "person" as const } : {}),
       ...stepStanding(chain, place, stepFacts, unknownStepIds),
     };

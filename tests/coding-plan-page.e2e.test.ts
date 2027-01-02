@@ -23,13 +23,13 @@ const STEPS = [
   { title: "Add tests" },
 ];
 
-async function planned(t: TestContext, respond: (body: string, turn: number) => object | string, more: Parameters<typeof openConversation>[3] = {}) {
+async function planned(t: TestContext, respond: (body: string, turn: number) => object | string | Promise<object | string>, more: Parameters<typeof openConversation>[3] = {}) {
   let handed: object[] = [], turn = 0;
   const talk = await openConversation(t, async request => {
     const body = JSON.stringify(request);
     if (handed.length) return cogniaScriptedResponse({ name: "submit-result", input: handed.shift()! });
     if (!body.includes("Confirmed plan on conversation board")) return cogniaModelResponse("It touches three files, plus tests. What happens when a session is full is yours to decide.");
-    const next = respond(body, ++turn);
+    const next = await respond(body, ++turn);
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next as never);
   }, "", more);
   const { home, page, frame } = talk;
@@ -204,4 +204,85 @@ test("a plan run long ago still says how far it got and opens what was done at a
   await page.viewport(1440, 900);
   await page.wait(`document.querySelector(${JSON.stringify(PLAN)})?.checkVisibility() === true`, { timeoutMs: 30_000 });
   await frame.waitFor("!document.querySelector('[data-coding-record-plan]')?.checkVisibility()", 30_000);
+});
+
+test("what the person writes is never lost on the way, and a plan that stands still says so only where it does", { timeout: 240_000 }, async t => {
+  const working = Promise.withResolvers<void>(), over = Promise.withResolvers<void>();
+  t.after(() => over.resolve());
+  const { page, frame, id, another, open, shot, plan, hand, write, beside, read, post } = await planned(t, async (body, turn) => {
+    if (turn === 2) { working.resolve(); await over.promise; }
+    const at = (step: string) => ({ board: /Confirmed plan on conversation board (\S+?):/.exec(body)![1]!, node: `${/cells (plan-\d+)\./.exec(body)![1]!}.${step}`, version: Number([...body.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1] ?? 1) });
+    const take = (step: string) => ({ name: "board-open", input: { node: at(step).node } }), done = (step: string) => ({ name: "board-report", input: { ...at(step), state: "succeeded", note: "Done." } });
+    return [take("step-1"), "Cut off.", take("step-1"), done("step-1"), take("step-3"), done("step-3"), "All done."][turn - 1] ?? "Done.";
+  });
+  const type = (words: string) => page.command("Input.insertText", { text: words });
+  const press = async (key: string, windowsVirtualKeyCode: number, more = {}) => { for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode, ...(type === "keyDown" ? more : {}) }); };
+  hand({ title: "Replace the poster page", summary: "Written in 2019 and touched by one person.", steps: [STEPS[0]!, STEPS[3]!, STEPS[4]!] });
+  const first = await write("Replace the old poster page.");
+  await frame.click(`[data-run="${first.run_id}"] [data-coding-plan-open]`, 1, "center", 30_000);
+  const side = await beside();
+
+  // The server cannot be reached for a while: the words stay where they were typed, and nothing is started without them.
+  const through = `document.querySelector(${JSON.stringify(PLAN + " iframe")}).contentWindow`;
+  await page.evaluate(`(()=>{const page=${through},real=page.fetch;page.back=()=>{page.fetch=real;};page.fetch=(input,init)=>/\\/plan$/.test(new URL(String(input?.url??input),location.href).pathname)&&(init?.method??input?.method)==='POST'?Promise.reject(new TypeError('offline')):real.call(page,input,init);})()`);
+  await side.click('[data-plan-step="step-1"] .coding-plan-title', 1, "center", 30_000);
+  await side.click('[data-plan-field="note:step-1"]', 1, "center", 30_000);
+  await type("Leave the changelog alone.");
+  await side.waitFor("document.querySelector('.coding-plan-foot [data-plan=revise]')", 10_000);
+  await side.click("[data-plan=revise]", 1, "center", 30_000);
+  await side.waitFor("!document.querySelector('.coding-plan-page[aria-busy]')", 30_000);
+  assert.equal(await side.evaluate(`document.querySelector('[data-plan-field="note:step-1"]').value`), "Leave the changelog alone.");
+  assert.deepEqual([(await plan()).content.steps[0].note, (await read()).body.runs.length], [undefined, 1]);
+  await page.evaluate(through + ".back()");
+  await side.click('[data-plan-field="note:step-1"]', 1, "center", 30_000);
+  await type(" Please.");
+  await until(async () => (await plan()).content.steps[0].note === "Leave the changelog alone. Please." || undefined);
+  // An answer of their own that is taken back is taken back where it counts.
+  await side.click('[data-plan-pick="ask-1"][value="own"]', 1, "center", 30_000);
+  await type("Ask me later");
+  await until(async () => (await plan()).content.steps[1].questions[0].answer?.words === "Ask me later" || undefined);
+  await side.evaluate("(()=>{const field=document.querySelector('[data-plan-field=\"own:ask-1\"]');field.focus();field.select();})()");
+  await press("Backspace", 8);
+  await until(async () => (await plan()).content.steps[1].questions[0].answer === undefined || undefined);
+
+  // Started from the keyboard, which is not left nowhere.
+  await side.evaluate("document.querySelector('[data-plan=run]').focus()");
+  await press("Enter", 13, { text: "\r" });
+  await working.promise;
+  await side.waitFor("document.querySelector('.coding-plan-page')?.dataset.stand === 'running'", 60_000);
+  await post("/control", { run_id: (await plan()).run_id, kind: "stop" });
+  over.resolve();
+  await side.waitFor("document.querySelector('.coding-plan-page')?.dataset.stand === 'stopped'", 60_000);
+  assert.equal(await side.evaluate("document.activeElement !== document.body"), true);
+  // It stands at the first step, not at the question of the second.
+  await side.waitFor("document.querySelector('.coding-plan-foot [data-plan=go-on]')", 30_000);
+  assert.equal(await side.evaluate(`document.querySelector('[data-plan-step="step-2"] .coding-plan-tag').textContent`), "");
+
+  // What is being written for a step is there when they come back from another conversation.
+  await side.click('[data-plan-step="step-3"] .coding-plan-title', 1, "center", 30_000);
+  await side.click('[data-plan-field="say:step-3"]', 1, "center", 30_000);
+  await type("Only the signup page");
+  const other = await another("Another one");
+  await open(other);
+  await side.waitFor("!document.querySelector('.coding-plan-page')", 30_000);
+  await open(id);
+  await side.waitFor(`document.querySelector('[data-plan-field="say:step-3"]')?.value === 'Only the signup page'`, 30_000);
+
+  // In other words, a step keeps its question; left out, it takes it along, and the plan comes to its end.
+  await side.click('[data-plan-step="step-2"] .coding-plan-title', 1, "center", 30_000);
+  await side.click('[data-plan-step="step-2"] [data-plan=name]', 1, "center", 30_000);
+  await type("Old addresses");
+  await press("Enter", 13);
+  const reworded = `[...document.querySelectorAll('[data-plan-step]')].find(one => one.querySelector('b')?.textContent === 'Old addresses')`;
+  await side.waitFor(`${reworded}?.querySelector('[data-plan-ask="ask-1"]')`, 30_000);
+  assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.coding-plan-title b')].map(one => one.textContent)"), [STEPS[0]!.title, "Old addresses", "Add tests"]);
+  const renamed = await side.evaluate<string>(`${reworded}.dataset.planStep`);
+  await shot("13-reworded");
+  if (!await side.evaluate(`Boolean(document.querySelector('[data-plan-step="${renamed}"] [data-plan=skip]'))`)) await side.click(`[data-plan-step="${renamed}"] .coding-plan-title`, 1, "center", 30_000);
+  await side.click(`[data-plan-step="${renamed}"] [data-plan=skip]`, 1, "center", 30_000);
+  await side.waitFor("!document.querySelector('[data-plan-ask]')", 30_000);
+  await side.click("[data-plan=go-on]:enabled", 1, "center", 30_000);
+  await side.waitFor("document.querySelector('.coding-plan-page')?.dataset.stand === 'done'", 60_000);
+  await shot("14-left-out");
+  assert.match(await side.evaluate<string>("document.querySelector('.coding-plan-standing').innerText"), /有 1 步没做/u);
 });

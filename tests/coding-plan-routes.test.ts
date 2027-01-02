@@ -36,13 +36,14 @@ test("the code a plan names is read as the AI may read it, and said to have chan
   await writeFile(join(directory, "..", "outside.txt"), "not of this folder\n");
   const run = await write("Plan it.", { title: "Plan", summary: "What it comes to.", steps: [
     { title: "Change two lines", code: [{ path: join(directory, "src/a.ts"), from: 2, to: 3, instead: "TWO" }, { path: "./src/a.ts", from: 4, to: 90 }] },
-    { title: "Elsewhere", code: [{ path: ".env", from: 1, to: 1 }, { path: "../outside.txt", from: 1, to: 1 }, { path: "src/new.ts" }] }] });
+    { title: "Elsewhere", code: [{ path: ".env", from: 1, to: 1 }, { path: "../outside.txt", from: 1, to: 1 }, { path: "src/new.ts" }] }, { title: "On this computer", code: [{ path: join(directory, "..", "outside.txt") }] }] });
   const code = async () => (await ask<{ code: Record<string, Array<{ path: string; state: string; lines?: string[] }>> }>(`/plan/code?run_id=${run}`)).body.code;
   const read = await code();
   assert.deepEqual(read["step-1"], [{ path: "src/a.ts", from: 2, to: 3, instead: "TWO", state: "same", lines: ["two", "three"] }, { path: "src/a.ts", from: 4, to: 5, state: "same", lines: ["four", ""] }]);
-  assert.deepEqual(read["step-2"]!.map(({ path, state, lines }) => [path, state, lines]), [[".env", "unread", undefined], ["../outside.txt", "unread", undefined], ["src/new.ts", "missing", undefined]]);
+  assert.deepEqual(read["step-2"]!.map(({ path, state, lines }) => [path, state, lines]), [[".env", "unread", undefined], ["src/new.ts", "missing", undefined]]);
+  assert.equal(read["step-3"], undefined, "a place outside the folder is not kept: it would only tell other devices of this computer's folders");
   const kept = JSON.stringify(await plan());
-  for (const words of ["three", "do-not-show", "not of this folder", directory]) assert.ok(!kept.includes(words), `the plan holds where the code is, and none of it: ${words}`);
+  for (const words of ["three", "do-not-show", "not of this folder", "outside.txt", directory]) assert.ok(!kept.includes(words), `the plan holds where the code is, and none of it: ${words}`);
   await writeFile(join(directory, "src/a.ts"), "one\ntwo!\nthree\nfour\n");
   assert.deepEqual((await code())["step-1"]!.map(({ state }) => state), ["changed", "same"], "only where it changed");
   assert.equal((await ask(`/plan/code?run_id=another`)).status, 400);

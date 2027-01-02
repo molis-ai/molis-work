@@ -100,6 +100,11 @@ export function codingWaits<Execution>(deps: CodingWaitDeps<Execution>) {
   return {
     openWaitOf,
     openWaitsOf,
+    /** The version of the plan a round the person queued is to carry out. */
+    async queuedPlan(record: CodingSessionRecord): Promise<unknown> {
+      for (const { wait } of record.state === "queued" ? await openWaitsOf(record) : []) { const plan = queuedOf(wait.wait_id)?.body.plan_version_uuid; if (plan !== undefined) return plan; }
+      return undefined;
+    },
     /** The project's open waits, by runtime session. */
     async openWaits(runtimeId: string) {
       const byRuntime = new Map<string, CodingWaitView>();

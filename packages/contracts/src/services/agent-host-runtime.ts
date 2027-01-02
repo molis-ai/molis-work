@@ -712,6 +712,8 @@ export interface AgentStepBoard {
     depends_on?: string[];
     /** Added by a person during the run, not part of the confirmed plan. */
     inserted?: { acceptance?: string; author: { kind: "person"; actor_id: string } };
+    /** The step this one stands in for since the person changed its words; that one is `scope_removed`. */
+    replaces?: string;
     /** The person let it go undone, and the plan still counts it (unlike `scope_removed`). */
     skipped?: true;
     /** The person took it off: the plan no longer counts it. */

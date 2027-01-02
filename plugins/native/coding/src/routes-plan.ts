@@ -70,14 +70,15 @@ const segmentsOf = (path: string, directory: string): string[] | undefined => {
   try { return parseFilePath((path.startsWith(`${directory}/`) ? path.slice(directory.length + 1) : path.replace(/^\.\//u, "")).split("/")); } catch { return undefined; }
 };
 
-/** Reads each file the plan names once, where the planning round read it. The AI named these paths, so they are read as it may read them, whoever is looking. */
+/** Reads each file the plan names once, where the planning round read it; a path that leads out of that folder names none. The AI named these paths, so they are read as it may read them, whoever is looking. */
 function planReader(a: CodingActivation, run: AgentRunView, beforeWrite: CodingBeforeWrite) {
   const read = workspaceFileReader(a.context, codingActionControl(beforeWrite)), place = planPlace(run), directory = run.frozen.directory?.canonical_path ?? "";
   const files = new Map<string, Promise<readonly string[] | "missing" | "unread">>();
   return (path: string) => {
-    const segments = segmentsOf(path, directory), key = segments?.join("/") ?? path;
+    const segments = segmentsOf(path, directory), key = segments?.join("/");
+    if (!segments || !key) return Promise.resolve(undefined);
     const found = files.get(key) ?? (async () => {
-      if (!segments || !place) return "unread" as const;
+      if (!place) return "unread" as const;
       try {
         const file = await read({ ...place, path: segments, kind: "text", named_by: "model" });
         return file.outcome === "text" ? file.text.split(/\r?\n/u) : file.outcome === "missing" ? "missing" as const : "unread" as const;
@@ -88,21 +89,26 @@ function planReader(a: CodingActivation, run: AgentRunView, beforeWrite: CodingB
   };
 }
 
-/** The plan with its places as they stand in the files now: by the folder's own paths, each range with what it holds, so a later look can say the code has changed. */
+/** The plan with its places as they stand in the files now: by the folder's own paths (one elsewhere on this computer goes no further), each range with what it holds, so a later look can say the code has changed. */
 async function withCodeMarked(a: CodingActivation, run: AgentRunView, content: CodingPlanContent, beforeWrite: CodingBeforeWrite): Promise<CodingPlanContent> {
   const read = planReader(a, run, beforeWrite);
-  return { ...content, steps: await Promise.all(content.steps.map(async step => !step.code ? step : { ...step, code: await Promise.all(step.code.map(async (at): Promise<CodingPlanCode> => {
-    const { path, file } = await read(at.path), { from, to, digest: _old, ...rest } = at;
-    if (!from || !to || typeof file === "string" || from > file.length) return { ...rest, path, ...(from && to && file === "unread" ? { from, to } : {}) };
-    const end = Math.min(to, file.length);
-    return { ...rest, path, from, to: end, digest: digestOf(file.slice(from - 1, end)) };
-  })) })) };
+  return { ...content, steps: await Promise.all(content.steps.map(async ({ code, ...step }) => {
+    const marked = (await Promise.all((code ?? []).map(async (at): Promise<CodingPlanCode[]> => {
+      const found = await read(at.path), { from, to, digest: _old, ...rest } = at;
+      if (!found) return [];
+      const { path, file } = found;
+      if (!from || !to || typeof file === "string" || from > file.length) return [{ ...rest, path, ...(from && to && file === "unread" ? { from, to } : {}) }];
+      const end = Math.min(to, file.length);
+      return [{ ...rest, path, from, to: end, digest: digestOf(file.slice(from - 1, end)) }];
+    }))).flat();
+    return marked.length ? { ...step, code: marked } : step;
+  })) };
 }
 
 async function planCode(a: CodingActivation, run: AgentRunView, content: CodingPlanContent, beforeWrite: CodingBeforeWrite): Promise<Record<string, CodingPlanCodeView[]>> {
   const read = planReader(a, run, beforeWrite);
   return Object.fromEntries(await Promise.all(content.steps.filter(step => step.code).map(async step => [step.id, await Promise.all(step.code!.map(async ({ digest, ...at }): Promise<CodingPlanCodeView> => {
-    const { file } = await read(at.path);
+    const file = (await read(at.path))?.file ?? "unread";
     if (typeof file === "string") return { ...at, state: file === "missing" && digest ? "changed" : file };
     if (!at.from || !at.to) return { ...at, state: "same" };
     const lines = file.slice(at.from - 1, at.to);
@@ -137,6 +143,9 @@ export async function takePlanIn(a: CodingActivation, execution: CodingExecution
   return execution.sessions.writePlan(beforeWrite, a.projectId, record.session_id, now => (now?.source.run_id ?? null) === (current?.source.run_id ?? null) ? { content, source: next.source } : null);
 }
 
+/** It was sent to run and waits for other work; a session may wait for something else with a plan whose start was refused. */
+const isQueued = async (a: CodingActivation, record: CodingSessionRecord, plan: CodingPlanDraft) => Boolean(plan.confirmed) && await a.waits.queuedPlan(record) === plan.confirmed!.version_uuid;
+
 /** What the page shows of the session's plan, beside the plan itself. */
 export interface CodingPlanView extends Omit<CodingPlanDraft, "confirmed"> {
   /** Written on this device: it can be changed, run and compared with the code here. */
@@ -159,7 +168,7 @@ const savedDocument = (a: CodingActivation, plan: CodingPlanDraft): { document?:
 export async function planView(a: CodingActivation, record: CodingSessionRecord, plan: CodingPlanDraft | null, runs: readonly AgentRunRef[], beforeWrite: CodingBeforeWrite): Promise<CodingPlanView | null> {
   if (!plan) return null;
   const run = await roundOfPlan(a, record, plan, beforeWrite);
-  return { revision: plan.revision, content: plan.content, source: plan.source, local: runs.some(ref => ref.run_id === plan.source.run_id), ...(run ? { run_id: run.run_id } : plan.confirmed && record.state === "queued" ? { queued: true as const } : {}), ...savedDocument(a, plan) };
+  return { revision: plan.revision, content: plan.content, source: plan.source, local: runs.some(ref => ref.run_id === plan.source.run_id), ...(run ? { run_id: run.run_id } : await isQueued(a, record, plan) ? { queued: true as const } : {}), ...savedDocument(a, plan) };
 }
 
 /** The plan a planning round starts from: the session's, while it was written here and nothing runs it. */
@@ -202,7 +211,7 @@ async function planOfRound(a: CodingActivation, record: CodingSessionRecord, run
 async function openToChange(a: CodingActivation, record: CodingSessionRecord, plan: CodingPlanDraft, beforeWrite: CodingBeforeWrite): Promise<void> {
   const { latest_run } = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [sessionOf(record)]);
   if (latest_run?.frozen.role_id === "planner" && !agentRoundOver(latest_run)) throw codingErrors.invalid("The plan is being written", { key: "coding.server.busy-plan-adjust" });
-  if (plan.confirmed && record.state === "queued" || await roundOfPlan(a, record, plan, beforeWrite)) throw alreadyStarted();
+  if (await isQueued(a, record, plan) || await roundOfPlan(a, record, plan, beforeWrite)) throw alreadyStarted();
   await planningRound(a, record, plan, beforeWrite);
 }
 

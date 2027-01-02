@@ -130,7 +130,14 @@ export function createBoardChanges(deps: {
       }
       await whileUnbegun(expectedVersion => runtime.boards.report({ ref, expectedVersion, nodeId: node, by: undefined, human: person, override: true, note, atMs: Date.now(), to: "cancelled" }));
     };
-    const takeOff = async (note: string) => { await cancel(note); await pass(node, target!.dependsOn); };
+    /** Off the list for good. What the plan asks the person for this step alone goes with it: nobody waits for that answer any more. */
+    const takeOff = async (note: string) => {
+      await cancel(note);
+      const asks = (plan?.place.plan.steps ?? []).flatMap(step => step.held_by ? [fullId(plan!.place, step.id)] : [])
+        .filter(id => target!.dependsOn.includes(id) && cell(id) && !ENDED_CELL.includes(cell(id)!.state) && !waiting(id).some(other => other !== node));
+      await pass(node, target!.dependsOn.filter(id => !asks.includes(id)));
+      for (const id of asks) await report(id, note, "cancelled");
+    };
     /** A step of the person's: in the plan it stands in while that goes on, else on the board alone. */
     const stand = async (title: string, step: Omit<Parameters<Runtime["boards"]["add"]>[0]["nodes"][number], "id" | "title">, within: OpenPlan | undefined) => {
       // The next number no step of the person's has had in this plan, also one the list has let go of since.

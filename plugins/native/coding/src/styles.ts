@@ -694,6 +694,8 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-page { container:coding-plan / inline-size; display:flex; flex-direction:column; min-height:100%; overflow-wrap:anywhere; }
 .coding-plan-page > header { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:0 16px; align-items:start; }
 .coding-plan-page h2 { margin:0; font-size:22px; line-height:1.35; font-weight:var(--weight-title); text-wrap:balance; }
+/* The keyboard comes to the heading only when what it was on is gone. */
+.coding-plan-page > header > h2[tabindex]:focus-visible { outline:none; }
 .coding-plan-docs { display:flex; gap:4px; }
 .coding-plan-docs:empty { display:none; }
 .coding-plan-summary { grid-column:1/-1; max-width:56ch; margin:8px 0 0; color:var(--muted); font-size:15px; line-height:1.7; }
@@ -718,10 +720,10 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-inside > dt { color:var(--muted); font-size:13px; }
 .coding-plan-inside > dd { min-width:0; margin:0; }
 .coding-plan-inside s { display:block; color:var(--muted); text-decoration-color:var(--line); }
-.coding-plan-line { display:block; box-sizing:border-box; width:100%; min-height:24px; padding:0; border:0; border-radius:4px; background:none; color:inherit; font:inherit; resize:none; field-sizing:content; }
+.coding-plan-line { display:block; box-sizing:border-box; width:100%; min-height:24px; padding:0; border:0; border-radius:4px; background:none; color:inherit; font:inherit; resize:none; }
 .coding-plan-line:hover { box-shadow:0 1px 0 var(--line); }
 .coding-plan-line:focus { outline:none; box-shadow:0 1.5px 0 var(--ink); }
-.coding-plan-note { width:100%; min-height:38px; resize:none; field-sizing:content; }
+.coding-plan-note { width:100%; min-height:38px; resize:none; }
 .coding-plan-code + .coding-plan-code { margin-top:10px; }
 .coding-plan-code p, .coding-plan-low { margin:0; color:var(--muted); font-size:13px; }
 .coding-plan-code pre { max-height:22rem; margin:4px 0 0; padding:10px 0; overflow:auto; border-radius:10px; background:var(--surface-soft); font:12.5px/1.65 var(--font-mono); }
@@ -742,7 +744,7 @@ button.coding-given__item:focus-visible { outline:var(--focus-stroke); outline-o
 .coding-plan-ask h4 { margin:0; font-size:15px; line-height:24px; font-weight:var(--weight-title); }
 .coding-plan-ask > p { margin:2px 0 0; color:var(--muted); font-size:13px; line-height:20px; }
 .coding-plan-ask > .coding-plan-note { margin-top:6px; background:var(--paper); }
-.coding-plan-options { display:grid; grid-template-columns:16px max-content minmax(0,1fr); column-gap:12px; margin-top:4px; }
+.coding-plan-options { display:grid; grid-template-columns:16px fit-content(42%) minmax(0,1fr); column-gap:12px; margin-top:4px; }
 .coding-plan-options label { grid-column:1/-1; display:grid; grid-template-columns:subgrid; align-items:start; min-height:34px; box-sizing:border-box; padding:5px 0; font-size:14px; line-height:24px; cursor:pointer; }
 .coding-plan-options b { font-weight:var(--weight-control); }
 .coding-plan-options label > b:last-child { grid-column:2/-1; }

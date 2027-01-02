@@ -2470,7 +2470,7 @@
     "coding.plan.go-on": {
       "plural_arg": "count",
       "forms": {
-        "one": "Continue with the remaining step",
+        "one": "Continue with the {count} remaining step",
         "other": "Continue with the remaining {count} steps"
       }
     },
@@ -2506,7 +2506,7 @@
     "coding.plan.run": {
       "plural_arg": "count",
       "forms": {
-        "one": "Run this step",
+        "one": "Run {count} step",
         "other": "Run these {count} steps"
       }
     },
@@ -2568,6 +2568,13 @@
     "coding.action.plans-document.description": "Remember which document the plan was saved as, so it can be opened from the plan.",
     "coding.plan.save-document": "Save as document",
     "coding.plan.save-again": "Save again",
-    "coding.reading.plan-asks": "The plan is waiting for your answer"
+    "coding.reading.plan-asks": "The plan is waiting for your answer",
+    "coding.plan.done-some": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Finished. {count} step was left out.",
+        "other": "Finished. {count} steps were left out."
+      }
+    }
   }
 }

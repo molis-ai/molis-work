@@ -15,7 +15,7 @@ type Proposal = Parameters<Boards["add"]>[0]["nodes"][number];
 const session = { kind: "session" as const, id: "s1", revision: 1 }, other = { kind: "session" as const, id: "other", revision: 1 }, sub = { kind: "session" as const, id: "sub", revision: 1 };
 const steps = [{ id: "step-1", title: "One", acceptance: "a" }, { id: "step-2", title: "Two", acceptance: "b" }];
 
-async function board(t: TestContext, nodes: readonly (Pick<Proposal, "id"> & Partial<Proposal>)[], planned = false) {
+async function board(t: TestContext, nodes: readonly (Pick<Proposal, "id"> & Partial<Proposal>)[], planned: boolean | readonly object[] = false) {
   const runtime = await createRuntime({ app: { appId: "molis.board-changes", appVersion: "1.0.0" }, host: createMemoryHost(), preset: "local-agent" }) as Deps["runtime"];
   t.after(() => runtime.shutdown());
   const known = new Map([session, other].map(one => [one.id, one]));
@@ -27,7 +27,7 @@ async function board(t: TestContext, nodes: readonly (Pick<Proposal, "id"> & Par
   const write = (name: keyof typeof between) => async (input: never) => { const first = between[name]; delete between[name]; await first?.(); return real[name](input); };
   const boards = { get: (one: Parameters<Boards["get"]>[0]) => real.get(one), retry: (input: Parameters<Boards["retry"]>[0]) => real.retry(input), report: write("report"), add: write("add"), rewire: write("rewire"), handOver: write("handOver") };
   const facade = { boards, sessions: { open: async () => ({ state: "active" }) }, waits: runtime.waits, subagents: { list: () => [{ session: sub, parentSession: session, ref: { id: "sub-1" } }] } } as unknown as Deps["runtime"];
-  const place = planned ? placeOf({ plan_revision: 1, frozen: { execution_plan: { source: { version_uuid: "v" }, title: "p", steps } } } as never, ref)! : undefined;
+  const place = planned ? placeOf({ plan_revision: 1, frozen: { execution_plan: { source: { version_uuid: "v" }, title: "p", steps: planned === true ? steps : planned } } } as never, ref)! : undefined;
   const facts: Record<string, unknown[]> = {}, told: string[] = [], unknown = new Set<string>();
   const change = createBoardChanges({ runtime: facade, index: index as never, boards: conversations,
     planAt: async () => place && { run: { session_id: "s1", run_id: "r1" }, place, facts, unknown } as never,
@@ -223,4 +223,33 @@ test("other words for a plan's step keep what counts as done", async t => {
   const before = b.plan();
   await assert.rejects(b.change({ kind: "rename", node: "plan-1.step-2", title: "Two, reworded" }), /disk is full/);
   assert.deepEqual(b.plan().nodes.map(node => node.title), before.nodes.map(node => node.title));
+});
+
+test("a step left out takes the question asked for it alone along, and what came after it goes on", async t => {
+  const person = { kind: "human" as const, id: "user" }, cells = [{ id: "plan-1.step-1", title: "One" }, { id: "plan-1.ask-1", title: "Which?", assignee: person }, { id: "plan-1.step-2", title: "Two", dependsOn: ["plan-1.step-1", "plan-1.ask-1"] }, { id: "plan-1.step-3", title: "Three", dependsOn: ["plan-1.step-2"] }];
+  const asked = [{ id: "step-1", title: "One" }, { id: "ask-1", title: "Which?", held_by: "person" }, { id: "step-2", title: "Two" }, { id: "step-3", title: "Three" }];
+  for (const kind of ["skip", "remove"] as const) {
+    const b = await board(t, cells as never, asked);
+    await b.change({ kind, node: "plan-1.step-2" });
+    assert.deepEqual(b.all(), ["One ready", "Which? cancelled", "Two cancelled after One+Which?", "Three not-started after One"], kind);
+    for (const id of ["plan-1.step-1", "plan-1.step-3"]) await b.put(id, "running", "succeeded");
+    assert.equal(b.plan().terminal, true, "the plan comes to its end");
+  }
+  // An answer given already stays one, and a question that another step still waits for is still asked.
+  const answered = await board(t, cells as never, asked);
+  await answered.change({ kind: "resolve", node: "plan-1.ask-1", state: "succeeded", note: "The first" });
+  assert.equal(answered.plan().nodes.find(node => node.id === "ask-1")!.reports.at(-1)!.words, "The first");
+  await answered.change({ kind: "skip", node: "plan-1.step-2" });
+  assert.equal(answered.all()[1], "Which? succeeded");
+  const shared = await board(t, [...cells, { id: "plan-1.step-4", title: "Four", dependsOn: ["plan-1.ask-1"] }] as never, [...asked, { id: "step-4", title: "Four" }]);
+  await shared.change({ kind: "skip", node: "plan-1.step-2" });
+  assert.equal(shared.all()[1], "Which? ready");
+});
+
+test("a step in other words says which step it stands in for, and keeps its place", async t => {
+  const b = await board(t, [{ id: "plan-1.step-1", title: "One" }, { id: "plan-1.step-2", title: "Two" }], true);
+  await b.change({ kind: "rename", node: "plan-1.step-1", title: "First" });
+  await b.change({ kind: "rename", node: b.id("First"), title: "The first" });
+  assert.deepEqual(b.plan().nodes.filter(node => !node.scope_removed).map(node => [node.title, node.id, node.replaces]), [["The first", "user-2", "user-1"], ["Two", "step-2", undefined]]);
+  assert.deepEqual(b.plan().nodes.filter(node => node.scope_removed).map(node => [node.id, node.replaces]).sort(), [["step-1", undefined], ["user-1", "step-1"]]);
 });

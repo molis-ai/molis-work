@@ -32,10 +32,10 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
  // Coding keeps its sessions in its own library in the project's partition of each Home.
  const source=codingSessions(homes[0],project.project_id);
  // Each session travels as its own item; the first one alone is larger than 1 MiB.
- const taskOf=index=>'COMPLETE-CODING-REQUEST-'.repeat(index?4000:24000),content={title:'A complete saved plan',steps:[{title:'Inspect source',acceptance:'Keep every saved character'}],blockers:'',change_reason:''};
+ const taskOf=index=>'COMPLETE-CODING-REQUEST-'.repeat(index?4000:24000),content={title:'A complete saved plan',summary:'Nothing of it is lost.',steps:[{id:'step-1',title:'Inspect source',acceptance:'Keep every saved character'}],given:{step:1,ask:0}};
  for(let index=0;index<16;index++){
   const id='saved-session-'+index,task=taskOf(index);await source.create(noEffect,{project_id:project.project_id,session_id:id,title:'Saved session '+index,runtime_id:'prologue',at:'2026-10-19T00:00:00Z'});
-  await source.savePlan(noEffect,project.project_id,id,0,{revision:1,content,source:{session_id:id,run_id:'source-planner-'+index,task,workspace_path:'/source-only-native-directory'},confirmed:null});
+  await source.writePlan(noEffect,project.project_id,id,()=>({content,source:{session_id:id,run_id:'source-planner-'+index,task}}));
   await source.inputs.write(noEffect,id,0,{draft:task,question_drafts:{question:'Full unsent answer '+index}});
  }
  const identity={project_id:project.project_id,plugin_id:codingManifest.plugin_uuid,install_id:'coding-source',actor_id:'web-user'};
@@ -69,7 +69,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
   const id='saved-session-'+index,session=target.get(project.project_id,id),plan=target.plan(project.project_id,id);
   assert.equal(session.title,'Saved session '+index);assert.equal(session.state,'idle');assert.equal(session.runtime_session_id,null);
   assert.equal(target.backgroundOf(project.project_id,id),null);assert.equal(target.stepsOf(project.project_id,id),null);
-  assert.deepEqual(plan.content,content);assert.equal(plan.source.task,taskOf(index));assert.equal(plan.source.workspace_path,'');assert.equal(plan.confirmed,null);assert.equal(plan.revision,1);
+  assert.deepEqual(plan.content,content);assert.equal(plan.source.task,taskOf(index));assert.deepEqual(Object.keys(plan.source).sort(),['run_id','session_id','task']);assert.equal(plan.confirmed,null);assert.equal(plan.revision,1);
   assert.deepEqual(target.inputs.read(id),{draft:taskOf(index),question_drafts:{question:'Full unsent answer '+index},revision:1});
  }
  const namespace=JSON.stringify([coding.selection.plugin_uuid,coding.selection.collection_id]);

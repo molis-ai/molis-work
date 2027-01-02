@@ -200,7 +200,8 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean, 
   usageMeter.render(data, s.lastRun);
   followMemory(page);
   void mail.refresh();
-  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
+  // A look the person asked for goes on once the round is over.
+  if (s.lastRun && (!isTerminalOrReconcilingAgentPhase(s.lastRun.phase) || s.lastRun.second_look?.state === "looking")) followLive(page, data.session, s.lastRun);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);

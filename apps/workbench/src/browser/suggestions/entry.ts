@@ -33,6 +33,13 @@ function addStyles(): void {
   style.dataset.suggestionStyles = ""; style.textContent = SUGGESTION_STYLES; document.head.append(style);
 }
 
+/** It stands in another project: that project opens with it, as from a line of the overview. */
+function openElsewhere(id: string, { project_id, surface }: { readonly project_id: string; readonly surface: string }): void {
+  const url = new URL("/projects/" + encodeURIComponent(project_id) + "/", location.origin);
+  url.searchParams.set("openPlugin", surface); url.searchParams.set("openItem", id);
+  location.assign(url.pathname + url.search);
+}
+
 export function createSuggestionProgram(ports: SuggestionPorts): SuggestionProgram {
   addStyles();
   const speaker = createSpeaker(ports.speak);
@@ -53,13 +60,16 @@ export function createSuggestionProgram(ports: SuggestionPorts): SuggestionProgr
         const button = (event.target as Element).closest<HTMLButtonElement>("button[data-suggestion]"), what = button?.dataset.suggestion;
         if (!button || !what || slot.getAttribute("aria-busy") === "true") return;
         if ("card_id" in one && what !== "skip") { ports.openProject(one); return; }
-        if (!("card_id" in one) && what.startsWith("open:")) { const source = one.sources[Number(what.slice(5))]; if (source) void ports.openObject(source.subject); return; }
+        if (!("card_id" in one) && what.startsWith("open:")) { const source = one.sources[Number(what.slice(5))]; if (source?.elsewhere) openElsewhere(source.subject.id, source.elsewhere); else if (source) void ports.openObject(source.subject); return; }
         const press = () => "card_id" in one ? ports.skipProject(one) : what === "start" ? ports.start(one) : what === "skip" ? ports.skip(one) : ports.mute(one);
         slot.setAttribute("aria-busy", "true");
+        // A disabled button lets go of the focus, and with it the person's place in the list: the card keeps it meanwhile.
+        const held = slot.contains(document.activeElement);
+        if (held) { slot.tabIndex = -1; slot.focus({ preventScroll: true }); }
         for (const each of slot.querySelectorAll<HTMLButtonElement>("footer button")) each.disabled = true;
         const status = slot.querySelector<HTMLElement>("[data-checking]");
         if (what === "start" && status) status.textContent = status.dataset.checking!;
-        void press().finally(() => { if (life.signal.aborted) return; slot.removeAttribute("aria-busy"); draw(); });
+        void press().finally(() => { if (life.signal.aborted) return; slot.removeAttribute("aria-busy"); draw(); if (held && document.activeElement === slot) slot.querySelector<HTMLElement>(`[data-suggestion="${CSS.escape(what)}"]`)?.focus({ preventScroll: true }); });
       }, { signal: life.signal });
       return {
         update() {

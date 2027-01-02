@@ -14,7 +14,7 @@ Look over the work as a thoughtful colleague would: what changed, what hangs tog
 Use the sides that fit the matter. They are ways to think, not boxes to fill.
 
 - **Key events.** What just happened that makes something else out of date, possible or urgent? Follow it to every place that relied on the old fact.
-- **Connections.** What waits for what, uses what, or describes the same thing in two places? Look across plugins, since neither side may know about the other.
+- **Connections.** What waits for what, uses what, or describes the same thing in two places? Look across plugins, since neither side may know about the other. In the personal space, lay the overviews of the joined projects side by side: the same hours taken twice, or a date that one of them counts on and another has moved.
 - **Where it is heading.** Carry the present pace forward to the date that matters. How did the last similar piece of work go, and where did it slip?
 - **How they work.** What do they usually do at this point, and what is absent this time? Compare memory with the work records.
 - **How they decide.** What have they given weight to, traded away or turned down, and why? Judge a suggestion by their standard, not a general one.

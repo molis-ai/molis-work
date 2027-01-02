@@ -5,7 +5,7 @@ import { computerSurfacesFor } from "../computer/computer-http.js";
 import { browserSurfacesFor } from "../browser/browser-http.js";
 import { HostAssistantService } from "./assistant-host-service.js";
 import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, CHANGE_WAITS_DUE_OWNER, assistantRunningRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
+import { assistantActionContext, assistantRefused, newsWaits, AssistantService, type AssistantServicePorts, ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments, assertPinnedMaterialNotCredential, c03WorkspaceMaterialForbidden, ASSISTANT_DUE_OWNER, CHANGE_WAITS_DUE_OWNER, assistantRunningRegistration, suggestionListRegistration, assistantSearchRegistration, asHanded, hostedPlace, hostedPlaceOf, scheduledWorksOf, type HoldFolder, nobodyAsked, assistantScheduledRegistration, pageEventText, holdRoundFolder, RUNTIME, workReference, assistantResolveRole, assistantRoleCatalog, workPartition, ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions, assistantWorkLineRegistration, readPersonPath, AssistantTaskReports, type AssistantReportRounds, AssistantThreads, ASSISTANT_AGENT, ASSISTANT_PROMPTS, type HandedSession, type ReadMaterial, SESSIONS_SURFACE_ID, assistantCandidate, assistantRoundActions, mayBeGiven, assistantSurroundings, assistantWorkConnections, prepareWorkConnectionAnswer, readWorkSkills, assistantErrors, whenThere, assistantAnswerCaller, assistantPermissionCaller, type AssistantPersonDecision, type AssistantStore, AssistantTerminals, assistantSetupMaterial, assistantTurnContext } from "@molis-ai/molis-work-service-assistant";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
 import { capabilityStepReader } from "../action-words.js";
@@ -78,7 +78,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { questionErrors } from "../agent-question-card.js";
 import { cancelConnectorAuthorizationsForSession } from "@molis-ai/molis-work-service-connectors";
 import { handleAssistantActions, handleAssistantSurfaceHttp, memoryActions, questionDrafts, WEB_ACTOR } from "./assistant-http-routes.js";
-import { arriveAtProject, changeProactive, recentChanges, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
+import { arriveAtProject, changedSince, changeProactive, repeatedByHand, startSuggestion } from "./assistant-proactive-http.js";
 import { assistantAcquaintance } from "./assistant-acquaintance.js";
 import { assistantNamesRegistration } from "@molis-ai/molis-work-service-assistant";
 import type { ProactiveChange } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
@@ -242,7 +242,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     defaultFolder, chosenFolder,
     scheduledReport: { reportTo: (asking, project, report, given) => scheduledRoundReport(ports.localHost, RUNTIME, asking, project, report, given), stillReads: (...args) => stillReadsBy(ports.localHost, ...args) },
     proactive: { heldUntil: project => partitionHeldUntil(ports.homeDirectory, project),
-      changes: async (project, since) => recentChanges(ports.localHost.observation?.layer, await personContext(project), since),
+      changes: async (project, since) => changedSince(ports.homeDirectory, project.project_id, since),
       byHand: async (project, since) => repeatedByHand(ports.localHost.observation?.layer, await personContext(project), since) },
     mayBeGiven: (plugin, project, view) => mayBeGiven(ports.localHost.permissions?.service, plugin, project, view),
     authority: async (given, origin, locale, namedSkills, autoSkills, categories, sent) => {
@@ -381,14 +381,15 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
+    suggestedActions = suggestionListRegistration(() => service),
     runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }), () => ({ standingIn: project => service.continuations.standingIn(project), stop: (...of) => service.waits.stop(...of), again: (...of) => service.waits.again(...of), work: id => whenThere(() => store.get(WEB_ACTOR, id)) }), () => ({ get: id => store.changeWaits.get(id), shown: id => service.changeWaits.shown(id) }));
   // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
   // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
   const records = computerRecordFileSource(ports.homeDirectory);
   const nameActions = assistantNamesRegistration(() => store, WEB_ACTOR, workId => service.reads.questionRun(workId));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service,
-    { definitions: [...records.definitions, ...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...nameActions.definitions],
-      handlers: [...records.handlers, ...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...nameActions.handlers] }); }
+    { definitions: [...records.definitions, ...threadActions.definitions, ...relatedActions.definitions, ...searchedActions.definitions, ...runningActions.definitions, ...suggestedActions.definitions, ...lineActions.definitions, ...workLineActions.definitions, ...scheduledActions.definitions, ...nameActions.definitions],
+      handlers: [...records.handlers, ...threadActions.handlers, ...relatedActions.handlers, ...searchedActions.handlers, ...runningActions.handlers, ...suggestedActions.handlers, ...lineActions.handlers, ...workLineActions.handlers, ...scheduledActions.handlers, ...nameActions.handlers] }); }
   catch (error) { hostLog.warn("assistant", "rule_actions_registration_failed", error); }
   return entry;
 }
@@ -721,7 +722,7 @@ export const assistantPanelActions = {
         beforeStart: async () => { await control.beforeEffect(); }, assertBeforeStart: control.assertCurrent }, "page",
       () => { caller.signal?.throwIfAborted(); return true; });
   }, true),
-  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, _input, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller), true),
+  proactiveArrive: panel("proactive.arrive", "local_write", "Look over the project just opened", ofPanel, async (entry, { body }, caller) => arriveAtProject(of(entry), await workbenchPartition(entry), caller, body.opened !== false), true),
   proactiveStart: panel("proactive.start", "local_write", "Start on a suggestion", ofPanel, async (entry, { body }, caller) => {
     const project = await workbenchPartition(entry), control = assistantPermissionCaller(caller, entry.page);
     return startSuggestion(entry.ports, of(entry), project, String(body.suggestion_id ?? ""), { ...folderAccess(entry), ...entry.language(),

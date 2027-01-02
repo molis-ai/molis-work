@@ -80,3 +80,5 @@ export interface DueSubscription extends Pick<DueWatch, "quiet_ms" | "most_ms"> 
  * first of these has to be looked up with the owners.
  */
 export interface DueSubscribedChange { readonly changes: readonly ObjectChange[]; readonly missing?: true }
+/** What the register has of a project from a time on, for a part of the platform that looks by itself and waits for nothing: each object once, and when the first and the last of those changes were. */
+export interface ChangesSince { readonly changes: readonly ObjectChange[]; readonly first_at: string; readonly last_at: string }

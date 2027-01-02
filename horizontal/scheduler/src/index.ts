@@ -5,7 +5,7 @@ import { ActionError, RUN_MISSED_GRACE_MS, runIsMissed, type PieceOfWork } from 
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { DueInterval, DueRepeat, RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { type DueEntryOwner, type DueEntryRecord, type DueEntrySource, type DueExpiredRecord, type DueSubscription, type DueWatch, OBJECT_STATE_WORD, type ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
+import { type DueEntryOwner, type DueEntryRecord, type DueEntrySource, type DueExpiredRecord, type DueSubscription, type DueWatch, OBJECT_STATE_WORD, type ChangesSince, type ObjectChange } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { canonicalJsonText, isTimeZone, nextRecurrenceTimes, recurrenceProblem, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import {
   openHomeBlockDatabase, readSqliteKeysetPage, homeTransaction, type HomeTables, type HomeDatabaseResult,
@@ -434,6 +434,15 @@ export class DueRegistry {
     const rows = this.db.prepare(`SELECT * FROM due_changes WHERE ${ONE_OBJECT} ORDER BY seq DESC LIMIT 1`).all(partitionId, plugin_uuid, kind, id) as unknown as ChangeRow[], [last] = eachOnce(rows);
     const own = last && piece && this.db.prepare("SELECT 1 FROM due_change_works WHERE seq = ? AND plugin_uuid = ? AND work = ? AND led = 0").get(rows[0]!.seq, piece.plugin_uuid, piece.work);
     return last && { ...last, ...(own ? { own: true as const } : {}) };
+  }
+  /**
+   * What changed in a project after `at`, for a part of the platform that looks by itself and keeps nothing waiting; null where nothing did. Left out is what
+   * pieces of `but` did or had done: one that looks at what changed is not to be set off by its own.
+   */
+  changesSince(partitionId: string, at: string, but: string): ChangesSince | null {
+    const rows = this.db.prepare(`SELECT * FROM due_changes AS c WHERE partition_id = ? AND at > ?
+      AND NOT EXISTS (SELECT 1 FROM due_change_works AS own WHERE own.seq = c.seq AND own.plugin_uuid = ? AND own.led = 0) ORDER BY seq`).all(partitionId, iso(at), but) as unknown as ChangeRow[];
+    return rows.length ? { changes: eachOnce(rows), first_at: rows[0]!.at, last_at: rows.at(-1)!.at } : null;
   }
   private watchOf({ install_id, partition_id, entry_key }: Pick<DueEntryRecord, "install_id" | "partition_id" | "entry_key">) {
     return this.db.prepare(`SELECT *, EXISTS (SELECT 1 FROM due_waits_under_way AS u WHERE u.install_id = w.install_id AND u.partition_id = w.partition_id AND u.entry_key = w.entry_key) AS under_way,

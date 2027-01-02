@@ -383,6 +383,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     listenPictures(listen) { state.pictureListeners.add(listen); return () => { state.pictureListeners.delete(listen); }; },
     listenSurfaceWaits(listen) { state.surfaceWaits.add(listen); return () => { state.surfaceWaits.delete(listen); }; },
     listenChecks(listen) { state.checkListeners.add(listen); return () => { state.checkListeners.delete(listen); }; },
+    listenLooks(listen) { state.lookListeners.add(listen); return () => { state.lookListeners.delete(listen); }; },
     listenBackgroundEnds: listen => runtime.background.subscribe(({ type, task }) => { if (type === "ended" && task.run) listen(task.run.id); }),
     backgroundEnds: (run, activity) => backgroundEnds(runtime, run, activity),
     async workBefore({ ref, activity }) {

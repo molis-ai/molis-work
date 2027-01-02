@@ -19,6 +19,8 @@ What is mounted runs on the kernel's `ActionService`, the one the app dispatches
 
 **Browser (`/browser`)**: `ChromeHarness.start(dir, options)` locates Chrome via `locateTestChrome()` (`MOLIS_WORK_TEST_CHROME` first; returns `null` if absent) and exposes `ChromePage` (`evaluate`, `wait`, `click`, `fill`, `viewport`, `screenshot`, `await harness.close()`). `click`/`fill` wait up to 5 s for visible, usable, uncovered targets (`Missing`/`Unavailable`/`Covered`), re-measure shifting centers (up to 5 tries), and intercept shifted landings in the window capture phase (`armPress`/`pressLanding`/`pressReadLost`, also used by `tests/fixtures/goal-browser.ts`). Requires Chrome **>= 153** (Chrome 151 drops CDP mouse input outside the native window in emulated viewports, R-73); undelivered-input errors include version, window size, and viewport.
 
+When a fixture supplies its own Chrome profile directory, register its synchronous removal with `registerChromeCleanup` before launch. Call the returned function after successful removal. On interruption the browser process stops before its directory is removed.
+
 **Local Host HTTP (`/local-host-http`)**: `new LocalHostHttpClient({ origin, controlToken })` sends origin, JSON, control token, and fresh idempotency keys for writes (none on reads), capturing `fetch` at construction so later `globalThis.fetch` mocks do not intercept Host calls, and throwing `LocalHostHttpError` (`status`, `code`, message) on refusal. Helpers (`setMcpClientSwitch`, `grantMcpAction`, `revokeMcpAction`, `grantMcpActions` via `orderGrantViews`, `createProject`, `addProjectPlugin`, `readMcpActionAccess`) drive the Host's real settings routes. Host assembly stays in `tests/fixtures/test-home.ts`.
 
 ## Where to read the code

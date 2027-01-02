@@ -91,10 +91,10 @@ test("a conversation that is erased takes along what another AI said of its work
   const talk = await lookedOver(t, { does: [write("a.txt", "one\n"), run("true"), say("Done.")], looks: [handIn([]), say(".")] });
   const ref = await talk.ask("Say one."), look = (await talk.ended(ref), await talk.look(ref))!;
   const there = { runtime_id: "prologue", session_id: look.session_id! }, lifecycle = talk.adapter.sessionLifecycle!;
-  assert.equal((await lifecycle.readOwner(there))?.project_id, talk.owner.project_id);
+  assert.equal((await lifecycle.readOwner!(there))?.project_id, talk.owner.project_id);
   assert.deepEqual((await talk.adapter.sessionsOf!(talk.owner)).sessions.map(one => one.session_id), [talk.session.session_id], "it is no conversation of its own in a list");
   await lifecycle.erase(talk.session);
-  assert.equal(await lifecycle.readOwner(there), undefined);
+  assert.equal(await lifecycle.readOwner!(there), undefined);
 });
 
 test("a look that cannot be made lets the round end, and never reads as one that found nothing", LIMIT, async t => {

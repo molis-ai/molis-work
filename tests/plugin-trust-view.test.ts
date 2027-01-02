@@ -660,6 +660,22 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
   });
 });
 
+test("114-4 a version that is in place and does not start is not said to be refused: nothing to press again, and the way back where there is one", () => {
+  installHostUiText();
+  const sheet: PackageInstallSheet = { preview_id: "p", plugin_id: "money", name: "Money", replacing: true, runtime_scope: "project", publisher: { label: "" }, already_installed: false, permissions: [], jobs: [], own_work: true };
+  const kept = (more: object) => ({ name: "Money", kept: { previous: { replaced_at: "2026-12-28T09:00:00.000Z" }, spaces: [], held: [], clears: false, ...more } });
+  const drawn = (before?: ReturnType<typeof kept>) => packageInstallHtml(uiText.text, "Studio", { stage: "failed", stopped: true, sheet, step: 2, note: "", busy: false, answered: false, ...(before ? { before } : {}) });
+  const controls = (html: string) => [...html.matchAll(/data-framed-control="([^"]+)"/gu)].map(([, name]) => name);
+  for (const lang of ["zh", "en", "ja"] as const) runWithLocale(lang, () => {
+    const back = drawn(kept({})), word = (key: "stopped-title" | "stopped-note" | "stopped-alone") => escapeHtml(uiText.text(`workbench.plugin-update.${key}` as const));
+    assert.deepEqual([controls(back), back.includes(word("stopped-title")), back.includes(word("stopped-note"))], [["dismiss", "back"], true, true], lang);
+    for (const alone of [drawn(), drawn(kept({ went_back: true }))]) assert.deepEqual([controls(alone), alone.includes(word("stopped-alone"))], [["dismiss"], true], lang);
+    // The sheet was of the version that is there, so it replaces nothing: that going back came to nothing is no installation that failed.
+    const unmoved = packageInstallHtml(uiText.text, "Studio", { stage: "failed", unmoved: true, sheet: { ...sheet, replacing: false, already_installed: true }, step: 1, note: "", busy: false, answered: false, before: kept({}) });
+    assert.deepEqual([controls(unmoved), unmoved.includes(escapeHtml(uiText.text("workbench.package-install-card.not-upgraded"))), unmoved.includes(escapeHtml(uiText.text("workbench.package-install-card.not-installed")))], [["dismiss", "retry"], true, false], lang);
+  });
+});
+
 test("the sheet that adds an installed plugin to one more space lists what it still asks there, and says there is nothing to confirm only where there is not", () => {
   installHostUiText();
   const sheet: PackageInstallSheet = { preview_id: "p", plugin_id: "notes", name: "Notes", replacing: false, runtime_scope: "project", publisher: { label: "" }, already_installed: false, installed_elsewhere: true, jobs: [],

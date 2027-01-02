@@ -232,7 +232,7 @@ function studioPage(host: StudioHost): void {
       if (one.entriesOf !== latest) { one.entries.clear(); one.entriesOf = latest!; }
       return { of: latest!, told };
     });
-    about("after", kept && rests ? installed.content : null, () => call<StudioEarlier>("earlier.get", { build_uuid }));
+    about("after", installed && (kept || installed.stopped) && rests ? installed.content : null, () => call<StudioEarlier>("earlier.get", { build_uuid }));
   }
   /** Kept for good, it can go into the project it was tried on, if that is still there and does not have it. */
   async function joinable(one: Open): Promise<void> {

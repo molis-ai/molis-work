@@ -30,6 +30,8 @@ export interface RehearsedSpace {
   /** How many there are of what it shows most of, by the installed version and, of those, by the new one. */
   readonly entries?: StudioRehearsedEntries;
   readonly started_ms?: number;
+  /** The installed version was put back after it, and answered as before. */
+  readonly way_back?: true;
   /** What the installed version says otherwise when it is asked twice, or after it was started again (`spot`). The Host's own: a name in it may be content. */
   readonly otherwise?: Unsteady;
 }
@@ -338,8 +340,8 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   const kept: Library = { file: copy.library, partition_id: copy.space.partition_id, plugin_uuid: next.manifest.plugin_uuid }, library: Library = { ...kept, file: own.library };
   const hops = stepsOf(installed.manifest, next.manifest), kepts = existsSync(kept.file);
-  let answers: Answers = new Map();
-  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(before ? { entries: entriesIn(before, answers, findings) } : {}), ...(started_ms === undefined ? {} : { started_ms }), ...(before ? { otherwise: new Set([...before.unsteady, ...before.restless]) } : {}) });
+  let answers: Answers = new Map(), way_back = false;
+  const ended = (more: readonly RehearsedFinding[] = [], started_ms?: number): RehearsedSpace => ({ findings: [...findings, ...more], ...(before ? { entries: entriesIn(before, answers, findings) } : {}), ...(started_ms === undefined ? {} : { started_ms }), ...(way_back ? { way_back: true as const } : {}), ...(before ? { otherwise: new Set([...before.unsteady, ...before.restless]) } : {}) });
   const again = async (meanwhile?: () => void): Promise<boolean> => { try { await here.start(next, meanwhile); return true; } catch { signal?.throwIfAborted(); return false; } };
   try {
     const began = performance.now();
@@ -374,7 +376,11 @@ export async function rehearseOn(copy: PluginCopy, options: RehearsalOptions): P
     const second = await here.answers(), other = resized(now, second).filter(at => !before?.restless.has(at)).map(at => (JSON.parse(at) as [string])[0]);
     findings.push(...[...new Set(other)].map(capability_id => ({ code: "restart-changed", capability_id }) as const));
     // And the installed one back in its place.
-    if (before) findings.push(...await wayBack(here, library, hops, before, options));
+    if (before) {
+      const undone = await wayBack(here, library, hops, before, options);
+      way_back = !undone.some(({ code }) => code === "no-way-back");
+      findings.push(...undone);
+    }
 
     // What the version does when something new comes and when something goes, last: both change what is there.
     if (!before?.reminders.length && !options.tables && !kepts) return ended([], started_ms);

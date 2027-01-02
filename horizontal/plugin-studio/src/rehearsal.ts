@@ -37,6 +37,8 @@ export interface StudioRehearsedSpace {
   readonly held_back?: true;
   /** How long the new version took to start there, everything it copies included. */
   readonly started_ms?: number;
+  /** The installed version was put back after it, and answered as before: only then is anybody told that they can go back. */
+  readonly way_back?: true;
   readonly findings: readonly StudioRehearsalFinding[];
 }
 

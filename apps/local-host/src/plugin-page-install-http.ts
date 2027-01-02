@@ -155,7 +155,7 @@ function triedOnCopies(
   return {
     said: words,
     spaces: spaces.map(({ name, entries }) => ({ name, ...(entries ? { before: entries.before, ...(entries.after === undefined ? {} : { after: entries.after }) } : {}) })),
-    found: said(false), stops: said(true), way_back: !all.some(({ one }) => one.code === "no-way-back"), ...(slow > LONG_START_MS ? { minutes: Math.max(1, Math.round(slow / 60_000)) } : {}),
+    found: said(false), stops: said(true), way_back: spaces.length > 0 && spaces.every(one => one.way_back === true), ...(slow > LONG_START_MS ? { minutes: Math.max(1, Math.round(slow / 60_000)) } : {}),
   };
 }
 
@@ -233,6 +233,8 @@ export interface PageInstallView extends PluginInstallDetails {
   /** Author display text from the Manifest. */
   publisher: { label: string };
   already_installed: boolean;
+  /** It is in place here and does not start. */
+  stopped?: true;
   permissions: PageInstallPermission[];
   artifact_reads?: readonly PluginArtifactReadView[];
   jobs: Array<{ reason: string; fresh?: true }>;
@@ -360,6 +362,7 @@ export async function pagePackageInstall(
       preview_id,
       project_id: project.project_id,
       already_installed: shown.already_installed && Boolean(installed),
+      ...(shown.stopped ? { stopped: true as const } : {}),
       plugin_id: shown.preview.plugin_id,
       ...(shown.preview.dependencies ? { dependencies: shown.preview.dependencies } : {}),
       ...(shown.preview.state_machines ? { state_machines: shown.preview.state_machines } : {}),

@@ -116,6 +116,16 @@ test("#35 pluginStudioTrials connects work-done -> real copy rehearsal -> real t
   assert.ok(kept && kept.state === "kept" && kept.reason.length > 0 && !kept.lost, JSON.stringify(kept));
   assert.equal(store.record(plugin_uuid)!.package_digest, afterRecord.package_digest);
   assert.deepEqual(await h.installed(plugin_uuid, "notes.list", {}), { notes: [{ id: 1, text: "Keep this note", upper: "KEEP THIS NOTE" }] });
+
+  // The person puts one in themselves that could not be tried and does not start: still on trial, and the Studio has the way back.
+  const back = async () => (await h.studio<{ earlier: { previous?: object } | null }>("earlier.get", { build_uuid })).earlier;
+  assert.equal(await back(), null, "one on trial that runs is kept or taken away");
+  await h.built("Trial Notes", broken.code, { ...broken.manifest(), local_access: { files: true, reason_text: { literal: "Reads receipts" } } }, {}, draft);
+  const pressed = await sheet<{ preview_id: string }>({ operation: "preview", bundle: (await h.drafts.package(build_uuid)).bundle, trial: { ref: build_uuid } });
+  const failed = await h.f.request(`${base}/api/host/plugin-page-install`, { method: "POST", headers: { "x-molis-context-page": page_id }, body: { operation: "confirm", preview_id: pressed.preview_id } });
+  assert.partialDeepStrictEqual(await failed.json(), { details: { install_phase: "start" } });
+  assert.partialDeepStrictEqual(await h.studio("drafts.get", { build_uuid }), { installed: { trial: true, stopped: true } });
+  assert.ok((await back())?.previous);
 });
 
 test("#30 a copy plugin whose stop hook hangs is killed directly without waiting for graceful stop", { timeout: 180_000 }, async t => {

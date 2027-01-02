@@ -290,6 +290,15 @@ test("a version for what they keep is said to be tried only while it is, is offe
   assert.ok(!untold.includes(trying) && acts(untold).includes("swap") && untold.includes("[plugin-builder.page.update.review]"), "the sheet tries it then");
   const space = (findings: object[], more: object = {}) => ({ partition_id: "own", name: "Mine", held_back: false, findings, ...more }), told = (...spaces: object[]) => ({ spaces }) as never;
   assert.deepEqual([foundIn(null), foundIn(told(space([{ code: "entries-changed", text: "otherwise" }, { code: "rows-left", text: "left behind" }]))), foundIn(told(space([{ code: "rows-left", text: "not there" }], { held_back: true })))], [null, "left behind", null]);
+  // In place, and it does not start: that is no news of a version that went in, and the way back comes first.
+  const still = { ...given, installed: { ...given.installed!, current: true, stopped: true as const } }, stays = (earlier: object | null) => headView(still, { ...shown, stage: "kept", change: { ...change, after: { earlier, follow: [] } } as never });
+  const offered = stays({ previous: { replaced_at: "2026-12-28" }, spaces: [], held: [], clears: false }), alone = stays(null);
+  assert.ok([offered, alone].every(html => html.includes("[plugin-builder.page.after.stopped-title]") && !html.includes("[plugin-builder.page.after.title]") && !html.includes("[plugin-builder.page.kept.title]")));
+  assert.deepEqual([acts(offered).includes("earlier"), offered.includes("[plugin-builder.page.after.go-back]"), alone.includes("[plugin-builder.page.after.go-back]")], [true, true, false]);
+  const unread = headView(still, { ...shown, stage: "kept", change: change as never });
+  assert.ok(unread.includes("[plugin-builder.page.after.stopped-title]") && !unread.includes("[plugin-builder.page.after.stopped-alone]"), "until it is read, nothing is said of what there is to go back to");
+  const trying_it = headView({ ...still, installed: { ...still.installed, trial: true } }, { ...shown, stage: "trial", change: { ...change, after: { earlier: null, follow: [] } } as never });
+  assert.deepEqual([trying_it.includes("[plugin-builder.page.after.stopped-title]"), trying_it.includes("[plugin-builder.page.trial.title]"), acts(trying_it).includes("keep")], [true, false, false]);
   // What could not be read is not passed over where the rest came along.
   const after = afterView({ earlier: { spaces: [{ project_id: "a", name: "Here", state: "moved", tables: [] }, { project_id: "b", name: "There", state: "unreadable", tables: [] }], unopened: 1, held: [], clears: false }, follow: [] } as never, { busy: null });
   for (const key of ["moved", "unreadable", "unopened"]) assert.ok(after.includes(`[plugin-builder.page.after.${key}]`), key);

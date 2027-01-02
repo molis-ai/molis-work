@@ -1,14 +1,15 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { blocksInstall, installDetails } from "../../../install-details.js";
 import { HANDED_PACKAGE_KEY, installApi, turnOnDependency, type InstallSpace } from "../../install-target.js";
-import type { PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { PluginEarlierKept, PluginInUseBy } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { inUseWords, replaceLines, replaceLinesHtml, replaceNote } from "../../../replace-details.js";
 import { installOnceFree } from "../../install-once-free.js";
+import { askGoBack } from "../../go-back.js";
 import { runBusy } from "../../browser-utils.js";
 import { seesWorkKey } from "../../../permission-words.js";
 import { element as el } from "../elements.js";
 import { enable as enableSkills, preview as previewSkills } from "../skills.js";
-import { closedMark, type Bundled, type PluginPage, type Preview } from "./page.js";
+import { closedMark, type Bundled, type PluginList, type PluginPage, type Preview } from "./page.js";
 
 type InstallSource = { bundle: unknown } | { bundled: { plugin_id: string; package_digest: string } };
 
@@ -269,6 +270,27 @@ async function openInstallReview(
     if (shown.runtime_scope === "home") {
       target.replaceChildren(el("strong", "", readText("workbench.settings-plugins.install-personal-space")));
     }
+    /** It is in place and does not start: nothing was refused, and the way back is right here. */
+    const standsStill = async () => {
+      const row = await targetApi<PluginList>("/overview").then(({ plugins }) => plugins.find(one => one.plugin_id === shown.preview.plugin_id), () => undefined);
+      if (!live()) return;
+      if (space === ctrl.origin) ctrl.load();
+      const at = row?.uninstall_target, kept = at && row.previous ? await targetApi<PluginEarlierKept>("/installed/earlier", { plugin_id: row.plugin_id, target: at }).catch(() => undefined) : undefined;
+      if (!live()) return;
+      const back = kept?.previous && !kept.went_back ? button(readText("workbench.plugin-update.restore"), "primary") : undefined, said = el("p", "settings-form-error");
+      said.setAttribute("role", "alert");
+      said.append(el("strong", "", readText("workbench.plugin-update.stopped-title")), " ", readText(back ? "workbench.plugin-update.stopped-note" : "workbench.plugin-update.stopped-alone"));
+      cancel.textContent = readText("common.control.done");
+      footer.replaceChildren(cancel, ...(back ? [back] : []));
+      sheet.replaceChildren(...(target.isConnected ? [target] : []), said, footer);
+      back?.addEventListener("click", () => void act(back, async () => {
+        const asks: HTMLElement = await askGoBack({ route: path => "/projects/" + encodeURIComponent(space) + path, plugin_id: shown.preview.plugin_id, target: at!,
+          done: () => { ctrl.close(); ctrl.load(); }, leave: () => { asks.replaceWith(footer); back.focus(); } });
+        footer.replaceWith(asks);
+        asks.querySelector<HTMLElement>("strong")?.focus();
+      }));
+      (back ?? cancel).focus({ preventScroll: true });
+    };
     const { panel, inheritPredecessorCheckbox } = buildInstallReview(ctrl.page, shown, "bundled" in source);
     status.replaceWith(panel);
     const act = async (control: HTMLButtonElement, action: () => Promise<void>) => {
@@ -318,13 +340,19 @@ async function openInstallReview(
           waiting: by => { if (waits) waits.querySelector("p")!.textContent = inUseWords(by); else { waits = waitingBox(ctrl.page, by, press); footer.before(waits); waits.querySelector("button")?.focus({ preventScroll: true }); } },
         });
         let done: object | null;
-        try { done = await press.done; } finally { waits?.remove(); }
+        try { done = await press.done; }
+        catch (failure) {
+          if (!shown.replacing || (failure as { body?: { details?: { install_phase?: unknown } } } | null)?.body?.details?.install_phase !== "start") throw failure;
+          await standsStill();
+          return;
+        } finally { waits?.remove(); }
         if (!live()) return;
         if (!done) { ctrl.page.toast(readText("workbench.plugin-update.unchanged")); return; }
         await finishInstall(ctrl, shown, selected);
       }));
     }
     sheet.scrollIntoView?.({ block: "nearest" });
+    if (shown.stopped) { await standsStill(); return; }
     if (!sheet.contains(document.activeElement)) (select.isConnected ? select : cancel).focus({ preventScroll: true });
   } catch (failure) { retry(failure); }
 }

@@ -9,13 +9,13 @@ import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROV
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { privateValuesIn } from "@molis-ai/molis-work-plugin-runtime";
-import { checkedOwnerFilesBase, openHomeSqliteFile, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
+import { checkedOwnerFilesBase, describeSqliteSchema, openHomeSqliteFile, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { isPendingUninstall } from "./installed-release.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";
 import { personSettingsToTake } from "./person-settings/index.js";
 import { spaceName } from "./personal-space.js";
-import { fold, type InstalledPlugin, type Library, libraryOf, quoted, rowsLeft, type SpaceKept, spacesKept, stepsOf } from "./plugin-rows.js";
+import { fold, type InstalledPlugin, isNumbered, type Library, libraryOf, quoted, rowsLeft, type SpaceKept, spacesKept, stepsOf } from "./plugin-rows.js";
 import { isPlatformTable } from "./plugin-sync-database.js";
 import { mayKnow } from "./team-project-scope.js";
 import { ZipWriter } from "./zip-writer.js";
@@ -90,10 +90,12 @@ const countOf = (db: Database, table: string): number => (db.prepare(`SELECT cou
 
 /**
  * The tables an earlier version left in one library, all rows of which came along: what is used has them all. One of which a row is missing is no such
- * table, and neither is one of which that cannot be read: it is taken out like any other, as far as it goes.
+ * table, and neither is one of which that cannot be read: it is taken out like any other, as far as it goes. Nor is one that is not cleared either, as
+ * the person went back since and one number may be two entries (S-plugin-earlier-version).
  */
-function movedOut(db: Database, library: Library, manifest: PluginManifest | undefined): ReadonlySet<string> {
-  const came = (step: RowMove) => { try { return !rowsLeft(db as never, library, step).places.length; } catch (error) { if (!isDamage(error)) throw error; return false; } };
+function movedOut(db: Database, library: Library, { manifest, record }: Pick<Kept, "manifest" | "record">): ReadonlySet<string> {
+  const mixed = ({ from, key }: RowMove) => record.went_back === "was" && Object.entries(describeSqliteSchema(db).tables).some(([table, { columns }]) => fold(table) === fold(from) && isNumbered(columns, key));
+  const came = (step: RowMove) => { try { return !rowsLeft(db as never, library, step).places.length && !mixed(step); } catch (error) { if (!isDamage(error)) throw error; return false; } };
   return new Set(!manifest ? [] : stepsOf(manifest).filter(came).map(({ from }) => fold(from)));
 }
 
@@ -127,7 +129,7 @@ function placeOf(home: string, kept: Kept, space: SpaceKept): PluginDataPlace | 
   try {
     const library = libraryOf(home, partition_id, kept), { files, closed } = ownFiles(home, partition_id, kept), open = db = part(() => openLibrary(home, library), undefined);
     if (open) {
-      const moved = movedOut(open, library, kept.manifest);
+      const moved = movedOut(open, library, kept);
       for (const table of part(() => ownTables(open), [])) { const count = part(() => countOf(open, table), 0); if (moved.has(fold(table))) earlier += count; else rows += count; }
       rows += part(() => privateValuesIn(open, kept.install_id).count, 0);
     }
@@ -217,7 +219,7 @@ async function writePlace(home: string, kept: Kept, space: SpaceKept, folder: st
   try {
     db = openLibrary(home, library);
     if (db) {
-      const open = db, file = fileNames(), moved = earlier ? new Set<string>() : movedOut(open, library, kept.manifest);
+      const open = db, file = fileNames(), moved = earlier ? new Set<string>() : movedOut(open, library, kept);
       for (const table of ownTables(open)) {
         if (moved.has(fold(table))) {
           try { const rows = countOf(open, table); if (rows) left_out.push({ table, rows }); } catch (error) { if (!isDamage(error)) throw error; unread("table", { name: table, read: 0 }); }

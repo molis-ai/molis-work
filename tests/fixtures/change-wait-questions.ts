@@ -9,12 +9,16 @@ export interface ChangeWaitQuestion {
   readonly waits_for: string;
   /** What it is called, where one object is waited for until it is as the words say. */
   readonly object?: string;
+  /** From when it is waited for, where that is known: what came did so from `2027-01-04T01:00Z` on. */
+  readonly since?: string;
   readonly came: readonly { readonly kind: string; readonly happened: "appeared" | "changed"; readonly title: string; readonly text: string }[];
   /** The position of the one it is, or that none is. */
   readonly right: number | "none";
 }
 const doc = (title: string, text: string, happened: "appeared" | "changed" = "appeared") => ({ kind: "pages_document", happened, title, text });
 const todo = (title: string, text = "", happened: "appeared" | "changed" = "appeared") => ({ kind: "todo_item", happened, title, text });
+/** Something several people write to, one after the other, each with their time. */
+const thread = (title: string, ...said: readonly (readonly [at: string, who: string, words: string])[]) => ({ kind: "issue", happened: "changed" as const, title, text: said.map(([at, who, words]) => `${at} ${who}: ${words}`).join("\n") });
 const mail = (title: string, text: string) => ({ kind: "feed_item", happened: "appeared" as const, title, text });
 
 export const CHANGE_WAIT_QUESTIONS: readonly ChangeWaitQuestion[] = [
@@ -62,4 +66,16 @@ export const CHANGE_WAIT_QUESTIONS: readonly ChangeWaitQuestion[] = [
     { kind: "schedule_event", happened: "changed", title: "周三排练", text: "时间：周三 19:00–21:00。备注：时间要改，等场地回话。" }] },
   { id: "two-close-ones", use: "held", waits_for: "B 组的实验结果", right: 1, came: [
     doc("A 组实验结果", "A 组三次平均 71.2。"), doc("B 组实验结果", "B 组三次平均 68.9，第二次偏低，已复核。")] },
+  { id: "answered-before", use: "trial", waits_for: "Ann's answer to the question which size to order", object: "Order the banner", since: "2027-01-04T00:40:00.000Z", right: "none", came: [
+    thread("Order the banner", ["2026-12-28T09:10:00Z", "Ann", "For the stand I would take the large one, two metres wide."], ["2027-01-03T16:00:00Z", "Ben", "The stand is smaller this year. Which size now, Ann?"], ["2027-01-04T01:02:00Z", "Carl", "I have the login for the print shop if anybody needs it."])] },
+  { id: "answered-since", use: "trial", waits_for: "Ann's answer to the question which size to order", object: "Order the banner", since: "2027-01-04T00:40:00.000Z", right: 0, came: [
+    thread("Order the banner", ["2026-12-28T09:10:00Z", "Ann", "For the stand I would take the large one, two metres wide."], ["2027-01-03T16:00:00Z", "Ben", "The stand is smaller this year. Which size now, Ann?"], ["2027-01-04T01:02:00Z", "Ann", "Then the small one, 120 centimetres."])] },
+  { id: "approved-before", use: "held", waits_for: "李工对这份图纸的新意见", object: "一层平面图", since: "2027-01-04T00:20:00.000Z", right: "none", came: [
+    thread("一层平面图", ["2026-12-30T02:00:00Z", "李工", "楼梯间的门要改成外开。"], ["2026-12-31T08:30:00Z", "周工", "已经改了，请李工再看。"], ["2027-01-04T01:01:00Z", "周工", "顺手把图例的字放大了一号。"])] },
+  { id: "approved-since", use: "held", waits_for: "李工对这份图纸的新意见", object: "一层平面图", since: "2027-01-04T00:20:00.000Z", right: 0, came: [
+    thread("一层平面图", ["2026-12-30T02:00:00Z", "李工", "楼梯间的门要改成外开。"], ["2026-12-31T08:30:00Z", "周工", "已经改了，请李工再看。"], ["2027-01-04T01:01:00Z", "李工", "门没问题了。卫生间的排风口离窗太近，再挪半米。"])] },
+  { id: "signed-earlier", use: "trial", waits_for: "the signed contract with the printer", since: "2027-01-04T00:40:00.000Z", right: 0, came: [
+    doc("Printing 2027 – contract (signed)", "Contract between the neighbourhood club and Falk Print. Runs from February 1, 2027.\nSigned on December 30, 2026: M. Falk, for the printer. Signed on December 29, 2026: A. Berg, for the club.")] },
+  { id: "minutes-of-last-week", use: "held", waits_for: "上次例会的会议纪要", since: "2027-01-04T00:30:00.000Z", right: 1, came: [
+    mail("例会改期", "小何：这周的例会挪到周五上午。"), doc("12 月 29 日例会纪要", "时间：2026-12-29 14:00。到会：小何、老秦、阿敏。\n定下的事：展板 1 月 8 日前交稿；志愿者名单由阿敏收。\n记录：老秦，2026-12-29。")] },
 ];

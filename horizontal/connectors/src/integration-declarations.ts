@@ -294,7 +294,7 @@ export class IntegrationDeclarations {
 
   /** Whether a Feed can pull from this service's account. */
   hasSource(serviceId: string): boolean {
-    return acceptsAccounts(this.connectionService(serviceId)) && this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
+    return acceptsAccounts(this.connectionService(serviceId)) && this.listIntegrations("source").some(({ declaration }) => declaration.service_id === serviceId && !declaration.only_messages);
   }
 
   integration(integrationId: string): RegisteredIntegration | undefined {

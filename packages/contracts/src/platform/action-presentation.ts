@@ -1,4 +1,5 @@
 import { isRecord } from "./json.js";
+import { isUuid } from "./uuid.js";
 import type { OwnedTextRef, TextArgs, TextRef } from "./ui-surface-types.js";
 import { inputSchemaFor, ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, type ActionSubject, actionDotPathValue } from "./action-types-meta.js";
 import type { ActionDefinition, ActionReference, ActionView, ExactActionReference, RetainedActionAuthority } from "./actions.js";
@@ -496,6 +497,13 @@ export function defineSubjectContextAction(capabilityId: string, kind: string, t
 export function subjectContext(input: Omit<ActionSubjectContext, "truncated" | "next_cursor"> & { truncated?: boolean }): ActionSubjectContext {
   const { attached_to: attached, ...rest } = input;
   return { ...rest, next_cursor: null, truncated: input.truncated === true, ...(attached?.length ? { attached_to: uniqueSubjects(attached) } : {}) };
+}
+
+/** A thing of an outside service, as the service's own plugin names it to its subject readers: the connected account it is read with, and its name in the service (S-97). */
+export const serviceSubjectId = (account: string, name: string): string => `${account}:${name}`;
+export function parseServiceSubjectId(id: string): { readonly account: string; readonly name: string } | undefined {
+  const account = id.slice(0, 36), name = id.slice(37);
+  return isUuid(account) && id[36] === ":" && name ? { account, name } : undefined;
 }
 
 /** Stable key for one action subject. Keep kind and id separate even when either contains delimiters. */

@@ -4,10 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionView, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionView, serviceSubjectId, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ConnectorFailureKind, ConnectorMessage } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { DueEntryRecord, DueExpiredRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
 import type { AgentJudgment } from "@molis-ai/molis-work-service-agent-host";
-import { actionKey, ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type Standing, type StoredWork } from "@molis-ai/molis-work-service-assistant";
+import { actionKey, ASSISTANT_TABLES_SCHEMA, CHANGE_WAITS_DUE_OWNER, type ServiceKind, type Standing, type StoredWork } from "@molis-ai/molis-work-service-assistant";
 import { DueTimer, openDueRegistry, type ReportedChange } from "@molis-ai/molis-work-service-scheduler";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { type ChangeWaitsPorts, createChangeWaitRecords, createChangeWaits } from "../horizontal/assistant/dist/assistant-change-waits.js";
@@ -24,14 +25,16 @@ const readerName = (kind: string, plugin: string) => actionKey({ capability_id: 
 
 /** As the host gives them. */
 const FILE = { kind: "workspace_file" } as const, JOB = { kind: "background_job", ends: ["done", "failed"], unread: true } as const, SESSION = { kind: "external_session", ends: ["stopped"], again: "working" } as const;
-const FILES = "system.materials", SESSIONS = "system.sessions", SKETCHES = "11111111-2222-4333-8444-555555555555", OWNERS: Record<string, string> = { note: NOTES, workspace_file: FILES, sketch: SKETCHES, external_session: SESSIONS }, subjectOf = (plugin_uuid: string, kind: string, id: string) => ({ plugin_uuid, kind, id });
+const FILES = "system.materials", SESSIONS = "system.sessions", SKETCHES = "11111111-2222-4333-8444-555555555555", TRACKER = "00000000-0000-4000-8000-000000000003", ACCOUNT = "00000000-0000-4000-8000-00000000000a", OWNERS: Record<string, string> = { mention: TRACKER, ticket: TRACKER, note: NOTES, workspace_file: FILES, sketch: SKETCHES, external_session: SESSIONS }, subjectOf = (plugin_uuid: string, kind: string, id: string) => ({ plugin_uuid, kind, id });
 
 type Asked = { readonly questions: readonly { waits_for: string; among: string[] }[]; readonly things: Record<string, { title: string; text: string; happened: string; no_text?: true }> };
+/** What a tracker tells of: each mention of the person, and where the one ticket stands that is asked about. */
+const TELLS: readonly ServiceKind[] = [{ plugin_uuid: TRACKER, integration_id: "tracker", service: "Tracker", kind: "mention", use: { service_id: "tracker", methods: ["token"] }, private_scopes: ["tickets:private"] }, { plugin_uuid: TRACKER, integration_id: "tracker-ticket", service: "Tracker", kind: "ticket", target: true, states: ["open", "closed"], use: { service_id: "tracker", methods: ["token"] }, private_scopes: ["tickets:private"] }];
 /** Says which thing it is by the words in it, or that none is. */
 type Judge = (waits_for: string, things: Asked["things"], among: readonly string[]) => string | Promise<string>;
 const holds: Judge = (waits_for, things, among) => among.find(key => things[key]!.text.includes(waits_for)) ?? "none";
 
-async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] }: { judge?: Judge; views?: ActionView[] } = {}) {
+async function rig(t: TestContext, { judge = holds, account, views = account ? [] : [lists(NOTES, "note"), lists(TASKS, "task"), lists(TASKS, "secret", false)] }: { judge?: Judge; views?: ActionView[]; /** This kind is read with an account of an outside service. */ account?: string } = {}) {
   const home = await mkdtemp(join(tmpdir(), "change-waits-")), db = openSqliteConnection(":memory:");
   let clock = START;
   const now = () => new Date(clock), due = openDueRegistry(home, { now }), owner = { install_id: CHANGE_WAITS_DUE_OWNER, plugin_id: CHANGE_WAITS_DUE_OWNER, partition_id: PROJECT };
@@ -41,7 +44,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   const instructions: string[] = [], rests = new Map<string, readonly string[]>(); let began = START;
   /** As the host does once the person refuses it. */
   const refuse = (name: string) => { s.barred.add(name); for (const [id, names] of rests) rests.set(id, names.filter(one => one !== name)); host.waits.soon("w"); };
-  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, may: ["a", "b", readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
+  const s = { open: new Set<string>(), waiting: new Set<string>(), under_way: true, model: true as boolean, fails: false, refuses: "", refused: "违禁", unusable: false, calls: 0, unknown: false, off: new Set<string>(), kept: new Set<string>(), again: [] as string[], ended: [] as string[], beside: new Set<string>(), barred: new Set<string>(), renamed: false, stands: new Map<string, Standing | Error>(), wrote: new Set<string>(), judge: undefined as Judge | undefined, no_text: new Set<string>(), given: undefined as (() => void) | undefined, looks: 0, runs: true, tracker: { told: [] as (ConnectorMessage & { at: number })[], fails: undefined as ConnectorFailureKind | ActionError | undefined, asked: [] as string[], page: 100, hold: undefined as Promise<void> | undefined, granted: true }, cut_off: [] as boolean[], signals: [] as AbortSignal[], may: ["a", "b", readerName("mention", TRACKER), readerName("ticket", TRACKER), readerName("note", NOTES), readerName("task", TASKS), readerName("workspace_file", FILES), readerName("sketch", SKETCHES), readerName("external_session", SESSIONS)], reads: 0, during: undefined as (() => void | Promise<void>) | undefined, before: undefined as (() => void) | undefined };
   const judgment = (async ({ questions, material, beforeDispatch, onReceipt }: Parameters<AgentJudgment>[0]) => {
     s.before?.();
     await beforeDispatch?.();
@@ -64,13 +67,27 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     const ports: ChangeWaitsPorts = { actorId: "person", now, gather_ms: 0,
       store: { changeWaits: records, get: () => work, rounds: () => [{ started_at: new Date(began).toISOString() }], usage: { record: (_actor: string, one: { work_id: string; input: number }) => { used.push(one); } } } as unknown as ChangeWaitsPorts["store"],
       due: { subscribe: (_partition, key, subscription) => due.subscribe(owner, key, subscription), register: (_partition, entry) => due.register(owner, entry).due_at, cancel: (_partition, key) => { due.cancel(owner, key); }, last: (partition, subject, work) => due.lastOf(partition, subject, { plugin_uuid: CHANGE_WAITS_DUE_OWNER, work }), attach: one => { platform = one; return () => undefined; }, report: (partition, change) => { due.report(partition, [change]); } },
-      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), awake: () => s.runs, quietly: read => read(), wrote: async () => s.wrote,
+      things: [FILE, JOB, SESSION].map(thing => ({ ...thing, stands: async (_work: StoredWork, id: string) => { s.looks += 1; const stands = s.stands.get(id); if (stands instanceof Error) throw stands; return stands; } })), cutOff: (_work, _account, service) => { s.cut_off.push(service !== undefined); },
+      services: { kinds: () => TELLS, account: async (_work, { use }, account) => { if (use.scopes?.length && !s.tracker.granted) throw new ActionError("service.scope_required", "no", { text_key: "common.service.scope-required" }); return account ?? ACCOUNT; }, async pull(_work, { kind }, { connection_id, target }, { cursor, first }, signal) {
+        const { tracker } = s, at = (cursor as { told: number } | null)?.told ?? 0, upto = Math.min(at + tracker.page, tracker.told.length);
+        tracker.asked.push(`${kind}${target ? `:${target}` : ""}${first ? " first" : ""}`);
+        s.signals.push(signal);
+        await tracker.hold;
+        signal.throwIfAborted();
+        if (tracker.fails instanceof ActionError) throw tracker.fails;
+        // Of the one ticket a first read says where it stands.
+        const told = tracker.told.slice(at, upto).map((one, n) => ({ ...one, n: at + n })).filter(one => one.kind === kind && (!target || one.id === target));
+        return { receipt_id: "r", driver_id: kind, started_at: "", completed_at: "", result: tracker.fails ? { ok: false, mode: "live", failure: tracker.fails, message: "no" } : { ok: true, mode: "live", cursor_after: { told: upto }, ...(upto < tracker.told.length ? { more: true } : {}),
+          events: told.map(({ at, n, ...message }) => ({ raw_event_id: `${connection_id}-${n}`, provider_dedupe_id: String(n), occurred_at: new Date(at).toISOString(), observed_at: now().toISOString(), payload: {}, message })) } };
+      } },
+      awake: () => s.runs, quietly: read => read(), wrote: async () => s.wrote,
       kinds: async () => views, keptFromAi: (_work, { id }) => s.kept.has(id), judge: () => judgment, paused: () => due.heldUntil(PROJECT) !== null, goOn: ({ work_id }) => { s.again.push(work_id); }, end: async (_work, ids) => { const over = [...ids].filter(id => !s.beside.has(id)); for (const id of over) { s.ended.push(id); s.open.delete(id); s.waiting.delete(id); } return new Set(over); }, given: async () => { s.given?.(); return s.may; }, rests_on: { keep: (id, _work, name) => { if (!s.barred.has(name)) rests.set(id, [...rests.get(id) ?? [], name]); }, of: id => rests.get(id) ?? [], drop: id => { rests.delete(id); } },
-      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS]].map(([kind, plugin]) => { const one = reader(plugin!, kind!, !s.off.has(kind!)); return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
+      reads: async () => ({ discover: async () => [["note", NOTES], ["task", TASKS], ["workspace_file", FILES], ["sketch", SKETCHES], ["external_session", SESSIONS], ["mention", TRACKER], ["ticket", TRACKER]].map(([kind, plugin]) => { const read = reader(plugin!, kind!, !s.off.has(kind!)), one = kind === account ? { ...read, action: { ...read.action, account: { service_id: "tracker", methods: ["token"] } } } as ActionView : read; return s.renamed && kind === "note" ? { ...one, capability_id: "note.read.v2" } : one; }),
         invoke: async (_reference, input) => {
           s.reads += 1;
           const { subject_id } = input as { subject_id: string }, one = objects.get(subject_id);
           if (s.no_text.has(subject_id)) throw new ActionError("actions.subject_incompatible", "No text", { text_key: "common.error.invalid" });
+          if (!one && subject_id.startsWith(ACCOUNT)) throw new ActionError("service.not_found", "gone", { kind: "not_found", text_key: "common.service.not-found" });
           if (!one) throw Object.assign(new Error("gone"), { code: "x.not_found" });
           return { subject: { kind: one.kind, id: subject_id }, revision: one.revision, title: one.title, content: one.text, truncated: false, next_cursor: null };
         } }),
@@ -87,7 +104,7 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
   return { s, rests, refuse, asked, used, records, due, owner, now, quiet, instructions, begin: () => { began = clock; }, rename: (id: string, title: string) => { objects.get(id)!.title = title; },
     get waits() { return host.waits; },
     /** The round asks for it and lets its step wait, and is over. */
-    watch: async (input: Parameters<typeof host.waits.watch>[1]) => { const { change_id } = await host.waits.watch(work, input, async () => undefined); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
+    watch: async (input: Parameters<typeof host.waits.watch>[1], signal?: AbortSignal) => { const { change_id } = await host.waits.watch(work, input, async () => undefined, signal); s.open.add(change_id); s.waiting.add(change_id); s.under_way = false; return change_id; },
     write: (id: string, text: string, what: Omit<ReportedChange, "subject"> = { made: !objects.has(id) }, kind = "note") => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); report(what, id, kind); },
     /** What it says, with nobody told. */
     hold: (id: string, text: string, kind: string) => { objects.set(id, { kind, title: id.toUpperCase(), text, revision: `r${clock}` }); },
@@ -96,6 +113,8 @@ async function rig(t: TestContext, { judge = holds, views = [lists(NOTES, "note"
     remove: (id: string, kind = "note", own = false) => { objects.delete(id); report({ gone: true }, id, kind, own); },
     /** The conversation does it itself. */
     itself: (id: string, what: Omit<ReportedChange, "subject">, kind = "note") => { report(what, id, kind, true); },
+    /** Something happens at the tracker, and is there to be read with the account. */
+    happens: (kind: "mention" | "ticket", id: string, text: string, message: Partial<ConnectorMessage> = {}) => { s.tracker.told.push({ kind, id, at: clock, ...message }); objects.set(serviceSubjectId(ACCOUNT, id), { kind, title: id, text, revision: `r${clock}` }); },
     revision: (id: string) => objects.get(id)!.revision,
     pass: async (minutes: number) => { clock += minutes * MINUTE; await timer.fire(now()); await quiet(); },
     restart: async () => { host.waits.close(); host = make(); host.attach(); await quiet(); },
@@ -656,4 +675,188 @@ test("120-4 one thing of a plugin that does not say what changes is looked at by
   const unread = await r.watch({ waits_for: "标了尺寸", kind: "sketch", id: "sketch-1" });
   r.waits.soon("w"); await r.quiet();
   assert.equal(answerOf(r, unread), "arrived");
+});
+
+test("S-97 120-4 what an outside service tells of is asked for every while it is waited for, from when the round began, and not at all otherwise", async t => {
+  const r = await rig(t), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); };
+  r.happens("mention", "M-1", "旧的：合同签好了", { what: "made" });
+  await r.waits.hearServices();
+  assert.deepEqual(r.s.tracker.asked, []);
+  await r.pass(5);
+  r.begin();
+  r.happens("mention", "M-2", "问一下进度", { what: "made" });
+  const wait = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  // What the wait for anything in the project hears is what is in the project.
+  const any = await r.watch({ waits_for: "合同签好了" });
+  await hear(3);
+  assert.deepEqual([r.asked.map(({ things }) => Object.values(things).map(one => one.title)), answerOf(r, wait)], [[["M-2"]], undefined], "what was there before the round began is no news");
+  await r.pass(31);
+  r.happens("mention", "M-3", "合同签好了", { what: "made" });
+  await hear(3);
+  const { answer } = r.records.get(wait)!;
+  assert.deepEqual([answer?.outcome, answer?.object.subject, answer?.object.what], ["arrived", { plugin_uuid: TRACKER, kind: "mention", id: `${ACCOUNT}:M-3` }, "made"]);
+  assert.deepEqual([answerOf(r, any), r.records.get(any)!.pending], [undefined, []]);
+  const { length } = r.s.tracker.asked;
+  await hear(3);
+  assert.equal(r.s.tracker.asked.length, length, "nobody waits for it any more");
+});
+
+test("S-97 120-4 one thing of a service is waited for by where it stands, told without a model; where it stands so already nobody waits", async t => {
+  const r = await rig(t), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); };
+  r.happens("ticket", "T-1", "要修的", { state: "open" });
+  await r.pass(5);
+  r.begin();
+  const no = (input: object) => assert.rejects(r.watch({ waits_for: "修好", kind: "ticket", ...input }), (error: ActionError) => { assert.match(error.code, /^(assistant|service)\./u); return true; }, JSON.stringify(input));
+  for (const input of [{}, { id: "T-9" }, { id: "T-1", states: ["done"] }, { id: "T-1", states: ["open"] }, { id: `${ACCOUNT}:T-1`, account: TRACKER, states: ["closed"] }]) await no(input);
+  assert.equal(r.records.all().length, 0);
+  // It may be there, and not be shown to this account: what that lacks is asked for.
+  r.s.tracker.granted = false;
+  await assert.rejects(r.watch({ waits_for: "修好", kind: "ticket", id: "T-9" }), { code: "service.scope_required" });
+  const wait = await r.watch({ waits_for: "修好", kind: "ticket", id: "T-1", states: ["closed"] });
+  await hear(3);
+  assert.equal(answerOf(r, wait), undefined);
+  r.happens("ticket", "T-2", "别的", { state: "closed" });
+  await hear(3);
+  assert.equal(answerOf(r, wait), undefined);
+  r.happens("ticket", "T-1", "修好了", { state: "closed" });
+  await hear(3); await r.pass(1);
+  assert.equal(answerOf(r, wait), undefined, "said once, it may be over the next moment");
+  r.happens("ticket", "T-1", "又开了", { state: "open" });
+  await hear(3);
+  r.happens("ticket", "T-1", "修好了", { state: "closed" });
+  await hear(3);
+  assert.equal(answerOf(r, wait), undefined);
+  // Of another version it is said for the first time, and that counts from then once: what goes on changing would never come.
+  r.happens("ticket", "T-1", "另一版", { state: "closed", revision: "2" });
+  await hear(1);
+  assert.equal(answerOf(r, wait), undefined);
+  r.happens("ticket", "T-1", "修好了，谢谢", { state: "closed", revision: "3" });
+  await hear(1);
+  assert.deepEqual([answerOf(r, wait), r.asked.length, r.material()], ["arrived", 0, [{ waited_for: "修好", outcome: "here", at: r.records.get(wait)!.answer!.object.at, kind: "ticket", id: `${ACCOUNT}:T-1`, title: "T-1", state: "closed" }]]);
+});
+
+test("S-97 120-4 a lost account is told once and never taken for nothing new; what came meanwhile is heard once it is back, also where its place is no longer kept", async t => {
+  const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); }, problem = () => r.records.get(wait)!.problem;
+  await hear(3);
+  for (const fails of ["needs_auth", new ActionError("service.scope_required", "no", { text_key: "common.service.scope-required" })] as const) { r.s.tracker.fails = fails; await hear(3); await hear(3); assert.equal(problem(), "cut_off"); }
+  assert.deepEqual(r.s.cut_off, [true]);
+  r.happens("mention", "M-1", "合同还没签", { what: "made" });
+  r.s.tracker.fails = undefined;
+  await hear(3);
+  assert.deepEqual([problem(), r.s.cut_off, r.asked.length], [undefined, [true, false], 1]);
+  // That it cannot be reached for the moment, or is not to be asked yet, is not for them to see to.
+  for (const [fails, says] of [["network", "unreadable"], ["rate_limited", "unreadable"]] as const) { r.s.tracker.fails = fails; await hear(3); assert.equal(problem(), says); }
+  await r.pass(31);
+  r.s.tracker.fails = "stale_history"; await hear(3);
+  r.happens("mention", "M-2", "合同签好了", { what: "made" });
+  r.s.tracker.fails = undefined;
+  await hear(3);
+  assert.deepEqual([r.s.tracker.asked.at(-1), answerOf(r, wait), r.s.cut_off], ["mention first", "arrived", [true, false]]);
+});
+
+test("S-97 C-09 120-4 while the person holds back what runs by itself the service is not asked; what it is being asked for a wait that is given up is broken off and told to nobody", async t => {
+  const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), { tracker } = r.s, before = tracker.asked.length;
+  r.due.hold(PROJECT, new Date(r.now().getTime() + 10 * MINUTE).toISOString());
+  await r.waits.hearServices();
+  assert.equal(tracker.asked.length, before);
+  await r.pass(11);
+  r.happens("mention", "M-1", "合同签好了", { what: "made" });
+  let answer = () => {};
+  tracker.hold = new Promise(resolve => { answer = resolve; });
+  const asking = r.waits.hearServices();
+  await r.quiet();
+  assert.equal(tracker.asked.length, before + 1);
+  r.s.open.delete(wait); r.s.waiting.delete(wait);
+  r.waits.soon("w");
+  await r.quiet();
+  answer();
+  await asking;
+  assert.deepEqual([r.records.get(wait), r.due.lastOf(PROJECT, { plugin_uuid: TRACKER, kind: "mention", id: `${ACCOUNT}:M-1` })], [undefined, undefined]);
+  tracker.hold = undefined;
+  // What it was to be read with is refused: the service is not asked for it, and the wait is over.
+  const another = await r.watch({ waits_for: "合同签好了", kind: "mention" }), { length } = tracker.asked;
+  r.refuse(readerName("mention", TRACKER));
+  await r.waits.hearServices(); await r.quiet();
+  assert.deepEqual([tracker.asked.length, r.s.ended], [length, [another]]);
+});
+
+test("S-97 120-4 what the service told of and does not show to the account is no thing that was deleted: the person is told what it lacks, and it is looked at once that is granted", async t => {
+  const r = await rig(t), wait = await r.watch({ waits_for: "合同签好了", kind: "mention" }), hear = async (minutes: number) => { await r.waits.hearServices(); await r.pass(minutes); };
+  r.s.tracker.told.push({ kind: "mention", id: "M-1", at: r.now().getTime(), what: "made" });
+  r.s.tracker.granted = false;
+  await hear(3);
+  // The service is being asked once more as it is found that this one is not shown.
+  let answer = () => {};
+  r.s.tracker.hold = new Promise(resolve => { answer = resolve; });
+  const asking = r.waits.hearServices();
+  await r.pass(1); answer(); await asking; r.s.tracker.hold = undefined;
+  await hear(3); await hear(61);
+  assert.deepEqual([r.records.get(wait)!.pending.length, r.records.get(wait)!.problem, r.s.cut_off], [1, "cut_off", [true]]);
+  // What else comes does not wait for that.
+  r.happens("mention", "M-0", "合同还在看", { what: "made" });
+  await hear(3);
+  assert.deepEqual([r.asked.length, r.records.get(wait)!.pending.length], [1, 1]);
+  await r.pass(31);
+  r.hold(serviceSubjectId(ACCOUNT, "M-1"), "合同签好了", "mention");
+  r.s.tracker.granted = true;
+  await hear(1);
+  assert.deepEqual([answerOf(r, wait), r.s.cut_off], ["arrived", [true, false]]);
+  // Nor is one that the service says is not there: that is all it says of what it does not show.
+  r.happens("ticket", "T-1", "要修的", { state: "open" });
+  await r.pass(1); r.begin();
+  const one = await r.watch({ waits_for: "修好", kind: "ticket", id: "T-1", states: ["closed"] });
+  r.s.tracker.granted = false;
+  r.s.tracker.told.push({ kind: "ticket", id: "T-1", at: r.now().getTime(), what: "gone" });
+  await hear(3); await hear(3);
+  assert.deepEqual([answerOf(r, one), r.records.get(one)!.pending.length, r.records.get(one)!.problem, r.s.cut_off], [undefined, 0, "cut_off", [true, false, true]]);
+  r.s.tracker.granted = true;
+  await hear(3); await hear(3);
+  assert.deepEqual([answerOf(r, one), r.s.cut_off], ["gone", [true, false, true, false]]);
+  // It is really gone by the time it is looked at: nothing came.
+  const another = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  r.s.tracker.told.push({ kind: "mention", id: "M-2", at: r.now().getTime(), what: "made" });
+  await hear(3);
+  assert.deepEqual([r.records.get(another)!.pending, r.records.get(another)!.problem, r.s.cut_off.length], [[], undefined, 4]);
+});
+
+test("S-97 120-4 a thing that changed several times is told as it stands by now, once however many wait for it, and made when it was made", async t => {
+  const r = await rig(t, { judge: () => "none" });
+  await r.watch({ waits_for: "一", kind: "mention" }); await r.watch({ waits_for: "二", kind: "mention" });
+  r.happens("mention", "M-1", "早", { what: "made", revision: "1" }); r.happens("mention", "M-1", "晚", { revision: "2" }); r.happens("mention", "M-2", "另一个", { what: "made", revision: "1" });
+  const reported: object[] = [], { report } = r.due;
+  t.mock.method(r.due, "report", (...of: Parameters<typeof report>) => { const waited = report.apply(r.due, of); reported.push(...of[1].map(({ subject, made, revision }) => [subject.id.slice(-3), made ?? false, revision])); return waited; });
+  await r.waits.hearServices(); await r.pass(3);
+  assert.deepEqual(reported.slice(0, 2), [["M-1", true, "2"], ["M-2", true, "1"]]);
+  assert.equal(r.asked.length, 1, "one judgment for both");
+  assert.deepEqual(Object.values(r.asked[0]!.things).map(one => [one.title, one.happened]), [["M-1", "appeared"], ["M-2", "appeared"]]);
+});
+
+test("S-97 C-09 120-4 the first question to the service ends with the round that asked it, what was taken back while it answered is told to nobody, and a conversation that is to use another account waits with this one no more", async t => {
+  const r = await rig(t), { tracker } = r.s, round = new AbortController();
+  let answer = () => {};
+  const held = () => { tracker.hold = new Promise(resolve => { answer = resolve; }); };
+  held();
+  const stopped = assert.rejects(r.watch({ waits_for: "合同签好了", kind: "mention" }, round.signal), { name: "AbortError" });
+  await r.quiet(); round.abort(); answer();
+  await stopped;
+  tracker.hold = undefined;
+  const wait = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  r.happens("mention", "M-1", "合同签好了", { what: "made" });
+  held();
+  const asking = r.waits.hearServices();
+  await r.quiet();
+  r.rests.set(wait, []);
+  answer(); await asking;
+  assert.equal(r.due.lastOf(PROJECT, { plugin_uuid: TRACKER, kind: "mention", id: `${ACCOUNT}:M-1` }), undefined);
+  tracker.hold = undefined;
+  const other = await r.watch({ waits_for: "合同签好了", kind: "mention" });
+  tracker.fails = new ActionError("actions.forbidden", "another account", { kind: "forbidden", text_key: "common.error.forbidden" });
+  await r.waits.hearServices();
+  assert.deepEqual([r.s.ended.includes(other), r.s.cut_off], [true, []]);
+});
+
+test("S-97 120-4 what a service's plugin reads and does not say it tells of cannot be waited for: the service is not asked about it again and again", async t => {
+  const r = await rig(t, { account: "note" });
+  r.hold("n", "草稿", "note");
+  await assert.rejects(r.watch({ waits_for: "定稿", kind: "note", id: "n" }), { code: "assistant.invalid" });
 });

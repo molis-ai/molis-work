@@ -308,7 +308,6 @@
         "other": "{names} and others, {n} files in all"
       }
     },
-    "workbench.assistant-reading.changes-failed": "Couldn’t load changes. Select “See changes” to retry.",
     "workbench.assistant-reading.no-changes": "The text is the same. Only its format or place may have changed.",
     "workbench.assistant-reading.held-by": "Blocked by “{name}”: {said}",
     "workbench.assistant-reading.held-by-bare": "Blocked by “{name}”",
@@ -394,7 +393,6 @@
     "workbench.assistant-source.read-this-message": "Read “{title}” and tell me whether your previous answer should change.",
     "workbench.assistant-source.jump": "{name}, go to citation ({count} in this reply)",
     "workbench.assistant-source.preview": "Preview {name}",
-    "workbench.assistant-source.failed": "Couldn’t read the source. Reopen to retry.",
     "workbench.handoff.changed": "This conversation changed. Choose what to carry over again.",
     "workbench.handoff.busy": "Finish the work in progress before starting a handoff.",
     "workbench.handoff.closed": "Continued in a new conversation. You can still read the original.",
@@ -12022,6 +12020,7 @@
     "workbench.install-review.lasting": "Ongoing permission persists across reinstalls. You can revoke it anytime in Settings › Permissions.",
     "workbench.install-review.here": "Already installed in this space",
     "workbench.install-review.joined": "Already installed. Adding it to this space requires no new permissions.",
+    "workbench.install-review.joined-asks": "Already installed, so it can be added here. It still needs the following in this space; adding it agrees to them here only.",
     "workbench.install-review.join": "Add to this space",
     "workbench.install-review.complete": "Installed “{plugin}” in “{space}”",
     "workbench.install-review.check": "Check again",
@@ -16158,6 +16157,7 @@
     "workbench.package-install-specimens.kept-for-good": "Keeping it after the trial",
     "workbench.package-install-specimens.into-the-personal-space": "Install in My Workbench",
     "workbench.package-install-specimens.already-installed-elsewhere": "Already installed elsewhere · add directly",
+    "workbench.package-install-specimens.installed-elsewhere-asks": "Installed elsewhere, with permissions still to agree to here",
     "workbench.package-install-specimens.takes-over-uninstalled": "Reuse data and permissions kept after uninstalling",
     "workbench.settings-sections.running-and-updates": "Running and updates",
     "workbench.settings-sections.external-ai-tools": "External AI tools",

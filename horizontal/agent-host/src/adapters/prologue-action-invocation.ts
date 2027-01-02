@@ -5,7 +5,6 @@ import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeRefFromDigestHex, kno
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { ownRefusalWords } from "@molis-ai/molis-work-host-base";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { agentErrors } from "../errors.js";
 import { within } from "../within.js";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -18,6 +17,7 @@ import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillReadFacts } from "../start-materials.js";
+import { keptStart } from "./whole-keys.js";
 import { isDeepStrictEqual } from "node:util";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { createHash, randomUUID } from "node:crypto";
@@ -321,7 +321,7 @@ const REFUSAL_SENTENCE_CHARS = 600;
 
 function refusalSentence(error: Pick<ActionError, "code">): string | null {
   const words = personWords(error);
-  return words && cutCharacters(words, REFUSAL_SENTENCE_CHARS);
+  return words && keptStart(words, REFUSAL_SENTENCE_CHARS);
 }
 
 /**

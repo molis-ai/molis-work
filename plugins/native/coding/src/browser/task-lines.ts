@@ -170,8 +170,8 @@ export function drawTasks(place: HTMLElement, state: ConversationBoardState, ope
  * What a click or a key on the board asks for, for as long as `scope` lasts. Arrow keys walk its lines; a stage folds, a step nobody has
  * begun opens its changes under it, any other task is opened by the caller.
  */
-export function boardActions(place: HTMLElement, scope: { readonly signal: AbortSignal }, opened: () => OpenedStages, hand: () => BoardHand, does: { open(task: string, from: HTMLElement): void; openSource(task: string): void; redraw(): void; readAgain(): void } & Omit<Parameters<typeof boardHand>[2], "redraw" | "explain">) {
-  const changes = () => boardHand(place, hand(), { change: does.change, goOn: does.goOn, redraw: does.redraw, explain: error => molisWorkRequest.text(error) });
+export function boardActions(place: HTMLElement, scope: { readonly signal: AbortSignal }, opened: () => OpenedStages, hand: () => BoardHand, does: { open(task: string, from: HTMLElement): void; openSource(task: string): void; redraw(): void; readAgain(): void } & Omit<Parameters<typeof boardHand>[2], "redraw">) {
+  const changes = () => boardHand(place, hand(), { change: does.change, goOn: does.goOn, redraw: does.redraw });
   const fold = (line: HTMLElement) => { opened()[line.dataset.task!] = line.getAttribute("aria-expanded") !== "true"; does.redraw(); };
   const listen = (name: string, heard: (event: Event) => void) => place.addEventListener(name, heard, { signal: scope.signal });
   listen("submit", event => changes().submit(event));

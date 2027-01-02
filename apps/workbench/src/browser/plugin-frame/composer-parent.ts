@@ -206,7 +206,7 @@ function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<Compos
     : value.state === "unknown"
     ? { state: "unknown", check: () => check(value.check).then(answer => answer === "sent" || answer === "not-sent" ? answer : "unknown") }
     : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}),
-      ...(isActionRecovery(value.recovery) ? { recovery: value.recovery } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
+      ...(isActionRecovery(value.recovery) ? { recovery: value.recovery } : {}), ...(typeof value.call_id === "string" ? { call_id: value.call_id } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
       .filter(one => one && Number.isInteger(one.index) && typeof one.reason === "string").map(one => ({ index: one.index, reason: plain(one.reason) })) } : {}) }
     : value.state === "sent" ? { state: "sent", ...(value.receipt && typeof value.receipt === "object" ? { receipt: value.receipt as never } : {}) }
     : { state: "failed", message: "" };

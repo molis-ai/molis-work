@@ -151,7 +151,6 @@
     "coding.reading.checked-not-run": "已核对，未执行 · {what}",
     "coding.reading.check": "核对",
     "coding.reading.reading-changes": "正在读取改动…",
-    "coding.reading.changes-failed": "暂时无法读取改动，请重试。",
     "coding.reading.more": "更多",
     "coding.reading.show-detail": "查看内容",
     "coding.reading.cut-off": "本轮已中断，请先核对结果再继续",

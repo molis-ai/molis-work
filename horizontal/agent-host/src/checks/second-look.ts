@@ -6,6 +6,7 @@ import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSupplement, stepsInOrder, type AgentCommandOutput, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentReviewResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
+import { keptEnd } from "../adapters/whole-keys.js";
 import { insideOf } from "./command-line.js";
 import { goesOn, pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
 
@@ -128,9 +129,11 @@ const structure = (piece: readonly ReadRound[], since?: string) => piece.flatMap
 /** Earlier words of the conversation that are given along: what this piece answers often leans on them ("do the same for the other page"). */
 const EARLIER_ROUNDS = 6;
 
+/** A name cut short that still says something; one cut to nothing is like every other. */
+const cutShort = (name: string) => name.length > 1 && name.endsWith("…");
 const spaced = (command: string) => command.replace(/\s+/gu, " ").trim();
 /** A command line as the look names it, by a part of it, against how the record has it: that one may be cut, and carries the shell it ran in. */
-const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || other.endsWith("…") && one.startsWith(other.slice(0, -1)); };
+const sameCommand = (said: string, kept: string) => { const one = spaced(said), other = spaced(kept); return other.includes(one) || cutShort(other) && one.startsWith(other.slice(0, -1)); };
 /** The command of the look's that it names: of several with that in them the one that has least beside it, and of the same one run again the newest, which is what it came to. */
 const ranBy = (command: string, activity: readonly AgentLookActivity[]) => activity.filter(item => item.activity_kind === "command" && item.command_end !== undefined && sameCommand(command, item.target))
   .reduce<AgentLookActivity | undefined>((best, item) => best && spaced(best.target).length < spaced(item.target).length ? best : item, undefined);
@@ -200,7 +203,11 @@ export const shownBy = (findings: readonly { readonly command?: string | undefin
 
 /** How much of what a command printed is kept with a finding: a failing check says what failed at its end. */
 const PRINTED_LINES = 20, PRINTED_CHARS = 4_000;
-const endOf = (output: string) => output.trimEnd().split("\n").slice(-PRINTED_LINES).join("\n").slice(-PRINTED_CHARS);
+/** "Fix this" puts it into the next round's task, which other devices read: where it is cut, no key may be cut (C-02). */
+function endOf(output: string): string {
+  const all = output.trimEnd(), end = all.split("\n").slice(-PRINTED_LINES).join("\n").slice(-PRINTED_CHARS);
+  return end.length < all.length ? keptEnd(all, end.length) : all;
+}
 
 /** As it is kept: its command as the record of the look has it, with what shows it, so that the person can read it where it is told. `id`: it was found before. */
 function keptFinding({ earlier: _earlier, command, ...finding }: AgentLookResult["findings"][number], stands: AgentLookFinding["stands"], activity: readonly AgentLookActivity[], changes: readonly FileChange[], id: string = randomUUID()): AgentLookFinding {
@@ -249,7 +256,7 @@ async function workOf(ports: LookPorts, { session_id, run_id }: AgentRunRef) {
   const runs = new Set(piece.map(({ run }) => run.ref.run_id)), helpers = new Set(piece.flatMap(({ children = [] }) => children.map(child => child.session_id)));
   const written = ports.written(run => runs.has(run.run_id) || helpers.has(run.session_id)).flatMap(({ path, before }) => { const within = inFolder(folder, path); return within === undefined ? [] : [{ path: within, before }]; });
   /** A sub-task's step names a long path cut short; the record of the write has all of it. */
-  const whole = (path: string) => path.endsWith("…") ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
+  const whole = (path: string) => cutShort(path) ? written.find(one => one.path.startsWith(path.slice(0, -1)))?.path ?? path : path;
   const paths = [...new Set(piece.flatMap(round => stepsInOrder(round).flatMap(({ step }) => step.kind === "change" ? inFolder(folder, whole(step.path)) ?? [] : [])))];
   if (!paths.length) return undefined;
   const looks = await ports.looks(session_id), last = piece.flatMap(({ run }) => { const kept = looks.get(run.ref.run_id); return kept ? [{ run: run.ref, look: kept.before ? settledLook(kept) : kept as AgentSecondLook }] : []; }).at(-1);

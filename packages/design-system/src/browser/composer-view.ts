@@ -29,7 +29,7 @@ export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions 
  * again: the failure's own words say what to do), otherwise a send again.
  */
 function failedStatus(c: Composer): Status {
-  const { labels } = c, base = { caption: labels.failed, text: c.failure };
+  const { labels } = c, base = { caption: labels.failed, text: c.failure, callId: c.callId };
   if (c.recovery === "open_model_settings") return { ...base, action: readLocaleText("common.recovery.open-model-settings", "Open model settings"), actionId: "settings", href: ACTION_RECOVERY_SETTINGS.open_model_settings };
   if (c.recovery === "reconnect") return { ...base, action: readLocaleText("common.recovery.reconnect", "Reconnect"), actionId: "settings", href: ACTION_RECOVERY_SETTINGS.reconnect };
   if (c.recovery === "check_result" || c.recovery === "adjust_materials" || c.recovery === "retry_save") return base;
@@ -43,7 +43,7 @@ function status(c: Composer): Status {
   if (c.phase === "sending") return c.options.newDraftOnSend ? undefined : { caption: labels.sending, text: labels.sendingText };
   const recovery = c.heldDrafts.at(-1);
   if (recovery && c.options.newDraftOnSend && c.phase !== "unknown") {
-    return { caption: labels.notice, text: recovery.failure || "",
+    return { caption: labels.notice, text: recovery.failure || "", callId: recovery.callId,
       action: recovery.failure ? c.options.newDraftOnSend.restore : c.options.newDraftOnSend.returnToDraft, actionId: "restore" };
   }
   if (c.phase === "failed") return failedStatus(c);

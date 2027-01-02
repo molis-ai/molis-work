@@ -238,8 +238,8 @@ CREATE TABLE team_project_seats (
 ) WITHOUT ROWID;
 CREATE TRIGGER project_first_refusal AFTER INSERT ON team_project_seats WHEN NEW.seat='' BEGIN
   UPDATE team_project_access SET revision=revision+1, state=json_set(state,'$.pending',
-    (SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
-      WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id))
+    json((SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+      WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id)))
     WHERE space=NEW.space AND EXISTS(SELECT 1 FROM json_each(state,'$.pending')
       WHERE value->>'$.from.userId'=NEW.user_id OR value->>'$.to.userId'=NEW.user_id);
 END;
@@ -254,9 +254,9 @@ WHEN OLD.seat<>NEW.seat BEGIN
       AND EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id);
   UPDATE team_project_access SET revision=revision+1,
     state=json_set(state,
-      '$.members',(SELECT json_group_array(json(value)) FROM json_each(state,'$.members') WHERE value->>'userId'<>NEW.user_id),
-      '$.pending',(SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
-        WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id),
+      '$.members',json((SELECT json_group_array(json(value)) FROM json_each(state,'$.members') WHERE value->>'userId'<>NEW.user_id)),
+      '$.pending',json((SELECT json_group_array(json(value)) FROM json_each(state,'$.pending')
+        WHERE value->>'$.from.userId'<>NEW.user_id AND value->>'$.to.userId'<>NEW.user_id)),
       '$.assistant',json(CASE WHEN state->>'$.lead.userId'<>NEW.user_id AND state->>'assistant'=1 THEN 'true' ELSE 'false' END))
     WHERE space=NEW.space AND OLD.seat<>'' AND (
       EXISTS(SELECT 1 FROM json_each(state,'$.members') WHERE value->>'userId'=NEW.user_id)

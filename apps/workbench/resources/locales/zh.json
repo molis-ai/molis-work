@@ -16443,7 +16443,7 @@
     "workbench.account.opening-workspace": "正在打开工作台…",
     "workbench.model-provider.credits-insufficient": "当前空间积分不足，请管理订阅或手动切换为你自己的 API Key。",
     "workbench.model-provider.output-downgraded": "当前空间积分较少，本次回复的长度上限已自动调低。充值后可恢复。",
-    "workbench.model-provider.interrupted-after-spend": "回复中断，可能已产生费用。系统不会自动重发请求。请先核对用量，再决定是否重试。",
+    "workbench.model-provider.interrupted-after-spend": "回复中断，可能已产生费用。系统不会自动重发请求。请先核对用量，再决定是否重试。手动重试会发起新请求，可能再次计费。",
     "workbench.model-provider.team-seat-required": "你在当前团队没有有效席位，请联系管理员分配。",
     "workbench.model-provider.tenant-disabled": "当前团队已停用。",
     "workbench.model-provider.vision-unsupported": "当前模型不支持图片输入，请换用支持视觉的模型。",

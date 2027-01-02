@@ -101,6 +101,8 @@ function receiptInput(overrides = {}) {
     upstreamModel: 'deepseek-flash',
     upstreamRequestId: 'ds-receipt-1',
     pricingVersion: 'v2026.12',
+    terminationReason: 'NORMAL_COMPLETE',
+    usageEvidence: 'VVVV',
     usageSource: 'OFFICIAL',
     attribution: 'USER',
     estimatedInputTokens: '100000',
@@ -445,7 +447,19 @@ test('reconciliation reads CAST TEXT, sums with BigInt and stores exact text-bou
 test('body-free receipts persist losslessly, reject conflicts and emit the Billing procurement contract', async () => {
   const { db, sql } = openD1();
   const base = receiptInput();
+  await assert.rejects(
+    writeBillingReceipt(db, { ...base, terminationReason: 'cancelled' }),
+    { code: 'INVALID_RECEIPT' },
+  );
+  for (const invalid of [{ usageSource: 'FALLBACK_ESTIMATE' }, { terminationReason: 'UNKNOWN' },
+    { usageEvidence: 'MMMM' }, { meteringStatus: 'PENDING' }]) {
+    await assert.rejects(writeBillingReceipt(db, { ...base, ...invalid }), { code: 'INVALID_RECEIPT' });
+  }
   const written = await writeBillingReceipt(db, base);
+  await assert.rejects(
+    writeBillingReceipt(db, { ...base, terminationReason: 'USER_ABORT' }),
+    { code: 'RECEIPT_CONFLICT' },
+  );
   assert.equal(written.billedUnits, '141680000');
   assert.equal(written.releasedUnits, '58320000');
   assert.equal(written.costMicroCny, '123200');
@@ -545,6 +559,12 @@ test('body-free receipts persist losslessly, reject conflicts and emit the Billi
   assert.deepEqual({ ...bigRow }, { released: '9999999858320001', kind: 'integer' });
   const procurement = billingReceiptToProcurement(base);
   assert.deepEqual(procurement, {
+    terminationReason: 'NORMAL_COMPLETE',
+    meteringStatus: 'CONFIRMED',
+    usageEvidence: 'VVVV',
+    modelVersion: null,
+    tokenizerVersion: null,
+    tokenizerSha256: null,
     attemptId: 'attempt-1',
     taskId: 'task-1',
     promptId: 'general.chat',
@@ -626,7 +646,7 @@ test('DeepSeek usage parsing distinguishes missing, invalid and real zero', () =
   for (const promptId of LIGHT_TASK_PROMPT_IDS) assert.equal(normalizePromptId(promptId), promptId);
 });
 
-test('metering resolves first packet, partial receipts, byte fallback, attribution and overrun', () => {
+test('metering resolves first packet, partial receipts, pending usage, attribution and overrun', () => {
   const meter = createOutputMeter(1000, () => 1000);
   assert.equal(meter.observeDelta({ role: 'assistant' }), false);
   assert.equal(meter.ttftMs, null);
@@ -656,12 +676,12 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
   assert.equal(partial.attribution, 'USER');
   assert.equal(partial.inputHitTokens, '0');
   assert.equal(partial.inputMissTokens, '100');
-  assert.equal(partial.outputTokens, '1000');
+  assert.equal(partial.outputTokens, '0');
   assert.equal(partial.promptTokens, '100');
-  assert.equal(partial.costMicroCny, '8200');
-  assert.equal(partial.requestedUnits, '9430000');
-  assert.equal(partial.billedUnits, '9430000');
-  assert.equal(partial.releasedUnits, '40570000');
+  assert.equal(partial.costMicroCny, '200');
+  assert.equal(partial.requestedUnits, '230000');
+  assert.equal(partial.billedUnits, '230000');
+  assert.equal(partial.releasedUnits, '49770000');
   assert.equal(partial.holdOverrunMicroCny, '0');
   assert.equal(partial.abortRiskMicroCny, '196');
   assert.equal(partial.estimatedInputTokens, '1200');
@@ -676,11 +696,11 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
     reservedUnits: '50000000',
   });
   assert.equal(zeroPreserved.usageSource, 'PARTIAL_OFFICIAL');
-  assert.equal(zeroPreserved.inputHitTokens, '1000');
+  assert.equal(zeroPreserved.inputHitTokens, '0');
   assert.equal(zeroPreserved.inputMissTokens, '0');
   assert.equal(zeroPreserved.outputTokens, '0');
-  assert.equal(zeroPreserved.costMicroCny, '40');
-  assert.equal(zeroPreserved.requestedUnits, '46000');
+  assert.equal(zeroPreserved.costMicroCny, '0');
+  assert.equal(zeroPreserved.requestedUnits, '0');
 
   const fallback = meterUsage({
     pricing: FLASH,
@@ -694,18 +714,33 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
     estimatedOutputTokens: '2048',
   });
   assert.equal(fallback.firstPacket, true);
-  assert.equal(fallback.usageSource, 'FALLBACK_ESTIMATE');
-  assert.equal(fallback.attribution, 'USER');
-  assert.equal(fallback.inputHitTokens, '1000');
+  assert.equal(fallback.usageSource, 'ZERO');
+  assert.equal(fallback.attribution, 'ZERO_COST');
+  assert.equal(fallback.inputHitTokens, '0');
   assert.equal(fallback.inputMissTokens, '0');
-  assert.equal(fallback.outputTokens, '2000');
-  assert.equal(fallback.promptTokens, '1000');
-  assert.equal(fallback.costMicroCny, '16040');
-  assert.equal(fallback.requestedUnits, '18446000');
-  assert.equal(fallback.billedUnits, '18446000');
-  assert.equal(fallback.releasedUnits, '31554000');
+  assert.equal(fallback.outputTokens, '0');
+  assert.equal(fallback.promptTokens, '0');
+  assert.equal(fallback.costMicroCny, '0');
+  assert.equal(fallback.requestedUnits, '0');
+  assert.equal(fallback.billedUnits, '0');
+  assert.equal(fallback.releasedUnits, '50000000');
   assert.equal(fallback.abortRiskMicroCny, '1960');
   assert.equal(fallback.holdOverrunMicroCny, '0');
+
+  const stopped = meterUsage({
+    pricing: FLASH,
+    terminationReason: 'USER_ABORT',
+    ttftMs: null,
+    inputUtf8Bytes: 1000,
+    reservedUnits: '100000',
+  });
+  assert.equal(stopped.usageSource, 'ZERO');
+  assert.equal(stopped.attribution, 'ZERO_COST');
+  assert.equal(stopped.requestedUnits, '0');
+  assert.equal(stopped.billedUnits, '0');
+  assert.equal(stopped.releasedUnits, '100000');
+  assert.equal(stopped.abortRiskMicroCny, '0');
+  assert.equal(stopped.faultReason, null);
 
   const noPacket = meterUsage({
     pricing: FLASH,
@@ -714,13 +749,13 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
     reservedUnits: '100000',
   });
   assert.equal(noPacket.usageSource, 'ZERO');
-  assert.equal(noPacket.attribution, 'PLATFORM_FAULT');
+  assert.equal(noPacket.attribution, 'ZERO_COST');
   assert.equal(noPacket.requestedUnits, '0');
   assert.equal(noPacket.billedUnits, '0');
   assert.equal(noPacket.releasedUnits, '100000');
   assert.equal(noPacket.costMicroCny, '0');
   assert.equal(noPacket.abortRiskMicroCny, '0');
-  assert.equal(noPacket.faultReason, 'NO_FIRST_PACKET');
+  assert.equal(noPacket.faultReason, null);
 
   const knownCostFault = meterUsage({
     pricing: FLASH,
@@ -744,7 +779,7 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
   assert.equal(knownCostFault.inputHitTokens, '80000');
   assert.equal(knownCostFault.abortRiskMicroCny, '0');
 
-  // Even a complete official usage object is a zero-cost platform fault without a first packet.
+  // With no evidence of responsibility, preserve procurement and leave the charge pending.
   const missingFirstPacket = meterUsage({
     pricing: FLASH,
     officialUsage: {
@@ -756,13 +791,14 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
     reservedUnits: '200000000',
   });
   assert.equal(missingFirstPacket.firstPacket, false);
-  assert.equal(missingFirstPacket.usageSource, 'ZERO');
-  assert.equal(missingFirstPacket.attribution, 'PLATFORM_FAULT');
+  assert.equal(missingFirstPacket.meteringStatus, 'PENDING');
+  assert.equal(missingFirstPacket.usageSource, 'OFFICIAL');
+  assert.equal(missingFirstPacket.attribution, 'ZERO_COST');
   assert.equal(missingFirstPacket.requestedUnits, '0');
   assert.equal(missingFirstPacket.billedUnits, '0');
   assert.equal(missingFirstPacket.releasedUnits, '200000000');
   assert.equal(missingFirstPacket.costMicroCny, '123200');
-  assert.equal(missingFirstPacket.faultReason, 'NO_FIRST_PACKET');
+  assert.equal(missingFirstPacket.faultReason, null);
   assert.equal(missingFirstPacket.abortRiskMicroCny, '0');
 
   const zeroCost = meterUsage({
@@ -811,4 +847,79 @@ test('metering resolves first packet, partial receipts, byte fallback, attributi
     releasedUnits: '58320000',
     holdOverrunMicroCny: '0',
   });
+});
+
+test('offline V4 sample measurements never override official fields', () => {
+  const { samples } = JSON.parse(readFileSync(new URL('./fixtures/deepseek-v4-offline-samples.json', import.meta.url)));
+  assert.equal(samples.length, 24);
+  assert.equal(samples.filter(s => s.prompt !== s.v4Input).length, 2);
+  assert.equal(samples.filter(s => s.output !== s.v4Output).length, 2);
+  for (const s of samples) {
+    const pricing = PRICING_MODELS[s.model];
+    const usage = { prompt_tokens: s.prompt, prompt_cache_hit_tokens: s.hit, completion_tokens: s.output };
+    const result = meterUsage({ pricing, officialUsage: usage, ttftMs: 0, terminationReason: 'NORMAL_COMPLETE' });
+    assert.deepEqual([result.usageSource, result.promptTokens, result.inputHitTokens, result.outputTokens],
+      ['OFFICIAL', String(s.prompt), String(s.hit), String(s.output)]);
+  }
+});
+
+test('no verified tokenizer leaves missing usage pending without estimating user charges', () => {
+  for (const terminationReason of ['NORMAL_COMPLETE', 'USER_ABORT', 'UPSTREAM_ERROR']) {
+    const result = meterUsage({ pricing: FLASH, terminationReason, ttftMs: 0, inputUtf8Bytes: 8000,
+      outputUtf8Bytes: 4000, estimatedOutputTokens: '16384', reservedUnits: '7000000' });
+    assert.deepEqual([result.requestedUnits, result.releasedUnits, result.inputHitTokens, result.outputTokens],
+      ['0', '7000000', '0', '0']);
+    assert.equal(result.meteringStatus, 'PENDING');
+    const partial = meterUsage({ pricing: FLASH, terminationReason, ttftMs: 0, officialUsage: { prompt_tokens: 100 },
+      outputUtf8Bytes: 4000, estimatedOutputTokens: '16384' });
+    assert.deepEqual([partial.inputHitTokens, partial.inputMissTokens, partial.outputTokens, partial.requestedUnits],
+      ['100', '0', '0', '4600']);
+    assert.equal(partial.meteringStatus, 'PARTIAL');
+  }
+});
+
+test('official input totals survive invalid individual cache counters', () => {
+  for (const [hit, miss, expected] of [[0, null, ['0', '100']], [null, 5, ['95', '5']], [5, -1, ['5', '95']]]) {
+    const result = meterUsage({
+      pricing: FLASH, terminationReason: 'UPSTREAM_ERROR',
+      officialUsage: { prompt_tokens: 100, completion_tokens: 0,
+        prompt_cache_hit_tokens: hit, prompt_cache_miss_tokens: miss },
+    });
+    assert.equal(result.promptTokens, '100');
+    assert.deepEqual([result.inputHitTokens, result.inputMissTokens], expected);
+    assert.equal(result.outputTokens, '0');
+  }
+});
+
+test('pinned V4 model tables distinguish control tokens and reject ambiguous evidence', async () => {
+  const { tokenizeReceived, receivedContent } = await import('../src/ai-gateway/tokenizer.mjs');
+  const body = { messages: [{ role: 'user', content: 'hello' }], thinking: { type: 'disabled' } };
+  const received = receivedContent();
+  received.observe({ reasoning_content: 'unfi' }, 'a');
+  received.observe({ reasoning_content: 'unfi' }, 'a');
+  received.observe({ reasoning_content: 'nished' }, 'b');
+  received.observe({ content: 'hello ' }, 'c');
+  received.observe({ content: 'hello' }, 'd');
+  received.observe({ tool_calls: [{ id: 'one', index: 1, function: { arguments: '{"city":' } }] }, 'e');
+  received.observe({ tool_calls: [{ id: 'one', function: { arguments: '"北京"}' } }] }, 'f');
+  assert.deepEqual(received.parts(), ['unfinished', 'hello hello', '{"city":"北京"}']);
+  for (const [name, controlCount] of [['deepseek-flash', 1], ['deepseek-v4-pro', 5]]) {
+    const pricing = { logical_model: 'molis/' + name, upstream_provider: 'deepseek', upstream_model: name };
+    const missing = parseOfficialUsage(null);
+    const count = (parts, input = body, model = name) => tokenizeReceived(pricing, parts, input, missing, model);
+    const mixed = await count(received.parts());
+    assert.equal(mixed.tokens, 9);
+    // ECMAScript whitespace includes FEFF and excludes NEL. Both cases
+    // differ from the pinned tokenizer's pre-tokenization rules.
+    assert.equal((await count(['  \u0085a'])).tokens, 4);
+    assert.equal((await count(['  \ufeffa'])).tokens, 4);
+    assert.equal(mixed.prompt, 5);
+    assert.equal((await count(['<｜System｜>'])).tokens, controlCount);
+    assert.equal((await count(['你好'], { ...body, thinking: { type: 'enabled' } })).prompt, null);
+    assert.equal((await count(['你好'], { ...body, tools: [{}] })).prompt, null);
+    assert.equal(await count(['你好'], body, 'unknown'), null);
+    assert.equal(await count(['\ud800']), null);
+    assert.equal(await count([]), null);
+    assert.equal(await tokenizeReceived(pricing, ['hello'], null, parseOfficialUsage({ completion_tokens: 0 })), null);
+  }
 });

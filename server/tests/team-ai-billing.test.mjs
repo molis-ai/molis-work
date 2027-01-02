@@ -31,6 +31,7 @@ function fixture() {
   const authority=async request=>{
     state.accesses++;
     assert.equal(new URL(request.url).pathname,'/internal/team/ai/access');
+    if(state.denialCode) return Response.json({error:state.denialCode},{status:403});
     if(state.denied) return Response.json({error:{code:'TEAM_POLICY_DENIED'}},{status:403});
     return ok({...actor,proof:state.proof});
   };
@@ -68,6 +69,10 @@ function fixture() {
       }
       let value,status;
       if(action==='holds'){
+        if(state.available && (state.rejectAgain || BigInt(body.amount)>BigInt(state.available))){
+          return Response.json({data:{available:state.available},error:{code:'INSUFFICIENT_CREDITS'}},{status:402});
+        }
+        if(state.available) state.reserve=body.amount;
         assert.equal(body.amount,state.reserve);
         value={data:{hold:{id:'hold',referenceId:body.referenceId,reserved:state.reserve,
           expiresAt:body.expiresAt ?? body.occurredAt+180000,renewCount:0,settled:'0',released:'0'}}};
@@ -828,3 +833,78 @@ test('transient ledger failure while recording hold refusal keeps reserve and al
   await f.alarm();
   assert.equal(f.requests.length,2);
 });
+
+test('team summary reduces only output and retries a single hold',async()=>{
+  for(const [available,rejectAgain,count] of [['10000000',false,2],['1',false,1],['10000000',true,2]]){
+    const f=fixture();
+    Object.assign(f.state,{reserve:'50000000',available,rejectAgain});
+    const body={requestId:'budget',prompt:'完整输入'.repeat(200),system:'system',maxOutputTokens:4096};
+    const response=await f.send(body);
+    const success=count===2&&!rejectAgain;
+    assert.equal(response.status,success?200:402);
+    const holds=f.requests.filter(r=>r.action==='holds');
+    assert.equal(holds.length,count);
+    if(count===2) assert.equal(holds[1].key,holds[0].body.referenceId+'.reduced');
+    assert.equal(f.state.runs,success?1:0);
+    assert.equal(f.requests.filter(r=>r.action==='settle').length,success?1:0);
+    if(success){
+      assert.equal(f.state.runInput.prompt,body.prompt);
+      assert.equal(f.state.runInput.system,body.system);
+      assert.ok(f.state.runInput.maxOutputTokens>=512&&f.state.runInput.maxOutputTokens<4096);
+      assert.equal(ledgerRow(f).settled,REQUESTED);
+    } else assert.equal(f.receipts.size,0);
+  }
+});
+
+test('lost reduced hold is recovered with the persisted amount and key',async()=>{
+  const f=fixture();
+  Object.assign(f.state,{reserve:'50000000',available:'10000000',lose:'holds'});
+  assert.equal((await f.send()).status,503);
+  const saved=f.kv.get('op');
+  assert.ok(saved.holdRequest.key.endsWith('.reduced'));
+  assert.equal(saved.holdRequest.body.amount,saved.holdAmount);
+  assert.ok(saved.effectiveMaxOutput<4096);
+  f.restart();
+  await f.alarm();
+  const holds=f.requests.filter(r=>r.action==='holds');
+  assert.equal(holds.length,3);
+  assert.deepEqual(holds[1],holds[2]);
+  assert.equal(f.state.runs,0);
+  assert.equal(ledgerRow(f).settled,'0');
+});
+
+for (const change of ['seat', 'project', 'regrant']) {
+  test('final admission invalidates only the completed summary on '+change, async()=>{
+    const f=fixture();
+    const other={requestId:'other',prompt:'other'};
+    assert.equal((await f.send(other)).status,200);
+    const reference=f.kv.get('op').reference;
+    f.kv.clear(); // A distinct request has its own object storage but shares D1.
+    f.env.TEAM_AI_INVOCATIONS.get=()=>({
+      async fetch(request) {
+        const response=await f.object().fetch(request);
+        if(response.ok && new URL(request.url).pathname==='/invoke'){
+          assert.equal(f.kv.get('op').phase,'done');
+          if(change==='regrant') f.state.proof={...proof,versions:{...proof.versions,membership:1}};
+          else f.state.denialCode=change==='seat'?'TEAM_AI_SEAT_REQUIRED':'TEAM_PROJECT_DENIED';
+        }
+        return response;
+      },
+    });
+    const result=await f.send({requestId:'late-'+change,prompt:'private'});
+    assert.equal(result.status,403);
+    assert.doesNotMatch(await result.text(),/answer/u);
+    for(const table of ['team_ai_results','team_content_parts']){
+      assert.equal(f.sql.prepare('SELECT count(*) AS n FROM '+table).get().n,1);
+    }
+    assert.equal(f.sql.prepare('SELECT reference FROM team_ai_results').get().reference,reference);
+    f.state.denialCode=null;
+    f.restart();
+    assert.equal((await f.send({requestId:'late-'+change,prompt:'private'})).status,403);
+    assert.equal(f.state.runs,2);
+    const row=f.sql.prepare('SELECT CAST(settled_credits AS TEXT) AS settled, CAST(released_credits AS TEXT) AS released FROM ai_usage_ledger WHERE request_id=?').get('late-'+change);
+    assert.equal(row.settled,REQUESTED);
+    assert.equal(row.released,RELEASED);
+    assert.deepEqual(f.requests.filter(r=>r.action==='settle').map(r=>r.body.requestedUnits),[REQUESTED,REQUESTED]);
+  });
+}

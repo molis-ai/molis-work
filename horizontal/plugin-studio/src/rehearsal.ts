@@ -59,6 +59,11 @@ export interface StudioRehearsalView {
 
 export const stopsReplacement = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_STOPS as readonly string[]).includes(code);
 export const isDifference = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_DIFFERENCES as readonly string[]).includes(code);
+type FoundInOne = readonly StudioRehearsalFinding[];
+/** It did not start on a copy of this space and nobody knows why. Where the installed one does not start either, that says nothing of it. */
+export const mayNotStart = (found: FoundInOne): boolean => found.some(({ code }) => code === "start-untold") && !found.some(({ code }) => code === "installed-does-not-start" || code === "installed-unreadable");
+/** What is told of a space before anybody puts the version in: what stops it, what is different, and that it may not start. */
+export const worthSaying = (found: FoundInOne): boolean => found.some(one => stopsReplacement(one) || isDifference(one)) || mayNotStart(found);
 export const isNote = ({ code }: StudioRehearsalFinding): boolean => (STUDIO_REHEARSAL_NOTES as readonly string[]).includes(code);
 /** What lies with this computer at the moment and not with the versions: another try may find it otherwise. */
 export const worthAnotherTry = ({ spaces }: StudioRehearsal): boolean => spaces.some(({ findings }) => findings.some(({ code }) => code === "no-room" || code === "not-tried"));

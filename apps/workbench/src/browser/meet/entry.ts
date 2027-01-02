@@ -240,10 +240,12 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     asked?.abort(); asked = undefined;
     play(act === "end" ? "about" : ACTS[ACTS.indexOf(act) - 1]!, { again: true });
   };
+  /** The day they met, once, behind what is still to be kept. */
+  const day = () => { if (me.met_on) return; const met_on = today(); me = { ...me, met_on }; unkept.push(async () => { saved = await client.save({ met_on }); }); };
   /** Ends once all is kept. What is refused holds it here, said; `anyway`, it ends with what was kept. */
   async function leave(anyway = false) {
     if (ending) return; ending = true; go.disabled = true;
-    if (!saved.met_on && !anyway) keep({ met_on: today() }); else void keepAll();
+    day(); void keepAll();
     await keeping; go.disabled = false; ending = false;
     if (closed || refused && !anyway) return;
     close(); options.done(saved, saved.face ? standIn() : null);
@@ -259,11 +261,12 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
   const skip = () => {
     // What they wrote is tried once before it can be passed over with the rest.
     const said = tell(), anew = Boolean(said) && said !== queued, told = Boolean(refused) && !anew;
-    hush(); if (!standing) put(); keepIntroduction();
+    hush(); stage.classList.remove("is-crossing"); if (!standing) put(); keepIntroduction();
     // What cannot be kept of them holds nothing else back: the names, and the day.
+    if (told) day();
     if (told) unkept = [...unkept.filter(one => !ofThem.has(one)), ...unkept.filter(one => ofThem.has(one))];
     // Still here, it was refused: Enter tries again, and is not this button pressed once more.
-    void leave(told).then(() => { if (!closed) (slot.querySelector<HTMLElement>("input, textarea") ?? go).focus({ preventScroll: true }); });
+    void leave(told).then(() => { if (!closed) (slot.querySelector<HTMLElement>("input:enabled, textarea") ?? go).focus({ preventScroll: true }); });
   };
 
   function noticeTaken() { const note = slot.querySelector<HTMLElement>(".meet-taken"), name = field("#meet-name").toLocaleLowerCase(); if (note) note.hidden = !name || !options.taken?.some(one => one.toLocaleLowerCase() === name); }
@@ -314,7 +317,7 @@ export async function open(options: MeetingOptions): Promise<{ close(): void }> 
     const button = (event.target as Element).closest<HTMLElement>("[data-meet], [data-look]"); if (!button) return;
     const [what, value = ""] = (button.dataset.meet ?? button.dataset.look!).split(":") as [string, string?];
     if (what === "next") void next(); else if (what === "skip") skip(); else if (what === "suggest") suggest();
-    else if (what === "drop" && standing) { const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); takeBack(); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
+    else if (what === "drop") { if (!standing) return; const index = Number(value); if (dropped.has(index)) dropped.delete(index); else dropped.add(index); takeBack(); button.setAttribute("aria-pressed", String(!dropped.has(index))); }
     else choose(what, value);
   });
   stage.addEventListener("input", event => { if (event.target instanceof HTMLInputElement && event.target.type !== "file" || event.target instanceof HTMLTextAreaElement) { clearInterval(typing); suggested = ""; typed(event.target); } });

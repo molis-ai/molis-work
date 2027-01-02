@@ -296,21 +296,30 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     clearTimeout(pending.timer); timers.delete(projectId); pending.done.resolve();
   };
   /** The project's sources in the search index are current before its cards are listed or written. */
-  const catchUp = async (asked: KnowledgeAccess): Promise<{ listing: boolean }> => {
-    const { sources } = await ports.search.refresh({ client: asked.client, caller: knowledgeReader(asked) }, { scope: "project" });
-    return { listing: sources.some(source => source.state === "indexing") };
+  const catchUp = async (asked: KnowledgeAccess): Promise<{ listing: boolean; unfinished: readonly Promise<void>[] }> => {
+    const { sources, unfinished } = await ports.search.refresh({ client: asked.client, caller: knowledgeReader(asked) }, { scope: "project" });
+    return { listing: sources.some(source => source.state === "indexing"), unfinished };
   };
   const settling = new Set<Promise<void>>();
+  let stopWaiting!: () => void;
+  const closing = new Promise<void>(resolve => { stopWaiting = resolve; });
+  const ready = (projectId: string) => !closed && (!ports.backgroundReady || ports.backgroundReady(projectId));
   const settle = async (projectId: string) => {
-    if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return;
+    if (!ready(projectId)) return;
+    let unfinished: readonly Promise<void>[] = [];
     if (ports.ownerContext) {
       try {
         const owner = await ports.ownerContext(projectId);
-        if (closed || (ports.backgroundReady && !ports.backgroundReady(projectId))) return;
-        await catchUp({ client: ports.clientFor(owner), caller: owner });
+        if (!ready(projectId)) return;
+        ({ unfinished } = await catchUp({ client: ports.clientFor(owner), caller: owner }));
       } catch (error) { ports.onError?.(error, "knowledge.catch_up"); return; }
     }
-    if (!closed && (!ports.backgroundReady || ports.backgroundReady(projectId))) await organizer.kick(projectId);
+    if (ready(projectId)) await organizer.kick(projectId);
+    // What a slow source lists after that has no card yet, and nothing else comes back for it. None waits for another.
+    await Promise.all(unfinished.map(async pass => {
+      await Promise.race([pass, closing]);
+      if (ready(projectId)) await organizer.kick(projectId);
+    }));
   };
   const changed = (projectId: string | null, debounce = false) => {
     if (closed || !projectId) return;
@@ -414,6 +423,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       clearSameContent();
       service.close();
       closed = true;
+      stopWaiting();
       for (const projectId of [...timers.keys()]) clearTimer(projectId);
       await organizer.close();
       await Promise.all([...settling]);

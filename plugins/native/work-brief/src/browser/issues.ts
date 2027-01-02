@@ -103,11 +103,11 @@ export function issuesPart(page: BriefPage, openMain: () => Promise<unknown>): I
       let opened = rhythm ? undefined : show, brief: BriefView | null = null, gone = false;
       const wanted = opened ?? state.shown;
       if (wanted && !entries().some(one => one.id === wanted)) {
-        // An older one: it is read by itself.
-        brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: wanted }).catch(error => { if (isAbort(error)) throw error; return null; });
+        // An older one: it is read by itself. There is none only when the answer says so.
+        brief = await page.call<BriefView>("work-brief.briefs.get", { brief_id: wanted });
         if (!current()) return false;
-        const facts = brief?.brief?.issue;
-        if (brief?.brief && facts) state.more = [...state.more, { brief_id: brief.brief.brief_id, revision: brief.brief.revision, title: brief.brief.title, written_at: brief.brief.created_at, issue: facts, opening: brief.version?.claims[0]?.text ?? null }];
+        const facts = brief.brief?.issue;
+        if (brief.brief && facts) state.more = [...state.more, { brief_id: brief.brief.brief_id, revision: brief.brief.revision, title: brief.brief.title, written_at: brief.brief.created_at, issue: facts, opening: brief.version?.claims[0]?.text ?? null }];
         else { gone = opened !== undefined; if (gone) opened = undefined; else state.shown = null; brief = null; }
       }
       const all = entries(), newest = newestOf(all)?.id ?? null, came = known !== undefined && newest !== known && newest !== null, busy = typing();

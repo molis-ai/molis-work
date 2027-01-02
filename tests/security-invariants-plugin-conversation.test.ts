@@ -28,6 +28,7 @@ import { finishStep } from "./fixtures/external-checks.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { handIn, lookedOver } from "./fixtures/second-look-round.ts";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
@@ -740,6 +741,11 @@ const FIELDS: Record<Field, { says: AgentConversationDeclaration; role?: object;
     assert.deepEqual([home.rounds.length, (await home.session()).runs.length], [4, 1]);
     // What the person queued themselves is not a round alone.
     assert.ok("run" in await home.plugins().continueRound({ ...asks.calls[0]!.arguments[0], queued: true }));
+  } },
+  // What the look does is `second-look`: here, that the one line is enough for it to be made, and that nobody looks without it.
+  second_look: { says: { second_look: {} }, async sees(_f, t) {
+    const looks = async (declares?: null) => { const talk = await lookedOver(t, { ...(declares === null ? { declares } : {}), does: [{ tool: "write", input: { path: "note.txt", text: "one\n" } }], looks: [handIn([])] }); await talk.ended(await talk.ask("Write a note.")); return talk.looking.length > 0; };
+    assert.deepEqual([await looks(), await looks(null)], [true, false]);
   } },
   // How it is worked on is `security-invariants-takes-work`: here, what of it the platform publishes in the plugin's name.
   takes_work: { says: { takes_work: { role_ids: ["keeper"] } }, async sees(f) {

@@ -79,7 +79,9 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   /** Projected view header toolbar buttons declared in `manifest.ui.views[].toolbar_actions` (S11). */
   toolbarActions?: readonly DirectoryViewToolbarAction[];
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; read_actions?: readonly string[]; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; read_actions?: readonly string[]; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope;
+    /** A version took the installed one's place, and something about it may still be open in this space (`versionNotice`). */
+    version_notice?: true } }
 export interface FrameConfig {
   settingsForm?: import("../../settings-view.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];

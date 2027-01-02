@@ -195,14 +195,19 @@ describe("the records of this repository", () => {
     assert.deepEqual(vendoredProvenanceProblems(repoRoot), []);
   });
 
-  test("the current Prologue package is official main 7b3ddaa153 (Prologue PR #319)", () => {
+  test("the current Prologue package is official main 05cc1245a8 (Prologue PRs #320 to #322)", () => {
     const provenance = json(`${folder}/${current}.provenance.json`);
     assert.equal(provenance.artifact.file, current);
     assert.equal(json("horizontal/agent-host/package.json").dependencies["@prologue/sdk"], `file:../../${folder}/${current}`);
-    assert.equal(provenance.source.commit, "7b3ddaa1532352c73c85c5552f841f605bd74b40");
-    assert.match(provenance.source.note, /Official main commit 7b3ddaa153/);
-    assert.equal(provenance.artifact.bytes, 2_144_180);
-    assert.equal(provenance.artifact.sha256, "60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6");
+    assert.equal(provenance.source.commit, "05cc1245a86b4041f1c82b4bafd8169972e4d22c");
+    assert.match(provenance.source.note, /Official main commit 05cc1245a8/);
+    assert.equal(provenance.artifact.bytes, 2_174_898);
+    assert.equal(provenance.artifact.sha256, "35f86aa45c9a59fd2f8d9ac1ffdfde8d5b0d7208bc137bd7b142a7c655b47880");
+    const replacedMain319 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "7b3ddaa1532352c73c85c5552f841f605bd74b40");
+    assert.ok(replacedMain319, "the #319 package remains recoverable under its commit");
+    assert.equal(replacedMain319.bytes, 2_144_180);
+    assert.equal(replacedMain319.sha256, "60e478db77508c66471f68082808d618da6f747414bac27b0771c959463014e6");
+    assert.equal(replacedMain319.gitBlob, "0da9414e45ac17a15560f2113d3c8a12ef861f53");
     const replacedMain318 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "1cb254fd160de14476227ea76434493de1e4e887");
     assert.ok(replacedMain318, "the #318 package remains recoverable under its commit");
     assert.equal(replacedMain318.bytes, 2_144_005);
@@ -431,9 +436,9 @@ describe("the records of this repository", () => {
     // The upstream audit keeps every commit it checked; batch 31 added 7e2de40b, 018947ae, 4493a5eb, 4a4d1d3c, 188d9f6c and 3825662d,
     // batch 32 e0625b62, 0a0dfdfa and 02a11ac5, and moved mainHead to 02a11ac5.
     const upstream = record.upstream;
-    assert.equal(upstream.mainHead, "7b3ddaa1532352c73c85c5552f841f605bd74b40");
-    assert.equal(upstream.commitsChecked.length, 250);
-    assert.deepEqual(upstream.commitsChecked.slice(-73), [
+    assert.equal(upstream.mainHead, "05cc1245a86b4041f1c82b4bafd8169972e4d22c");
+    assert.equal(upstream.commitsChecked.length, 257);
+    assert.deepEqual(upstream.commitsChecked.slice(-80), [
       "8c2d29367760b31708682413b6dcdaffba5e6541",
       "4d5cd8c7685612664c1275f0f0c28b40b00e8403",
       "0838792be19686ce2a2eeb7b737ba05fd385cda9",
@@ -507,6 +512,13 @@ describe("the records of this repository", () => {
       "91a8a51e5611371ca15879f3e478a936ecedf951",
       "1cb254fd160de14476227ea76434493de1e4e887",
       "7b3ddaa1532352c73c85c5552f841f605bd74b40",
+      "7e7b115ef62a22aaed9f0f680f0ab93b8ecd1023",
+      "b5c7ca201cc27da8db8fc8685e2a5c3974a21c1c",
+      "1781fb397d59fe840fa94d748e3fb1105c3a27d3",
+      "8fa26564a231d27dc56c1c92706261fd297f8ee0",
+      "436bc2a565949e38c7adf179fd7c52db81978bd8",
+      "67cb3a927701cb3f0e0494ff40d3e9aaf097724d",
+      "05cc1245a86b4041f1c82b4bafd8169972e4d22c",
     ]);
     assert.ok(upstream.commitsChecked.includes("cd6db35d22e23e2c3635c0e83c260aa2128d5e9d"));
     assert.ok(upstream.commitsChecked.includes("2b6a3b69b69ca3815b66b2d9870d0eb792577b69"));
@@ -554,12 +566,12 @@ describe("the records of this repository", () => {
     assert.equal(match[1], provenance.package.version);
   });
 
-  test("patch-history.json holds the 26 deleted patches and the 84 packages that never had one", () => {
+  test("patch-history.json holds the 26 deleted patches and the 85 packages that never had one", () => {
     const record = json(`${folder}/patch-history.json`);
     assert.equal(record.patches.length, 26);
-    assert.equal(record.packagesWithoutPatch.length, 84);
-    const historical = record.packagesWithoutPatch.slice(0, -43);
-    assert.deepEqual(record.packagesWithoutPatch.slice(-43).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz","prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz","prologue-sdk-0.1.0-rc.4-main-cd6db35d22.tgz","prologue-sdk-0.1.0-rc.4-main-8f9ce64957.tgz","prologue-sdk-0.1.0-rc.4-main-8c2d293677.tgz","prologue-sdk-0.1.0-rc.4-main-4d5cd8c768.tgz","prologue-sdk-0.1.0-rc.4-main-0838792be1.tgz","prologue-sdk-0.1.0-rc.4-main-898b6199f5.tgz","prologue-sdk-0.1.0-rc.4-main-409884d584.tgz","prologue-sdk-0.1.0-rc.4-main-ba95126191.tgz","prologue-sdk-0.1.0-rc.4-main-de052c46ae.tgz","prologue-sdk-0.1.0-rc.4-main-5e258a0b0d.tgz","prologue-sdk-0.1.0-rc.4-main-531ca84b7f.tgz","prologue-sdk-0.1.0-rc.4-main-f6428c388a.tgz","prologue-sdk-0.1.0-rc.4-main-400809db58.tgz","prologue-sdk-0.1.0-rc.4-main-f7d3651244.tgz","prologue-sdk-0.1.0-rc.4-main-f4d2926423.tgz","prologue-sdk-0.1.0-rc.4-main-2578a0a4bd.tgz","prologue-sdk-0.1.0-rc.4-main-31344d61c8.tgz","prologue-sdk-0.1.0-rc.4-main-893c5f120f.tgz","prologue-sdk-0.1.0-rc.4-main-e104d7c2e6.tgz", "prologue-sdk-0.1.0-rc.4-main-b727b752fa.tgz","prologue-sdk-0.1.0-rc.4-main-654115d828.tgz","prologue-sdk-0.1.0-rc.4-main-a89454233c.tgz","prologue-sdk-0.1.0-rc.4-main-7d4b471c12.tgz","prologue-sdk-0.1.0-rc.4-main-741bac5c7c.tgz","prologue-sdk-0.1.0-rc.4-main-bbefe8b6b4.tgz","prologue-sdk-0.1.0-rc.4-main-aa92d8fc3c.tgz","prologue-sdk-0.1.0-rc.4-main-1cb254fd16.tgz"]);
+    assert.equal(record.packagesWithoutPatch.length, 85);
+    const historical = record.packagesWithoutPatch.slice(0, -44);
+    assert.deepEqual(record.packagesWithoutPatch.slice(-44).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz","prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz","prologue-sdk-0.1.0-rc.4-main-cd6db35d22.tgz","prologue-sdk-0.1.0-rc.4-main-8f9ce64957.tgz","prologue-sdk-0.1.0-rc.4-main-8c2d293677.tgz","prologue-sdk-0.1.0-rc.4-main-4d5cd8c768.tgz","prologue-sdk-0.1.0-rc.4-main-0838792be1.tgz","prologue-sdk-0.1.0-rc.4-main-898b6199f5.tgz","prologue-sdk-0.1.0-rc.4-main-409884d584.tgz","prologue-sdk-0.1.0-rc.4-main-ba95126191.tgz","prologue-sdk-0.1.0-rc.4-main-de052c46ae.tgz","prologue-sdk-0.1.0-rc.4-main-5e258a0b0d.tgz","prologue-sdk-0.1.0-rc.4-main-531ca84b7f.tgz","prologue-sdk-0.1.0-rc.4-main-f6428c388a.tgz","prologue-sdk-0.1.0-rc.4-main-400809db58.tgz","prologue-sdk-0.1.0-rc.4-main-f7d3651244.tgz","prologue-sdk-0.1.0-rc.4-main-f4d2926423.tgz","prologue-sdk-0.1.0-rc.4-main-2578a0a4bd.tgz","prologue-sdk-0.1.0-rc.4-main-31344d61c8.tgz","prologue-sdk-0.1.0-rc.4-main-893c5f120f.tgz","prologue-sdk-0.1.0-rc.4-main-e104d7c2e6.tgz", "prologue-sdk-0.1.0-rc.4-main-b727b752fa.tgz","prologue-sdk-0.1.0-rc.4-main-654115d828.tgz","prologue-sdk-0.1.0-rc.4-main-a89454233c.tgz","prologue-sdk-0.1.0-rc.4-main-7d4b471c12.tgz","prologue-sdk-0.1.0-rc.4-main-741bac5c7c.tgz","prologue-sdk-0.1.0-rc.4-main-bbefe8b6b4.tgz","prologue-sdk-0.1.0-rc.4-main-aa92d8fc3c.tgz","prologue-sdk-0.1.0-rc.4-main-1cb254fd16.tgz","prologue-sdk-0.1.0-rc.4-main-7b3ddaa153.tgz"]);
     assert.equal(historical.at(-1).file, "prologue-sdk-0.0.0-rc.1-main-02a11ac5.tgz");
     assert.equal(historical.at(-1).sha256, "7f2ba8e9495bfca7412827c330197efc3cf53604232401a04099a67463d33bcb");
     assert.equal(historical.at(-2).file, "prologue-sdk-0.0.0-rc.1-main-3825662d.tgz");
@@ -586,7 +598,7 @@ describe("the records of this repository", () => {
     const networkDispatch = record.patches.find((patch: { file: string }) => patch.file === "network-dispatch.patch");
     assert.equal(networkDispatch.package.sha256, "7ee09e00ef074b761c0d44a86a7d357e11485ea26868f3e77fb99ed757ae384e");
     assert.equal(networkDispatch.package.file, "prologue-sdk-0.0.0-rc.1-network-dispatch.tgz");
-    assert.equal(record.upstream.commitsChecked.length, 250);
+    assert.equal(record.upstream.commitsChecked.length, 257);
     // The commit named for retrieval is one that is known to hold every patch; it is not "the last one" (every later commit
     // on main up to the deletion holds them too), so the key must not say so.
     assert.deepEqual(Object.keys(record.retrieval).filter((key) => /^last/i.test(key)), []);

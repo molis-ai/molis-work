@@ -1,4 +1,4 @@
-import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, statusOf, writeStoredJson, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isAbort, openAgentWork, placeOverlay, readStoredJson, showListFailure, statusOf, writeStoredJson, isCraftStill } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withItemBack } from "@molis-ai/molis-work-plugin-sdk/merge";
 import type { Page as Paged, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -994,15 +994,24 @@ export function workflowsClient(host: WorkflowsHost): void {
     catch (error) { if (isAbort(error)) return; closeFlow(page); if (!quiet || statusOf(error) === undefined) page.failure(error); }
   };
   /** The first time the page is shown: the list, then where the shell or this tab last was. */
+  const first = async () => {
+    await readList(page); drawList(page);
+    // Read ahead of the first workflow opened: it draws with the names of every blank.
+    void loadAbilities(page).catch(() => undefined);
+    const place = wanted !== undefined ? wanted : readStoredJson<{ workflow?: string | null } | null>(placeKey(page), null, "session")?.workflow;
+    if (place) await select(place, wanted === undefined);
+  };
+  const start = () => {
+    const mine = first();
+    begun = mine.catch(() => { begun = undefined; });
+    return mine;
+  };
   const begin = () => {
-    if (root.hidden) return;
-    begun ??= (async () => {
-      await readList(page); drawList(page);
-      // Read ahead of the first workflow opened: it draws with the names of every blank.
-      void loadAbilities(page).catch(() => undefined);
-      const place = wanted !== undefined ? wanted : readStoredJson<{ workflow?: string | null } | null>(placeKey(page), null, "session")?.workflow;
-      if (place) await select(place, wanted === undefined);
-    })().catch(error => { begun = undefined; page.failure(error); });
+    if (root.hidden || begun) return;
+    start().catch(error => {
+      if (page.ui.loaded) { page.failure(error); return; }
+      showListFailure(page.listEl, error, { empty: null, title: t.text("workflows.list.failed-title"), hint: t.text("workflows.list.failed-hint"), signal: scope.signal, load: start });
+    });
   };
   const observer = new MutationObserver(begin);
   observer.observe(root, { attributes: true, attributeFilter: ["hidden"] });

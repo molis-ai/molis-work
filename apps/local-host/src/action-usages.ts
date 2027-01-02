@@ -14,6 +14,7 @@ import { homeInstallationDirectory } from "./effective-plugin-manifests.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
 import type { HostActionClients, HostPluginReach, HostProjects } from "./project-host-ports.js";
+import { spaceName } from "./personal-space.js";
 import { readPartitionPluginMembershipSet } from "./project-plugin-state.js";
 import { manifestWordResolver, pluginPackageText } from "./ui-text-provider.js";
 
@@ -121,7 +122,8 @@ async function pluginUsages(home: UsageHome, asked: { plugin_id: string }, calle
   const said = new Set([...everywhere.usages.map(key), ...everywhere.issues]);
   const found: PluginUsagesResult = { everywhere, spaces: [], not_open: [] };
   const personal = isPersonalScopePackage(homeInstallationDirectory(home.directory).get(asked.plugin_id)?.manifest);
-  for (const { project_id, display_name: title } of await host.partitions()) {
+  for (const partition of await host.partitions()) {
+    const { project_id } = partition, title = spaceName(partition);
     // A personal plugin is on in every space without being its member. Where it is off it is still installed, and goes or changes there too.
     const on = (await host.projectPluginReach(project_id))(asked.plugin_id) === true;
     if (!on && !personal && !(await pluginsOf(home.directory, project_id)).has(asked.plugin_id)) continue;

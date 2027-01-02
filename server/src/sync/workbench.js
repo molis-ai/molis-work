@@ -20,6 +20,43 @@ function archive(db,space,id,owner) {
   ];
 }
 
+// AuthInternal verify is an unpaginated lookup of a subset, not the public
+// directory. Require its complete success shape before treating omissions as
+// departures. The requested authors need not include the owner.
+function verifiedMembers(reply,tenant,users) {
+  const fields=(value,...keys)=>value && typeof value==='object' && !Array.isArray(value) &&
+    Object.keys(value).length===keys.length && keys.every(key=>Object.hasOwn(value,key));
+  const data=reply?.data;
+  if(!fields(reply,'data') || !fields(data,'tenantId','tenantStatus','activeMembers') ||
+      data.tenantId!==tenant || data.tenantStatus!=='ACTIVE' || !Array.isArray(data.activeMembers))
+    throw new Error('Invalid directory');
+
+  const members=new Map();
+  const authors=new Map();
+  let owners=0;
+  for(const row of data.activeMembers) {
+    if(!fields(row,'userId','membershipId','role')) throw new Error('Invalid member');
+    const {userId,membershipId,role}=row;
+    if(!users.has(userId) || members.has(userId) || typeof membershipId!=='string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/u.test(membershipId) || authors.has(membershipId) ||
+        !['OWNER','ADMIN','MEMBER'].includes(role)) throw new Error('Invalid member');
+    if(role==='OWNER' && ++owners>1) throw new Error('Invalid directory');
+    authors.set(membershipId,userId);
+    members.set(userId,row);
+  }
+  return {members,authors};
+}
+
+// Bind the verified membership -> user pairs once. Drive indexed lookups from
+// this list, including archived desks and desks outside the scheduled batch.
+async function verifyDeskAuthors(db,space,authors) {
+  if(!authors.size) return;
+  const mismatch=await db.prepare(`SELECT 1 FROM json_each(?) r CROSS JOIN team_desks d
+    WHERE d.space=? AND d.member=r.key AND d.author<>r.value LIMIT 1`)
+    .bind(JSON.stringify(Object.fromEntries(authors)),space).first();
+  if(mismatch) throw new Error('Invalid directory');
+}
+
 // The existing scheduled Worker has no user credentials. Ask the Auth binding
 // only for the exact authors selected before the check. Never infer a departure
 // from a missing seat, a disabled tenant, a transport error or an invalid response.
@@ -47,18 +84,13 @@ export async function sweepDesks(env) {
         body:JSON.stringify({tenantId:tenant,userIds:[...users]}),
       }));
       if (response.status!==200) throw new Error('Directory unavailable');
-      const {data}=await response.json();
-      if(data?.tenantId!==tenant || data.tenantStatus!=='ACTIVE' || !Array.isArray(data.activeMembers) ||
-          data.nextCursor!=null) throw new Error('Invalid directory');
-      const members=new Map();
-      for(const m of data.activeMembers) {
-        if(!users.has(m.userId) || members.has(m.userId) || typeof m.membershipId!=='string' || !m.membershipId ||
-          !['OWNER','ADMIN','MEMBER'].includes(m.role)) throw new Error('Invalid member');
-        members.set(m.userId,m);
-      }
+      const {members,authors}=verifiedMembers(await response.json(),tenant,users);
       const left=desks.filter(d=>!present(members.get(d.author),d.author,d.member));
       // The role is the custodian even before a named owner has been confirmed.
-      if(left.length) await db.batch(left.flatMap(d=>archive(db,d.space,d.id,null)));
+      if(left.length) {
+        await verifyDeskAuthors(db,desks[0].space,authors);
+        await db.batch(left.flatMap(d=>archive(db,d.space,d.id,null)));
+      }
     } catch { failed=true; }
   }
   if(failed) throw new Error('Desk reconciliation pending');
@@ -72,8 +104,8 @@ async function run(db, roster, actor, input) {
   const guard = () => query('INSERT INTO team_access_guard(proof) VALUES(?)',JSON.stringify(proof));
   const assert = (sql,...values) => query('INSERT INTO team_project_cas(ok) SELECT '+sql,...values);
   const changed = () => assert('changes()=1');
-  const tables = async () => {
-    const rows = await roster();
+  const tables = async authors => {
+    const rows = await roster(authors);
     if (!present(rows.get(user),user,member)) denied();
     return rows;
   };
@@ -87,9 +119,14 @@ async function run(db, roster, actor, input) {
   const seat = id => query('SELECT seat FROM team_project_seats WHERE space=? AND user_id=?',space,id).first('seat');
   const checkSeat = (id,value) => assert('EXISTS(SELECT 1 FROM team_project_seats WHERE space=? AND user_id=? AND seat=? AND length(seat)>0)',space,id,value);
   let people;
-  const directory = async () => people ??= await tables();
-  const recheck = async () => {
-    if (people && rosterKey(people) !== rosterKey(await tables())) throw new Error('TEAM_PROJECT_CONFLICT');
+  const directory = async authors => people ??= await tables(authors);
+  const recheck = async authors => {
+    const latest = authors && new Map();
+    if (people && rosterKey(people) !== rosterKey(await tables(latest))) throw new Error('TEAM_PROJECT_CONFLICT');
+    // Custody depends on the identities of historical rows too. Only the
+    // active rows contribute to recipient lists and capability checks.
+    if (authors && (authors.size !== latest.size || [...authors].some(([id,user])=>latest.get(id)!==user)))
+      throw new Error('Invalid directory');
   };
   const audit = (where,what,item,result='success',target=null,operation=null,hash=null) =>
     query(`INSERT INTO team_desk_events(space,desk,actor,actor_member,actor_name,action,item,result,target,operation,fingerprint)
@@ -102,10 +139,12 @@ async function run(db, roster, actor, input) {
   async function reconcile() {
     if (!owner) denied();
     const {results} = await query('SELECT id,author,member,archived,custodian FROM team_desks WHERE space=? AND (archived IS NULL OR custodian IS NOT ?)',space,member).all();
-    const rows = await directory();
+    const authors = new Map();
+    const rows = await directory(authors);
     const left = results.filter(d=>d.archived!==null||!present(rows.get(d.author),d.author,d.member));
     if (left.length) {
-      await recheck();
+      await verifyDeskAuthors(db,space,authors);
+      await recheck(authors);
       for (const d of left) {
         if (d.archived===null) await db.batch([guard(),...archive(db,space,d.id,member)]);
         else await db.batch([guard(),

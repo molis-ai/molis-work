@@ -214,12 +214,15 @@ export function bindJotLine(root: HTMLElement): () => void {
     const chosen = [...pick.files ?? []];
     pick.value = "";
     if(team){
+      const note=form.querySelector<HTMLElement>("[data-jot-note]")!,errors:unknown[]=[];
       for (const file of chosen) {
         try {
           const message=await importTeamFile(file,signal);
-          if(message&&!signal.aborted)form.querySelector<HTMLElement>("[data-jot-note]")!.textContent=message;
-        } catch(error){ if(!signal.aborted)jot.fail(t.text("workbench.desk.failed"),error); }
+          if(message&&!signal.aborted){delete note.dataset.tone;note.textContent=message;}
+        } catch(error){ errors.push(error); }
       }
+      // Each says for itself what became of it, last, so that a file that went through does not cover it.
+      if(errors.length&&!signal.aborted)jot.fail("",...errors);
       return;
     }
     const failed: { name: string; error: unknown }[] = [];

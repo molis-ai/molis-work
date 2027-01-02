@@ -12,9 +12,9 @@ export const TAKE_BACK_MS = 60_000;
 
 /**
  * What they forgot, on the disk from the moment they said so. `begun`: it is being removed, and nothing can be taken back. `erased`: they only go
- * with what is erased from that memory, and stay if in the end nothing was.
+ * with what is erased from that memory, and stay if in the end nothing was. `taken_back`: the person took back that they were kept, where that was told.
  */
-export interface ForgetSoonPlan { memory_ids: string[]; until: string; begun?: true; erased?: string }
+export interface ForgetSoonPlan { memory_ids: string[]; until: string; begun?: true; erased?: string; taken_back?: true }
 
 /**
  * Forgetting that can be taken back for a minute (MR-31). From the first moment nobody reads the memories (`leaving` in the ledger's forgetting
@@ -26,6 +26,8 @@ export function createMemoryForgetSoon(ports: {
   basis: Pick<PatternBasisApi, "restingOn">;
   lastKnown(memoryId: string): { spaces: readonly string[] };
   remove(caller: MemoryCaller, memoryId: string): Promise<unknown>;
+  /** One that was kept is gone because the person took that back. */
+  takenBack(caller: MemoryCaller, memoryId: string): Promise<void>;
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
   startedAt: string; now(): Date;
@@ -33,7 +35,7 @@ export function createMemoryForgetSoon(ports: {
   const running = new Set<string>();
   return {
     /** `erased`: these are the accounts beside a memory something is about to be erased from, found for it already. */
-    forget: async (caller: MemoryCaller, memoryIds: readonly string[], erased?: string): Promise<MemoryForgetting> => {
+    forget: async (caller: MemoryCaller, memoryIds: readonly string[], { erased, taken_back }: Pick<ForgetSoonPlan, "erased" | "taken_back"> = {}): Promise<MemoryForgetting> => {
       caller = ports.operations.caller(caller);
       personOnly(caller, "Only the person can forget memories");
       const ids = [...new Set(memoryIds)], forget_id = caller.operation_id!, earlier = readTask(ports.ledger, "forget-soon", caller.actor_id, forget_id);
@@ -54,7 +56,7 @@ export function createMemoryForgetSoon(ports: {
       ids.push(...patternsOn(ports.basis, caller.actor_id, ids, entries).patterns);
       caller.signal?.throwIfAborted(); ports.assertCurrent?.();
       const at = ports.now(), until = new Date(at.getTime() + TAKE_BACK_MS).toISOString();
-      saveTask(ports.ledger, "forget-soon", caller.actor_id, forget_id, { memory_ids: ids, until, ...(erased ? { erased } : {}) }, at.toISOString());
+      saveTask(ports.ledger, "forget-soon", caller.actor_id, forget_id, { memory_ids: ids, until, ...(erased ? { erased } : {}), ...(taken_back ? { taken_back } : {}) }, at.toISOString());
       return { forget_id, memory_ids: ids, until };
     },
     takeBack: (caller: MemoryCaller, forgetId: string): { memory_ids: string[] } => {
@@ -89,6 +91,7 @@ export function createMemoryForgetSoon(ports: {
             // Gone by itself since, with its project.
             .catch(error => { if (!isErrorCode(error, "memory.not_found")) throw error; });
         }
+        if (plan.taken_back) for (const id of plan.memory_ids) await ports.takenBack({ ...caller, operation_id: `${forgetId}:${id}` }, id);
         ledger.dropTask("forget-soon", caller.actor_id, forgetId);
         return true;
       } finally { running.delete(forgetId); }

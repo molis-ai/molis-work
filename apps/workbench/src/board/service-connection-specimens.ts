@@ -251,6 +251,19 @@ export function renderPackageInstallSection(readText: CatalogSay): string {
   const tried = sample({ project_id: "personal", trial: { state: "starts", renews: true }, own_work: true });
   const triedOn = sample({ project_id: "personal", replacing: true, jobs: [], trial: { state: "goes_on", renews: true }, own_work: true, permissions: [row("storage:private", ""),
     row("model:invoke", s("workbench.package-install-specimens.group-absence-reasons"), { fresh: true })] });
+  // A version of the person's own in the place of their plugin, and the way back from it: what changes is said instead of that everything is taken over.
+  const mine = s("workbench.package-install-specimens.place-mine"), river = s("workbench.package-install-specimens.place-river"), boat = s("workbench.package-install-specimens.place-boat");
+  const effects = { removed: [{ kind: "action" as const, name: s("workbench.package-install-specimens.save-as-pdf") }], affected: [{ title: s("workbench.package-install-specimens.hand-in"), detail: s("workbench.package-install-specimens.step-two"), how: "gone" as const }],
+    spaces: [mine, river, boat], not_open: [river], unknown: [], more: { reads: [], goes_by: [], artifact_reads: [], jobs: [] }, kept: true as const };
+  const tries = { said: [s("workbench.package-install-specimens.asked-currency")], spaces: [{ name: mine, before: 23, after: 23 }, { name: river, before: 6, after: 6 }, { name: boat, before: 4, after: 4 }],
+    found: [{ space: boat, text: s("workbench.plugin-update.found.figures-changed") }], stops: [], way_back: true };
+  const update = sample({ name: s("workbench.package-install-specimens.expenses"), project_id: "personal", replacing: true, own_work: true, jobs: [], effects, tried: tries, permissions: [row("storage:private", ""), row("notifications:write", ""),
+    row("network:rates.example.com", s("workbench.package-install-specimens.rates"), { fresh: true })] });
+  const stopped = { ...update, tried: { ...tries, found: [], spaces: [{ name: mine, before: 23, after: 22 }, ...tries.spaces.slice(1)], stops: [{ space: mine, text: s("workbench.plugin-update.found.rows-left", { count: 1 }) }] } };
+  const back: PackageInstallSheet = { ...update, own_work: undefined, tried: undefined, goes_back: { replaced_at: "2026-12-28T09:00:00.000Z" }, effects: { ...effects, removed: [], affected: [], not_open: [] }, permissions: [row("storage:private", ""), row("notifications:write", "")] };
+  const table = (rows: number, left: number) => [{ table: "entries", to: "entries_2", rows, left }];
+  const before = (clears: boolean) => ({ name: update.name, kept: { previous: { replaced_at: "2026-12-28T09:00:00.000Z" }, clears, held: clears ? [] : [{ reason: "not_all_moved" as const }],
+    spaces: [{ project_id: "a", name: mine, state: clears ? "moved" as const : "left" as const, tables: table(23, clears ? 0 : 1) }, { project_id: "b", name: river, state: clears ? "moved" as const : "waiting" as const, tables: table(6, clears ? 0 : 6) }] } });
   const stages: Array<[string, PackageInstallView, number[]]> = [
     [s("workbench.package-install-specimens.first-install-into-the-project"), installView("review", first), [720, 560, 375]],
     [s("workbench.package-install-specimens.upgrade-one-more-permission-asked"), installView("review", upgrade), [720, 375]],
@@ -258,6 +271,13 @@ export function renderPackageInstallSection(readText: CatalogSay): string {
     [s("workbench.package-install-specimens.next-version-of-a-trial"), installView("review", triedOn), [720, 375]],
     [s("workbench.package-install-specimens.trial-started"), installView("done", tried, { answered: true, openable: true }), [720, 375]],
     [s("workbench.package-install-specimens.kept-for-good"), installView("keep", null, { kept: { name: tried.name } }), [720, 375]],
+    [s("workbench.package-install-specimens.update-own"), installView("review", update), [720, 375]],
+    [s("workbench.package-install-specimens.update-stopped"), installView("review", stopped), [720, 375]],
+    [s("workbench.package-install-specimens.update-waiting"), installView("waiting", update, { in_use: [{ by: "assistant", project_id: null }] }), [720, 375]],
+    [s("workbench.package-install-specimens.update-done"), installView("done", update, { answered: true, openable: true, before: before(false) }), [720, 375]],
+    [s("workbench.package-install-specimens.update-back"), installView("review", back), [720, 375]],
+    [s("workbench.package-install-specimens.update-earlier"), installView("earlier", null, { earlier: update.plugin_id, before: before(false) }), [720, 375]],
+    [s("workbench.package-install-specimens.update-clearing"), installView("earlier", null, { earlier: update.plugin_id, before: before(true), clearing: true }), [720, 375]],
     [s("workbench.package-install-specimens.into-the-personal-space"), installView("review", home), [720, 375]],
     [s("workbench.package-install-specimens.takes-over-uninstalled"), installView("review", leftBehind), [720, 375]],
     [s("workbench.package-install-specimens.already-installed-elsewhere"), installView("review", elsewhere), [720, 375]],

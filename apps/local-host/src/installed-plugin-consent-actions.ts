@@ -28,6 +28,10 @@ export const previewInput = { type: "object", properties: { bundle: { type: "obj
 oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }, { required: ["previous"] }] } as const;
 export type PluginInstallPreviewInput = InferActionInput<typeof previewInput>;
 
+/** `plugins.install.wait`: the preview the person agreed to. */
+export const waitInput = { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 } }, required: ["preview_id"] } as const;
+export type PluginInstallWaitInput = InferActionInput<typeof waitInput>;
+
 /** `inherit_predecessor_grants`: opt-in; copy lasting grants from `manifest.supersedes` intersected with this package's declared capabilities (default `false`, S14/C-11).
  * `reopen_permissions`: the person agreed on a sheet that marked what they had turned off for this plugin; without it those stay off (C-09).
  * `unless_in_use`: only while nobody is in the middle of anything with the installed version; otherwise the answer says who is, and the preview stands. */

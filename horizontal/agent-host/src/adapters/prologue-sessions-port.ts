@@ -43,6 +43,12 @@ const SETTLED_WAIT_CODES: ReadonlySet<string> = new Set([
 
 const overWith = async (deps: SessionsPortDeps, { owner, conversation, ref }: SessionIndex) => { await deps.surfaces()?.over(owner.project_id, conversation ?? ref.id); };
 
+/** The conversations another AI looked over this one's work in. Each began with a record on a round of it, so without one there is none to look for. */
+async function looksAt({ index }: Pick<SessionsPortDeps, "index">, one: SessionIndex): Promise<SessionIndex[]> {
+  if (!one.attempts.some(attempt => attempt.second_look)) return [];
+  return (await index.listOf([one.owner])).found.flatMap(found => "index" in found && found.index.looks_over === one.ref.id ? [found.index] : []);
+}
+
 async function openIndexedSession(deps: SessionsPortDeps, ref: AgentSessionRef) {
   if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
   const index = await deps.index.read(ref.session_id);
@@ -65,8 +71,8 @@ async function readSessionView(deps: SessionsPortDeps, ref: AgentSessionRef) {
 
 /** What a session is called, where it is a conversation of its own that is still kept. */
 async function talkIn({ runtime }: Pick<SessionsPortDeps, "runtime">, index: SessionIndex): Promise<{ title: string; archived?: true } | undefined> {
-  // A sub-task's is its conversation's business, a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
-  if (index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return undefined;
+  // A look at a conversation's work is that one's, as a sub-task's is its conversation's business; a part handed to a role is on the board it was handed out on, and one that went on in a later session is that one.
+  if (index.looks_over || index.parent_run || index.continued_by || index.handed_from && !index.handed_from.taken_as) return undefined;
   // One call of the plugin's (`one_call`) is no conversation: what came of it is that call's answer.
   if (index.attempts.length && index.attempts.every(attempt => attempt.frozen.one_call)) return undefined;
   const state = (await runtime.sessions.open(index.ref))?.state;
@@ -268,7 +274,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
     async remove(ref) {
       const { index } = await openIndexedSession(deps, ref), ended = await end(ref);
       // Those of the sessions it went on from are this conversation's as well.
-      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) await forgetKept(deps.runtime, at);
+      for (let at: typeof index | undefined = index; at; at = at.continues && !index.continued_by ? await deps.index.read(at.continues) : undefined) for (const one of [at, ...await looksAt(deps, at)]) await forgetKept(deps.runtime, one);
       if (index.continued_by) return ended;
       await deps.network.handDown(ref.session_id, (await deps.conversationBoards.open(ref.session_id)).id);
       await deps.conversationBoards.remove(ref.session_id);
@@ -281,9 +287,13 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (!index) return;
       if (index.continues || index.continued_by) throw agentErrors.session_busy("Conversation spans several sessions", { key: "workbench.handoff.closed" });
       const its = [index];
-      for (const one of its) for (const { session } of one.attempts.flatMap(attempt => attempt.child_openings ?? [])) {
-        const child = its.some(known => known.ref.id === session.id) ? undefined : await deps.index.read(session.id);
-        if (child) its.push(child);
+      // Its sub-tasks, and what another AI said of its work as it looked that over.
+      for (const one of its) {
+        for (const id of one.attempts.flatMap(attempt => (attempt.child_openings ?? []).map(({ session }) => session.id))) {
+          const child = its.some(known => known.ref.id === id) ? undefined : await deps.index.read(id);
+          if (child) its.push(child);
+        }
+        its.push(...await looksAt(deps, one));
       }
       // As in `remove`: what another plugin took of it goes on, and stays offline where this one was.
       const state = (await deps.runtime.sessions.open(index.ref))?.state;
@@ -307,7 +317,7 @@ export function sessionsPort(deps: SessionsPortDeps): PrologueRuntimePort["sessi
       try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
         owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [],
         ...(input.role_id === undefined && input.directory === undefined ? {} : { next: { after: null, ...(input.role_id === undefined ? {} : { role_id: input.role_id }), ...(input.directory === undefined ? {} : { directory: input.directory }) } }),
-        ...(input.session_item === undefined ? {} : { item_id: input.session_item }), ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
+        ...(input.session_item === undefined ? {} : { item_id: input.session_item }), ...(input.done_when === undefined ? {} : { done_when: input.done_when }), ...(input.asked_in === undefined ? {} : { branch_of: answersTo(deps.index, deps.conversationBoards.conversationOf, input.asked_in).flat() }), ...(input.looks_over === undefined ? {} : { looks_over: input.looks_over }), ...(deps.network.startsOffline(input.project_id) ? { network_off: true as const } : {}) }); }
       catch (error) {
         try {
           // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.

@@ -760,6 +760,38 @@ test("BRC-04 · a background window replaces an older foreground listing before 
   assert.equal(a.lists, 3, "the previous foreground listing is followed by one read for the new notice");
 });
 
+test("BRC-04 · a search that waits behind an older listing does not list a source by what it was before it was registered again", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const errors: unknown[] = [], f = await fixture(t, { onError: (error, where) => errors.push([where, (error as ActionError).code]) });
+  const note = (version: number): Note => ({ id: "note", title: "Indexed", body: `revision ${version}`, version }), a = source([note(1)]);
+  const unregister = register(f.actions, a, { provider_id: "notes-a", project_id: "a" });
+  assert.deepEqual(ids(await ask(f, owner("a"), "Indexed", { scope: "project" })), ["note"]);
+
+  const held = holdNextProjectListing(t, f.actions, "a");
+  a.notes.set("note", note(2));
+  f.search.markChanged("notes-a", "a");
+  t.mock.timers.tick(5);
+  await waitForBackground(() => held.arrived);
+  a.notes.set("note", note(3));
+  f.search.markChanged("notes-a", "a");
+  const asked = f.search.refresh({ client: f.actions, caller: owner("a") }, { scope: "project" });
+  for (let turn = 0; turn < 20; turn++) await setImmediate();
+
+  // The same source again, upgraded: it now lists a second kind.
+  unregister();
+  const upgraded = defineSearchEntriesAction(entries.capability_id, [...kinds, { kind: "clip", title: "摘录", surface: "notes" }], "笔记", ["notes:read"]);
+  f.actions.registerProvider({ provider: { title: "笔记插件", kind: "plugin", plugin_id: "notes", provider_id: "notes-a", project_id: "a" }, definitions: [upgraded],
+    handlers: [bindSearchEntriesHandler(upgraded, () => ["note", "clip"].map((kind): SearchEntry => ({ subject: { kind, id: kind }, revision: "4", title: "Indexed", summary: "", updated_at: null, content: "summary", open: null })))] });
+  f.search.markRegistration("notes-a", "a");
+  t.mock.timers.tick(5);
+  held.release.resolve();
+  await asked;
+  await waitForBackground(() => indexedDocuments(f.index, "a").some(row => row.kind === "clip") || errors.length > 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(indexedDocuments(f.index, "a").map(row => [row.kind, row.revision]).sort(), [["clip", "4"], ["note", "4"]]);
+  assert.deepEqual(f.index.sources().map(row => [row.state, row.error]), [["ready", null]]);
+});
+
 test("RAC-129-SEARCH: close during a held listing preserves the old index and clock receiver, while another service remains independent", async t => {
   const pack = shippedPagePack("workbench", "en");
   t.after(installTextForTest({ locale: "en", packs: [pack] }));

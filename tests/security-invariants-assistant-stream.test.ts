@@ -637,3 +637,14 @@ test("S-assistant-stream: answering a parked question when continuation fails pu
   assert.ok(pushed.view.problem?.message, "SSE snapshot also updates with queued parked answer");
   assert.notEqual(answered.problem!.message, pushed.view.problem!.message, "HTTP response keeps the specific refusal reason beyond generic sessionProblem");
 });
+
+test("117-6 a new name reaches the conversation that is open, wherever it was given", { timeout: 60_000 }, async t => {
+  const { subscribe, host, text } = await setup(t);
+  const { until } = await frames(await subscribe());
+  await until(frame => frame.type === "snapshot");
+  const { preferences } = host.assistantStore!(), face = { shape: "pot", color: "green" } as const;
+  preferences.saveIdentity(LOCAL_PERSON_ACTOR_ID, { ...preferences.identity(LOCAL_PERSON_ACTOR_ID), name: "小舟", face, call: "林禾" });
+  const frame = await until(({ type }) => type === "names");
+  assert.deepEqual(frame, { type: "names", sequence: frame.sequence, shown: { name: "小舟", face, picture: null } }, "the page is told what it draws, not what the person is called");
+  text.end("ok");
+});

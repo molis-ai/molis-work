@@ -65,7 +65,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await waitFor(`[...document.querySelectorAll('${SCENE} .mt-scene-name small')].every(one => one.textContent === '1 件需要你处理')`);
     assert.equal(await evaluate(inColumn), true, "nothing leaves the column the matters have");
     await evaluate(`[...document.querySelectorAll('${SCENE} .mt-scene-name')].find(one => one.textContent.includes('船库改建')).focus()`);
-    assert.match((await said(`${SCENE} .mt-scene-says [data-on]`)).join(), /确认屋顶报价[\s\S]*加入后，我的工作台和个人助理可以读取「船库改建」的内容，该项目也可以使用我的工作台的技能、角色、记忆和已连接的服务。/);
+    assert.match((await said(`${SCENE} .mt-scene-says [data-on]`)).join(), /确认屋顶报价[\s\S]*加入后，我的工作台和助理可以读取「船库改建」的内容，该项目也可以使用我的工作台的技能、角色、记忆和已连接的服务。/);
     await shot("away-2-choose");
     await waitFor(calm);
     await key("Enter"); assert.equal(await evaluate("document.activeElement.textContent.trim()"), "加入「船库改建」");

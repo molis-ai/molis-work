@@ -68,7 +68,14 @@ pub(super) async fn authorize(
     // Fetch once per admission, including a whole batch. No cached entitlement survives a downgrade.
     let include_round_quota =
         req.method() == Method::Get && url.path() == "/v1/round" && round::wants_quota(url)?;
-    let needs_limit = include_round_quota
+    // Reservation already charged the bytes. Check the live subscription at every
+    // subsequent upload step, including completion after a service period ended.
+    let finish_upload = matches!(
+        (req.method(), url.path()),
+        (Method::Put, "/v1/blobs/chunk") | (Method::Post, "/v1/blobs/complete")
+    );
+    let needs_limit = finish_upload
+        || include_round_quota
         || matches!(
             (req.method(), url.path()),
             (Method::Get, "/v1/quota")
@@ -92,6 +99,13 @@ pub(super) async fn authorize(
     } else {
         super::billing::Grant::default()
     };
+    if finish_upload {
+        require(
+            grant.history_days.is_some() && grant.limit > 0,
+            413,
+            "SYNC_QUOTA_EXCEEDED",
+        )?;
+    }
     Ok(Access {
         include_round_quota,
         db,

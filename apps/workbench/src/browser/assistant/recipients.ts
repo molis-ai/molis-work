@@ -37,7 +37,7 @@ const formatAgo = (iso: string) => {
 
 function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean) => void) {
   const { session, input } = opts;
-  const sendToGlyphs = { sparkles: icon("sparkles"), check: icon("check") };
+  const sendToGlyphs = { assistant: icon("assistant"), check: icon("check") };
   const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void) => {
     const item = el("button", "mw-menu__item mw-menu__item--described"); item.type = "button";
     attr(item, "role", "menuitemradio"); attr(item, "aria-checked", String(on));
@@ -78,7 +78,7 @@ export function createRecipients(options: Options) {
     }))];
     const bySpace = Boolean(spaces && receiverTag()) && !session.curId && !session.curEvent;
     if (bySpace || (!named && !line && !session.project)) { sendTo.replaceChildren(...spaceGroup); return spaceGroup.length > 0; }
-    const onPage = Boolean(named) && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
+    const onPage = Boolean(named) && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.assistant);
     const pageGroup = named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { editorState.declined = null; composer.syncComposer(); })])] : [];
     const othersGroup = named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : [];
     if (line) {

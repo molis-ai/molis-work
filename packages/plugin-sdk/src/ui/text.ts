@@ -5,21 +5,13 @@ import { formatDate, formatList, formatMessage, formatNumber } from "./message-f
 import { uiTextErrors } from "./text-lookup.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
 import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-lookup.js";
-import { textArgs, textRefProblems } from "./text-lookup.js";
+import { CONTEXT_KEY, installedProvider, textArgs, textRefProblems, withAssistantName } from "./text-lookup.js";
 
 export { UI_TEXT_UNAVAILABLE };
 
 // What business code writes: `t` and `format`, with no language, no owner and no extra parameter (specs/font-and-skin-system/a-section-contract.md §5).
 // Language and words come from a context the platform installs. It lives on the global, read on every call, and never in a variable of this module: a
 // built-in plugin's release bundles its own copy of this SDK, and every copy in a realm has to see the one provider.
-
-/** Carries a version: an external plugin bundles the SDK of the day it was published, so a change of the provider's shape installs under a new key. */
-const CONTEXT_KEY = "molis.work.ui-text.v1";
-
-function installedProvider(): UiTextProvider | null {
-  const provider: unknown = Reflect.get(globalThis, Symbol.for(CONTEXT_KEY));
-  return (provider as UiTextProvider | undefined) ?? null;
-}
 
 const noProvider = (what: string) => uiTextErrors.text_no_context(`${what} requires a text context. Use installTextForTest in tests or store a TextRef for later display`, { key: "common.error.internal" });
 
@@ -80,7 +72,7 @@ export function tryUiText(key: string, args?: TextArgs): string | undefined {
     const found = findMessage(provider, owner, key, locale);
     if (found === null) return undefined;
     const list = args === undefined ? undefined : textArgs(args);
-    const text = formatMessage(found.message, list, provider.intlLocale?.(found.locale) ?? found.locale);
+    const text = formatMessage(found.message, withAssistantName(provider, found.message, list, found.locale), provider.intlLocale?.(found.locale) ?? found.locale);
     return text || undefined;
   } catch {
     return undefined;

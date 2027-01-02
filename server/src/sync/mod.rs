@@ -6,6 +6,7 @@ mod change_store;
 mod changes;
 mod history;
 mod identity;
+pub(crate) mod lifecycle;
 mod maintenance;
 mod mutation;
 mod policy;

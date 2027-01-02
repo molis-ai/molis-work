@@ -36,6 +36,16 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }
+    if matches!(
+        (req.method(), url.path()),
+        (Method::Get, "/v1/subscription/lifecycle")
+            | (Method::Post, "/v1/subscription/lifecycle/ack")
+    ) {
+        trace.enter("subscription.lifecycle");
+        return Ok(Response::from_json(
+            &super::lifecycle::request(&mut req, &env).await?,
+        )?);
+    }
     let access = access::authorize(&req, &url, &env, trace).await?;
     let response = serve(&mut req, &url, &env, trace, &access).await?;
     // The atomic sharing transaction guards its own actor. Accepting leadership can itself

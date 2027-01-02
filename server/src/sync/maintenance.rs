@@ -11,7 +11,9 @@ const CASCADE_PARENT: &str = "EXISTS(SELECT 1 FROM sync_policy pol,json_each(pol
 // Cloudflare allows 1,000 D1 queries and other subrequests in one run of a paid Worker. Counting every statement:
 // a pass is 9 (`prune` 4, `enqueue` 5), a queued generation 7 at most (two notes, list, delete, three to close it),
 // and the rest (schema, rate windows, the orphan scan) stays under 60.
-const RUN_BUDGET: usize = 1_000;
+// One subscription reconciliation: select, reschedule, CHECK, CLAIM, clear and RELEASE.
+const LIFECYCLE_COST: usize = 6;
+const RUN_BUDGET: usize = 1_000 - LIFECYCLE_COST;
 const PASS_COST: usize = 9;
 const ROUND: usize = 20;
 const ROUND_COST: usize = 1 + 7 * ROUND;
@@ -263,6 +265,14 @@ pub(crate) async fn sweep(
         .run()
         .await?;
     let bucket = env.bucket("FILES")?;
+    if env
+        .var("SYNC_PERMANENT_CLEANUP")
+        .is_ok_and(|v| v.to_string() == "enabled")
+        && super::lifecycle::sweep(env, &db, scope).await.is_err()
+    {
+        // One unavailable subject must not starve unrelated history and R2 maintenance.
+        worker::console_error!("sync.lifecycle_retry");
+    }
     // A space's own request makes one pass. The hourly run serves every space at once, so it goes on until nothing is due.
     let (passes, rounds) = if scope.is_none() {
         (SCHEDULED_PASSES, SCHEDULED_ROUNDS)

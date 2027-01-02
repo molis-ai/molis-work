@@ -109,3 +109,12 @@ export interface BillingPage<T> {
   items: T[];
   nextCursor: string | null;
 }
+
+export interface CloudLifecycle {
+  usedBytes: number;
+  expiresAt: number | null;
+  cleanupAt: number | null;
+  notice: "expiring" | "expired" | "cleanup" | null;
+  noticeId: string | null;
+  acknowledged: boolean;
+}

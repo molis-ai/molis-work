@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { agentHostNoticeText, type AgentCheckRun, type AgentRunView, type AgentSubagentView, type TrailActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { unsettledNow } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createWorkStandings, unsettledNow, type WorkPorts } from "@molis-ai/molis-work-service-agent-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingWithChild } from "./fixtures/coding-child.js";
@@ -28,7 +28,7 @@ async function done(round: Awaited<ReturnType<typeof afterWriteRound>>, ref: Age
   assert.equal(view.phase, "completed", view.stop_reason);
   return view;
 }
-const open = (t: Parameters<typeof afterWriteRound>[0], turns: readonly Turn[], more: Partial<Parameters<typeof afterWriteRound>[1]> = {}) => afterWriteRound(t, { tier: "efficient", execution: "operate", turns, ...more });
+const open = (t: Parameters<typeof afterWriteRound>[0], turns: Parameters<typeof afterWriteRound>[1]["turns"], more: Partial<Parameters<typeof afterWriteRound>[1]> = {}) => afterWriteRound(t, { tier: "efficient", execution: "operate", turns, ...more });
 
 test("a round that is about to end with a command that did not succeed is told so once, goes on, and ends once it did", LIMIT, async t => {
   const round = await open(t, [write("a.txt", "one"), run("test -f fixed"), say("Fixed."), write("fixed", "yes"), run("test -f fixed"), say("Fixed, and the test passes now.")]);
@@ -137,14 +137,16 @@ test("a later round of the person's starts afresh: what an earlier one left is n
 const at = (second: number) => new Date(second * 1_000).toISOString();
 const wrote = (path: string, second: number): TrailActivity => ({ call_id: `w${second}`, name: "write", activity_kind: "file-change", target: path, state: "completed", at: at(second) });
 const ran = (target: string, end: number, second: number): TrailActivity => ({ call_id: `c${second}`, name: "run-command", activity_kind: "command", target, state: "completed", command_end: end, at: at(second) });
-type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
+type Round = { readonly activity: readonly TrailActivity[]; readonly by_itself?: true; readonly telling?: true; readonly goes_on?: "wait"; readonly turns?: readonly object[]; readonly children?: readonly Partial<AgentSubagentView>[]; readonly checks?: readonly Partial<AgentCheckRun>[] };
 /** What the last of these rounds would be told. `childChecks`: what the person's checks came to in the sub-tasks' rounds. */
-const now = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => unsettledNow({
-  rounds: async () => rounds.map((one, n) => ({ run_id: `r${n}`, ...(one.by_itself ? { by_itself: true as const } : {}) })),
-  read: async ref => { const one = rounds[Number(ref.run_id.slice(1))]!; return { ref, frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
-  children: async ref => (rounds[Number(ref.run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
-  childRound: async () => childChecks.length ? { checks: { runs: childChecks as AgentCheckRun[] } } : undefined, ends: async () => ({}),
-}, { session_id: "talk", run_id: `r${rounds.length - 1}` });
+const unsettledOf = (rounds: readonly Round[], childChecks: readonly Partial<AgentCheckRun>[] = []) => {
+  const index = { attempts: rounds.map((one, n) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: "/app" }, ...(one.goes_on ? { goes_on: one.goes_on } : {}) }, ...(one.by_itself ? { by_itself: true as const } : {}), ...(one.telling ? { telling: true as const } : {}) })) }, of = ({ run_id }: { readonly run_id: string }) => rounds[Number(run_id.slice(1))]!;
+  const ports: WorkPorts = { rounds: async () => index.attempts as never, stopped: async () => false, ends: async () => ({}), background: () => [],
+    read: async ref => { const one = of(ref); return { ref, phase: "completed", frozen: { directory: { canonical_path: "/app" } }, activity: one.activity, turns: one.turns ?? [], ...(one.checks ? { checks: { runs: one.checks } } : {}) } as unknown as AgentRunView; },
+    children: async ref => (of(ref).children ?? []).map(child => ({ workspace_path: "/app", child_run: { session_id: "child", run_id: "c" }, ...(childChecks.length ? { checks: { runs: childChecks } } : {}), ...child }) as AgentSubagentView) };
+  return unsettledNow(ports, createWorkStandings({ read: async () => structuredClone(index) as never, update: async (_id, change) => { await change(index as never); } }, ports), { session_id: "talk", run_id: `r${rounds.length - 1}` });
+};
+const now = async (...of: Parameters<typeof unsettledOf>) => (await unsettledOf(...of)).items;
 
 test("what the platform goes on with is one piece of work: changed in one round and looked at in the next, and said in one is said for all", async () => {
   const changed = { activity: [wrote("a.ts", 1)] };
@@ -170,6 +172,58 @@ test("a sub-task's work counts where it was done in the same folder; in a worktr
   assert.deepEqual(await now([{ activity: [sent(1, 2), ran("pnpm test", 0, 3)], children: [written] }]), []);
   assert.deepEqual(await now([{ activity: [sent(1)], children: [untimed(wrote("b.ts", 8), ran("pnpm test", 1, 9))] }]), [{ what: "command", command: "pnpm test", end: 1 }], "what it left is the round's to settle");
   assert.deepEqual(await now([{ activity: [sent(1)], children: [written] }], [{ run_id: "k", check_id: "types", display_name: "Types", when: "after-changes", state: "passed", files: ["b.ts"], call_id: "w9", at: at(1) }]), [], "the person's own check looked at it there");
+});
+
+test("what a round of the person's goes on to repair and leaves as it was is told again; what nobody's change brought about is not", async () => {
+  const again = { activity: [ran("pnpm test", 1, 3), wrote("a.ts", 4), ran("pnpm test", 1, 5)] }, broke = { activity: [wrote("a.ts", 1), ran("pnpm test", 1, 2)] }, left = [{ what: "command", command: "pnpm test", end: 1 }];
+  assert.deepEqual(await now([again]), []);
+  assert.deepEqual(await now([broke, again]), left);
+  assert.deepEqual(await now([broke, { activity: [] }, again]), left, "a talk in between changes nothing of it");
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { by_itself: true, activity: [ran("pnpm test", 1, 2)] }, again]), left, "changed in one round and seen to fail in the one that went on from it");
+  assert.deepEqual(await now([broke, { activity: [ran("pnpm test", 0, 3)] }, again]), []);
+  assert.deepEqual(await now([again, again]), [], "it had failed before the first of them too");
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, again]), left, "written in one round, and first tested in the next");
+});
+
+test("where the platform goes on by itself, the model is told what the page shows: by what stood before each round, whoever read first", async () => {
+  const again = { by_itself: true as const, activity: [ran("pnpm test", 1, 5), wrote("a.ts", 6), ran("pnpm test", 1, 7)] }, left = [{ what: "command", command: "pnpm test", end: 1 }];
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ran("pnpm test", 1, 2)] }, { activity: [] }, again]), left, "the round the person wrote did nothing but wait");
+  assert.deepEqual(await now([{ activity: [ran("pnpm test", 1, 1), wrote("a.ts", 2)] }, { activity: [] }, again]), []);
+  assert.deepEqual(await now([{ activity: [ran("pnpm test", 1, 1), wrote("a.ts", 2)] }, { activity: [wrote("b.ts", 3)] }, again]), [], "red before any of it");
+});
+
+test("a round started only to pass something on does not part a piece of work", async () => {
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { telling: true, activity: [] }, { by_itself: true, activity: [] }]), [unchecked(1)]);
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1)] }, { goes_on: "wait", activity: [] }]), [unchecked(1)], "nor does the person who only had it go on sooner");
+});
+
+test("more commands than can be named are counted, the newest named, and the next end is not held up by the rest", async () => {
+  const many = Array.from({ length: 20 }, (_, n) => ran(`grep ${n}`, 1, n + 2)), { items, more } = await unsettledOf([{ activity: [wrote("a.ts", 1), ...many] }]);
+  assert.deepEqual([items.length, more, items[0], items.at(-1)], [12, 8, { what: "command", command: "grep 8", end: 1 }, { what: "command", command: "grep 19", end: 1 }]);
+  const turns = [{ kind: "notice", sequence: 30, reminder: { kind: "unsettled", items, more } }], later = { ...ran("pnpm test", 1, 41), sequence: 41 };
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...many], turns }]), []);
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...many, wrote("b.ts", 40)], turns }]), [unchecked(1)], "what is no command is still told");
+  const seen = many.map((one, n) => ({ ...one, sequence: n + 2 })), fails = [{ what: "command", command: "pnpm test", end: 1 }];
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...seen, later], turns }]), fails, "and so is one it has run since");
+  assert.deepEqual(await now([{ activity: [wrote("a.ts", 1), ...seen], turns }, { by_itself: true, activity: [later] }]), fails);
+  assert.match(agentHostNoticeText({ notice: "execution-reminder", reminder: turns[0]!.reminder } as never, (key, args) => `${key} ${args?.count ?? ""}`)!, /unsettled-more 8$/);
+});
+
+test("a test left in the background is judged by how it ended; one that still runs is not said to be missing", LIMIT, async t => {
+  const tools = [...TOOLS, "start-command", "await-commands"];
+  const start = (command: string): Turn => ({ tool: "start-command", input: { executable: "bash", argv: ["-c", command] }, id: "bg" });
+  const ended = (result: (id: string) => string | undefined): Turn => ({ tool: "await-commands", input: { handles: [/started (\S+)/u.exec(result("bg") ?? "")![1]!] } });
+  const failed = await open(t, [write("a.txt", "one"), start("exit 3"), ended, say("Done."), say("It fails.")]), view = await done(failed, (await failed.start(tools, 20)).ref);
+  assert.deepEqual(told(view), [[{ ...failing("exit 3"), end: 3 }]]);
+  assert.equal(view.activity.find(item => item.name === "start-command")?.command_end, 3);
+  const passed = await open(t, [write("a.txt", "one"), start("true"), ended, say("Done.")]);
+  assert.deepEqual(told(await done(passed, (await passed.start(tools, 20)).ref)), []);
+  const running = await open(t, [write("a.txt", "one"), start("sleep 20"), say("The tests are running.")]), at = (await running.start(tools, 20)).ref;
+  assert.deepEqual([told(await done(running, at)), running.requests.length], [[], 3]);
+  // How it ends is known of the round also after that is over.
+  const [task] = await running.adapter.background!.read("board", at.session_id);
+  await running.adapter.background!.stop("board", task!.task_id);
+  for (const until = Date.now() + 10_000; (await running.adapter.read(at)).activity.find(item => item.name === "start-command")?.command_end !== "cancelled"; await new Promise(resolve => setTimeout(resolve, 20))) assert.ok(Date.now() < until);
 });
 
 test("a check of the person's: passed and changed since, came to nothing, or turned off by them", async () => {
@@ -229,6 +283,12 @@ test("a command of a sub-task's that did not succeed is told to the round that h
   const view = await over(await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "false", argv: [] } }] }));
   assert.deepEqual([view.phase, told(view)], ["completed", [[{ what: "command", command: "false", end: 1 }]]]);
   assert.deepEqual(told(await over(await handedOut(t, { step: [note("a.txt"), { name: "run-command", input: { executable: "true", argv: [] } }] }))), []);
+});
+
+test("what the person's check said of a sub-task's change is there for the page of the round that handed it out", LIMIT, async t => {
+  const round = await handedOut(t, { step: [note("a.txt")], checks: [{ display_name: "Types", when: "after-changes", command: "exit 1" }] });
+  await over(round);
+  assert.deepEqual((await round.helper())!.checks?.runs.map(one => [one.display_name, one.state, one.exit_code]), [["Types", "failed", 1]]);
 });
 
 /** Stops the sub-task once `held` is there, by the person's hand or the Host's. */

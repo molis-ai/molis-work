@@ -1,10 +1,9 @@
 import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewIndexRow, type OverviewReadResult, type OverviewSummaryField } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type { LookReads } from "./assistant-proactive-looks.js";
 
 /**
- * What a suggestion in the personal space may rest on in the other projects (decision 159 ②): rows of their overviews, as far as whoever reads may
- * see them now. No project is opened for it, and a row says no more than its overview does.
+ * What a suggestion in the personal space may rest on besides what is kept there (decision 159 ②): rows of the overviews, its own and the joined
+ * projects', as far as whoever reads may see them now. No project is opened for it, and a row says no more than its overview does.
  */
 export interface OverviewThing { readonly row: OverviewIndexRow; readonly title: string; /** The name of the project it is in. */ readonly space: string }
 
@@ -14,7 +13,7 @@ export async function readOverviews(reads: LookReads): Promise<{ readonly things
   let whole = true;
   for (let cursor: string | null = null;;) {
     const page = await reads.invoke({ capability_id: overviewReadAction.capability_id, provider_id: OVERVIEW_PROVIDER_ID }, { cursor }) as OverviewReadResult, names = new Map(page.spaces?.map(one => [one.partition_id, one.title] as const));
-    for (const row of page.items) if (row.partition_id !== PERSONAL_SPACE_PROJECT_ID && typeof row.fields.title === "string") things.push({ row, title: row.fields.title, space: names.get(row.partition_id) ?? "" });
+    for (const row of page.items) if (typeof row.fields.title === "string") things.push({ row, title: row.fields.title, space: names.get(row.partition_id) ?? "" });
     whole &&= !page.incomplete && !page.updating;
     if (!(cursor = page.next_cursor)) return { things, whole };
   }

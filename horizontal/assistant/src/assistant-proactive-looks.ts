@@ -137,7 +137,7 @@ async function readOccasions(reads: LookReads, project: string, ids: readonly st
 async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillCatalogEntry>, reads: LookReads, project: string, unfinished: (id: string) => Promise<KeptSuggestion["unfinished"]>, inHand: readonly InHand[], signal: AbortSignal): Promise<KeptSuggestion[]> {
   const views = await reads.discover(), things = new Map<string, ReturnType<typeof readThing>>(), wrong: string[] = [];
   const thing = (subject: ActionSubject) => { const key = actionSubjectKey(subject), found = things.get(key) ?? readThing(reads, views, project, subject, signal); things.set(key, found); return found; };
-  // In the personal space it may also be a row of another project's overview. Which project is not the model's to say: the row is looked for.
+  // In the personal space it may also be a row of an overview, its own or a joined project's. Which project is not the model's to say: the row is looked for.
   const elsewhere = project === PERSONAL_SPACE_PROJECT_ID && input.suggestions.some(one => one.sources.length) ? (await readOverviews(reads)).things : [];
   const ids = [...new Set(input.suggestions.flatMap(({ occasions }) => occasions ?? []))];
   const records = await readOccasions(reads, project, ids);
@@ -289,7 +289,7 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
   const overviews = async (since: string): Promise<LookChanges["elsewhere"]> => {
     const there = await readsThere(PERSONAL_SPACE_PROJECT_ID);
     if (!there) return [];
-    return (await readOverviews(there.reads)).things.flatMap(({ row: { kind, fields: { updated_at } }, title, space }) => typeof updated_at === "string" && updated_at > since ? [{ space, kind, title, at: updated_at }] : []).sort((a, b) => a.at < b.at ? 1 : -1);
+    return (await readOverviews(there.reads)).things.flatMap(({ row: { partition_id, kind, fields: { updated_at } }, title, space }) => partition_id !== PERSONAL_SPACE_PROJECT_ID && typeof updated_at === "string" && updated_at > since ? [{ space, kind, title, at: updated_at }] : []).sort((a, b) => a.at < b.at ? 1 : -1);
   };
   const changesIn = async (project: LocalHostProjectReference, since: string): Promise<LookChanges | null> => {
     const here = await ports.changes(project, since);

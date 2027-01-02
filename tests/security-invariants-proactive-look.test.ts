@@ -426,16 +426,18 @@ test("117-7 in the personal space what changed in the overviews of joined projec
 test("S-task-report-read-only 117-7 in the personal space a suggestion may rest on rows of the joined projects' overviews, and goes once one of them says something else", async () => {
   const b = bench(), personal = molisWorkHostProjectReference({ databasePath: "/tmp/me.db", projectId: PERSONAL_SPACE_PROJECT_ID }), at = "2027-01-07T17:00:00+08:00";
   const row = (row_id: string, title: string, due_at = at) => ({ partition_id: "p-b", install_id: "i", plugin_id: "todo", kind: "task", row_id, fields: { title, status: "open", due_at, updated_at: "2026-12-30T00:30:00.000Z" } });
-  b.world.overviews = [row("t1", "布置放映场地"), row("t2", "主持校庆彩排")];
+  b.world.overviews = [row("t1", "布置放映场地"), row("t2", "主持校庆彩排"), { ...row("t0", "接孩子"), partition_id: PERSONAL_SPACE_PROJECT_ID }];
   assert.ok("look" in await b.looks.arrive(personal, b.caller, () => undefined));
   const clash = (over: object = {}) => ({ words: "周四 17:00 撞在一起", sources: [{ kind: "task", id: "t1", quote: "布置放映场地" }, { kind: "task", id: "t2", quote: "主持校庆彩排", ...over }] });
   await assert.rejects(b.handIn(clash({ id: "t3" })), refusal(/t3 cannot be read here/), "one it is not shown says nothing");
   await assert.rejects(b.handIn(clash({ quote: "编的" })), refusal(/does not say/));
-  assert.deepEqual(await b.handIn(clash()), { kept: 1, said_before: 0, no_room: 0 });
-  const [shown] = await b.looks.read(personal, b.reads);
+  const own = { words: "和接孩子撞在一起", sources: [{ kind: "task", id: "t0", quote: "接孩子" }, { kind: "task", id: "t1", quote: "布置放映场地" }] };
+  assert.deepEqual(await b.handIn(clash(), own), { kept: 2, said_before: 0, no_room: 0 }, "one may stand in the personal space itself");
+  const [shown, mine] = await b.looks.read(personal, b.reads);
+  assert.equal(mine!.sources[0]!.elsewhere!.project_id, PERSONAL_SPACE_PROJECT_ID);
   assert.deepEqual(shown!.sources, [["t1", "布置放映场地"], ["t2", "主持校庆彩排"]].map(([id, title]) => ({ subject: { kind: "task", id }, title, elsewhere: { project_id: "p-b", title: "乙项目", surface: "todo", at } })));
   b.world.overviews = [{ ...row("t1", "布置放映场地", new Date(at).toISOString()), fields: { ...row("t1", "布置放映场地", new Date(at).toISOString()).fields, updated_at: "2026-12-30T00:59:00.000Z" } }, row("t2", "主持校庆彩排")];
-  assert.equal((await b.looks.read(personal, b.reads)).length, 1, "touched, or its time written another way as the person's page has it, it still says the same");
+  assert.deepEqual((await b.looks.read(personal, b.reads)).map(one => one.words), ["周四 17:00 撞在一起"], "touched, or its time written another way as the person's page has it, it still says the same");
   const invoke: LookReads["invoke"] = async (reference, input) => ({ ...await b.reads.invoke(reference, input) as object, items: [], updating: true });
   const [late] = await b.looks.read(personal, { ...b.reads, invoke });
   assert.deepEqual(late!.sources.map(one => one.elsewhere), [undefined, undefined], "being refreshed, it is unread and not gone");

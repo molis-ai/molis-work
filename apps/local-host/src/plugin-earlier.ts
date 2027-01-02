@@ -1,12 +1,14 @@
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { declaresOnly, type PluginEarlierVersion, type PluginInstanceRecord, type PluginManifest, type RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginEarlierKept, PluginEarlierRows, PluginEarlierSpace } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FIRST_RUN, movedOperation, movedRuns } from "@molis-ai/molis-work-plugin-sdk";
-import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { describeSqliteBaseline, describeSqliteSchema, type readSqliteStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { spaceName } from "./personal-space.js";
+import { settleAttempts } from "./plugin-attempts.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
 import { requestKeys } from "./plugin-requests.js";
 import { mayKnow } from "./team-project-scope.js";
-import { fold, hasTable, type InstalledPlugin, isNumbered, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
+import { fold, hasTable, type InstalledPlugin, isNumbered, type Library, libraryOf, onLibrary, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
 
 // What an installed plugin's version before leaves behind (batch 114-4, S-plugin-earlier-version): its package, and in every space the tables from which the
 // one that took its place copied. Whether all of it came along is counted each time it is asked; nothing of the answer is kept.
@@ -28,19 +30,10 @@ export function earlierAfter(standing: Standing, installed: PluginManifest | und
   return { previous: { package_digest, manifest_digest, replaced_at: at }, ...(back ? { went_back: "is" } : went_back ? { went_back: "was" } : {}) };
 }
 
-/** Runs on a plugin's library in one space, once it is known to be a file of this Home's own. The plugin goes on beside it. */
-function onLibrary<T>(home: string, { file }: Library, work: (db: ReadOnly) => T): T;
-function onLibrary<T>(home: string, { file }: Library, work: (db: SqliteDatabase) => T, writes: true): T;
-function onLibrary<T>(home: string, { file }: Library, work: (db: never) => T, writes?: true): T {
-  const stat = lstatSync(file);
-  if (!stat.isFile() || stat.nlink > 1) throw new Error("The plugin's library is no plain file");
-  const own = <Db extends Parameters<typeof readDatabaseSpace>[0]>(db: Db): T => {
-    if (JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(readStorageSpace(home))) throw new Error("The plugin's library belongs to another Home");
-    return work(db as never);
-  };
-  if (!writes) return readSqliteStore(file, own);
-  const db = openSqliteConnection(file, { fileMustExist: true });
-  try { return own(db); } finally { db.close(); }
+/** The version the person went back from, while they have not gone on to another: its tables are beside those of the one that runs. */
+export function goneBackFrom(home: string, plugin_id: string): PluginManifest | undefined {
+  const packages = new PluginPackageStore(home), record = packages.record(plugin_id);
+  return record?.went_back === "is" && record.previous ? packages.installedManifest({ plugin_id, ...record.previous }) : undefined;
 }
 
 const journal = (db: ReadOnly) => db as unknown as Parameters<typeof requestKeys>[0];
@@ -149,6 +142,9 @@ export function emptyTables(db: SqliteDatabase, steps: readonly RowMove[], mayGo
 /** Empties what is left of the version before in every space, and answers in which it did not: each is looked at once more in the transaction that empties it. */
 export function clearEarlier(home: string, record: PluginInstanceRecord, manifest: PluginManifest, assertCurrent: () => void): PluginEarlierKept["held"] {
   const plugin: InstalledPlugin = { plugin_uuid: record.plugin_id, install_id: record.install_id }, steps = stepsOf(manifest), held: PluginEarlierKept["held"][number][] = [];
+  // Rows of a version that was taken back are still with these somewhere: until they are out, nothing goes anywhere.
+  const unsettled = settleAttempts(home, plugin, record.package_digest);
+  if (unsettled.length) return unsettled.map(({ partition_id }) => mayKnow(home, partition_id) ? { reason: "unreadable", project_id: partition_id } : { reason: "not_open" });
   for (const { partition_id } of steps.length ? spacesKept(home, plugin) : []) {
     assertCurrent();
     try {

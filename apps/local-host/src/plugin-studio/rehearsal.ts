@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as pause } from "node:timers/promises";
 import type { ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorKind, type RowMove } from "@molis-ai/molis-work-plugin-sdk";
 import { isDifference, type StudioRehearsedEntries, type StudioSandboxCall, type StudioSandboxTables } from "@molis-ai/molis-work-plugin-studio";
@@ -38,6 +38,8 @@ export interface RehearsedSpace {
 
 export interface RehearsalOptions {
   readonly installed: PluginDefinition;
+  /** The version the installed one was gone back to from, if it was: what that one left is in the library (`goneBackFrom`). */
+  readonly leftBy?: PluginManifest | undefined;
   readonly next: PluginDefinition;
   readonly install_id: string;
   readonly buildUuid: string;
@@ -105,8 +107,9 @@ function onLibrary<T>(file: string, work: (db: SqliteDatabase) => T): T {
 
 interface TakenOut { readonly table: string; readonly key: string; readonly id: string | number }
 
+type Statements = { prepare(sql: string): { all(...values: PluginSqlValue[]): unknown[]; run(...values: PluginSqlValue[]): unknown } };
 /** Takes a row out, and first all that refers to it, as the plugin itself would have to. Throws where it is refused all the same. */
-function takeOut(db: SqliteDatabase, shapes: ReturnType<typeof describeSqliteSchema>["tables"], { table, key, id }: TakenOut, going = new Set<string>()): void {
+function takeOut(db: Statements, shapes: ReturnType<typeof describeSqliteSchema>["tables"], { table, key, id }: TakenOut, going = new Set<string>()): void {
   const mark = JSON.stringify([fold(table), id]);
   if (going.has(mark)) return;
   going.add(mark);
@@ -176,7 +179,7 @@ function refusesOneMore(db: SqliteDatabase, table: string, key: string): boolean
 
 type Had = Awaited<ReturnType<StudioSandboxTables["had"]>>;
 /** `short`: reads it may answer otherwise outside a copy. `had`: how far it is with each of the tables the person handed over. */
-interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonly had: Had }
+interface ToldOnCopy extends Told { readonly short: ReadonlySet<string>; readonly had: Had; /** The tables in which it cannot change a row. */ readonly stiff: ReadonlySet<string> }
 /** The platform's services that a copy has. Of all others, and of this computer, it has none (S-studio-sandbox-contained). */
 const ON_A_COPY: ReadonlySet<string> = new Set(["storage:private", "notifications:write"]);
 const missingOnCopy = (permission: string): boolean => !ON_A_COPY.has(permission) && (hostServiceEffect(permission) !== undefined || DECLARED_SERVICES.has(permission) || leavesRoom(permission));
@@ -215,14 +218,37 @@ class OnCopy {
     this.#space = new SandboxSpace({ data: copy.home, buildUuid: options.buildUuid, copyOf: { partition_id: copy.space.partition_id, install_id: options.install_id }, changed: () => undefined });
   }
 
-  async start(definition: PluginDefinition, meanwhile?: () => void): Promise<void> {
+  async start(definition: PluginDefinition, meanwhile?: () => void, leftBy?: PluginManifest): Promise<void> {
     this.options.signal?.throwIfAborted();
-    try { this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile) : this.#space.start(definition), this.options.signal); }
+    try { this.#plugin = await raced(this.#plugin ? this.#space.replace(this.#plugin, definition, meanwhile, leftBy) : this.#space.start(definition, leftBy), this.options.signal); }
     finally { this.lacked = this.#space.lacked(); }
     this.#startedShort = this.lacked.some(name => !NAMED_WHERE_USED.has(name));
   }
 
   close(): Promise<void> { return this.#space.close(); }
+
+  /** The tables of its own in which it cannot change a row, take it out with what refers to it, and put it back, each tried once by its own means and undone. */
+  async stiff(): Promise<ReadonlySet<string>> {
+    const { definition: { manifest }, context } = this.#plugin, declared = manifest.databases?.partition, { database } = context.services ?? {}, refused = new Set<string>();
+    if (!declared || !database) return refused;
+    const { tables } = describeSqliteBaseline(declared), old = new Set((declared.moved ?? []).map(({ from }) => fold(from))), undone = new Error("Tried, and undone");
+    for (const [table, { columns }] of Object.entries(tables)) {
+      const key = onlyKey(columns);
+      if (!key || old.has(fold(table))) continue;
+      try {
+        await database.transaction(tx => {
+          const row = tx.get(`SELECT * FROM ${quoted(table)} ORDER BY ${quoted(key)} LIMIT 1`), id = row?.[key];
+          if (!row || id === null || id === undefined) throw undone;
+          tx.run(`UPDATE ${quoted(table)} SET ${quoted(key)} = ${quoted(key)} WHERE ${quoted(key)} = ?`, [id]);
+          takeOut({ prepare: sql => ({ all: (...values) => [...tx.all(sql, values)], run: (...values) => tx.run(sql, values) }) }, tables, { table, key, id: id as string | number });
+          tx.run(`INSERT INTO ${quoted(table)} (${Object.keys(row).map(quoted).join(", ")}) VALUES (${Object.keys(row).map(() => "?").join(", ")})`, Object.values(row));
+          throw undone;
+        });
+      } catch (error) { if (error !== undone) refused.add(table); }
+    }
+    this.options.signal?.throwIfAborted();
+    return refused;
+  }
 
   /** One call. What it is refused with is the plugin's own to word, so no more than its kind is told. */
   async ask(capability_id: string, input: unknown): Promise<{ readonly output: unknown } | { readonly refused: ActionErrorKind }> {
@@ -279,13 +305,13 @@ const resized = (before: Answers, now: Answers): string[] => { const again = siz
 async function saysNow(copy: PluginCopy, options: OnCopyOptions): Promise<ToldOnCopy | undefined> {
   const own = await copyAgain(copy, options.folder()), here = new OnCopy(own, options);
   try {
-    try { await here.start(options.installed); } catch { options.signal?.throwIfAborted(); return undefined; }
+    try { await here.start(options.installed, undefined, options.leftBy); } catch { options.signal?.throwIfAborted(); return undefined; }
     const answers = await here.answers(), { ids } = rowsOf({ file: copy.library });
     await pause(TOLD_BY_THE_SECOND_MS, undefined, options.signal ? { signal: options.signal } : {});
     const unsteady = unsteadyIn(answers, await here.answers(), ids);
     let restless: ReadonlySet<string> = new Set();
-    try { await here.start(options.installed); restless = new Set(resized(answers, await here.answers())); } catch { options.signal?.throwIfAborted(); }
-    return { answers, ids, unsteady, restless, reminders: await here.reminders(), short: here.short, had: await here.had() };
+    try { await here.start(options.installed, undefined, options.leftBy); restless = new Set(resized(answers, await here.answers())); } catch { options.signal?.throwIfAborted(); }
+    return { answers, ids, unsteady, restless, reminders: await here.reminders(), short: here.short, had: await here.had(), stiff: await here.stiff() };
   } finally { await here.close(); options.discard(own.home); }
 }
 
@@ -413,14 +439,16 @@ async function comesBack(here: OnCopy, library: Library, before: Library, hops: 
 const oneMoreRefused = (library: Library, hops: readonly RowMove[]): RehearsedFinding[] => !hops.length ? [] : onLibrary(library.file, db =>
   [...new Map(hops.map(({ to, to_key }) => [to, to_key]))].filter(([table, key]) => hasTable(db, table) && refusesOneMore(db, table, key)).map(([table]) => ({ code: "row-refused", table })));
 
-async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: Told, { installed, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
+async function wayBack(here: OnCopy, library: Library, hops: readonly RowMove[], before: ToldOnCopy, { installed, next, signal }: RehearsalOptions): Promise<RehearsedFinding[]> {
   const findings: RehearsedFinding[] = [];
-  try { await here.start(installed, () => { findings.push(...oneMoreRefused(library, hops)); }); }
+  try { await here.start(installed, () => { findings.push(...oneMoreRefused(library, hops)); }, next.manifest); }
   catch { signal?.throwIfAborted(); return [...findings, { code: "no-way-back" }]; }
   const answers = await here.answers(new Set([...before.answers].flatMap(([id, answer]) => answered(answer) ? [id] : [])));
   for (const [id, answer] of before.answers) {
     const said = answers.get(id);
     if (answered(answer) && (!answered(said) || compareAnswers(id, answer, said, before, new Set()).some(isDifference))) findings.push({ code: "no-way-back", capability_id: id });
   }
+  // It may read as before and have what the new version left hold on to its rows.
+  for (const table of await here.stiff()) if (!before.stiff.has(table)) findings.push({ code: "no-way-back", table });
   return findings;
 }

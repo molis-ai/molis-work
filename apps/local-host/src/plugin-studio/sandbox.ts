@@ -25,6 +25,7 @@ import { homeInstallationDirectory } from "../effective-plugin-manifests.js";
 import { pluginHomeFor } from "../home-side.js";
 import { type InstalledRelease, isAvailableInstallState } from "../installed-release.js";
 import { readPartitionReachSync } from "../partition-plugin-scope.js";
+import { goneBackFrom } from "../plugin-earlier.js";
 import { PluginPackageStore } from "../plugin-package-store.js";
 import { packagedBodies } from "../preinstalled-packages.js";
 import { actionErrorTextArgs, homeBinding, homeTablesKey, hostLog, pluginRefusalWords, readWorkbenchText, secretMatches } from "@molis-ai/molis-work-host-base";
@@ -591,13 +592,13 @@ class StudioSandbox implements StudioSandboxPort {
     const killOnAbort = () => { void this.#killCopiesIfSole(); };
     signal.addEventListener("abort", killOnAbort, { once: true });
     try {
-      const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports);
+      const { definition: next } = stageDraftDefinition(draft.build, code, manifest, ports), installed = codePackageDefinition(release, ports), leftBy = goneBackFrom(this.#home, plugin_uuid);
       const spaces: StudioRehearsalView["spaces"][number][] = [], otherwise = new Map<string, ReadonlySet<string>>();
       for (const [index, space] of spacesCopied(this.#home, plugin).entries()) {
         const into = folder(), told = { place: index + 1, ...space };
         try {
           const copy = await copyPlugin(this.#home, plugin, space, into, signal);
-          const { otherwise: unsteady, ...said } = await rehearseOn(copy, { installed, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal });
+          const { otherwise: unsteady, ...said } = await rehearseOn(copy, { installed, leftBy, next, install_id: plugin.install_id, buildUuid: build_uuid, locale, folder, discard, ...(draft.tables ? { tables: draft.tables } : {}), signal });
           if (unsteady) otherwise.set(space.partition_id, unsteady);
           spaces.push({ ...told, ...said });
         } catch (error) {

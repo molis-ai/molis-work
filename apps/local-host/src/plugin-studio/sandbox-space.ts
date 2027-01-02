@@ -92,6 +92,8 @@ export interface SandboxPlugin {
 interface Member extends EnabledPlugins {
   readonly definition: PluginDefinition;
   readonly context: PluginStartContext;
+  /** The version whose tables are in its library beside its own, as once the person went back from it. */
+  readonly leftBy?: PluginManifest | undefined;
   contribution?: PluginContribution;
   page?: ReturnType<typeof pluginPageActions>;
   /** What a call of this plugin's went stale with, in the order it said so. */
@@ -149,9 +151,9 @@ export class SandboxSpace {
   }
 
   /** Starts one plugin here, on a library of its own: an empty one, unless it takes the place of another version of itself. */
-  async start(definition: PluginDefinition): Promise<SandboxPlugin> {
+  async start(definition: PluginDefinition, leftBy?: PluginManifest): Promise<SandboxPlugin> {
     const { manifest } = definition;
-    const member = this.#member(definition);
+    const member = this.#member(definition, leftBy);
     this.#members.set(manifest.plugin_uuid, member);
     try {
       await recordInstallConsent(this.#permissions.service, manifest, this.#partition, PERSON);
@@ -176,13 +178,13 @@ export class SandboxSpace {
   }
 
   /** Another version of a plugin takes its place, or the same one starts again, on the library and the private values it left, as with an installed one. `meanwhile`: neither runs. */
-  async replace(plugin: SandboxPlugin, definition: PluginDefinition, meanwhile?: () => void): Promise<SandboxPlugin> {
+  async replace(plugin: SandboxPlugin, definition: PluginDefinition, meanwhile?: () => void, leftBy?: PluginManifest): Promise<SandboxPlugin> {
     const member = this.#members.get(plugin.context.plugin_id);
     this.#members.delete(plugin.context.plugin_id);
     if (member) await end(member);
     this.#assertActive();
     meanwhile?.();
-    return this.start(definition);
+    return this.start(definition, leftBy);
   }
 
   /** The actions of a plugin that runs in the room: the draft finds them here as it would find them installed, and each call is handed on, until the answer is called. */
@@ -299,7 +301,7 @@ export class SandboxSpace {
     return this.options.copyOf ? quietly(said) : said();
   }
 
-  #member(definition: PluginDefinition): Member {
+  #member(definition: PluginDefinition, leftBy?: PluginManifest): Member {
     const { manifest } = definition;
     const install_id = this.options.copyOf?.install_id ?? `${this.#partition}:${this.options.buildUuid}:${manifest.plugin_uuid}`, installation_generation = randomUUID();
     // The Manifest's own permissions, in memory for this sandbox only: never the person's grants, never written anywhere.
@@ -313,7 +315,7 @@ export class SandboxSpace {
       },
     };
     const self = (id: string) => this.#active && id === manifest.plugin_uuid;
-    return { definition, context, invalidated: [], releases: [],
+    return { definition, context, leftBy, invalidated: [], releases: [],
       enabledPluginIds: () => this.#active ? [manifest.plugin_uuid] : [], manifest: id => self(id) ? manifest : undefined, grantsOf: id => self(id) ? grants : undefined };
   }
 
@@ -365,7 +367,7 @@ export class SandboxSpace {
     }
     if (manifest.databases?.partition) {
       const database = openPartitionPluginDatabase(this.#scope(context), this.options.data, manifest,
-        permission => context.requireGrant(permission), context);
+        permission => context.requireGrant(permission), context, undefined, undefined, undefined, member.leftBy);
       services.database = database.client;
       member.releases.push(() => database.close());
     }

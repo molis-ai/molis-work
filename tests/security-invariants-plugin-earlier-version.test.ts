@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
-import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginEarlierKept, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { PluginInstallService, PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { PluginInstallService, PluginPackageStore, pluginTrialRenewalOf } from "@molis-ai/molis-work-app-local-host/testing";
 import { ProjectRecycle } from "@molis-ai/molis-work-module-projects";
 import { openSqliteConnection, readSqliteStore } from "@molis-ai/molis-work-storage";
 import { pluginPermissionSettingsDoor } from "../apps/local-host/dist/board-permission.js";
+import { beginAttempt } from "../apps/local-host/dist/plugin-attempts.js";
 import { clearEarlier } from "../apps/local-host/dist/plugin-earlier.js";
+import { BUILDER_PLUGIN_ID } from "@molis-ai/molis-work-plugin-studio";
 import { dataDoor } from "./fixtures/data-out.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { library, type Money, money, moves, ONCE, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
+import { studioHome } from "./fixtures/studio-home.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
 
 // S-plugin-earlier-version (docs/system/security-invariants/S-plugin-earlier-version.md): one package before the installed one is kept, the person alone goes back to it or
@@ -254,6 +257,83 @@ test("S-plugin-earlier-version what refers to an old row, or an old row refers t
   await h.installed(h.id, "trips.delete", { id: "t1" });
   assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t3"], ALL.slice(1), ALL.slice(1)]);
   assert.deepEqual([(await h.clear()).held, h.rows("entries"), h.rows("entries_2")], [[], [], ALL.slice(1)]);
+});
+
+test("S-plugin-earlier-version the version gone back to changes and deletes as it did, though the later one left rows that refer to the same; what it left is still none of its own", slow, async t => {
+  const trips = "CREATE TABLE IF NOT EXISTS trips (id TEXT PRIMARY KEY, name TEXT NOT NULL)", under = (table: string, on = " ON DELETE CASCADE") => `CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY, title TEXT NOT NULL, amount REAL NOT NULL, note TEXT, trip TEXT REFERENCES trips (id)${on})`;
+  const acts = ([["trips.delete", "DELETE FROM trips WHERE id = ?"], ["trips.put", "INSERT OR REPLACE INTO trips (id, name) VALUES (?, 'again')"], ["trips.peek", "DELETE FROM trips WHERE id = ? AND id IN (SELECT trip FROM entries_2)"]] as const).map(([id, sql]) => ({ declared: declaredAction(id, { permissions: ["money:write"] }),
+    code: `{ capability_id: "${id}", async handle(_caller: any, { id }: any) { await db.transaction((tx: any) => tx.run(${JSON.stringify(sql)}, [id])); return {}; } },` }));
+  const kept: Money = { actions: acts.map(({ declared }) => declared), more: acts.map(({ code }) => code).join("\n") }, h = await inUse(t, { schema: `${trips}; ${under("entries")}`, ...kept });
+  h.sql("INSERT INTO trips VALUES ('t1', 'Osaka'), ('t2', 'Kobe'), ('t3', 'Nara'); UPDATE entries SET trip = 't1' WHERE id = 'r1'; UPDATE entries SET trip = 't2' WHERE id = 'r2'");
+  const second = (on?: string): Money => ({ ...SECOND, ...kept, schema: `${trips}; ${under("entries")}; ${under("entries_2", on)}`, start: moves().replace("(id, title, amount, note) VALUES (?, ?, ?, ?)", "(id, title, amount, note, trip) VALUES (?, ?, ?, ?, ?)").replace("row.note]", "row.note, row.trip]") });
+  // One that would hold on to what the old version deletes is told to have no way back before it goes in.
+  const ways = async (change: Money) => { const { spaces } = await h.next(change); return spaces[0]!.findings.filter(({ code }) => code === "no-way-back"); };
+  assert.deepEqual([(await ways(second(""))).map(({ table }) => table), await ways(second())], [["trips"], []]);
+  await h.replace(second());
+  await h.shown();
+  await h.back();
+  await h.installed(h.id, "trips.delete", { id: "t1" });
+  await h.installed(h.id, "trips.put", { id: "t2" });
+  assert.deepEqual([h.rows("trips"), h.rows("entries"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2), ALL.slice(2)]);
+  await assert.rejects(h.installed(h.id, "trips.peek", { id: "t3" }));
+  assert.deepEqual([h.rows("trips"), h.rows("entries_2")], [["t2", "t3"], ALL.slice(2)]);
+});
+
+/** The first version on trial, put in from the Studio's page, and a later one that goes in with nobody pressing. */
+async function onTrial(t: TestContext) {
+  const h = await studioHome(t), draft = await h.built("Money", money().code, money().manifest), { build_uuid, plugin_uuid } = draft, base = `/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host`;
+  const { page_id } = await (await h.f.request(`${base}/plugin-pages`, { method: "POST", body: { plugin_id: BUILDER_PLUGIN_ID } })).json() as { page_id: string };
+  const sheet = async <T>(body: object): Promise<T> => { const response = await h.f.request(`${base}/plugin-page-install`, { method: "POST", headers: { "x-molis-context-page": page_id }, body }); assert.equal(response.status, 200, await response.clone().text()); return await response.json() as T; };
+  const bundle = async (change: Money = {}) => { const { code, manifest } = money(change); await h.built("Money", code, manifest, {}, draft); return (await h.drafts.package(build_uuid)).bundle; };
+  const press = async (change?: Money) => { const { preview_id } = await sheet<{ preview_id: string }>({ operation: "preview", bundle: await bundle(change), trial: { ref: build_uuid } }); await sheet({ operation: "confirm", preview_id }); };
+  const record = () => new PluginPackageStore(h.f.home).record(plugin_uuid)!, file = library(h.f.home, plugin_uuid);
+  await press();
+  for (const [id, title, amount, note] of SPENT) await h.installed(plugin_uuid, "money.add", { id, title, amount, ...(note ? { note } : {}) });
+  return {
+    ...h, id: plugin_uuid, press, record, file,
+    renew: async (change: Money) => { const { installation_generation, package_digest } = record(); return pluginTrialRenewalOf(h.f.host)({ plugin_id: plugin_uuid, source: { plugin_id: BUILDER_PLUGIN_ID, ref: build_uuid }, bundle: await bundle(change), expected: { installation_generation, package_digest }, assertCurrent: () => {} }); },
+    all: (sql: string) => readSqliteStore(file, db => db.prepare(sql).all().map(row => Object.values(row))),
+    sql: (statement: string) => { const db = openSqliteConnection(file); try { db.exec(statement); } finally { db.close(); } },
+  };
+}
+
+test("S-plugin-earlier-version what a version that was taken back copied goes with it, and what it put beside that; the next one brings what is there then", slow, async t => {
+  const h = await onTrial(t), first = h.record().package_digest;
+  // A label beside each entry, and a remark to each label.
+  const labels = "CREATE TABLE IF NOT EXISTS labels_2 (id INTEGER PRIMARY KEY, entry TEXT NOT NULL REFERENCES entries_2 (id), label TEXT NOT NULL); CREATE TABLE IF NOT EXISTS remarks_2 (label INTEGER NOT NULL REFERENCES labels_2, text TEXT NOT NULL)";
+  const labelled = (row = ""): Money => ({ ...SECOND, schema: `${V2}; ${labels}`, start: moves().replace("(row: any, tx: any) => {", `(row: any, tx: any) => { ${row}`).replace("; });", "; tx.run(\"INSERT INTO labels_2 (entry, label) VALUES (?, ?)\", [row.id, row.title]); tx.run(\"INSERT INTO remarks_2 (label, text) SELECT max(id), 'copied' FROM labels_2\"); });") });
+  const kept = await h.renew(labelled("if (row.id === 'r4') throw new Error('no');"));
+  assert.deepEqual([kept.status, h.record().package_digest], ["kept", first]);
+  assert.deepEqual([h.all("SELECT * FROM entries_2"), h.all("SELECT * FROM labels_2"), h.all("SELECT * FROM remarks_2"), h.all("SELECT operation FROM idempotency_records WHERE operation LIKE '%moved%' OR operation LIKE 'platform:%'")], [[], [], [], []]);
+  // The person goes on with what they have, and then puts a good one in.
+  h.sql("UPDATE entries SET title = 'Ferry' WHERE id = 'r1'; DELETE FROM entries WHERE id = 'r3'");
+  await h.installed(h.id, "money.add", { id: "r6", title: "Tea", amount: 3 });
+  await h.press(labelled());
+  await h.installed(h.id, "money.list");
+  const there = [["r1", "Ferry"], ["r2", "Dinner"], ["r4", "Hotel"], ["r5", "Coffee"], ["r6", "Tea"]];
+  assert.deepEqual([h.all("SELECT id, title FROM entries_2 ORDER BY id"), h.all("SELECT entry, label FROM labels_2 ORDER BY entry"), h.all("SELECT count(*) AS count FROM remarks_2")], [there, there, [[there.length]]]);
+  assert.deepEqual(h.all("SELECT operation FROM idempotency_records WHERE operation LIKE 'platform:%'"), [], "what it copied is its own once it stays");
+});
+
+test("S-plugin-earlier-version where what was copied cannot be taken out, no version goes in and nothing is cleared in any space, until it is", slow, async t => {
+  const h = await inUse(t), trip = await h.f.project("River night", [h.id]);
+  await h.add("p1", trip);
+  await h.replace(SECOND);
+  for (const space of [undefined, trip]) await h.shown(space);
+  const plugin = { plugin_uuid: h.id, install_id: h.record().install_id }, standing = h.record().package_digest!, third = { from: "entries_2", key: "id", to: "entries_3", to_key: "id" };
+  const next = { digest: "a version that did not stay", manifest: { databases: { partition: { ...money(SECOND).manifest.databases.partition, moved: [ONCE, third] } } } as never };
+  beginAttempt(h.f.home, plugin, { digest: standing, manifest: money(SECOND).manifest as never }, next);
+  const files = [library(h.f.home, h.id), library(h.f.home, h.id, trip.project_id)], mode = (bits: number) => { for (const part of ["", "-wal", "-shm"]) if (existsSync(files[1]! + part)) chmodSync(files[1]! + part, bits); }, marks = () => files.map(file => readSqliteStore(file, db => db.prepare("SELECT count(*) AS n FROM idempotency_records WHERE operation = 'platform:attempt'").get()!.n));
+  assert.deepEqual(marks(), [1, 1]);
+  await h.f.host.closeProject(trip.reference);
+  mode(0o400);
+  t.after(() => { mode(0o600); });
+  assert.deepEqual([(await h.clear()).held.map(({ reason }) => reason), h.rows("entries").length], [["unreadable"], ALL.length]);
+  assert.equal((await h.put({ ...SECOND, shown: "id, title, amount" })).body.code, "actions.service_unavailable");
+  assert.deepEqual([h.record().package_digest, marks()], [standing, [0, 1]]);
+  mode(0o600);
+  await h.replace({ ...SECOND, shown: "id, title, amount" });
+  assert.deepEqual([marks(), (await h.clear()).held, h.rows("entries"), h.rows("entries", trip.project_id), h.rows("entries_2").length], [[0, 0], [], [], [], ALL.length]);
 });
 
 test("S-plugin-earlier-version a clearing that could not finish goes on with the next press, and every space is looked at once more as it is cleared", slow, async t => {

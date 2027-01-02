@@ -174,6 +174,22 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
     return keys.filter(key => found.has(key));
   }
 
+  /** The keys recorded under `operation` since the record `mark` was. A table's rows keep their order, a `VACUUM` in between or not. */
+  keysSince(projectId: string, actorId: string, operation: string, mark: { readonly operation: string; readonly key: string }): string[] {
+    return (this.db.prepare(`SELECT idempotency_key FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation = ? AND rowid > (${MARK})`)
+      .all(projectId, actorId, operation, projectId, actorId, mark.operation, mark.key) as Row[]).map(row => text(row.idempotency_key));
+  }
+
+  /** What was done since `mark` under these operations counts as not done. */
+  forgetSince(projectId: string, actorId: string, operations: readonly string[], mark: { readonly operation: string; readonly key: string }): void {
+    this.db.prepare(`DELETE FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation IN (SELECT value FROM json_each(?)) AND rowid > (${MARK})`)
+      .run(projectId, actorId, JSON.stringify(operations), projectId, actorId, mark.operation, mark.key);
+  }
+
+  forgetIdempotency(projectId: string, actorId: string, operation: string, key: string): void {
+    this.db.prepare("DELETE FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation = ? AND idempotency_key = ?").run(projectId, actorId, operation, key);
+  }
+
   putIdempotency(input: {
     projectId: string;
     actorId: string;
@@ -200,6 +216,8 @@ export class LocalSqliteJournal<Db extends JournalSqliteDatabase = SqliteDatabas
       );
   }
 }
+
+const MARK = "SELECT rowid FROM idempotency_records WHERE project_id = ? AND actor_id = ? AND operation = ? AND idempotency_key = ?";
 
 export const LOCAL_JOURNAL_SCHEMA_SQL = `
         CREATE TABLE idempotency_records (

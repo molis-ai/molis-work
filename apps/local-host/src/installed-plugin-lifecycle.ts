@@ -17,6 +17,7 @@ import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import { hostLog } from '@molis-ai/molis-work-host-base';
 import { installationChanged, installationMarked } from './partition-plugin-host.js';
+import { beginAttempt, settleAttempts } from './plugin-attempts.js';
 import { earlierAfter } from './plugin-earlier.js';
 import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 
@@ -215,6 +216,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       grants.assertCurrent?.();
     };
     assertCurrent();
+    const keeps = kept && earlier ? { plugin_uuid: pluginId, install_id: earlier.install_id } : undefined;
+    if (keeps) beginAttempt(c.home, keeps, { digest: earlier!.package_digest, manifest: c.installedManifest?.(earlier!) }, { digest: release.digest, manifest: definition.manifest });
     let candidate: PluginInstanceRecord | undefined;
     let startedGeneration: number | undefined;
     const activationChanged = () => platform.supervisor.generation(pluginId) !== startedGeneration;
@@ -248,7 +251,9 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       if (startedGeneration !== undefined && activationChanged()) throw error;
       const unfinished: unknown[] = [];
       if (candidate) {
-        try { await uninstall(release, candidate, kept, { earlier }); } catch (failure) { unfinished.push(failure); }
+        try {
+          if (await uninstall(release, candidate, kept, { earlier }) && keeps) settleAttempts(c.home, keeps, earlier!.package_digest);
+        } catch (failure) { unfinished.push(failure); }
       }
       if (!unfinished.length) throw error;
       throw asActionError(Object.assign(new AggregateError([error, ...unfinished], 'Plugin install and rollback failed', { cause: error }),
@@ -417,6 +422,12 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       await c.platform.start([{ definition: priorDef, grants: record.grants }], { assertCurrent: assertAuthority });
       epoch = c.platform.supervisor.generation(pluginId);
     }
+    const plugin = { plugin_uuid: pluginId, install_id: record.install_id };
+    /** What the version that is taken back copied goes with it. Where that is not possible now, it is done before the next one goes in. */
+    const takenBack = (standing: string | undefined) => {
+      for (const { partition_id, error } of settleAttempts(c.home, plugin, standing)) hostLog.warn('plugins', 'attempt_not_settled', error, { plugin_id: pluginId, partition_id });
+    };
+    if (!control?.undoes) beginAttempt(c.home, plugin, { digest: record.package_digest, manifest: earlier?.packaged.manifest }, { digest: release.digest, manifest: next.manifest });
     // Stage 1: package upgrade / start (SLIM-14 Decision 70: no automatic rollback when upgrade() fails or the replacement fails to start).
     const earlierThen = control?.undoes ?? earlierAfter(record, earlier?.packaged.manifest, { digest: release.digest, manifest: next.manifest }, new Date().toISOString());
     const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, grants: next.manifest.permissions.map(item => item.permission), ...control?.trial === null ? { trial: null } : {}, earlier: earlierThen });
@@ -458,9 +469,10 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       } else {
         failures.push(new Error('Previous package unreadable during rollback'));
       }
-      if (!failures.length) throw error;
+      if (!failures.length) { takenBack(record.package_digest); throw error; }
       throw asActionError(Object.assign(new AggregateError([error, ...failures], 'Plugin upgrade and rollback failed', { cause: error }),
         { code: 'actions.execution_failed', text_key: 'workbench.installed.error.upgrade-incomplete', recovery: 'check_result' as const }));
     }
+    if (control?.undoes) takenBack(release.digest);
   }
 }

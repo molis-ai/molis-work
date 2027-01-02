@@ -6,6 +6,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { copySqliteInUse, ensureStorageSpace, ownerFilesBase, pluginLibraryFile, readStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionPluginScope } from "../partition-plugin-scope.js";
+import { settleAttempts } from "../plugin-attempts.js";
 import { pluginsHeldBack } from "../plugin-install-records.js";
 import { type InstalledPlugin, type SpaceKept, spacesKept } from "../plugin-rows.js";
 import { copyPersonSettings } from "../person-settings/index.js";
@@ -98,6 +99,8 @@ export async function copyPlugin(home: string, plugin: InstalledPlugin, space: C
     await copySqliteInUse(library, copied);
   }
   signal?.throwIfAborted();
+  // As before the next version goes in: what one that was taken back copied is no part of what they have.
+  settleAttempts(into, plugin, new PluginPackageStore(home).record(plugin_uuid)?.package_digest);
   const own = present(files) ? [...filesUnder(files)] : [], files_left_out = copies * bytesOf(own.map(path => join(files, path))) > room;
   // What the plugin took away meanwhile is not in the copy, as it would not be in one made now.
   if (!files_left_out) for (const path of own) await copyFiles(files, ownerFilesBase(root, plugin_uuid), [path]).catch(error => { if (errorCode(error) !== "ENOENT") throw error; });

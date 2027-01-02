@@ -2,7 +2,7 @@ import { existsSync, lstatSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, RowMove } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { movedOperation } from "@molis-ai/molis-work-plugin-sdk";
-import { describeSqliteSchema, ownerFilesBase, pluginLibraryFile, readSqliteStore } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, openSqliteConnection, ownerFilesBase, pluginLibraryFile, readDatabaseSpace, readSqliteStore, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { partitionIdsOnDisk } from "./partition-platform-services.js";
 import { partitionPluginScope, readPartitionsListed } from "./partition-plugin-scope.js";
 import { requestKeys } from "./plugin-requests.js";
@@ -84,6 +84,24 @@ export function spacesKept(home: string, { plugin_uuid, install_id }: InstalledP
 export function libraryOf(home: string, partition_id: string, { plugin_uuid, install_id }: InstalledPlugin): Library {
   const scope = partitionPluginScope(home, partition_id, plugin_uuid, install_id);
   return { file: scope.assertOwnPath(scope.libraryPath()), partition_id, plugin_uuid };
+}
+
+/** What is in the place of a plugin's library is not this Home's library of it. */
+export class NotItsLibrary extends Error {}
+
+/** Runs on a plugin's library in one space, once it is known to be a file of this Home's own. The plugin goes on beside it. */
+export function onLibrary<T>(home: string, { file }: Library, work: (db: ReadOnly) => T): T;
+export function onLibrary<T>(home: string, { file }: Library, work: (db: SqliteDatabase) => T, writes: true): T;
+export function onLibrary<T>(home: string, { file }: Library, work: (db: never) => T, writes?: true): T {
+  const stat = lstatSync(file);
+  if (!stat.isFile() || stat.nlink > 1) throw new NotItsLibrary("The plugin's library is no plain file");
+  const own = <Db extends Parameters<typeof readDatabaseSpace>[0]>(db: Db): T => {
+    if (JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(readStorageSpace(home))) throw new NotItsLibrary("The plugin's library belongs to another Home");
+    return work(db as never);
+  };
+  if (!writes) return readSqliteStore(file, own);
+  const db = openSqliteConnection(file, { fileMustExist: true });
+  try { return own(db); } finally { db.close(); }
 }
 
 /** Other than it was once something was written to the library. */

@@ -254,5 +254,5 @@ export {
   type QueryPlan,
   type Run,
 } from "./search-store.js";
-export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from "./sqlite-owner-boundary.js";
+export { type LeftInLibrary, namesTable, nativeSqliteOwnerBoundary, type PluginSqlExecution } from "./sqlite-owner-boundary.js";
 export { rollbackPreservingError, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";

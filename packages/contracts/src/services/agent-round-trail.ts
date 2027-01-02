@@ -1,4 +1,4 @@
-import { brokenGuards, standingCheckRuns, type AgentCheckRun, type AgentRoundChecks } from "./agent-host-checks.js";
+import { brokenGuards, type AgentCheckRun, type AgentRoundChecks } from "./agent-host-checks.js";
 import type { AgentUnsettledItem } from "./agent-execution-reminders.js";
 import type { AgentToolActivity, AgentTurnChanges } from "./agent-host-run-view.js";
 
@@ -8,24 +8,36 @@ import type { AgentToolActivity, AgentTurnChanges } from "./agent-host-run-view.
  * command printed or what the model says of it. A receipt does not say whether a command was a check or a look around, so order decides.
  */
 
-export type TrailActivity = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "file_number" | "command_end" | "sequence"> & { readonly state: string; readonly at?: string | null; readonly ended_by?: AgentToolActivity["ended_by"]; readonly child_run?: AgentToolActivity["child_run"] };
+export type TrailActivity = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "file_number" | "command_end" | "sequence"> & { readonly state: string; readonly at?: string | null; readonly ended_by?: AgentToolActivity["ended_by"]; readonly child_run?: AgentToolActivity["child_run"]; readonly cut_off?: true };
 
 export interface WriteRun {
   readonly activity: readonly TrailActivity[];
+  readonly ref?: { readonly run_id: string };
   readonly frozen?: {
     readonly directory?: { readonly canonical_path?: string } | undefined;
     readonly text_materials?: readonly unknown[] | undefined;
+    readonly goes_on?: "wait" | "answer" | undefined;
   };
   readonly turn_changes?: readonly Pick<AgentTurnChanges, "sequence" | "files">[];
   readonly checks?: AgentRoundChecks;
+  /** What the conversation's work had come to before this round. None: nothing is known of it. */
+  readonly before?: WorkBefore;
 }
+
+/**
+ * How a command stands with what the work has done so far. `own`: it has not passed since something the work changed; `before`: it had not before anything
+ * did either, or nothing changed between its last pass and that; `passed`: it has, and nothing changed since.
+ */
+export type CommandStand = "own" | "before" | "passed";
+/** Whether the work had changed anything in the folder, and how the commands stood that were run again after it. One that is not named had passed or never run. */
+export interface WorkBefore { readonly changed?: true; readonly commands?: Readonly<Record<string, CommandStand>> }
 
 /** How a finished command ended; `unknown`: it has no receipt that can be read. */
 export type CommandEnd = NonNullable<AgentToolActivity["command_end"]> | "unknown";
 
 const completedCommand = (item: Pick<TrailActivity, "activity_kind" | "state">) => item.state === "completed" && item.activity_kind === "command";
 
-/** Only started in the background, its end not on record: that it was started is all its step says. */
+/** Only started in the background, its end not on record: that it was started is all its step says. `cut_off`: it has gone since, and how it ended is not known. */
 export const leftRunning = (item: Pick<TrailActivity, "name" | "command_end">): boolean => item.name === "start-command" && item.command_end === undefined;
 
 /** Null: not a finished command. */
@@ -36,8 +48,8 @@ export function commandEnd(item: TrailActivity): CommandEnd | null {
 /** It ran to an end that is not a success. A command the person stopped, or one with no receipt, came to no result at all. */
 export const didNotPass = (end: CommandEnd | null): boolean => typeof end === "number" ? end !== 0 : end === "timed-out" || end === "signal";
 
-/** One that never ran, or was only left running in the background, checked nothing; one whose end is not known may have. */
-const mayHaveRun = (item: TrailActivity): boolean => item.activity_kind === "command" && item.state !== "failed" && !leftRunning(item);
+/** One that never ran checked nothing, and neither did one left in the background that was stopped there. One whose end is not known may have, and so may one that still runs. */
+const mayHaveRun = (item: TrailActivity): boolean => item.activity_kind === "command" && item.state !== "failed" && !(item.name === "start-command" && item.command_end === "cancelled");
 
 /** Only a whole command line, file or folder names the same thing twice. */
 export const namesItsObject = (target: string): boolean => target !== "" && !target.endsWith("…");
@@ -51,13 +63,7 @@ export type TrailStep =
   /** `key`: the same command line again; one whose line was cut is only itself. */
   | { readonly kind: "command"; readonly key: string; readonly command: string; readonly end: CommandEnd };
 
-/** A command that came to a result, by where it stands among the steps. */
-interface Ran { readonly key: string | number; readonly at: number; readonly end: CommandEnd }
-const cameToResult = ({ end }: Pick<Ran, "end">) => end === 0 || didNotPass(end);
-/** Each command that ran since the first change, by its newest run, in the order those ran. */
-const newestSince = <One extends Ran>(ran: readonly One[], first: number): One[] => [...new Map(ran.map(one => [one.key, one])).values()].filter(one => one.at > first).sort((a, b) => a.at - b.at);
-/** The same command had already not passed before the first change. */
-const failedBefore = (ran: readonly Ran[], { key }: Pick<Ran, "key">, first: number) => ran.some(other => other.key === key && other.at < first && didNotPass(other.end));
+const cameToResult = ({ end }: { readonly end: CommandEnd }) => end === 0 || didNotPass(end);
 
 /** The newest run of a command that `match` names, and whether a file changed after it. */
 export function newestRun(trail: readonly TrailStep[], match: (step: Extract<TrailStep, { kind: "command" }>) => boolean): { readonly at: number; readonly end: CommandEnd; readonly stale: boolean } | undefined {
@@ -70,24 +76,28 @@ export function newestRun(trail: readonly TrailStep[], match: (step: Extract<Tra
 }
 
 export interface CommandCheck {
-  /** Position in this round. A provider may reuse a call ID on a later attempt. */
+  /** Position in its round. A provider may reuse a call ID on a later attempt. */
   readonly activityIndex: number;
+  /** The round before this one that ran it, where the platform went on with that one by itself. None: this round. */
+  readonly run_id?: string;
   readonly call_id: string;
   readonly command: string;
   readonly end: CommandEnd;
   /** Files changed after it ran, and it did not run again. */
   readonly stale: boolean;
-  /** The same command had already not passed before the round's first change. */
+  /** It was not passing when this piece of work first changed anything, and nothing says that the work before had brought that about (`CommandStand`). */
   readonly failed_before: boolean;
 }
 
-/** One check of the person's over what the round changed: the worst of its newest runs, one that looks at each file by itself counted once. */
+/** One check of the person's over what the round and its sub-tasks changed: the worst of its newest runs, one that looks at each file by itself counted once. */
 export interface OwnCheck {
   readonly check_id: string;
   readonly name: string;
   readonly state: "passed" | "failed" | "not-run" | "running";
   /** The run that says so: the first that did not pass, else the newest. */
   readonly run: AgentCheckRun;
+  /** All that still speak for it: one over each file, where it looks at each by itself. */
+  readonly runs: readonly AgentCheckRun[];
   /** Something it looks at changed after it ran, and it did not run again. */
   readonly stale: boolean;
 }
@@ -95,7 +105,10 @@ export interface OwnCheck {
 export interface RoundChecks {
   /** The files the round wrote, each once, in the order they were first written. */
   readonly edited: readonly string[];
-  /** Each command that ran since the first change, by its newest run: every one that did not pass, then the last that did. */
+  /**
+   * Each command that ran since the first change, by its newest run: every one that did not pass, then the last that did. Of a round the platform went on
+   * with by itself, those the rounds before it left not passing are among them: it is one piece of work.
+   */
   readonly failed: readonly CommandCheck[];
   readonly passed?: CommandCheck;
   /** What its sub-tasks ran since the first change, where theirs was the newest run of that command line. */
@@ -108,8 +121,10 @@ export interface RoundChecks {
   readonly broke: readonly AgentCheckRun[];
   /** Everything that looked at the changes passed, and nothing was left unlooked at: only then can it be said of all of them at once. */
   readonly clear: boolean;
-  /** Files changed, and nothing was run or checked since. Never said of a round with subtasks: what they ran is in their own records. */
+  /** Files changed, and nothing was run or checked since. Not said while the record of a sub-task is not at hand, or one still goes on. */
   readonly none: boolean;
+  /** Nothing has come of what ran since: the newest command of those left in the background, where there is one. `cut_off`: it has gone, and nothing will. */
+  readonly pending?: { readonly command: string; readonly cut_off?: true };
 }
 
 /** Pure POSIX path normalization shared by `activity.target` and `turn_changes` so `./`, `..`, `//`, and workspace-root prefixes agree. */
@@ -240,42 +255,6 @@ export function lastSuccessfulCheck<Item extends Pick<TrailActivity, "call_id" |
   return undefined;
 }
 
-/** The person's checks after changes, by the newest run over each thing one looked at that is still there. */
-function ownChecks(run: WriteRun, writes: readonly FileWrite[]): OwnCheck[] {
-  const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
-  // It is known by the reply it looked at, not by the clock: the results of a reply are told only once its checks are over.
-  const since = (one: AgentCheckRun) => one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity;
-  return [...standingCheckRuns(run.checks?.runs ?? [], "after-changes")].map(([check_id, all]) => {
-    const said = (["running", "failed", "not-run"] as const).map(state => all.find(one => one.state === state)).find(Boolean) ?? all.at(-1)!;
-    // A change to a file it does not look at leaves what it found as it was.
-    const wrote = writes.filter(({ path }) => !said.endings?.length || said.endings.some(ending => path.endsWith(ending))).at(-1)?.at ?? -1;
-    return { check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, stale: all.every(one => since(one) < wrote) };
-  });
-}
-
-/**
- * `children`: what the round's sub-tasks did in its folder, where that is at hand. One order holds for all of them, so a command counts by its newest
- * run whoever ran it, and a file a sub-task changed since makes what was run before it old. The person's checks are judged by the round's own writes:
- * those over a sub-task's are in its record.
- */
-export function roundChecks(run: WriteRun, children: WorkRound["children"] = []): RoundChecks {
-  const writes = fileWrites(run), steps = workOf({ run, children });
-  const changes = steps.flatMap(({ step }, at) => step.kind === "change" ? [at] : []), first = changes[0] ?? Infinity, last = changes.at(-1) ?? -1;
-  const ran = steps.flatMap(({ step, index, by }, at) => step.kind === "command" && cameToResult(step) ? [{ ...step, at, index, by }] : []);
-  // Within one record a line that was cut is only itself; between two it is the same command, so that none is called failed that has passed since.
-  const same = (one: (typeof ran)[number], other: (typeof ran)[number]) => one.by === other.by ? one.key === other.key : one.command !== "" && one.command === other.command;
-  const newest = ran.filter(one => one.at > first && !ran.some(other => other.at > one.at && same(one, other)));
-  const judge = (one: (typeof ran)[number]) => ({ command: one.command, end: one.end, stale: one.at < last, failed_before: ran.some(other => other.at < first && didNotPass(other.end) && same(one, other)) });
-  const mine = newest.filter(one => one.by === undefined), check = (one: (typeof ran)[number]): CommandCheck => ({ activityIndex: one.index, call_id: run.activity[one.index]!.call_id, ...judge(one) });
-  const good = mine.filter(one => one.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id;
-  const helped = newest.flatMap(one => one.by === undefined ? [] : [{ ...judge(one), session_id: one.by }]), theirs = helped.filter(one => one.end === 0).at(-1);
-  const own = ownChecks(run, writes), failed = mine.filter(one => one.end !== 0).map(check);
-  const broke = brokenGuards(run.checks?.runs ?? []);
-  const clear = !failed.length && helped.every(one => one.end === 0) && !broke.length && !passed?.stale && !theirs?.stale && !run.checks?.unseen && !run.checks?.blind && own.every(one => one.state === "passed" && !one.stale);
-  return { edited: pathsOf(writes), failed, ...(passed ? { passed } : {}), helped, ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear,
-    none: writes.length > 0 && own.every(one => one.run.origin === "platform") && !run.checks?.unseen && !run.checks?.blind && !delegated(run) && !run.activity.some((item, at) => at > writes[0]!.at && mayHaveRun(item)) };
-}
-
 type OwnRun = { readonly kind: "own"; readonly run: AgentCheckRun };
 type Refused = { readonly kind: "refused"; readonly command: string };
 /** A step of a whole piece of work: the person's checks stand where the reply they looked at does, and so does a command the person declined. */
@@ -284,8 +263,11 @@ type WorkStep = TrailStep | OwnRun | Refused;
 /** `looks`: a file with another ending changes nothing about what the check found. */
 const looks = (run: AgentCheckRun, path: string) => !run.endings?.length || run.endings.some(ending => path.endsWith(ending));
 
-/** One round of a piece of work, with what its sub-tasks did in the same folder. `session_id`: the sub-task's own session, which the round's step names. */
-export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun }[] }
+/**
+ * One round of a piece of work, with what its sub-tasks did in the same folder. `session_id`: the sub-task's own session, which the round's step names;
+ * `going`: it goes on, and what it has not run yet it still may.
+ */
+export interface WorkRound { readonly run: WriteRun; readonly children?: readonly { readonly session_id: string; readonly run: WriteRun; readonly going?: true }[] }
 
 /** `by`: the sub-task whose step it is; none for the round's own, whose `index` is its place among the round's activity. */
 interface Stood extends Placed<WorkStep> { readonly by?: string }
@@ -293,10 +275,14 @@ interface Stood extends Placed<WorkStep> { readonly by?: string }
 const inOrder = (steps: readonly Stood[]) => [...steps].sort((a, b) => a.index === b.index ? 0 : a.index - b.index);
 
 function stepsOf(run: WriteRun): Placed<WorkStep>[] {
-  const calls = new Map(run.activity.map((item, at) => [item.call_id, at]));
-  const own = (run.checks?.runs ?? []).filter(one => one.when === "after-changes" && one.state !== "running")
-    // What the language server found is told of by itself, and is none of the person's checks.
-    .filter(one => one.origin !== "platform").map((one): Placed<WorkStep> => ({ step: { kind: "own", run: one }, index: one.call_id === undefined ? Infinity : calls.get(one.call_id) ?? Infinity }));
+  // A check is known by the reply it looked at, not by the clock: the results of a reply are told only once its checks are over.
+  const calls = new Map(run.activity.map((item, at) => [item.call_id, at])), own: Placed<OwnRun>[] = [];
+  let next = Infinity;
+  // One that names no reply was run by the person's hand: it stands before the next that does.
+  for (const one of [...run.checks?.runs ?? []].reverse()) if (one.when === "after-changes") {
+    next = one.call_id === undefined ? next : calls.get(one.call_id) ?? Infinity;
+    own.unshift({ step: { kind: "own", run: one }, index: next });
+  }
   const refused = run.activity.flatMap((item, index): Placed<WorkStep>[] => item.activity_kind === "command" && item.ended_by === "person-declined" ? [{ step: { kind: "refused", command: item.target }, index }] : []);
   // Of one place, what was done comes before the check that looked at it.
   return inOrder([...placedOf(run), ...refused, ...own]);
@@ -306,7 +292,7 @@ function stepsOf(run: WriteRun): Placed<WorkStep>[] {
  * A sub-task's steps keep their own order and stand together in the round, for its record has no times. One that changed files stands where it ended: the
  * change was there only then. One that only looked stands where it was sent off: what the round changed after that, it may not have seen.
  */
-function workOf({ run, children = [] }: WorkRound): Stood[] {
+export function stepsInOrder({ run, children = [] }: WorkRound): Stood[] {
   const beside = children.flatMap(({ session_id, run: child }) => {
     const steps = stepsOf(child), start = run.activity.map(item => item.child_run?.session_id).lastIndexOf(session_id), step = run.activity[start];
     let index = start;
@@ -319,8 +305,120 @@ function workOf({ run, children = [] }: WorkRound): Stood[] {
   return inOrder([...stepsOf(run), ...beside]);
 }
 
+/** A step among all of a piece of work: `at`, its place there; `round`, which of its rounds it is of. */
+type Told<Step extends WorkStep = WorkStep> = Omit<Stood, "step"> & { readonly step: Step; readonly at: number; readonly round: number };
+const toldOf = (rounds: readonly WorkRound[]): Told[] => rounds.flatMap((one, round) => stepsInOrder(one).map(step => ({ ...step, round }))).map((step, at) => ({ ...step, at }));
+const ofKind = <Kind extends WorkStep["kind"]>(told: readonly Told[], kind: Kind) => told.filter((one): one is Told<Extract<WorkStep, { kind: Kind }>> => one.step.kind === kind);
+
+type Ran = Told<Extract<TrailStep, { kind: "command" }>>;
+const lineOf = ({ step }: Ran) => step.command || step.key;
+
+/**
+ * The one rule of whose a failure is, taken step by step (`CommandStand`). A command that does not pass is the work's own when something had changed since
+ * it last passed, or at all where it never had, before it was first seen to fail; what it does after that changes nothing of it until it passes. `at`: where
+ * in the work it is, by whatever the caller counts in.
+ */
+export class WorkStanding {
+  changed: boolean;
+  /** Those that do not pass, by when that was first seen; those that do, for as long as nothing changes. */
+  readonly failing = new Map<string, { readonly own: boolean; readonly since: number }>();
+  readonly passed = new Set<string>();
+  constructor({ changed, commands = {} }: WorkBefore = {}) {
+    this.changed = changed === true;
+    for (const [command, stand] of Object.entries(commands)) if (stand === "passed") this.passed.add(command); else this.failing.set(command, { own: stand === "own", since: -1 });
+  }
+  change(): void { this.changed = true; this.passed.clear(); }
+  /** Should it not pass now, the work has brought that about. */
+  brings(command: string): boolean { return this.changed && !this.passed.has(command); }
+  ran(command: string, end: CommandEnd, at = 0): void {
+    if (!cameToResult({ end })) return;
+    if (end === 0) { this.failing.delete(command); this.passed.delete(command); this.passed.add(command); return; }
+    const held = this.failing.get(command) ?? { own: this.brings(command), since: at };
+    // The newest stand last, whichever way they came out: those that are let go first are the ones not run for longest.
+    this.failing.delete(command); this.failing.set(command, held); this.passed.delete(command);
+  }
+  of(command: string): CommandStand | undefined { const failing = this.failing.get(command); return failing ? failing.own ? "own" : "before" : this.passed.has(command) ? "passed" : undefined; }
+  /** It was not passing already before this point, and that is none of the work's doing. One that passed after it and then did not is not that, though nothing changed in between. */
+  stoodSo(command: string, point: number): boolean { const failing = this.failing.get(command); return failing !== undefined && !failing.own && failing.since < point; }
+}
+
+/** A command that came to a result since the first change, by its newest run, and how that stands to the changes. */
+interface Result { readonly ran: Ran; readonly stale: boolean; readonly failed_before: boolean }
+/**
+ * In the order those ran. `apart`: within one record a line that was cut is only itself; between two it is the same command, so that none is called failed
+ * that has passed since. Without it such a line always counts as the same again: two that only begin alike are told of too seldom, never one that has succeeded since.
+ */
+function resultsOf(rounds: readonly WorkRound[], told: readonly Told[], apart = false): Result[] {
+  const changes = ofKind(told, "change"), first = changes[0]?.at ?? Infinity, last = changes.at(-1)?.at ?? -1, before = new Map<number, boolean>();
+  let standing = new WorkStanding();
+  rounds.forEach(({ run: { before: known } }, round) => {
+    // What the work had come to before a round is on its record, where that is known.
+    if (known) standing = new WorkStanding(known);
+    for (const one of told) if (one.round === round) {
+      if (one.step.kind === "change") standing.change();
+      else if (one.step.kind === "command") { standing.ran(one.step.command || one.step.key, one.step.end, one.at); before.set(one.at, standing.stoodSo(one.step.command || one.step.key, first)); }
+    }
+  });
+  const since = new Map<string, { readonly records: Set<string>; readonly keys: Set<string | number> }>(), newest: Result[] = [];
+  for (const one of ofKind(told, "command").filter(one => one.at > first && cameToResult(one.step)).reverse()) {
+    const record = `${one.round}:${one.by ?? ""}`, later = since.get(lineOf(one)) ?? { records: new Set<string>(), keys: new Set<string | number>() };
+    if (!(apart ? later.keys.has(one.step.key) || later.records.size > (later.records.has(record) ? 1 : 0) : later.keys.size)) newest.push({ ran: one, stale: one.at < last, failed_before: before.get(one.at) === true });
+    later.records.add(record); later.keys.add(one.step.key); since.set(lineOf(one), later);
+  }
+  return newest.reverse();
+}
+
+/** Whether the platform went on with the round before by itself: nothing of the person's stands between the two. */
+const goesOn = ({ run }: WorkRound) => run.frozen?.goes_on === "wait";
+
+/** One check of the person's, by the newest run over each thing it looked at that is still there; one over a file that is gone is about nothing any more. */
+function standingOf(told: readonly Told<OwnRun>[]): (readonly Told<OwnRun>[])[] {
+  const held = new Map<string, Map<string, Told<OwnRun>>>();
+  for (const one of told) {
+    const { check_id, pace, files } = one.step.run, newest = held.get(check_id) ?? new Map<string, Told<OwnRun>>();
+    newest.set(pace === "file" ? files[0] ?? "" : "", one);
+    held.set(check_id, newest);
+  }
+  return [...held.values()].map(newest => [...newest.values()].filter(one => !one.step.run.gone)).filter(all => all.length > 0);
+}
+/** Whether something one of these looked at changed after all of them: a change to a file with another ending leaves what was found as it was. */
+const staleOf = (all: readonly Told<OwnRun>[], said: AgentCheckRun, changes: readonly Told<Extract<TrailStep, { kind: "change" }>>[]) => {
+  const wrote = changes.filter(one => looks(said, one.step.path)).at(-1)?.at ?? -1;
+  return all.every(one => one.at < wrote);
+};
+
+/**
+ * `children`: what the round's sub-tasks did in its folder, where that is at hand. One order holds for all of them, so a command and a check of the
+ * person's count by their newest run whoever's it was, and a file a sub-task changed since makes what was run before it old. `earlier`: the rounds before
+ * it, oldest first, as far as they are at hand without a gap. Those the platform went on from by itself to this one are one piece of work with it.
+ */
+export function roundChecks(run: WriteRun, children: WorkRound["children"] = [], earlier: readonly WorkRound[] = []): RoundChecks {
+  const work: WorkRound[] = [{ run, children }], folder = run.frozen?.directory?.canonical_path;
+  for (let at = earlier.length - 1; at >= 0 && goesOn(work[0]!) && earlier[at]!.run.frozen?.directory?.canonical_path === folder; at--) work.unshift(earlier[at]!);
+  const now = work.length - 1, told = toldOf(work), mine = told.filter(one => one.round === now), changes = ofKind(told, "change"), wrote = ofKind(mine, "change")[0]?.at;
+  // Of the rounds it goes on with, only what they left is still said here.
+  const newest = resultsOf(work, told, true).filter(one => one.ran.round === now || one.ran.step.end !== 0 && !one.failed_before);
+  const judged = ({ ran: { step }, stale, failed_before }: Result) => ({ command: step.command, end: step.end, stale, failed_before });
+  const from = ({ ran: { round } }: Result) => { const { ref } = work[round]!.run; return round === now || !ref ? {} : { run_id: ref.run_id }; };
+  const check = (one: Result): CommandCheck => ({ activityIndex: one.ran.index, ...from(one), call_id: work[one.ran.round]!.run.activity[one.ran.index]!.call_id, ...judged(one) });
+  const ours = newest.filter(one => one.ran.by === undefined), helped = newest.flatMap(one => one.ran.by === undefined ? [] : [{ ...judged(one), ...from(one), session_id: one.ran.by }]), theirs = helped.filter(one => one.end === 0).at(-1);
+  const good = ours.filter(one => one.ran.step.end === 0).at(-1), passed = good && check(good), latest = lastSuccessfulCheck(run.activity)?.receipt?.call_id, failed = ours.filter(one => one.ran.step.end !== 0).map(check);
+  const own = standingOf(ofKind(told, "own")).flatMap((all): OwnCheck[] => {
+    const runs = all.map(one => one.step.run), said = (["running", "failed", "not-run"] as const).map(state => runs.find(one => one.state === state)).find(Boolean) ?? runs.at(-1)!, stale = staleOf(all, said, changes);
+    return said.state === "passed" && !stale && all.every(one => one.round !== now) ? [] : [{ check_id: said.check_id, name: said.display_name, state: said.state === "stopped-step" ? "failed" : said.state, run: said, runs, stale }];
+  });
+  const broke = brokenGuards(run.checks?.runs ?? []), unlooked = Boolean(run.checks?.unseen || run.checks?.blind);
+  const since = ofKind(mine, "command").filter(one => one.at > (wrote ?? Infinity)), beside = run.activity.filter((item, at) => leftRunning(item) && since.some(one => one.by === undefined && one.index === at)).at(-1);
+  const clear = !failed.length && helped.every(one => one.end === 0) && !broke.length && !passed?.stale && !theirs?.stale && !unlooked && !beside && own.every(one => one.state === "passed" && !one.stale);
+  // A sub-task whose record is not at hand may have run anything.
+  const known = run.activity.every(item => item.name !== "subagent" || children.some(one => one.session_id === item.child_run?.session_id && !one.going));
+  const bare = wrote !== undefined && known && !unlooked && own.every(one => one.run.origin === "platform");
+  return { edited: pathsOf(fileWrites(run)), failed, ...(passed ? { passed } : {}), helped, ...(passed?.stale && latest === passed.call_id ? { rerun: latest } : {}), own, broke, clear, none: bare && !since.length,
+    ...(bare && beside && !since.some(one => one.step.end !== "unknown") ? { pending: { command: beside.target, ...(beside.cut_off ? { cut_off: true as const } : {}) } } : {}) };
+}
+
 /** A command a sub-task ran that came to a result. */
-export interface HelperCommand extends Pick<CommandCheck, "command" | "end" | "stale" | "failed_before"> { readonly session_id: string }
+export interface HelperCommand extends Pick<CommandCheck, "command" | "end" | "stale" | "failed_before" | "run_id"> { readonly session_id: string }
 
 /** The person took it back themselves, so its not running says nothing of the work. */
 const TAKEN_BACK: ReadonlySet<AgentCheckRun["reason"]> = new Set<AgentCheckRun["reason"]>(["turned-off", "cancelled"]);
@@ -330,32 +428,21 @@ const TAKEN_BACK: ReadonlySet<AgentCheckRun["reason"]> = new Set<AgentCheckRun["
  * ends as a failed test does. Nothing when no file changed.
  */
 export function unsettledWork(rounds: readonly WorkRound[]): AgentUnsettledItem[] {
-  const steps = rounds.flatMap(round => workOf(round).map(({ step }) => step));
-  const changes = steps.flatMap((step, at) => step.kind === "change" ? [{ ...step, at }] : []), first = changes[0]?.at, last = changes.at(-1)?.at;
-  if (first === undefined || last === undefined) return [];
-  const own = steps.flatMap((step, at) => step.kind === "own" ? [{ run: step.run, at }] : []);
-  const standing = new Map<string, Map<string, { readonly run: AgentCheckRun; readonly at: number }>>();
-  for (const one of own) {
-    const held = standing.get(one.run.check_id) ?? new Map<string, { readonly run: AgentCheckRun; readonly at: number }>();
-    held.set(one.run.pace === "file" ? one.run.files[0] ?? "" : "", one);
-    standing.set(one.run.check_id, held);
-  }
-  const checks = [...standing].flatMap(([check_id, held]): AgentUnsettledItem[] => {
-    // One over a file that is gone is about nothing any more, and neither is what was found of that file before.
-    const all = [...held.values()].filter(({ run }) => !run.gone);
-    if (!all.length) return [];
-    const amiss = all.find(({ run }) => run.state === "failed") ?? all.find(({ run }) => run.state === "not-run" && !TAKEN_BACK.has(run.reason)), { run } = amiss ?? all.at(-1)!;
-    const wrote = changes.filter(({ path }) => looks(run, path)).at(-1)?.at ?? -1, stale = all.every(({ at }) => at < wrote);
-    if (!amiss && (!stale || run.state !== "passed")) return [];
-    return [{ what: "check", check_id, name: run.display_name, state: amiss ? run.state === "failed" ? "failed" : "not-run" : "stale", ...(amiss && run.exit_code !== undefined ? { end: run.exit_code } : {}) }];
+  const told = toldOf(rounds), changes = ofKind(told, "change"), refused = ofKind(told, "refused");
+  if (!changes.length) return [];
+  // What the language server found is told of by itself, and is none of the person's checks.
+  const own = ofKind(told, "own").filter(({ step: { run } }) => run.state !== "running" && run.origin !== "platform");
+  const checks = standingOf(own).flatMap((all): AgentUnsettledItem[] => {
+    const runs = all.map(one => one.step.run), amiss = runs.find(run => run.state === "failed") ?? runs.find(run => run.state === "not-run" && !TAKEN_BACK.has(run.reason)), run = amiss ?? runs.at(-1)!;
+    if (!amiss && (run.state !== "passed" || !staleOf(all, run, changes))) return [];
+    return [{ what: "check", check_id: run.check_id, name: run.display_name, state: amiss ? run.state === "failed" ? "failed" : "not-run" : "stale", ...(amiss && run.exit_code !== undefined ? { end: run.exit_code } : {}) }];
   });
-  // A line that was cut counts as the same command again: two that only begin alike are told of too seldom, never one that has succeeded since.
-  const ran = steps.flatMap((step, at) => step.kind === "command" ? [{ ...step, key: step.command || step.key, at }] : []), looked = ran.at(-1)?.at ?? -1;
-  const unlooked = new Set(changes.filter(one => one.at > looked && !own.some(({ run, at }) => at > one.at && run.state !== "not-run" && !run.gone && looks(run, one.path))).map(({ key }) => key));
-  const results = ran.filter(cameToResult), commands = newestSince(results, first).filter(one => didNotPass(one.end) && !steps.some((step, at) => step.kind === "refused" && step.command === one.command && at > one.at)).map((one): AgentUnsettledItem => ({ what: "command", command: one.command,
-    end: one.end as Exclude<CommandEnd, "unknown" | "cancelled">, ...(one.at < last ? { changed_since: true as const } : {}), ...(failedBefore(results, one, first) ? { failed_before: true as const } : {}) }));
+  const looked = ofKind(told, "command").at(-1)?.at ?? -1;
+  const unlooked = new Set(changes.filter(one => one.at > looked && !own.some(({ step: { run }, at }) => at > one.at && run.state !== "not-run" && !run.gone && looks(run, one.step.path))).map(one => one.step.key));
+  const commands = resultsOf(rounds, told).filter(({ ran }) => ran.step.end !== 0 && !refused.some(one => one.step.command === ran.step.command && one.at > ran.at)).map(({ ran, stale, failed_before }): AgentUnsettledItem => ({ what: "command", command: ran.step.command,
+    end: ran.step.end as Exclude<CommandEnd, "unknown" | "cancelled">, ...(stale ? { changed_since: true as const } : {}), ...(failed_before ? { failed_before: true as const } : {}) }));
   // A command the person declined is not asked for again, and neither is anything else to be run after they declined one.
-  return [...checks, ...(unlooked.size && !steps.some(step => step.kind === "refused") ? [{ what: "unchecked" as const, files: unlooked.size }] : []), ...commands];
+  return [...checks, ...(unlooked.size && !refused.length ? [{ what: "unchecked" as const, files: unlooked.size }] : []), ...commands];
 }
 
 /** The same thing again: it is said once in a piece of work, whatever it comes to later. */

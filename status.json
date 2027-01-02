@@ -1,6 +1,6 @@
 {
-  "revision": "0b966405d59703a138a208d5dc04199251b7b46d",
-  "generatedAt": "2027-01-02T12:40:04Z",
+  "revision": "de053734c940f0592f97fb6a17f72126ea4357a9",
+  "generatedAt": "2027-01-02T12:54:06Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9276,7 +9276,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0b966405d59703a138a208d5dc04199251b7b46d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/de053734c940f0592f97fb6a17f72126ea4357a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10187,10 +10187,6 @@
     {
       "number": 5143,
       "title": "逐项审阅时，切换要求也能保留写到一半的反馈"
-    },
-    {
-      "number": 5157,
-      "title": "云端历史 · 清理旧版本撞上新版本时提示重新查看，并修好 Sync Worker 用例"
     },
     {
       "number": 5160,

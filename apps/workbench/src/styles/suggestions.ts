@@ -1,6 +1,7 @@
 /** What the Assistant says by itself (decision 141; docs/design/whole-product, 117-5): one opened in the circle's list, and the line that speaks up above the input. */
 export const SUGGESTION_STYLES = `
 .work-stack-object.suggestion-slot{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.suggestion-slot[aria-busy]:focus{outline:none}
 .suggestion-sources{display:grid;grid-template-columns:minmax(0,1fr);margin:0 -10px}
 .suggestion-source{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:34px;margin:0;padding:4px 10px;border:0;border-radius:9px;background:none;color:var(--ink);font:inherit;font-size:13px;text-align:start}
 p.suggestion-source{align-items:baseline}

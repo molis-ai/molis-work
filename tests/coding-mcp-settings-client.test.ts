@@ -176,7 +176,7 @@ test("Coding srcdoc settings client uses only its own pluginRoute and host.onRef
   const page = codingSrcdocFixture(url => url === STATE ? answer(200, { mcp: [], workspaces: [{ workspace_id: "w1", canonical_path: "/repo" }] }) : answer(500, {}));
   await page.settled();
   assert.equal(page.intervalStarts(), 0, "no 3s setInterval polling inside srcdoc settings frame");
-  assert.deepEqual(page.requests.map(r => r.url), [STATE], "reads only its own /state route (never /api/settings/*)");
+  assert.deepEqual(page.requests.map(r => r.url).sort(), [STATE, STATE.replace(/\/state$/, "/look-setting")].sort(), "reads only its own routes (never /api/settings/*)");
   assert.equal(page.status.textContent, "MCP 配置已读取。");
   await page.triggerRefresh();
   assert.equal(page.requests.filter(r => r.url === STATE).length, 2, "host.onRefresh triggers a fresh state read");

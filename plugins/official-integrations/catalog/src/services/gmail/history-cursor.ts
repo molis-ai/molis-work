@@ -61,6 +61,8 @@ export type GmailLiveCursor = {
   position?: { historyId: string; offset: number };
   /** Google's token of the next page of a full sync still under way; historyId is from before its first page. */
   listing?: string;
+  /** That one lists only what is dated from then on. */
+  within?: string;
 };
 
 type GmailFullSyncReason =
@@ -105,6 +107,8 @@ type GmailHistoryPageFacts = {
 /** Accumulator across a bounded page sequence within one incremental run. */
 export type GmailHistoryReduceState = {
   messageIds: string[];
+  /** Those of them that came in, and did not only get a label. */
+  arrived: string[];
   pagesSeen: number;
   cursor: GmailLiveCursor;
   startHistoryId: string;
@@ -115,6 +119,7 @@ export type GmailHistoryPageDecision =
       kind: "continue";
       nextPageToken: string;
       messageIds: string[];
+      arrived: string[];
       pagesSeen: number;
       cursor: GmailLiveCursor;
       startHistoryId: string;
@@ -122,6 +127,7 @@ export type GmailHistoryPageDecision =
   | {
       kind: "complete";
       messageIds: string[];
+      arrived: string[];
       /** Only consumed records (or the completely drained response) are covered. */
       candidateCursor: GmailLiveCursor;
       /** The batch stopped at its limit with history left after the candidate cursor. */
@@ -247,6 +253,7 @@ export function buildGmailLiveCursor(input: {
   accountEmail?: string;
   position?: GmailLiveCursor["position"];
   listing?: string;
+  within?: string;
 }): { ok: true; cursor: GmailLiveCursor } | { ok: false; message: string } {
   if (!isValidGmailHistoryId(input.historyId)) {
     return {
@@ -275,10 +282,11 @@ export function buildGmailLiveCursor(input: {
   }
   const position = historyPosition(input.position, input.historyId);
   if (position === null) return { ok: false, message: "Gmail history record position is invalid" };
-  const { listing } = input;
+  const { listing, within } = input;
   if (listing !== undefined && (typeof listing !== "string" || !listing || listing.length > MAX_PAGE_TOKEN_CHARS || input.provenance !== "full_sync")) {
     return { ok: false, message: "Gmail live cursor list position is invalid" };
   }
+  if (within !== undefined && (!listing || !isValidAt(within))) return { ok: false, message: "Gmail live cursor list range is invalid" };
   return {
     ok: true,
     cursor: {
@@ -291,6 +299,7 @@ export function buildGmailLiveCursor(input: {
       ...(accountEmail ? { account_email: accountEmail } : {}),
       ...(position ? { position } : {}),
       ...(listing ? { listing } : {}),
+      ...(within ? { within } : {}),
     },
   };
 }
@@ -369,6 +378,7 @@ export function decideGmailSyncFromCursor(raw: unknown): GmailSyncEntryDecision 
     accountEmail,
     position: raw.position as GmailLiveCursor["position"],
     listing: raw.listing as string | undefined,
+    within: raw.within as string | undefined,
   });
   if (!built.ok) {
     return invalid("unsafe", built.message);
@@ -391,32 +401,32 @@ export function decideGmailScopeChangeRecovery(): GmailSyncEntryDecision {
 type HistoryChangeMessage = { message?: { id?: unknown } };
 
 /**
- * Collect unique message ids from named Gmail history change fields only.
+ * Collect unique message ids from named Gmail history change fields only, and which of them came in: a mail that is new, or that was moved into the inbox.
  * Ignores the generic `messages` array (it duplicates specific change rows).
  * Does not surface deletions — Feed items are not deleted by this protocol.
  */
-function collectGmailHistoryMessageIds(history: unknown): string[] {
-  if (!Array.isArray(history)) return [];
+function collectGmailHistoryMessageIds(history: readonly unknown[]): { ids: string[]; arrived: ReadonlySet<string> } {
 
-  const seen = new Set<string>();
+  const seen = new Set<string>(), arrived = new Set<string>();
   const out: string[] = [];
 
-  const pushId = (id: unknown) => {
+  const pushId = (id: unknown, came: boolean) => {
     if (typeof id !== "string") return;
     const trimmed = id.trim();
     if (!trimmed || trimmed.length > MAX_MESSAGE_ID_CHARS) return;
+    if (came) arrived.add(trimmed);
     if (seen.has(trimmed)) return;
     seen.add(trimmed);
     out.push(trimmed);
   };
 
-  const takeFromChanges = (changes: unknown) => {
+  const takeFromChanges = (changes: unknown, came: (row: Record<string, unknown>) => boolean) => {
     if (!Array.isArray(changes)) return;
     for (const row of changes) {
       if (!isRecord(row)) continue;
       const msg = (row as HistoryChangeMessage).message;
       if (!isRecord(msg)) continue;
-      pushId(msg.id);
+      pushId(msg.id, came(row));
     }
   };
 
@@ -426,11 +436,11 @@ function collectGmailHistoryMessageIds(history: unknown): string[] {
     // - messagesAdded / labelsAdded → candidate ids for Feed ingest
     // - messages (generic) → ignored (duplicates the specific arrays)
     // - messagesDeleted → ignored (this milestone never deletes Feed items)
-    takeFromChanges(record.messagesAdded);
-    takeFromChanges(record.labelsAdded);
+    takeFromChanges(record.messagesAdded, () => true);
+    takeFromChanges(record.labelsAdded, ({ labelIds }) => Array.isArray(labelIds) && labelIds.includes("INBOX"));
   }
 
-  return out;
+  return { ids: out, arrived };
 }
 
 type HistoryMetadata = { at: string; scope?: GmailScope; accountEmail?: string };
@@ -438,7 +448,7 @@ const unsafeHistoryPage = (): GmailHistoryPageDecision => ({ kind: "fail", reaso
 
 function historyBatch(state: GmailHistoryReduceState, metadata: HistoryMetadata, more: boolean, position?: GmailLiveCursor["position"]): GmailHistoryPageDecision {
   const built = buildGmailLiveCursor({ historyId: state.cursor.historyId, provenance: "history", ...metadata, position });
-  return built.ok ? { kind: "complete", messageIds: state.messageIds, candidateCursor: built.cursor, more }
+  return built.ok ? { kind: "complete", messageIds: state.messageIds, arrived: state.arrived, candidateCursor: built.cursor, more }
     : { kind: "fail", reason: "incomplete", message: built.message };
 }
 
@@ -450,15 +460,16 @@ function consumeHistoryRecords(state: GmailHistoryReduceState, history: unknown,
     if (!isRecord(record) || !isValidGmailHistoryId(record.id) || BigInt(record.id) <= BigInt(state.cursor.historyId) || BigInt(record.id) > BigInt(ceiling)) return unsafeHistoryPage();
     const position = state.cursor.position;
     if (position && position.historyId !== record.id) return unsafeHistoryPage();
-    const ids = collectGmailHistoryMessageIds([record]);
+    const { ids, arrived } = collectGmailHistoryMessageIds([record]);
     const offset = position?.offset ?? 0;
     if (offset > ids.length) return unsafeHistoryPage();
     for (let index = offset; index < ids.length; index++) {
       const id = ids[index]!;
-      if (seen.has(id)) continue;
-      if (state.messageIds.length === GMAIL_DETAIL_FETCH_LIMIT) {
+      if (!seen.has(id) && state.messageIds.length === GMAIL_DETAIL_FETCH_LIMIT) {
         return historyBatch(state, metadata, true, index ? { historyId: record.id, offset: index } : undefined);
       }
+      if (arrived.has(id)) state.arrived.push(id);
+      if (seen.has(id)) continue;
       seen.add(id); state.messageIds.push(id);
     }
     state.cursor = { ...state.cursor, historyId: record.id, position: undefined };
@@ -472,7 +483,7 @@ export function reduceGmailHistoryPage(
   page: GmailHistoryPageFacts,
   metadata: HistoryMetadata,
 ): GmailHistoryPageDecision {
-  const next = { messageIds: state.messageIds.slice(), pagesSeen: state.pagesSeen + 1, cursor: state.cursor, startHistoryId: state.startHistoryId };
+  const next = { messageIds: state.messageIds.slice(), arrived: state.arrived.slice(), pagesSeen: state.pagesSeen + 1, cursor: state.cursor, startHistoryId: state.startHistoryId };
   if (next.pagesSeen > GMAIL_HISTORY_PAGE_LIMIT) return { kind: "fail", reason: "pagination_limit", message: "Gmail history pagination exceeded the fixed page cap" };
   const token = page.nextPageToken;
   if ((token != null && token !== "" && (typeof token !== "string" || token.length > MAX_PAGE_TOKEN_CHARS))
@@ -491,5 +502,5 @@ export function reduceGmailHistoryPage(
 }
 
 export function initialGmailHistoryReduceState(cursor: GmailLiveCursor): GmailHistoryReduceState {
-  return { messageIds: [], pagesSeen: 0, cursor, startHistoryId: cursor.historyId };
+  return { messageIds: [], arrived: [], pagesSeen: 0, cursor, startHistoryId: cursor.historyId };
 }

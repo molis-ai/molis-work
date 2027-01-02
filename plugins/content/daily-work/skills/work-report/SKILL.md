@@ -33,6 +33,7 @@ tools: [find-capabilities, read-capability, change-capability, suggest-action, a
 - For open matters, say what is blocked or awaited, from whom and since when. Keep what the person promised apart from what you suggest.
 - Draw lessons and offer practical suggestions when the evidence supports them. In longer reviews, look for repeated results or causes of rework. Suggest changing a Skill only when repeated results support it.
 - Keep what the sources show apart from why you think it happened.
+- Where this space lists what the Assistant suggested and what came of it, tell the ones the person started by their result: finished, or still waiting and for whom. A suggestion nobody started is no result and no open matter; leave it out.
 - What a person or another tool says it did is what they say: name them ("Claude Code says it reproduced the error"). Report it as done only when another source shows the result.
 
 ## Write

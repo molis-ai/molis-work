@@ -1,6 +1,7 @@
 import { asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
 import { graphPage } from "../microsoft-graph.js";
+import { OUTLOOK_CONVERSATION } from "./conversation.js";
 import { item, mapList, get, spec, homeAccount } from "../../catalog-entry.js";
 
 export default spec("outlook", "Outlook", "mail", { key: "outlook.connection.summary" }, { key: "outlook.connection.inbound" }, {
@@ -16,7 +17,7 @@ export default spec("outlook", "Outlook", "mail", { key: "outlook.connection.sum
   feed: {
     // The inbox alone: the whole mailbox also holds drafts, sent mail and what was deleted.
     request: (ctx, { page }) => get("https://graph.microsoft.com/v1.0/me/mailFolders/inbox/messages?$top=50&$orderby=receivedDateTime%20desc"
-      + "&$select=id,subject,from,receivedDateTime,webLink,bodyPreview" + (page && `&${page}`), bearer(ctx)),
+      + "&$select=id,conversationId,subject,from,receivedDateTime,webLink,bodyPreview" + (page && `&${page}`), bearer(ctx)),
     next: graphPage,
     read: (json, ctx) => mapList(json, "outlook", (row) => item({
       externalId: `outlook-${text(row.id)}`,
@@ -26,6 +27,8 @@ export default spec("outlook", "Outlook", "mail", { key: "outlook.connection.sum
       occurredAt: text(row.receivedDateTime),
       author: nestedText(asRecord(row.from), ["emailAddress", "address"]),
       kind: "message",
+      ...(text(row.conversationId) ? { message: { kind: OUTLOOK_CONVERSATION, id: text(row.conversationId), revision: text(row.id) } } : {}),
     })),
   },
+  messages: [{ kind: OUTLOOK_CONVERSATION }],
 });

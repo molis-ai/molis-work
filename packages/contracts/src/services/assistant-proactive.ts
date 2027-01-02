@@ -3,7 +3,7 @@ import { isPositiveSafeInteger, isRecord, type JsonSchema } from "../platform/js
 import type { SkillSelection } from "./agent-definitions.js";
 
 /**
- * Proactive help (117-5, decision 141): the Assistant looks a project over when the person opens it, reads only, and says at most a few things.
+ * Proactive help (117-5, decision 141; 117-7, decision 161): the Assistant looks a project over when the person opens it and again once changes there settle, reads only, and says at most a few things.
  * What the person chose about it. What it said and when it looked are the Assistant's own records.
  */
 export interface AssistantProactive {
@@ -37,8 +37,18 @@ export function isAssistantProactive(value: unknown): value is AssistantProactiv
 }
 
 /** Why it does not look now, in the order it is asked. */
-export const PROACTIVE_HOLDS = ["off", "no_skill", "paused", "held", "left_out", "looking", "looked", "said_enough", "used_enough", "use_unknown", "unchanged"] as const;
+export const PROACTIVE_HOLDS = ["off", "no_skill", "paused", "held", "left_out", "looking", "looked", "said_enough", "used_enough", "use_unknown", "unchanged", "settling", "not_worth"] as const;
 export type ProactiveHold = (typeof PROACTIVE_HOLDS)[number];
+/** What the page is told when it asks whether the project is looked over now. `again_at`: it may be then, if nothing else changes; the page asks once more. */
+export interface ProactiveArrival { readonly look: boolean; readonly hold?: ProactiveHold; readonly again_at?: string }
+
+/** Why a look had nothing to say: what tells rightly quiet from missed (decision 161). The model picks one when it hands in an empty list. */
+export const PROACTIVE_QUIET = {
+  nothing_new: "Nothing that changed or is under way needs a word now.",
+  in_hand: "Something would be worth saying, but the person is already on it or has it arranged.",
+  too_little: "Something looked off, but the sources here do not settle it.",
+} as const;
+export type ProactiveQuiet = keyof typeof PROACTIVE_QUIET;
 
 /** The longest one suggestion may be: a sentence that is read at a glance above the composer. */
 export const PROACTIVE_WORDS_CHARS = 160;
@@ -50,17 +60,21 @@ export interface ProactiveHandIn {
   readonly suggestions: readonly {
     readonly kind: string; readonly words: string; readonly first_step: string;
     readonly sources: readonly { readonly kind: string; readonly id: string; readonly quote: string }[];
-    readonly occasions?: readonly string[]; readonly inferred?: string;
+    readonly occasions?: readonly string[]; readonly inferred?: string; readonly unfinished?: string;
   }[];
+  readonly quiet?: ProactiveQuiet;
 }
 const text = { type: "string", minLength: 1 } as const;
-/** The hand-in as the model is shown it: the kinds that are on now, and as many as the day still has room for. */
-export const proactiveHandInSchema = (kinds: readonly string[], room: number): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: { suggestions: { type: "array", maxItems: room,
+/** The hand-in as the model is shown it: the kinds that are on now, as many as the day still has room for, and in the personal space (`elsewhere`) how to name what stands in another project's overview. */
+export const proactiveHandInSchema = (kinds: readonly string[], room: number, elsewhere = false): ActionSchema => ({ type: "object", additionalProperties: false, required: ["suggestions"], properties: {
+  quiet: { type: "string", enum: Object.keys(PROACTIVE_QUIET), description: `Required when the list is empty, left out otherwise. ${Object.entries(PROACTIVE_QUIET).map(([key, means]) => `${key}: ${means}`).join(" ")}` },
+  suggestions: { type: "array", maxItems: room,
   description: "Empty when nothing is worth saying, which is a complete answer.", items: { type: "object", additionalProperties: false, required: ["kind", "words", "sources", "first_step"], properties: {
     kind: { type: "string", enum: [...kinds], description: "The kind it is, from the list you were given. The closest one when none fits exactly." },
     words: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "One sentence for the person, in their language: the fact, then what it affects." },
-    sources: { type: "array", description: "What it rests on. At least one, unless occasions are given.", items: { type: "object", additionalProperties: false, required: ["kind", "id", "quote"], properties: {
-      kind: { ...text, description: "The object's kind, as the capability gave it" }, id: { ...text, description: "The object's id" }, quote: { ...text, description: "One passage of that object, copied word for word" } } } },
+    unfinished: { ...text, description: "Only to remind the person of something they already started from an earlier suggestion and that is not finished: its id in said_before. The button then leads back to that conversation, so first_step is not shown." },
+    sources: { type: "array", description: "What it rests on. At least one, unless occasions or unfinished are given.", items: { type: "object", additionalProperties: false, required: ["kind", "id", "quote"], properties: {
+      kind: { ...text, description: `The object's kind, as the capability gave it${elsewhere ? ", or the kind of a row of another project's overview (overview.read)" : ""}` }, id: { ...text, description: `The object's id${elsewhere ? ", or the row's row_id" : ""}` }, quote: { ...text, description: `One passage of that object, copied word for word${elsewhere ? "; of a row, its title" : ""}` } } } },
     occasions: { type: "array", items: text, description: `For a habit or a repetition: record_id of each time the person did it themselves, from observation.records.query. At least ${PROACTIVE_OCCASIONS}.` },
     inferred: { ...text, maxLength: PROACTIVE_WORDS_CHARS, description: "What of it you concluded and no source says, in the person's language. Leave it out when nothing is." },
     first_step: { ...text, description: "What you will do first when the person presses Start, in their language. They read it before they press." },
@@ -71,8 +85,13 @@ export interface ProactiveSuggestion {
   readonly suggestion_id: string; readonly project_id: string; readonly said_at: string;
   readonly kind: { readonly skill: SkillSelection; readonly name: string };
   readonly words: string; readonly inferred?: string; readonly first_step: string;
-  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string }[];
+  /** `elsewhere`: it stands in another project, where `surface` opens it. */
+  readonly sources: readonly { readonly subject: ActionSubject; readonly title: string; readonly quote?: string; readonly elsewhere?: { readonly project_id: string; readonly title: string; readonly surface: string; readonly at?: string; readonly all_day?: true } }[];
   readonly occasions: readonly { readonly record_id: string; readonly at: string }[];
+  /** The person put it off until today; its sources were read again. */
+  readonly put_off?: true;
+  /** It reminds of something the person started before: that conversation, and how it stands. */
+  readonly unfinished?: { readonly work_id: string; readonly title: string; readonly state: "waiting" | "open"; readonly started_at: string };
   /** The previous press has a conversation. The only next step is to open it. */
   readonly resume?: "started" | "unconfirmed";
   /** It has not spoken up above the composer yet. */
@@ -88,9 +107,11 @@ export interface ProactiveStanding { readonly suggestions: readonly ProactiveSug
 export interface ProactiveKind { readonly install_id: string; readonly skill_id: string; readonly name: string; readonly description: string; readonly on: boolean }
 /** A completed round counts as done only with a verified hand-in, including an empty report. */
 export type LookOutcome = "done" | "failed" | "stopped" | "unknown";
+/** What came of the last time the Assistant looked at one project today. `quiet`: a look that had nothing to say, and why; `not_worth`: it only glanced at what had changed. */
+export interface ProactivePlaceToday { readonly project_id: string; readonly title: string; readonly at: string; readonly said: number; readonly quiet?: ProactiveQuiet | "not_worth"; readonly outcome: LookOutcome | "running" }
 /** What the settings page says of today, besides the preference itself. */
 export interface ProactiveStatus {
-  readonly today: { readonly progress: "running" | LookOutcome | null; readonly projects: number; readonly said: number; /** None when a round did not say what it used. */ readonly tokens: number | null };
+  readonly today: { readonly progress: "running" | LookOutcome | null; readonly projects: number; readonly said: number; /** None when a round did not say what it used. */ readonly tokens: number | null; readonly places: readonly ProactivePlaceToday[] };
   /** What one look has used lately, on average. None before any did say. */
   readonly per_look: number | null;
   readonly paused_until: string | null;
@@ -105,7 +126,8 @@ export interface ProactiveStatus {
 
 /** What the person does about it in the page, one at a time. */
 export type ProactiveChange =
-  | { readonly do: "decline" | "reopen"; readonly suggestion_id: string }
+  /** `later`: dismissed for today only. It is back tomorrow if its sources still say the same; `reopen` is the undo of either. */
+  | { readonly do: "decline" | "later" | "reopen"; readonly suggestion_id: string }
   /** This suggestion and every later one of its kind; `unmute` is the undo of exactly that. */
   | { readonly do: "mute" | "unmute"; readonly suggestion_id: string }
   /** Which of these this window may say; `card_id`: the project's own suggestions. */

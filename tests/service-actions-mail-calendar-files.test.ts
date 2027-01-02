@@ -160,7 +160,7 @@ test("Gmail thread and onboarding read separate body parts through the chosen ac
 
   await t.test("each reader still enforces its response size limit on separate parts", async () => {
     routes.set(part, () => Response.json({ data: "A".repeat(4_000_001) }));
-    await assert.rejects(thread(), { code: "service.upstream" });
+    await assert.rejects(thread(), { code: "connector.plugin_requests.too_large" });
     await assert.rejects(recent(), { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-large" });
   });
 

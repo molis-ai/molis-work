@@ -61,7 +61,7 @@ async function within(name: string, operation: Promise<unknown>) {
   finally { clearTimeout(timer); }
 }
 
-type HomeRuntime = { home: string; host?: MolisWorkLocalHost; server?: ReturnType<typeof createSingleHomeTestWebServer> };
+type HomeRuntime = { home: string; clients: CleanupStep[]; host?: MolisWorkLocalHost; server?: ReturnType<typeof createSingleHomeTestWebServer> };
 const runtimesOf = new WeakMap<TestContext, HomeRuntime[]>();
 
 /**
@@ -79,6 +79,7 @@ function closesWithTest(t: TestContext, runtime: HomeRuntime) {
     const steps: CleanupStep[] = [];
     const step = (name: string, release: () => unknown) => steps.push([name, () => within(name, Promise.resolve(release()))]);
     for (const one of runtimes.toReversed()) {
+      for (const client of one.clients) step(...client);
       step("HTTP server", () => {
         const { server } = one;
         if (!server?.listening) return;
@@ -94,7 +95,7 @@ function closesWithTest(t: TestContext, runtime: HomeRuntime) {
 
 /** An isolated Host behind the actual desktop HTTP composition, with the Catalog's directory list. No store writes or grant shortcuts. */
 export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions" | "cloudImLease" | "voiceHelper"> = {}) {
-  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-")), runtime: HomeRuntime = { home };
+  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-")), runtime: HomeRuntime = { home, clients: [] };
   closesWithTest(t, runtime);
   const workspaceFor = options.workspaceFor;
   const host = runtime.host = new MolisWorkLocalHost({
@@ -112,6 +113,7 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`, web = new LocalHostHttpClient({ origin, controlToken: token });
   return { home, host, server, origin, token, web,
+    closeBeforeServer(...client: CleanupStep) { runtime.clients.push(client); },
     request:(path: string, input: { method?: string; body?: unknown; raw?: string; authorized?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}) => fetch(origin + path, {
       signal: input.signal,
       method: input.method ?? "GET", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),

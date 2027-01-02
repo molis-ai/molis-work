@@ -206,6 +206,13 @@ export class PrologueRunStore {
       record.state.checks = checks;
       this.publish(run);
     });
+    // One the person asks for is made once the round is over: who follows the round hears it all the same.
+    runtime.listenLooks?.((run, look) => {
+      const record = this.#runs.get(run);
+      if (!record) return;
+      if (look) record.state.second_look = look; else delete record.state.second_look;
+      this.publish(run);
+    });
     // Read back after a restart, a round says for good that its write is unknown: it is read again once the person has said.
     runtime.listenSettledRuns?.((run, step) => {
       const record = this.#runs.get(run);
@@ -563,6 +570,7 @@ export class PrologueRunStore {
       ...(record.state.pictures ? { pictures: record.state.pictures } : {}),
       ...(record.state.surface_wait || record.view.surface_wait ? { surface_wait: record.state.surface_wait } : {}),
       ...(record.state.checks ? { checks: record.state.checks } : {}),
+      ...(record.state.second_look ? { second_look: record.state.second_look } : record.view.second_look ? { second_look: undefined } : {}),
       command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.

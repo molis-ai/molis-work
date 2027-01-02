@@ -3,6 +3,8 @@ import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type Actio
 import { ARTIFACT_REFERENCE_SCHEMA as versionReference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 
 export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+/** The person's setting for having each piece of work looked over by another AI (`agent.conversation.second_look.setting`). Kept nowhere, it is on. */
+export const SECOND_LOOK_SETTING = "second-look";
 /** The Skill a round reads when it has changed a page: how it looks at that page itself. */
 export const CHECK_PAGE_SKILL = "coding-check-page";
 

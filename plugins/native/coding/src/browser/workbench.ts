@@ -2,6 +2,7 @@ import type { UiPageMemory, UiPageNetwork, UiPageWorkspaces, UiPageReviews, UiPl
 import type { CodingHost } from "./main/helpers.js";
 import { mountCoding } from "./main/mount.js";
 import { renderCodingSettings } from "./settings/document.js";
+import { mountLookSetting } from "./settings/look.js";
 import { mountCodingSettings } from "./settings/mcp.js";
 import type { AgentBoardChangeResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { followConversationBoard, t, type BoardHand, type BoardNow } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -46,6 +47,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   if (!(root instanceof HTMLElement)) return;
   if (host.mount?.target_slot_id === "workbench.settings") {
     root.innerHTML = renderCodingSettings(host.view.initial);
+    mountLookSetting(host, root);
     mountCodingSettings(host, root.querySelector<HTMLElement>("[data-coding-settings]")!);
     return;
   }

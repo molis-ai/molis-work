@@ -215,6 +215,8 @@ export interface RoundState {
   readonly surfaceWaits: Set<SurfaceWaitListener>;
   /** Who hears what a round's checks came to (the run store, likewise). */
   readonly checkListeners: Set<CheckListener>;
+  /** Who hears what a look at a round's work has come to (the run store, likewise). */
+  readonly lookListeners: Set<import("./prologue-second-look.js").LookListener>;
   /** Steps a check of the person's wants them asked about, by run and tool call: no standing allow answers those. */
   readonly askedSteps: Set<string>;
   readonly laterSteps: LaterSteps;
@@ -257,7 +259,7 @@ export function createRoundState(): RoundState {
     sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
     gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), landedLooks: new Map(),
     replyScopes: new Map(), replyIds: new Map(), sourceLinks: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), askedSteps: new Set(), laterSteps: new LaterSteps(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
+    runRefs: new Map(), toldSessions: new Map(), reviewEffects: new Map(), settledRuns: new SettledRuns(), pictureListeners: new Set(), surfaceWaits: new Set(), checkListeners: new Set(), lookListeners: new Set(), askedSteps: new Set(), laterSteps: new LaterSteps(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), viewChanges: new Set(),
     liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childRoles: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), childReaders: new Map(), modelRequests: new Set(), personAsks: new Set(), stepLets: new Map(),
   };
 }
@@ -600,6 +602,7 @@ export interface PrologueRuntimePort {
   /** Hears what a round waits for before it can look at the page or the computer; null once it goes on. */
   listenSurfaceWaits?(listen: SurfaceWaitListener): () => void;
   listenChecks?(listen: CheckListener): () => void;
+  listenLooks?(listen: import("./prologue-second-look.js").LookListener): () => void;
   /** Hears that a command a run left in the background ended. */
   listenBackgroundEnds?(listen: (run: string) => void): () => void;
   /** How the commands a run left in the background ended, by the calls that started them (`backgroundEnds`). */

@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import type { ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { PluginSyncCollection, SyncSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ReportedChange } from "@molis-ai/molis-work-service-scheduler";
+import { relationEdgesByObject } from "@molis-ai/molis-work-module-context-ledger";
 import { forwardConflictPages, type ReplicaDatabase, type SqliteReplica } from "@molis-ai/molis-work-sync-journal";
 
 /**
@@ -59,11 +59,8 @@ function byName(db: ReplicaDatabase, table: string, of: string, all: boolean): (
 }
 /** The links of the plugin's things in the ledger that the collection carries beside its own tables (`relation-edges`), by each end: what one is given and what it hands over. */
 function linksOf(db: ReplicaDatabase, { sections, plugin_uuid }: Told): (kind: string, id: string) => readonly Row[] {
-  if (!sections?.platform.includes("relation-edges")) return () => [];
-  const found = grouped((db.prepare("SELECT edge_key, revision, relation_type, source_json, target_json, state FROM context_edges").all() as Row[]).flatMap(row => [row.source_json, row.target_json].flatMap(end => {
-    const { module, plugin_id, object_type, id } = JSON.parse(String(end)) as ObjectRef;
-    return module === "plugins" && plugin_id === plugin_uuid ? [[JSON.stringify([object_type, id]), row] as const] : [];
-  })));
+  if (!plugin_uuid || !sections?.platform.includes("relation-edges")) return () => [];
+  const found = grouped(relationEdgesByObject(db, plugin_uuid).map(({ object: { object_type, id }, edge }) => [JSON.stringify([object_type, id]), edge]));
   return (kind, id) => found.get(JSON.stringify([kind, id])) ?? [];
 }
 function standsIn(db: ReplicaDatabase, told: Told, keys: readonly string[]): Stands {

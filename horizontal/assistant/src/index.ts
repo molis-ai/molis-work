@@ -24,7 +24,7 @@ export { incognitoOnce, rememberingOf } from "./assistant-remembering.js";
 export { newsWaits } from "./assistant-notices.js";
 export type { HostCardInput } from "./assistant-offers.js";
 export type { LookEvent } from "./assistant-inputs.js";
-export { createProactiveLooks, type KeptSuggestion, type LookReads, type ProactiveLooks } from "./assistant-proactive-looks.js";
+export { createProactiveLooks, suggestionRequest, type KeptSuggestion, type LookReads, type ProactiveLooks } from "./assistant-proactive-looks.js";
 export { ProactiveGate, forgetProactiveProject, offerSaidKey, type ProactiveAnswer, type ProactiveAsk, type ProactiveLook, type StoredSuggestion } from "./assistant-proactive.js";
 export { assistantReviewDisplay, shownInQueue, stateOf, stopWords, titleIn } from "./assistant-present.js";
 export { purgeAssistantWorks, type AssistantProjectLive } from "./assistant-purge.js";

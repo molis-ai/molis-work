@@ -8,8 +8,8 @@ import type { SuggestionProgram } from "./entry.js";
 
 /** What the rows are to the list of the circle, whose card stands in the open one. */
 export const SUGGESTION = "proactive-suggestion";
-/** The page is there before the Assistant looks; coming back asks again no sooner than this, and the gate decides (decision 141 ①). */
-const AFTER_OPEN_MS = 1500, ASK_AGAIN_MS = 30 * 60_000;
+/** Give the initial page time to open. Only the Host knows the local day and when a second look is due. */
+const AFTER_OPEN_MS = 1500;
 /** The page hears of every change in the project; these are read again no more often than this. */
 const READ_GAP_MS = 4000;
 /** In a quiet time nothing is said; whether it is over is asked this much later, when the page next has a reason to look. */
@@ -50,7 +50,7 @@ interface Settled { readonly words: string; readonly undo?: ProactiveChange }
  * How one is drawn, and how it speaks up, is a program of its own that comes only once there is something to say.
  */
 export function createSuggestions(host: SuggestionsHost): Suggestions {
-  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, known = "", askedAt = 0, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
+  let list: readonly ProactiveSuggestion[] = [], project: ProactiveProjectOffer | undefined, failed = false, known = "", arrived = false, readAt = 0, late: ReturnType<typeof setTimeout> | undefined, reading: Promise<void> | undefined, stale = false;
   let stage: SuggestionStage | undefined, open = false, loading: Promise<SuggestionProgram> | undefined;
   /** What became of one, in its place until the list is closed. */
   const settled = new Map<string, Settled>();
@@ -117,24 +117,31 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
     })().finally(() => { reading = undefined; told(); speakUp(); });
   };
   const readSoon = () => { if (!late) late = setTimeout(() => void read(false), Math.max(300, READ_GAP_MS - (Date.now() - readAt))); };
+  let covered = false, arriving = false, returned = false;
   const arrive = async () => {
-    if (document.hidden || Date.now() - askedAt < ASK_AGAIN_MS) return;
-    askedAt = Date.now();
-    void read();
-    await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
+    if (document.hidden || covered) return;
+    clearTimeout(initial);
+    if (arriving) { returned = true; return; }
+    arriving = arrived = true;
+    try {
+      do {
+        returned = false;
+        void read();
+        await post("/arrive", {}).catch(() => { /* It looks the next time the person comes back. */ });
+      } while (returned && !document.hidden && !covered);
+    } finally { arriving = false; }
   };
-  setTimeout(() => void arrive(), AFTER_OPEN_MS);
+  const initial = setTimeout(() => void arrive(), AFTER_OPEN_MS);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) void arrive(); });
-  document.addEventListener("molis-work:attention", () => { if (askedAt) readSoon(); });
+  document.addEventListener("molis-work:attention", () => { if (arrived) readSoon(); });
   // Settings and the like cover the project in the same page: closing them is coming back to it, as from another window.
-  let covered = false;
   document.addEventListener("molis-work:place-changed", event => {
     const was = covered;
     covered = Boolean((event as CustomEvent<{ cover?: string | null }>).detail?.cover);
     if (was && !covered) void arrive();
   });
   // Changed in the settings of this window: what stands may be gone, and coming back counts as opening the project, however lately that was.
-  document.addEventListener("molis-work:proactive-changed", () => { askedAt = 0; known = ""; if (covered) readSoon(); else void arrive(); });
+  document.addEventListener("molis-work:proactive-changed", () => { known = ""; if (covered) readSoon(); else void arrive(); });
 
   document.addEventListener("click", event => {
     const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again]") : null;

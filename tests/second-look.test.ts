@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -328,6 +328,15 @@ test("what shows a finding is kept with it: what the command printed, or the lin
   assert.equal(look.findings[1]!.lines, undefined);
   assert.ok(look.looks[0]!.ended_at);
   assert.equal(look.looks[0]!.found, 2);
+});
+
+test("what a command printed is kept from where no key is cut, for \"fix this\" takes it into what other devices read (C-02)", LIMIT, async t => {
+  const lines = Array.from({ length: 30 }, (_, at) => createHash("sha512").update(`made-up ${at}`).digest("base64").slice(0, 64)), edge = (word: string) => ["-----", word, " RSA PRIVATE ", "KEY", "-----"].join("");
+  const talk = await lookedOver(t, { files: { "log.txt": [edge("BEGIN"), ...lines, edge("END"), "expected 2", "got 1"].join("\n") }, does: [write("a.txt", "one\n"), run("true"), say("Done."), say("Left.")],
+    looks: [run("cat log.txt"), handIn([finding({ command: "cat log.txt" })]), say(".")] });
+  const ref = await talk.ask("Say two."), { output } = (await talk.ended(ref), await talk.look(ref))!.findings[0]!;
+  assert.match(output!, /expected 2\ngot 1$/);
+  assert.deepEqual(lines.filter(line => output!.includes(line)), []);
 });
 
 test("whoever follows the round hears of the look as it goes on", LIMIT, async t => {

@@ -6,6 +6,7 @@ import { compareTexts } from "@molis-ai/molis-work-plugin-sdk";
 import { personalSupplement, stepsInOrder, type AgentRunRef, type AgentRunView, type AgentTextMaterial, type CommandEnd } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentDeeperLook, AgentLookActivity, AgentLookAngle, AgentLookAnswer, AgentLookAsked, AgentLookFinding, AgentLookLine, AgentLookPart, AgentLookResult, AgentLookWish, AgentLookedFile, AgentRefuteResult, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import { isProtectedWorkspacePath } from "../adapters/prologue-common.js";
+import { keptEnd } from "../adapters/whole-keys.js";
 import { insideOf } from "./command-line.js";
 import { goesOn, pieceFrom, readPiece, type ListedRound, type ReadRound, type WorkPorts } from "./work-rounds.js";
 
@@ -151,7 +152,11 @@ export function lookProblem({ findings }: AgentLookResult, changes: readonly Fil
 
 /** How much of what a command printed is kept with a finding: a failing check says what failed at its end. */
 const PRINTED_LINES = 20, PRINTED_CHARS = 4_000;
-const endOf = (output: string) => output.trimEnd().split("\n").slice(-PRINTED_LINES).join("\n").slice(-PRINTED_CHARS);
+/** "Fix this" puts it into the next round's task, which other devices read: where it is cut, no key may be cut (C-02). */
+function endOf(output: string): string {
+  const all = output.trimEnd(), end = all.split("\n").slice(-PRINTED_LINES).join("\n").slice(-PRINTED_CHARS);
+  return end.length < all.length ? keptEnd(all, end.length) : all;
+}
 
 /** As it is kept: its command as the record of the look has it, with what shows it, so that the person can read it where it is told. `id`: it was found before. */
 function keptFinding({ earlier: _earlier, command, ...finding }: AgentLookResult["findings"][number], stands: AgentLookFinding["stands"], activity: readonly AgentLookActivity[], changes: readonly FileChange[], id: string = randomUUID()): AgentLookFinding {

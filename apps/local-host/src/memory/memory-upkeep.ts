@@ -205,7 +205,7 @@ export async function runUpkeep(service: MemoryService, input: { homeDirectory: 
     onFailed: error => hostLog.warn("memory", "upkeep_incomplete", error),
     ...(generate ? { introduction: { card_id: ABOUT_YOU_CARD, sort: async introduction => {
       await input.beforeDispatch?.();
-      return introductionNotes(input.homeDirectory, introduction, signal ?? new AbortController().signal, () => generate);
+      return introductionNotes(input.homeDirectory, introduction, signal ?? new AbortController().signal, () => generate, input.beforeDispatch);
     } }, tidy: async (entries, spaces) => {
       // Counted for the one project they are used in; what is used in several, everywhere or in the personal space belongs to none.
       const project_id = spaces.length === 1 ? switchesOf(spaces[0]!).project_id : null;

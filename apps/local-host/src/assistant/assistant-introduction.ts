@@ -12,19 +12,19 @@ const NOTES_SCHEMA = { type: "object", additionalProperties: false, required: ["
   properties: { text: { type: "string", description: "The note" }, said: { type: "string", description: "The passage it rests on, copied word for word" } } } } } } as const;
 
 /**
- * The person's introduction taken apart by the text model (117-6). None without a model, and none when nothing it answered rests on their
- * words: a note whose passage they did not say is left out, so what is kept of them is always something they said.
+ * The person's introduction taken apart by the text model (117-6). Null without a model or an answer. A note whose passage they did not say is left
+ * out, so what is kept of them is always something they said; none may be left.
  */
-export async function introductionNotes(home: string, introduction: string, signal: AbortSignal, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })): Promise<readonly IntroductionNote[] | null> {
+export async function introductionNotes(home: string, introduction: string, signal: AbortSignal, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home }),
+  beforeDispatch?: () => void | Promise<void>): Promise<readonly IntroductionNote[] | null> {
   const generate = generation();
   if (!generate) return null;
   const prompt = materialPrompt(home, ASSISTANT_INTRODUCTION, fencedMaterials({ introduction }, `INTRODUCTION_${randomUUID().replaceAll("-", "")}`));
-  const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window", structured: { name: "introduction_notes", schema: NOTES_SCHEMA },
+  const result = await generate(prompt.user, promptRequest(prompt, { signal, maxOutputTokens: "model-window", structured: { name: "introduction_notes", schema: NOTES_SCHEMA }, ...(beforeDispatch ? { beforeDispatch } : {}),
     origin: hostTextOrigin({ actor_id: LOCAL_PERSON_ACTOR_ID }) }));
   result.validateResult();
   signal.throwIfAborted();
   const { notes } = (result.structured ?? {}) as { notes?: readonly Partial<IntroductionNote>[] };
-  const kept = (Array.isArray(notes) ? notes : []).flatMap(({ text, said }) => typeof text === "string" && text.trim() && typeof said === "string" && said.trim() && introduction.includes(said.trim())
+  return !Array.isArray(notes) ? null : (notes as readonly Partial<IntroductionNote>[]).flatMap(({ text, said }) => typeof text === "string" && text.trim() && typeof said === "string" && said.trim() && introduction.includes(said.trim())
     ? [{ text: text.trim(), said: said.trim() }] : []);
-  return kept.length ? kept : null;
 }

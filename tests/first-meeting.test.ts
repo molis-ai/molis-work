@@ -29,7 +29,7 @@ test("117-6 an introduction is taken apart by the model, and only what rests on 
   const answering = (structured: unknown) => () => (async (user: string) => { sent = user; return { value: "", structured, validateResult() {} }; }) as never;
   assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [...NOTES, { text: "喜欢爵士乐", said: "我喜欢爵士乐" }, { text: " ", said: INTRO }] })), NOTES);
   assert.ok(sent.includes(INTRO), "the model is given their words as they are");
-  assert.equal(await introductionNotes(home, INTRO, signal, answering({ notes: [{ text: "喜欢爵士乐", said: "我喜欢爵士乐" }] })), null);
+  assert.deepEqual(await introductionNotes(home, INTRO, signal, answering({ notes: [{ text: "喜欢爵士乐", said: "我喜欢爵士乐" }] })), [], "it answered, and nothing of it may be kept");
   assert.equal(await introductionNotes(home, INTRO, signal, answering(undefined)), null);
   assert.equal(await introductionNotes(home, INTRO, signal, () => undefined), null, "with no model it stands as it was written");
 });
@@ -49,8 +49,15 @@ async function introduced(t: test.TestContext) {
   const night = (sort: (whole: string) => Promise<typeof NOTES | null>) => { at += DAY; return service.upkeep({ ...person, operation_id: `night-${++nights}` }, { introduction: { card_id: ABOUT_YOU, sort } }); };
   const rows = async () => (await service.list(person)).items, active = async () => (await rows()).filter(one => one.state === "active").map(one => one.text).sort();
   const undo = async (text: string) => { const { change_id } = (await service.changes(person, { limit: 50 })).find(one => one.kind === "auto_kept" && one.text === text)!; return service.undo({ ...person, operation_id: `undo-${text}` }, change_id); };
+  /** The 撤销 under an answer in the conversation: forgotten with a minute to think better of it. */
+  const takeBack = async (text: string, from: "conversation" | "memory page" = "conversation") => {
+    const { memory_id } = (await rows()).find(one => one.text === text)!;
+    await service.forget({ ...person, operation_id: `gone-${text}` }, [memory_id], from === "conversation" || undefined);
+    at += 2 * 60_000;
+    await service.resumeUnfinished(person);
+  };
   const switches = (change: Partial<MemoryPrefs>) => { for (const profile of ["personal", "everywhere"]) savePreferenceLayer(env.ledger(), ACTOR, profile, { ...defaultPrefs(), ...change }, true); };
-  return { home: env.home, service, person, introduce, night, rows, active, undo, switches };
+  return { home: env.home, service, person, introduce, night, rows, active, undo, takeBack, switches };
 }
 const SORTED = NOTES.map(note => note.text).sort();
 
@@ -89,6 +96,62 @@ test("117-6 taking back what the night made of an introduction brings the whole 
   await service.change({ ...person, operation_id: "forget" }, { memory_id: gone.memory_id, action: "remove" });
   await undo("住在河边");
   assert.deepEqual(await active(), [INTRO]);
+});
+
+test("117-6 taken back in the conversation it is the same: the whole comes back when its minute is over, and only then", { timeout: 60_000 }, async t => {
+  const { introduce, night, active, takeBack, undo, switches } = await introduced(t);
+  await introduce(INTRO); await night(async () => NOTES);
+  await takeBack(NOTES[0]!.text);
+  assert.deepEqual(await active(), [NOTES[1]!.text]);
+  await undo(NOTES[1]!.text);
+  assert.deepEqual(await active(), [INTRO], "one there, one in recent changes");
+
+  const other = "我叫林禾，住在河边。", two = [{ text: "叫林禾", said: "我叫林禾" }, { text: "住在河边", said: "住在河边" }];
+  await introduce(other); await night(async () => two);
+  await takeBack("叫林禾"); await takeBack("住在河边", "memory page");
+  assert.deepEqual(await active(), [INTRO], "one of them forgotten on the Memory page is not taken back");
+
+  const third = "我养了一只猫，早上跑步。";
+  await introduce(third); await night(async () => [{ text: "养了一只猫", said: "我养了一只猫" }, { text: "早上跑步", said: "早上跑步" }]);
+  await takeBack("养了一只猫");
+  switches({ enabled: false });
+  await takeBack("早上跑步");
+  assert.deepEqual(await active(), [INTRO], "nothing comes into use while memory is off");
+  switches({});
+  await night(async () => assert.fail("they did not want it sorted"));
+  assert.deepEqual(await active(), [INTRO, third].sort(), "on again, it does");
+});
+
+test("117-6 an introduction with nothing to sort in it is asked about once", { timeout: 60_000 }, async t => {
+  const { introduce, night, active } = await introduced(t);
+  await introduce("你好呀");
+  await night(async () => []);
+  await night(async () => assert.fail("asked again"));
+  assert.deepEqual(await active(), ["你好呀"]);
+});
+
+test("117-6 a night cut short goes on where it stopped: no note twice, none the person took back, and the whole put away last", { timeout: 60_000 }, async t => {
+  const { introduce, night, rows, active, takeBack, switches } = await introduced(t);
+  const first = NOTES[0]!, second = NOTES[1]!, third = { text: "周六放映", said: "这周六有一场" };
+  await introduce(INTRO);
+  // Switched off once the first note is written.
+  await night(async () => Object.assign([first, second], { *[Symbol.iterator]() { yield first; switches({ auto: false }); yield second; } }));
+  assert.deepEqual(await active(), [first.text, INTRO].sort(), "the whole is not put away before all of it is there");
+  switches({});
+  await takeBack(first.text);
+  await night(async () => [{ text: "办社区放映会", said: first.said }, second, third]);
+  assert.deepEqual(await active(), [second.text, third.text].sort(), "said another way the next night, it is still the one they took back");
+  assert.deepEqual((await rows()).filter(one => one.text === INTRO).map(one => one.state_reason), ["sorted"]);
+});
+
+test("117-6 two nights at once sort an introduction once", { timeout: 60_000 }, async t => {
+  const { introduce, night, active } = await introduced(t);
+  await introduce(INTRO);
+  let asked = 0;
+  const sort = async () => { asked++; await new Promise(done => setTimeout(done, 50)); return NOTES; };
+  await Promise.all([night(sort), night(sort)]);
+  assert.equal(asked, 1);
+  assert.deepEqual(await active(), SORTED);
 });
 
 test("117-6 C-09 what the person switched off holds for their introduction too: the model is not asked, nothing is written, and it waits", { timeout: 60_000 }, async t => {

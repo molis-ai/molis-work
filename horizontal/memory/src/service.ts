@@ -178,10 +178,11 @@ export class MemoryService {
     });
     this.soon = createMemoryForgetSoon({ basis: this.patternBasis, ledger: ports.ledger, operations: this.operations, scopes: this.scopeCommands, lastKnown: id => this.lastKnown(id), now, startedAt: ports.startedAt ?? now().toISOString(),
       bindEditTargets: ports.bindEditTargets, beforeEffect: ports.beforeEffect, assertCurrent: ports.assertCurrent,
-      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }) });
+      remove: (caller, memory_id) => this.writes.change(caller, { action: "remove", memory_id }), takenBack: (caller, id) => this.introductions.takenBack(caller, id) });
     this.resumeUnfinished = createMemoryResume({
       soon: this.soon,
-      ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, eraseMessages: this.writes.eraseMessages, undo: this.writes.undo,
+      ledger: ports.ledger, operations: this.operations, change: this.writes.change, eraseAgain: this.writes.eraseAgain, eraseMessages: this.writes.eraseMessages,
+      undo: async (caller, changeId) => { const undone = await this.writes.undo(caller, changeId); await this.introductions.takenBack(caller, ports.ledger.change(changeId)?.memory_id); return undone; },
       recordMissed: this.maintenance.recordMissed, clear: this.scopeCommands.clear, recordPaused: this.batch.recordPaused,
       finishDecision: this.forgetting.finish, recordRemoved, projectExists: ports.projectExists,
     });
@@ -384,7 +385,7 @@ export class MemoryService {
     // What is erased is told by the account of its matter and by what was summed up from it too, which go out of use first: with the person's own erase they are forgotten, for a minute to
     // take it back; for an AI, that names one memory only, they are switched off, and their lines in the log put them back.
     const erases = request.action === "erase" && beside.length > 0;
-    const also_forgotten = erases && caller.person ? await this.soon.forget(of("beside"), beside, request.memory_id) : undefined;
+    const also_forgotten = erases && caller.person ? await this.soon.forget(of("beside"), beside, { erased: request.memory_id }) : undefined;
     if (erases && !also_forgotten) await each("beside", "disable");
     const result = await this.writes.change(caller, request, undoing).catch(async error => {
       // Accepted, it is finished later whatever this call ended with, and they stay out of use with it. Stopped before that, what cannot be put back
@@ -432,8 +433,9 @@ export class MemoryService {
     if (memory && this.patternBasis.of(actor_id, memory.memory_id)) this.patternBasis.worded(actor_id, memory.memory_id, memory.source === "auto" || memory.source === "accepted");
   }
 
-  async forget(caller: MemoryCaller, memoryIds: readonly string[]): Promise<MemoryForgetting> {
-    const forgetting = await this.soon.forget(caller, memoryIds);
+  /** `taken_back`: where it was told that these were kept, the person took that back. */
+  async forget(caller: MemoryCaller, memoryIds: readonly string[], taken_back?: true): Promise<MemoryForgetting> {
+    const forgetting = await this.soon.forget(caller, memoryIds, taken_back ? { taken_back } : {});
     for (const id of memoryIds) this.patternBasis.declined(caller.actor_id, id, true);
     return forgetting;
   }
@@ -466,7 +468,7 @@ export class MemoryService {
     if (after && this.isOff(caller.actor_id, id!) !== off) this.patternBasis.declined(caller.actor_id, id!, !off);
     if (after) this.patternWorded(caller, { memory_id: after.entry.memory_id, source: after.meta.source });
     if (after && after.entry.text !== before.entry.text) this.patternBasis.restored(caller.actor_id, after.entry.memory_id);
-    if (id) await this.introductions.takenBack(caller, id);
+    await this.introductions.takenBack(caller, id);
     return undone;
   }
 

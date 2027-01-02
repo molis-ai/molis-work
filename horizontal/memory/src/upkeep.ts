@@ -273,7 +273,11 @@ async function runMemoryUpkeep(stepCtx: UpkeepStepContext, rawCaller: MemoryCall
   if (introduction) await attempt(() => ports.introductions.sort({ caller, attempt, card_id: introduction.card_id,
     // Without an answer it is asked again the next night.
     ask: said => askTonight(run, "tidy", () => introduction.sort(said)).catch(error => { if (caller.signal?.aborted) throw error; return null; }),
-    putAway: async (whole, reason) => { if (await setUpkeepMemoryState(stepCtx, caller, aside, whole, "sorted", "disable", reason, "auto_disabled", { action: "enable" })) report.sorted += 1; } }));
+    putAway: async (whole, reason) => {
+      const away = await setUpkeepMemoryState(stepCtx, caller, aside, whole, "sorted", "disable", reason, "auto_disabled", { action: "enable" });
+      if (away) report.sorted += 1;
+      return away;
+    } }));
   const places = new Map<string, Place & { located: Located[] }>();
   await attempt(async () => {
     for (const one of await ports.scopes.located(caller)) {

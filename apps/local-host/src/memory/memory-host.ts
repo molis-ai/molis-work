@@ -389,7 +389,7 @@ function memoryActionBindings(input: {
       // However it ended, what it left to be done (the account beside it, one the person reworded) is seen to once its minute is over.
       try { return await call.change(caller(context), { ...params, action: "erase" }); } finally { removeAfter(new Date(Date.now() + TAKE_BACK_MS).toISOString()); } }),
     bindActionHandler(memoryActions.forget, async (params, context) => { const call = forCall(context); await context.beforeEffect();
-      const forgetting = await call.forget(caller(context), params.memory_ids);
+      const forgetting = await call.forget(caller(context), params.memory_ids, params.taken_back);
       removeAfter(forgetting.until);
       return forgetting; }),
     bindActionHandler(memoryActions.takeBack, async (params, context) => { const call = forCall(context); await context.beforeEffect(); return call.takeBack(caller(context), params.forget_id); }),

@@ -111,10 +111,14 @@ export class SearchService {
       next_cursor: found.next_cursor, sources, ...projects };
   }
 
-  /** What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up. */
-  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse> {
+  /**
+   * What a search does before it looks: the caller's sources are brought current, and each says how it stands. Nothing is looked up.
+   * `unfinished`: there when a source took longer than a search waits for it; it resolves, and never rejects, once all of those are through.
+   */
+  async refresh(access: SearchAccess, input: { scope?: SearchScope }): Promise<SearchStatusResponse & { unfinished?: Promise<void> }> {
     const { before } = await this.bringCurrent(access, searchScope(access.caller, input.scope));
-    return { sources: searchStatuses(this.options, before.all) };
+    const passes = before.visible.flatMap(({ key }) => this.queuedSync.get(key)?.promise ?? this.inflight.get(key) ?? []);
+    return { sources: searchStatuses(this.options, before.all), ...(passes.length ? { unfinished: Promise.allSettled(passes).then(() => undefined) } : {}) };
   }
 
   private async bringCurrent(access: SearchAccess, scoped: Scoped, input?: SearchQueryRequest) {

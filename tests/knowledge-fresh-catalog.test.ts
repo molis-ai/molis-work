@@ -13,7 +13,11 @@ import type { ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts
 import { KnowledgeOrganizer, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { SearchService } from "@molis-ai/molis-work-service-search";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { openTestHome } from "./fixtures/test-home.js";
+
+const TODO = builtinPluginUuid("todo");
 
 // specs/project-knowledge PMAT-41, PMAT-44: what is imported reaches the project's catalog (the cards each round's directory and
 // counts come from) without anyone searching, a ref a search hands back names a card, and an imported file's text is read when
@@ -78,6 +82,39 @@ test("PMAT-41 PMAT-44 an import reaches the catalog with nobody searching; a sea
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+/** A to-do made while every source's index pass is held: the background pass went on without it, so it has no card. `runSync` is one source's whole pass, the Search service's own. */
+async function listedLate(t: TestContext) {
+  const gate = Promise.withResolvers<void>(), sync: (this: unknown, ...args: unknown[]) => Promise<void> = Reflect.get(SearchService.prototype, "runSync");
+  assert.equal(typeof sync, "function", "the Search service still runs one source's pass in runSync");
+  t.after(() => gate.resolve());
+  const passes: Array<Promise<void>> = [], kick = KnowledgeOrganizer.prototype.kick;
+  t.mock.method(SearchService.prototype as unknown as { runSync: typeof sync }, "runSync", async function (this: unknown, ...args: unknown[]) { await gate.promise; return sync.apply(this, args); });
+  t.mock.method(KnowledgeOrganizer.prototype, "kick", function (this: KnowledgeOrganizer, projectId: string) { const pass = kick.call(this, projectId); passes.push(pass); return pass; });
+  const f = await openTestHome(t), project = await f.createProject("资料", [TODO]), cards = openKnowledgeCards({ homeDirectory: f.home });
+  t.after(() => cards.close());
+  const { item } = await f.host.actionClient(project.reference).invoke(await f.host.localPersonContext(project.reference), { capability_id: "todo.items.create", provider_id: TODO }, { title: "确认投影仪" }) as { item: { id: string } };
+  for (const end = Date.now() + 20_000; !passes.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.ok(passes.length, "the background pass ran with nobody opening the cards");
+  await Promise.all(passes);
+  const card = () => cards.get(project.project_id, { kind: "todo_item", id: item.id });
+  assert.equal(card(), null, "the source was still being listed");
+  return { f, gate, card };
+}
+
+test("PMAT-41 what a source lists only after the background pass stopped waiting for it gets its card, with nobody asking again", { timeout: 60_000 }, async t => {
+  const { gate, card } = await listedLate(t);
+  gate.resolve();
+  for (const end = Date.now() + 20_000; !card() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(card()?.title, "确认投影仪");
+});
+
+test("PMAT-41 closing does not wait for a source that is still being listed", { timeout: 60_000 }, async t => {
+  const { f } = await listedLate(t);
+  await f.close();
+  const closed = f.host.close().then(() => true);
+  assert.equal(await Promise.race([closed, new Promise(resolve => setTimeout(resolve, 20_000, false))]), true);
 });
 
 // BL-knowledge-restore-partial-catalog (73-3): a restored Home's search index is empty and its sources come back one pass at a time.

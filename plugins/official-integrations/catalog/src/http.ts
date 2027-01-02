@@ -280,6 +280,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       if (refusal) throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
       if (!response.ok) {
         const said = asRecord(await response.json().catch(() => undefined));
+        throwIfProviderPayloadFailed(said, response.status);
         throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status", undefined, undefined, text(said?.error, said?.code) || undefined);
       }
       let json: unknown;
@@ -305,7 +306,9 @@ function throwIfProviderPayloadFailed(json: unknown, status: number): void {
     throw refused([40014, 40001, 42001, 41001].includes(record.errcode));
   }
   if (typeof record.code === "number" && record.code !== 0 && ("msg" in record || "tenant_access_token" in record)) {
-    throw refused(record.code === 99991663 || record.code === 99991661);
+    // Feishu and Lark: asked too often, and a sign-in that is over.
+    if (record.code === 99991400) throw new CatalogLiveError("rate_limited", status, "Provider reported a rate limit");
+    throw refused([99991661, 99991663, 99991668, 99991677].includes(record.code));
   }
   if (record.success === false || (Array.isArray(record.errors) && record.errors.length > 0 && record.data == null)) throw refused(false);
 }

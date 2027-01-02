@@ -15,7 +15,7 @@
     "lark.guide.oauth-link": "Lark ユーザー認証を見る",
     "lark.guide.token-note": "Lark の自社開発アプリの ID とシークレットを別々の欄に入力し、アプリとして接続します。",
     "lark.setup.open-lark-open-platform": "Lark オープンプラットフォームを開く",
-    "lark.permission.network.reason": "Lark のグループメッセージ、ドキュメント、予定を読み取り、承認後にメッセージの送信・返信やドキュメントの作成を行います",
+    "lark.permission.network.reason": "Lark のグループメッセージ、あなた宛てのメッセージ、ドキュメント、予定を読み取り、承認後にメッセージの送信・返信やドキュメントの作成を行います",
     "lark.permission.connections.reason": "選択したアカウントでリクエストした操作を実行します",
     "lark.permission.secret.reason": "安全に保存された Lark の接続認証情報を使用します",
     "lark.chat.list": "Lark のグループを一覧表示",

@@ -20,7 +20,7 @@
     "feishu.guide.token-note": "分别填写飞书自建应用的应用 ID 和应用密钥，以应用身份连接。",
     "feishu.setup.install-and-configure-the-official-feishu-cli": "安装与配置飞书官方 CLI",
     "feishu.setup.open-feishu-open-platform": "打开飞书开放平台",
-    "feishu.permission.network.reason": "读取飞书群消息、文档和日程，经你确认后发送或回复消息、创建文档",
+    "feishu.permission.network.reason": "读取飞书群消息、写给你的消息、文档和日程，经你确认后发送或回复消息、创建文档",
     "feishu.permission.connections.reason": "使用你选择的账号执行你请求的操作",
     "feishu.permission.secret.reason": "使用已安全保存的飞书连接凭据",
     "feishu.chat.list": "查看飞书群聊",

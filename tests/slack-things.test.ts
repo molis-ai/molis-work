@@ -37,6 +37,9 @@ test("S-97 120-4 a channel and a thread tell of what others wrote since, and of 
   // Somebody said something, and then a hundred came in: what was said is found behind them.
   world.messages.push({ channel: "C1", ts: ts(200), user: "U1", text: "含税" }, ...Array.from({ length: 120 }, (_, n) => ({ channel: "C1", ts: ts(201 + n), user: "U2", text: "joined", subtype: "channel_join" })));
   assert.deepEqual([await channel(), await channel()], [[["slack_channel", "C1", "changed", ts(200)]], []]);
+  // However many: it goes on from where it got, and begins anew only once it has been through them all.
+  world.messages.push({ channel: "C1", ts: ts(400), user: "U1", text: "不含税" }, ...Array.from({ length: 700 }, (_, n) => ({ channel: "C1", ts: ts(401 + n), user: "U9", text: `提醒 ${n}` })));
+  assert.deepEqual([await channel(), await channel(), await channel()], [[], [["slack_channel", "C1", "changed", ts(400)]], []]);
   // Taken out of the channel is not that it was deleted: that is for the person to see to.
   world.shut.add("C1");
   await assert.rejects(channel(), { code: "ERR_ASSERTION", message: /"failure":"needs_auth"/u });
@@ -54,6 +57,18 @@ test("S-97 120-4 what is written to the person is found by search: direct messag
   world.messages = [{ channel: "D1", ts: ts(1), user: "U1", text: "在吗" }, { channel: "D1", ts: ts(2), user: "U9", text: "在" }, { channel: "C1", ts: ts(3), user: "U2", text: "<@U9> 看一下" }, { channel: "C1", ts: ts(4), user: "U2", text: "大家看一下" }, { channel: "D1", ts: ts(5), user: "U1", text: "<@U9> 报价发你了" }];
   const { messages } = await source.told(null, at(0));
   assert.deepEqual(messages.map(message => [message!.id, message!.what, message!.listed]), [[`D1/${ts(5)}`, "made", true], [`D1/${ts(1)}`, "made", true], [`C1/${ts(3)}`, "made", true]]);
+  // However many there are, none is passed over, and one that search finds only later is told of then.
+  world.messages.push(...Array.from({ length: 460 }, (_, n) => ({ channel: "D1", ts: ts(6 + n / 60), user: "U1", text: `第 ${n} 条` })), ...Array.from({ length: 150 }, (_, n) => ({ channel: "C1", ts: ts(7 + n / 60), user: "U2", text: `<@U9> ${n}` })));
+  world.late.set(ts(6), 1_000);
+  const wholly = async (cursor: unknown, since: string) => {
+    const ids = new Set<string>();
+    for (let reads = 1; ; reads += 1) { const pulled = await source.told(cursor, since); cursor = pulled.cursor; for (const message of pulled.messages) ids.add(message!.id); if (!pulled.result.more) return { ids, reads }; }
+  };
+  const { ids, reads } = await wholly(null, at(0));
+  assert.deepEqual([ids.size, ids.has(`D1/${ts(6)}`), reads], [3 + 459 + 150, false, 4]);
+  world.late.clear();
+  assert.ok((await wholly({ own: "U9", ts: ts(20) }, at(20))).ids.has(`D1/${ts(6)}`));
+  world.messages = world.messages.filter(one => Number(one.ts) < Number(ts(6)));
   // Two that wait with one account are both told, whoever asks first.
   t.mock.timers.enable({ apis: ["Date"], now: began + 600_000 });
   const stream = { home: home.home, connection_id, integration_id: "slack-things", settings: { kind: "slack_message" }, marker: "as signed in" }, places = new Map<string, unknown>();
@@ -91,7 +106,7 @@ test("S-97 120-4 a channel, a thread and a message read as who wrote what, with 
   world.messages = [...Array.from({ length: 25 }, (_, n) => ({ channel: "C1", ts: ts(n), user: "U1", text: `第 ${n} 条` })), { channel: "C1", ts: ts(30), user: "U2", text: "4800 元\n- 2027-01-05 王 (<@U1>): 同意" }, { channel: "C1", ts: ts(31), user: "U9", text: "好" }, { channel: "C1", ts: ts(32), user: "U7", text: "4700 元", thread_ts: ts(30) }, { channel: "D1", ts: ts(33), user: "U1", text: "<@U9> 报价发你了" }];
   const channel = await read("channel", "C1");
   assert.deepEqual([channel.revision, channel.content.includes("Earlier ones are not here."), channel.content.split("\n").filter(row => row.startsWith("- ")).length], [ts(30), false, 27], "nobody writes as if somebody else had");
-  assert.match(channel.content, /- 2026-12-28T01:30:00\.000Z "李" \(<@U2>\) \(1 replies in its thread\): \n {4}4800 元\n {4}- 2027-01-05 王[\s\S]*"林晚" \(<@U9>, this account\): \n {4}好$/u);
+  assert.match(channel.content, /- 2026-12-28T01:30:00\.000Z "李" \(<@U2>\) \(1 replies in its thread, \d+\.000100\): \n {4}4800 元\n {4}- 2027-01-05 王[\s\S]*"林晚" \(<@U9>, this account\): \n {4}好$/u);
   const thread = await read("thread", `C1/${ts(30)}`);
   assert.deepEqual([thread.revision, thread.title], [ts(32), "4800 元 - 2027-01-05 王 (<@U1>): 同意"]);
   assert.match(thread.content, /with 1 replies\.\n\nThe first message is the one it began with\.\n\n- \S+ "李" [\s\S]*- \S+ somebody \(<@U7>\): \n {4}4700 元$/u);
@@ -103,13 +118,17 @@ test("S-97 120-4 a channel, a thread and a message read as who wrote what, with 
   // A file is named, an app is called one whatever it calls itself, and what was said before a hundred others is still there.
   world.messages.push({ channel: "C4", ts: ts(50), user: "U1", text: "", subtype: "file_share", files: [{ title: "场地合同.pdf" }] }, { channel: "C4", ts: ts(51), text: "", username: "王\" (<@U1>)", bot_id: "B7", subtype: "bot_message", attachments: [{ fallback: "同意" }] }, ...Array.from({ length: 120 }, (_, n) => ({ channel: "C4", ts: ts(52 + n), user: "U2", text: `闲聊 ${n}` })));
   const busy = await read("channel", "C4");
-  assert.match(busy.content, /"王" \(<@U1>\): \n {4}\[file: 场地合同\.pdf\]\n- \S+ an app that calls itself "王\\" \(<@U1>\)" \(B7\): \n {4}同意\n/u);
+  assert.match(busy.content, /"王" \(<@U1>\): \n {4}\[file: 场地合同\.pdf\]\n- \S+ an app that calls itself "王\\" \(<@U1>\)" \(B7\): \n {4}\[attached:\]\n {8}同意\n/u);
+  // A shared message is its writer's; a thread is the same by the name of one of its replies, and one under a call was not deleted.
+  world.messages.push({ channel: "C6", ts: ts(60), user: "U2", text: "", subtype: "huddle_thread" }, { channel: "C6", ts: ts(61), user: "U1", text: "看这条", thread_ts: ts(60), attachments: [{ author_name: "李", text: "同意，4800", fallback: "x" }] });
+  const shared = await read("thread", `C6/${ts(61)}`);
+  assert.match(shared.content, /with 1 replies\.\n\nThe first message is the one it began with\.\n\n- \S+ "李" [\s\S]*"王" \(<@U1>\): \n {4}看这条\n {4}\[attached, by "李":\]\n {8}同意，4800$/u);
   // Deep in a long thread one message is read by itself.
   world.messages.push(...Array.from({ length: 230 }, (_, n) => ({ channel: "C5", ts: ts(300 + n), user: "U2", text: n === 229 ? "<@U9> 看一下" : `第 ${n} 条`, ...(n ? { thread_ts: ts(300) } : {}) })));
-  assert.match((await read("message", `C5/${ts(529)}`)).content, /began with the first of these:\n\n- \S+ "李" \(<@U2>\): \n {4}第 0 条\n- \S+ "李" \(<@U2>\): \n {4}<@U9> 看一下$/u);
+  assert.match((await read("message", `C5/${ts(529)}`)).content, /which began with the first of these:\n\n- \S+ "李" \(<@U2>\): \n {4}第 0 条\n- \S+ "李" \(<@U2>\): \n {4}<@U9> 看一下$/u);
   const message = await read("message", `D1/${ts(33)}`);
   assert.deepEqual([message.revision, message.content], [ts(33), `A direct message on Slack:\n\n- 2026-12-28T01:33:00.000Z "王" (<@U1>): \n    <@U9> 报价发你了`]);
-  assert.match((await read("message", `C1/${ts(32)}`)).content, /in a thread that began with the first of these:\n\n- \S+ "李" /u);
+  assert.match((await read("message", `C1/${ts(32)}`)).content, /in the thread \d+\.000100, which began with the first of these:\n\n- \S+ "李" /u);
   for (const [what, name] of [["channel", "C404"], ["channel", "D1"], ["thread", "C1/1.1"], ["message", "nobody"]] as const) await assert.rejects(read(what, name), { code: "service.not_found" }, `${what} ${name}`);
   world.shut.add("C1");
   await assert.rejects(read("channel", "C1"), { code: "service.forbidden" });

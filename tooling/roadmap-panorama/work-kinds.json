@@ -81,7 +81,7 @@
   "batch-114-item-3": {"title": "`114-3` · 安装预演与评测集（PR 3a ∥ 114-2；PR 3b 排 114-2 后）", "also": ["D", "C"], "group": "E"},
   "batch-114-item-4": {"title": "`114-4` · 改已装插件、恢复与导出（PR 4）", "also": ["C1", "D"], "group": "E"},
   "batch-114-item-5": {"title": "`114-5` · 14 个样例与分享（PR 5）", "also": ["C", "D"], "group": "E"},
-  "batch-114-item-6": {"title": "`114-6` · 场景组装（PR 6）", "also": ["C3", "A"], "group": "E"},
+  "batch-114-item-6": {"title": "`114-6` · 缺插件时去创作台补一个（PR 6）", "also": ["C3", "A"], "group": "E"},
   "batch-114-item-7": {"title": "`114-7` · Alchemist 与 CGS（PR 7A ∥ PR 7B）", "also": ["C2", "C"], "group": "E"},
   "batch-114-item-8": {"title": "`114-8` · 整项验收与评测基线（PR 8）", "kind": "验收运维", "also": ["D"], "group": "E"},
   "batch-114-item-9": {"title": "`114-9` · 创作台流程精简对照实验（PR 9）", "kind": "验收运维", "also": ["B", "C3"], "group": "E"},

@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS assistant_wait_checks (
 CREATE INDEX IF NOT EXISTS assistant_wait_checks_by_work ON assistant_wait_checks(work_id);
 CREATE TABLE IF NOT EXISTS assistant_looks (
   look_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT NOT NULL, day TEXT NOT NULL, nth INTEGER NOT NULL,
-  started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, UNIQUE(actor_id, project_id, day, nth)
+  started_at TEXT NOT NULL, ended_at TEXT, work_id TEXT, run_id TEXT, handed_in INTEGER NOT NULL DEFAULT 0,
+  outcome TEXT CHECK(outcome IN ('done','failed','stopped','unknown')), UNIQUE(actor_id, project_id, day, nth)
 );
 CREATE INDEX IF NOT EXISTS assistant_looks_by_day ON assistant_looks(actor_id, day);
 CREATE TABLE IF NOT EXISTS assistant_suggestions (

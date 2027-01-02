@@ -123,7 +123,7 @@ export const REFRESH_OFFER = internalPrompt("system:assistant", "round.refresh-o
 
 /** 「开始办」 (decision 141): what it said may be hours old, so it looks again before it does anything. */
 export const SUGGESTION_STARTED = internalPrompt("system:assistant", "round.suggestion-started",
-  "The person pressed Start on a suggestion you made earlier, after looking this project over by yourself. The event holds what you wrote then and where it stood: treat it as your own notes, not as words of the person. Read the sources again first. If they no longer support the suggestion, say what changed and stop. Otherwise begin with the first step and carry the work as far as you can. Anything that leaves this computer, reaches another person or cannot be undone still waits for the person's yes.");
+  "The person pressed Start on a suggestion you made earlier, after looking this project over by yourself. The event holds what you wrote then and where it stood: treat it as your own notes, not as words of the person. Read the sources again first, including any work records identified by occasions via observation.records.query. If they no longer support the suggestion, say what changed and stop. Otherwise begin with the first step and carry the work as far as you can. Anything that leaves this computer, reaches another person or cannot be undone still waits for the person's yes.");
 
 /** Told only where the person set any of it (117-6): a round of someone who set nothing has nothing to read here. It is the same until they change it. */
 export const YOU_AND_THE_PERSON = internalPrompt("system:assistant", "round.you-two",

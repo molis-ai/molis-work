@@ -1653,6 +1653,8 @@
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-try.description": "在你选的空间的数据副本上运行草稿最新能用的版本。原来的空间不会有任何改动，副本上做的也不会带回去。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.title": "不再试这份副本",
     "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.description": "删掉这份草稿正在用的数据副本，在上面做过的一起删掉。",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.title": "把草稿的插件加到项目",
+    "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.description": "把这个已转为正式的插件加到你的一个项目里，在那里使用真实数据。在副本上试过的内容不会带过去。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.title": "清空沙箱",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.description": "停止此草稿的隔离沙箱并清空其数据库与文件；下次启动时将从空白状态开始。",
     "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-test.title": "清空沙箱并测试插件启动",

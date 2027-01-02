@@ -467,6 +467,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-try.description" } },
   "system.plugin-studio/plugin_builder.spaces.leave": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-leave.description" } },
+  "system.plugin-studio/plugin_builder.spaces.join": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.title" },
+    description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-spaces-join.description" } },
   "system.plugin-studio/plugin_builder.sandbox.reset": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.title" },
     description: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-reset.description" } },
   "system.plugin-studio/plugin_builder.sandbox.test": { title: { key: "workbench.capability-library.system-plugin-studio--plugin_builder-sandbox-test.title" },

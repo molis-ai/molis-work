@@ -172,10 +172,10 @@ export function toolPage(manifest: ToolPageManifest): (host: UiPluginClientHost<
   /** What came back, by what the action declares of it: its title and words first, then the rest of what it answers. What was filled in stands in the form and is not said again. */
   function answerView({ action }: Declared, { whole, output, schema, at }: Answer, input: Readonly<Record<string, unknown>>, rows: number): string {
     const view = action!.result_view, first = presentActionResult(view, whole), taken = new Set([view?.title_pointer, view?.text_pointer, view?.truncated_pointer].map(at => at?.slice(1)));
-    const summary = first ? (validActionResultSummaryRef(first.summary_text) ? (say.text(first.summary_text) || first.summary) : first.summary) : "";
+    const summary = first ? (validActionResultSummaryRef(first.summary_text) ? (say.text({ ...first.summary_text, fallback: first.summary }) || first.summary) : first.summary) : "";
     const doneNote = renderNote({ icon: "check", text: summary || t.text("common.presentation.done") });
     const linkHtml = first?.link
-      ? `<p><a class="mw-link" href="${escapeHtml(first.link.href)}">${escapeHtml(validActionResultLinkRef(first.link.label_text) ? (say.text(first.link.label_text) || first.link.label) : first.link.label)}</a></p>`
+      ? `<p><a class="mw-link" href="${escapeHtml(first.link.href)}">${escapeHtml(validActionResultLinkRef(first.link.label_text) ? (say.text({ ...first.link.label_text, fallback: first.link.label }) || first.link.label) : first.link.label)}</a></p>`
       : "";
     let lead = (first?.title ? `<p data-lead class="mw-num">${escapeHtml(first.title)}</p>` : "") + (first?.text ? `<p>${escapeHtml(first.text)}</p>` : "");
     if (Array.isArray(output)) return lead + listView(output, schema?.items, rows) + linkHtml;

@@ -114,6 +114,7 @@
     "notes.connection.capability.read": "读取已保存的便笺",
     "notes.artifact.result": "示例结果",
     "notes.skill.short-note.name": "简短便笺",
-    "notes.skill.short-note.description": "撰写或整理供日后快速查阅的简短便笺。"
+    "notes.skill.short-note.description": "撰写或整理供日后快速查阅的简短便笺。",
+    "notes.action-result.sample-saved": "示例结果已保存"
   }
 }

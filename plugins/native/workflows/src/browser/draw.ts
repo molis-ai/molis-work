@@ -2,6 +2,8 @@ import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+
+const WORKFLOWS_PLUGIN_ID = "738c293f-f4f6-4752-9526-2580d65c2ae4";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type RunState, type WorkflowStep } from "../shape.js";
 import { definitionAt, laneSteps, numberOf } from "../tree.js";
@@ -129,8 +131,11 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
     return note(t(run.outer ? "workflows.result.item-ended" : "workflows.result.ended"));
   }
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
+  const localRef = (owner: string) => owner === "workbench" || owner === WORKFLOWS_PLUGIN_ID;
   const linkLabel = presentation?.link
-    ? (validActionResultLinkRef(presentation.link.label_text) ? say.text(presentation.link.label_text) : presentation.link.label ?? "")
+    ? (validActionResultLinkRef(presentation.link.label_text) && localRef(presentation.link.label_text.owner)
+      ? say.text({ ...presentation.link.label_text, fallback: presentation.link.label ?? "" })
+      : presentation.link.label ?? "")
     : "";
   const link = presentation?.link
     ? isInternalHref(presentation.link.href)
@@ -140,7 +145,11 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${button(t("workflows.result.undo-again"), "undo-step-again", at(run, step), "link")}`
     : step.undo ? button(t("workflows.result.undo"), "undo-step", at(run, step), "link") : "";
   if (rows && ability?.effect === "read") return rows.length ? resultRows(rows) : note(t("workflows.result.none"));
-  const summary = presentation ? (validActionResultSummaryRef(presentation.summary_text) ? say.text(presentation.summary_text) : presentation.summary) : "";
+  const summary = presentation
+    ? (validActionResultSummaryRef(presentation.summary_text) && localRef(presentation.summary_text.owner)
+      ? say.text({ ...presentation.summary_text, fallback: presentation.summary })
+      : presentation.summary)
+    : "";
   const said = presentation?.title || summary;
   return note(`${icon("check")}<span>${said ? esc(said) : sends ? t("workflows.result.sent", { time: when(step.ended_at ?? run.updated_at) }) : ability?.effect === "read" ? t("workflows.result.got") : t("workflows.result.did")}</span>${link}${back}`);
 }

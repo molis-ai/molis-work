@@ -61,7 +61,7 @@ const routes: PluginRouteDeclaration[] = [
 
 export const imagesManifest: PluginManifest = {
   plugin_uuid: IMAGES_PLUGIN_ID,
-  name: "图片",
+  name: "Images",
   sync: imagesSync,
   name_text: { key: "images.directory.name" },
   summary: "Generate images from descriptions with the person's image model, check jobs and read saved results. Only the person sets up image models, in the model settings.",

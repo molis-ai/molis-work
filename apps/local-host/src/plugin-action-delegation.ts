@@ -471,7 +471,8 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
     return views.map(view => ({ ...view,
       provider: { ...view.provider, title: words.providers.get(view) ?? view.provider.title },
       action: { ...view.action, title: words.titles.get(view) ?? view.action.title, description: words.descriptions.get(view) ?? view.action.description, ...words.fields.get(view),
-        ...(words.sources.has(view) ? { search_source: words.sources.get(view) } : {}) },
+        ...(words.sources.has(view) ? { search_source: words.sources.get(view) } : {}),
+        ...(words.resultViews.has(view) ? { result_view: words.resultViews.get(view) } : {}) },
     }));
   };
   return {

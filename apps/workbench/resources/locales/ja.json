@@ -17544,6 +17544,8 @@
     "workbench.computer.error.file-delivery-unavailable": "このアプリへファイルを直接渡す権限がありません。「システム設定 › プライバシーとセキュリティ › オートメーション」で権限を確認してからもう一度お試しください。",
     "workbench.native-voice.plist-microphone-usage": "音声入力中のみマイクを使用し、話した内容を文字に変換して現在の入力欄に入力します。",
     "workbench.native-voice.plist-speech-recognition-usage": "この Mac で音声入力を文字に変換します。",
-    "workbench.material-native.issue.pdf-page-unsupported-language": "{page} ページ目で選択した認識言語はこのコンピューターに対応していません。"
+    "workbench.material-native.issue.pdf-page-unsupported-language": "{page} ページ目で選択した認識言語はこのコンピューターに対応していません。",
+    "workbench.native-app.plist-apple-events-usage": "ショートカットで表示中の Web ページや Finder で選択中のファイルをシェルフへ送るときだけ、該当アプリから URL やファイルパスを取得します。",
+    "workbench.native-computer.plist-apple-events-usage": "ローカルファイルを対象のデスクトップアプリへ渡して開く操作を承認したときだけ、そのアプリへファイル送信イベントを送ります。"
   }
 }

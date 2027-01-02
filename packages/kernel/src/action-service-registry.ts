@@ -1,5 +1,5 @@
 import {
-  ActionError, actionErrorFromAvailability, platformActionUnavailable as unavailable, readsWithout,
+  ActionError, actionErrorFromAvailability, actionResultOwnerScope, platformActionUnavailable as unavailable, readsWithout,
   type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding,
   type ActionProvider, type ActionProviderRegistration, type ActionReference,
   type ActionSchema, type ActionMetadata,
@@ -62,7 +62,7 @@ function validateProviderRegistration(
   }
   const { definitions, judgment_uses } = registration;
   const checked = checkedDefinitions.has(definitions);
-  const problems = inspectActionDeclarations(checked ? undefined : definitions, judgment_uses);
+  const problems = inspectActionDeclarations(checked ? undefined : definitions, judgment_uses, actionResultOwnerScope(registration.provider));
   // A command may be replaced independently of its unchanged status or review query.
   // Only an actual registered query of this provider and scope supplies either reference.
   const readers = checked || problems.length ? [] : definitions.flatMap(definition => [

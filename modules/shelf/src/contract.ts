@@ -105,8 +105,16 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<InferActionInput<typeof admitI
       properties: { item: { type: "object", properties: { item_id: { type: "string" }, origin_hash: { type: "string" } }, required: ["item_id", "group", "kind", "name", "mime", "size_bytes", "hidden", "status", "created_at"] } },
       required: ["item"],
     },
-    result_view: { summary: "Material received", title_pointer: "/item/name",
-      link: { label: "Open material", href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }) } },
+    result_view: {
+      summary: "Material received",
+      summary_text: { owner: SHELF_PLUGIN_ID, key: "shelf.action-result.material-received" },
+      title_pointer: "/item/name",
+      link: {
+        label: "Open material",
+        label_text: { owner: SHELF_PLUGIN_ID, key: "shelf.action-result.open-material" },
+        href_template: objectLinkTemplate({ surface: SHELF_PLUGIN_ID, id: "{/item/item_id}", title: "{/item/name}" }),
+      },
+    },
   },
 };
 

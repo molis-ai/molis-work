@@ -332,6 +332,11 @@ export function readMessages(snapshot: TranslationSnapshot, definition: PackDefi
 }
 
 export function checkUndeclaredPacks(snapshot: TranslationSnapshot, files: Set<string>, problems: string[]) {
-  for (const file of snapshot.files) if (/^(?:plugins\/native\/[^/]+|plugins\/content\/[^/]+|horizontal\/[^/]+|modules\/[^/]+|plugins\/official-integrations\/[^/]+(?:\/providers\/[^/]+)?|apps\/workbench\/resources)\/locales\/(?:[^/]+\/)*[^/]+\.json$/u.test(file)
-    && !files.has(file)) problems.push(`${file}: no locale declaration reaches this file`);
+  for (const file of snapshot.files) {
+    if (/^(?:apps|packages|modules|horizontal|plugins|server|tooling)\/(?:.+\/)?locales\/(?:[^/]+\/)*[^/]+\.json$/u.test(file)
+      && !/(?:^|\/)(?:tests?|fixtures|dist|node_modules)\//u.test(file)
+      && !files.has(file)) {
+      problems.push(`${file}: no locale declaration reaches this file`);
+    }
+  }
 }

@@ -745,6 +745,10 @@
     "todo.work-event.follow-up-on": "Follow up on {date}",
     "todo.view.closed": "Closed",
     "todo.note.no-longer-waiting": "None of the selected to-dos are still waiting for a reply. No follow-up was recorded.",
-    "todo.view.search": "All unarchived to-dos"
+    "todo.view.search": "All unarchived to-dos",
+    "todo.action-result.created": "Added to to-dos",
+    "todo.action-result.updated": "Updated to-do",
+    "todo.action-result.status-updated": "Updated to-do status",
+    "todo.action-result.organize-saved": "Organize result saved for review"
   }
 }

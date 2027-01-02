@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionDotPathValue, actionErrorFromAvailability, declaredUndo, presentActionResult, type ActionAvailability, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionDotPathValue, actionErrorFromAvailability, actionResultOwnerScope, declaredUndo, presentActionResult, validActionResultLinkRef, validActionResultSummaryRef, type ActionAvailability, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { installTextForTest, pluginTextOwner, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
   link: { label: "打开材料", href_template: "/projects/{project_id}/?openItem={/item/id}&openTitle={/item/name}" } };
@@ -155,5 +156,107 @@ test("Decision 97: result_view.summary_text and link.label_text accept only allo
       summary: "Completed",
       link: { label: "Open", href: "/settings/kit" },
     });
+  }
+});
+
+test("Decision 97: result_view accepts plugin/system-owned TextRefs, localizes in ZH/EN/JA, and blocks cross-plugin owner spoofing", () => {
+  const PLUGIN_A = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const PLUGIN_B = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
+  const scopeA = { owner: PLUGIN_A, prefix: "goals" };
+  const pluginView: ActionResultView = {
+    summary: "Goal proposal submitted",
+    summary_text: { owner: PLUGIN_A, key: "goals.action-result.proposal-submitted" },
+    link: {
+      label: "Confirm in Goals",
+      label_text: { owner: PLUGIN_A, key: "goals.action-result.confirm-in-goals" },
+      href_template: "/projects/{project_id}/goals",
+    },
+  };
+  assert.deepEqual(inspectActionDeclarations([definition(pluginView)], undefined, scopeA), []);
+  const presented = presentActionResult(pluginView, {}, "proj-1", scopeA);
+  assert.deepEqual(presented, {
+    summary: "Goal proposal submitted",
+    summary_text: { owner: PLUGIN_A, key: "goals.action-result.proposal-submitted" },
+    link: {
+      label: "Confirm in Goals",
+      label_text: { owner: PLUGIN_A, key: "goals.action-result.confirm-in-goals" },
+      href: "/projects/proj-1/goals",
+    },
+  });
+
+  // System non-workbench owner (`system.shelf`) works with its own prefix and rejects mismatched prefixes.
+  const shelfScope = actionResultOwnerScope({ kind: "plugin", plugin_id: "system.shelf" });
+  const shelfView: ActionResultView = {
+    summary: "Material received",
+    summary_text: { owner: "system.shelf", key: "shelf.action-result.material-received" },
+    link: { label: "Open material", label_text: { owner: "system.shelf", key: "shelf.action-result.open-material" }, href_template: "/shelf" },
+  };
+  assert.deepEqual(inspectActionDeclarations([definition(shelfView)], undefined, shelfScope), []);
+  assert.equal(validActionResultSummaryRef({ owner: "system.shelf", key: "goals.action-result.proposal-submitted" }, shelfScope), false);
+
+  // Valid TextArgs are allowed; malformed or duplicate TextArgs are rejected.
+  assert.equal(validActionResultSummaryRef({ owner: PLUGIN_A, key: "goals.action-result.count", args: [{ name: "count", kind: "number", number: 2 }] }, scopeA), true);
+  assert.equal(validActionResultSummaryRef({ owner: PLUGIN_A, key: "goals.action-result.count", args: [{ name: "count", kind: "number", number: Number.NaN }] }, scopeA), false);
+  assert.equal(validActionResultSummaryRef({ owner: PLUGIN_A, key: "goals.action-result.count", args: [{ name: "a", kind: "text", text: "1" }, { name: "a", kind: "text", text: "2" }] }, scopeA), false);
+
+  // Cross-plugin owner spoofing, prefix spoofing, and common.*/workbench.* hijacking are rejected at every layer.
+  const spoofedRefs = [
+    { owner: PLUGIN_B, key: "todo.action-result.created" },
+    { owner: "system.shelf", key: "shelf.action-result.material-received" },
+    { owner: PLUGIN_A, key: "todo.action-result.created" },
+    { owner: PLUGIN_A, key: "common.presentation.done" },
+    { owner: PLUGIN_A, key: "workbench.action-result.guidance-saved" },
+    { owner: "not-a-uuid", key: "goals.action-result.proposal-submitted" },
+  ];
+  for (const ref of spoofedRefs) {
+    assert.equal(validActionResultSummaryRef(ref, scopeA), false, `summary_text must reject ${JSON.stringify(ref)}`);
+    assert.equal(validActionResultLinkRef(ref, scopeA), false, `link.label_text must reject ${JSON.stringify(ref)}`);
+    assert.ok(inspectActionDeclarations([definition({ summary: "Done", summary_text: ref })], undefined, scopeA).length, JSON.stringify(ref));
+    assert.deepEqual(presentActionResult({ summary: "Done", summary_text: ref }, {}, "proj-1", scopeA), { summary: "Done" });
+  }
+
+  // `parsePluginManifest` enforces the manifest's own `plugin_uuid` + `ui.locales.text_prefix` scope automatically.
+  const baseManifest = {
+    plugin_uuid: PLUGIN_A,
+    name: "Goals",
+    permissions: [],
+    artifacts: { produces: [], consumes: [] },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    ui: { contributions: [], locales: { default: "en", available: ["en", "zh", "ja"], text_prefix: "goals" } },
+    actions: [definition(pluginView)],
+  };
+  assert.doesNotThrow(() => parsePluginManifest(baseManifest));
+  const isInvalidResultView = (error: unknown) =>
+    error instanceof ActionError &&
+    error.code === "plugin.declaration_invalid" &&
+    JSON.stringify(error.details).includes("result_view definition is invalid");
+  assert.throws(() => parsePluginManifest({
+    ...baseManifest,
+    actions: [definition({ summary: "Spoof", summary_text: { owner: PLUGIN_B, key: "todo.action-result.created" } })],
+  }), isInvalidResultView, "parsePluginManifest must block cross-plugin summary_text owner");
+  assert.throws(() => parsePluginManifest({
+    ...baseManifest,
+    actions: [definition({ summary: "Spoof", link: { label: "Open", label_text: { owner: PLUGIN_A, key: "other.action-result.open" }, href_template: "/x" } })],
+  }), isInvalidResultView, "parsePluginManifest must block mismatched text_prefix");
+
+  // End-to-end ZH/EN/JA resolution in the producing plugin's own dictionary.
+  const owner = pluginTextOwner({ plugin_uuid: PLUGIN_A, ui: { locales: { text_prefix: "goals" } } });
+  const packs = [
+    { owner: PLUGIN_A, locale: "en", messages: { "goals.action-result.proposal-submitted": "Goal proposal submitted: confirm in Goals to take effect", "goals.action-result.confirm-in-goals": "Confirm in Goals" } },
+    { owner: PLUGIN_A, locale: "zh", messages: { "goals.action-result.proposal-submitted": "已提交目标提案，请在目标页确认生效", "goals.action-result.confirm-in-goals": "前往目标页确认" } },
+    { owner: PLUGIN_A, locale: "ja", messages: { "goals.action-result.proposal-submitted": "目標の提案を送信しました。Goals で確認すると反映されます", "goals.action-result.confirm-in-goals": "Goals で確認" } },
+  ];
+  for (const [locale, expectedSummary, expectedLink] of [
+    ["en", "Goal proposal submitted: confirm in Goals to take effect", "Confirm in Goals"],
+    ["zh", "已提交目标提案，请在目标页确认生效", "前往目标页确认"],
+    ["ja", "目標の提案を送信しました。Goals で確認すると反映されます", "Goals で確認"],
+  ] as const) {
+    const restore = installTextForTest({ packs, owners: [owner], locale });
+    try {
+      assert.equal(say.text({ ...presented!.summary_text!, fallback: presented!.summary }), expectedSummary);
+      assert.equal(say.text({ ...presented!.link!.label_text!, fallback: presented!.link!.label }), expectedLink);
+    } finally {
+      restore();
+    }
   }
 });

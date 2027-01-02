@@ -1,6 +1,7 @@
 import { MAX_TIMER_MS } from "./timer.js";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ExactActionReference, ActionReference, ActionCallContext, ActionView } from "./actions.js";
 import { isPositiveSafeInteger, isRecord, type JsonSchema } from "./json.js";
+import { TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, type TextArg } from "./ui-surface-types.js";
 import type { SkillRef, SkillSelection } from "../services/agent-definitions.js";
 import type { SurfacePlace } from "../services/contextual.js";
 
@@ -218,10 +219,10 @@ export const ACTION_RESULT_SUMMARY_KEYS = [
   "workbench.action-result.connector-local-prepared",
 ] as const;
 export type ActionResultSummaryKey = (typeof ACTION_RESULT_SUMMARY_KEYS)[number];
-export interface ActionResultSummaryRef {
-  readonly owner: "workbench";
-  readonly key: ActionResultSummaryKey;
-}
+/** Either an allowlisted shared workbench summary key or a plugin/system-owned TextRef resolved in its owner's dictionary. */
+export type ActionResultSummaryRef =
+  | { readonly owner: "workbench"; readonly key: ActionResultSummaryKey; readonly args?: readonly TextArg[] }
+  | { readonly owner: string; readonly key: string; readonly args?: readonly TextArg[] };
 const RESULT_SUMMARY_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(ACTION_RESULT_SUMMARY_KEYS);
 
 /**
@@ -236,11 +237,19 @@ export const ACTION_RESULT_LINK_KEYS = [
   "workbench.action-result.continue-setup",
 ] as const;
 export type ActionResultLinkKey = (typeof ACTION_RESULT_LINK_KEYS)[number];
-export interface ActionResultLinkRef {
-  readonly owner: "workbench";
-  readonly key: ActionResultLinkKey;
-}
+/** Either an allowlisted shared workbench link label key or a plugin/system-owned TextRef resolved in its owner's dictionary. */
+export type ActionResultLinkRef =
+  | { readonly owner: "workbench"; readonly key: ActionResultLinkKey; readonly args?: readonly TextArg[] }
+  | { readonly owner: string; readonly key: string; readonly args?: readonly TextArg[] };
 const RESULT_LINK_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(ACTION_RESULT_LINK_KEYS);
+
+/** Trusted ownership boundary used to reject cross-plugin or prefix spoofing on `summary_text` and `link.label_text`. */
+export interface ActionResultOwnerScope {
+  /** Trusted owner ID of the producing provider (plugin UUID, `system.<area>`, or `"workbench"`). */
+  readonly owner?: string;
+  /** Trusted first key segment declared by the producing provider (e.g. `ui.locales.text_prefix`). */
+  readonly prefix?: string;
+}
 
 /** Provider-owned presentation of a successful return, separate from the business output contract. */
 export interface ActionResultView {
@@ -292,20 +301,85 @@ const nonemptyText = (value: unknown): value is string => typeof value === "stri
 const pointer = (value: unknown): value is string => typeof value === "string" && (value === "" || value.startsWith("/")) && !/~(?![01])/u.test(value);
 const internal = (value: string): boolean => /^\/(?!\/)/u.test(value) && !/[\\\u0000-\u0020\u007f]/u.test(value);
 const TOKEN = /\{([^{}]+)\}/gu;
+const RESULT_PLUGIN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const RESULT_SYSTEM_OWNER = /^system\.[a-z0-9][a-z0-9-]*$/u;
+const RESULT_STABLE_KEY = /^[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9_-]*){1,4}$/u;
+const TEXT_ARG_DATE_STYLES: ReadonlySet<string> = /* @__PURE__ */ new Set(TEXT_DATE_STYLES);
+const TEXT_ARG_NUMBER_STYLES: ReadonlySet<string> = /* @__PURE__ */ new Set(TEXT_NUMBER_STYLES);
 
-function validResultRef(value: unknown, allowed: ReadonlySet<string>): boolean {
-  return isRecord(value) && Object.keys(value).length === 2 && value.owner === "workbench"
-    && typeof value.key === "string" && allowed.has(value.key);
+function validTextArg(value: unknown): value is TextArg {
+  if (!isRecord(value) || !nonemptyText(value.name) || typeof value.kind !== "string") return false;
+  const keys = Object.keys(value);
+  if (value.kind === "text") return keys.every(k => k === "name" || k === "kind" || k === "text") && typeof value.text === "string";
+  if (value.kind === "number") return keys.every(k => k === "name" || k === "kind" || k === "number" || k === "style")
+    && typeof value.number === "number" && Number.isFinite(value.number)
+    && (value.style === undefined || (typeof value.style === "string" && TEXT_ARG_NUMBER_STYLES.has(value.style)));
+  if (value.kind === "date") return keys.every(k => k === "name" || k === "kind" || k === "at" || k === "style" || k === "time_zone")
+    && typeof value.at === "string" && typeof value.style === "string" && TEXT_ARG_DATE_STYLES.has(value.style)
+    && (value.time_zone === undefined || nonemptyText(value.time_zone));
+  if (value.kind === "list") return keys.every(k => k === "name" || k === "kind" || k === "items")
+    && Array.isArray(value.items) && value.items.every(item => typeof item === "string");
+  return false;
 }
 
-/** Accepts only an exact platform-owned shared summary key from `ACTION_RESULT_SUMMARY_KEYS`. */
-export function validActionResultSummaryRef(value: unknown): value is ActionResultSummaryRef {
-  return validResultRef(value, RESULT_SUMMARY_KEYS);
+function validTextArgs(value: unknown): value is readonly TextArg[] {
+  if (!Array.isArray(value)) return false;
+  const seen = new Set<string>();
+  for (const arg of value) {
+    if (!validTextArg(arg) || seen.has(arg.name)) return false;
+    seen.add(arg.name);
+  }
+  return true;
 }
 
-/** Accepts only an exact platform-owned shared link label key from `ACTION_RESULT_LINK_KEYS`. */
-export function validActionResultLinkRef(value: unknown): value is ActionResultLinkRef {
-  return validResultRef(value, RESULT_LINK_KEYS);
+/** Derives the trusted `ActionResultOwnerScope` from a provider descriptor so plugins cannot spoof another owner's dictionary. */
+export function actionResultOwnerScope(
+  provider?: { readonly kind?: string; readonly provider_id?: string; readonly plugin_id?: string; readonly text_prefix?: string },
+): ActionResultOwnerScope | undefined {
+  if (!provider) return undefined;
+  if (provider.kind === "plugin") {
+    const owner = provider.plugin_id
+      ?? (provider.provider_id && (RESULT_PLUGIN_UUID.test(provider.provider_id) || RESULT_SYSTEM_OWNER.test(provider.provider_id))
+        ? provider.provider_id : "workbench");
+    const prefix = provider.text_prefix ?? (RESULT_SYSTEM_OWNER.test(owner) ? owner.slice("system.".length) : undefined);
+    return { owner, ...(prefix ? { prefix } : {}) };
+  }
+  if (provider.kind === "system") {
+    if (provider.provider_id && RESULT_SYSTEM_OWNER.test(provider.provider_id)) {
+      return { owner: provider.provider_id, prefix: provider.provider_id.slice("system.".length) };
+    }
+    return { owner: "workbench" };
+  }
+  return undefined;
+}
+
+function validResultRef(value: unknown, allowed: ReadonlySet<string>, scope?: ActionResultOwnerScope): boolean {
+  if (!isRecord(value)) return false;
+  const keys = Object.keys(value);
+  if (!keys.every(k => k === "owner" || k === "key" || k === "args")) return false;
+  if (typeof value.owner !== "string" || typeof value.key !== "string") return false;
+  if (value.args !== undefined && !validTextArgs(value.args)) return false;
+  if (value.owner === "workbench") return allowed.has(value.key);
+  const isUuid = RESULT_PLUGIN_UUID.test(value.owner);
+  const isSystem = RESULT_SYSTEM_OWNER.test(value.owner);
+  if (!isUuid && !isSystem) return false;
+  if (!RESULT_STABLE_KEY.test(value.key)) return false;
+  const prefix = value.key.slice(0, value.key.indexOf("."));
+  if (prefix === "common" || prefix === "workbench") return false;
+  if (isSystem && scope?.prefix === undefined && prefix !== value.owner.slice("system.".length)) return false;
+  if (scope?.owner !== undefined && value.owner !== scope.owner) return false;
+  if (scope?.prefix !== undefined && prefix !== scope.prefix) return false;
+  return true;
+}
+
+/** Accepts either an allowlisted workbench summary key or a valid plugin/system-owned TextRef matching `scope` when given. */
+export function validActionResultSummaryRef(value: unknown, scope?: ActionResultOwnerScope): value is ActionResultSummaryRef {
+  return validResultRef(value, RESULT_SUMMARY_KEYS, scope);
+}
+
+/** Accepts either an allowlisted workbench link label key or a valid plugin/system-owned TextRef matching `scope` when given. */
+export function validActionResultLinkRef(value: unknown, scope?: ActionResultOwnerScope): value is ActionResultLinkRef {
+  return validResultRef(value, RESULT_LINK_KEYS, scope);
 }
 
 function validTemplate(value: unknown, allowProject: boolean): boolean {
@@ -314,9 +388,9 @@ function validTemplate(value: unknown, allowProject: boolean): boolean {
     && !/[{}]/u.test(value.replace(TOKEN, "value"));
 }
 
-export function validActionResultView(value: unknown): value is ActionResultView {
+export function validActionResultView(value: unknown, scope?: ActionResultOwnerScope): value is ActionResultView {
   if (!isRecord(value) || !nonemptyText(value.summary)
-    || (value.summary_text !== undefined && !validActionResultSummaryRef(value.summary_text))
+    || (value.summary_text !== undefined && !validActionResultSummaryRef(value.summary_text, scope))
     || (value.title_pointer !== undefined && !pointer(value.title_pointer))
     || (value.text_pointer !== undefined && !pointer(value.text_pointer))
     || (value.truncated_pointer !== undefined && !pointer(value.truncated_pointer))
@@ -324,7 +398,7 @@ export function validActionResultView(value: unknown): value is ActionResultView
       && value.pending_connection.authorization_pointer !== ""))) return false;
   if (value.link === undefined) return true;
   return isRecord(value.link) && nonemptyText(value.link.label)
-    && (value.link.label_text === undefined || validActionResultLinkRef(value.link.label_text))
+    && (value.link.label_text === undefined || validActionResultLinkRef(value.link.label_text, scope))
     && validTemplate(value.link.href_template, true)
     && (value.link.home_href_template === undefined || validTemplate(value.link.home_href_template, false));
 }
@@ -344,7 +418,7 @@ function scalarAt(result: unknown, path: string): string | undefined {
   return typeof value === "string" || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value)) ? String(value) : undefined;
 }
 
-function presentLink(link: NonNullable<ActionResultView["link"]>, result: unknown, projectId?: string): ActionResultPresentation["link"] {
+function presentLink(link: NonNullable<ActionResultView["link"]>, result: unknown, projectId?: string, scope?: ActionResultOwnerScope): ActionResultPresentation["link"] {
   const template = projectId === undefined ? link.home_href_template ?? link.href_template : link.href_template;
   let complete = true;
   const href = template.replace(TOKEN, (_match, token: string) => {
@@ -354,17 +428,17 @@ function presentLink(link: NonNullable<ActionResultView["link"]>, result: unknow
     try { return encodeURIComponent(value); } catch { complete = false; return ""; }
   });
   if (complete && internal(href)) {
-    return { label: link.label, ...(validActionResultLinkRef(link.label_text) ? { label_text: link.label_text } : {}), href };
+    return { label: link.label, ...(validActionResultLinkRef(link.label_text, scope) ? { label_text: link.label_text } : {}), href };
   }
 }
 
 /** Rendering cannot fail an already completed business call or expose unselected output fields. */
-export function presentActionResult(view: ActionResultView | undefined, result: unknown, projectId?: string): ActionResultPresentation | undefined {
+export function presentActionResult(view: ActionResultView | undefined, result: unknown, projectId?: string, scope?: ActionResultOwnerScope): ActionResultPresentation | undefined {
   if (!view) return undefined;
   const title = view.title_pointer === undefined ? undefined : scalarAt(result, view.title_pointer);
   const text = view.text_pointer === undefined ? undefined : scalarAt(result, view.text_pointer);
-  const link = view.link && presentLink(view.link, result, projectId);
-  return { summary: view.summary, ...(validActionResultSummaryRef(view.summary_text) ? { summary_text: view.summary_text } : {}),
+  const link = view.link && presentLink(view.link, result, projectId, scope);
+  return { summary: view.summary, ...(validActionResultSummaryRef(view.summary_text, scope) ? { summary_text: view.summary_text } : {}),
     ...(title ? { title } : {}),
     ...(text ? { text } : {}), ...(view.truncated_pointer !== undefined && valueAt(result, view.truncated_pointer) === true ? { truncated: true as const } : {}),
     ...(link ? { link } : {}),

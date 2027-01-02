@@ -1407,6 +1407,9 @@
     "goals.proposal.revision-summary": "You requested changes to v{version}: {reasons}",
     "goals.event-config.local-definition": "For this goal only",
     "goals.split.review-title": "Propose steps with AI? Goals are created only after you confirm the proposal.",
-    "goals.split.review-request": "Request"
+    "goals.split.review-request": "Request",
+    "goals.action-result.proposal-submitted": "Goal proposal submitted: confirm in Goals to take effect",
+    "goals.action-result.confirm-in-goals": "Confirm in Goals",
+    "goals.action-result.step-breakdown": "Goal step breakdown"
   }
 }

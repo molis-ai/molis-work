@@ -32,7 +32,7 @@ const escapeStrings = value => String(value)
 
 const [appPath, bundleId, version] = process.argv.slice(2);
 if (!appPath || !bundleId || !version) {
-  console.error("Usage: node plist-strings.mjs <app-bundle-path> <bundle-id> <version>");
+  process.stderr.write("Usage: node plist-strings.mjs <app-bundle-path> <bundle-id> <version>\n");
   process.exit(1);
 }
 
@@ -53,6 +53,9 @@ function readUsageStrings(tag) {
 
 const localized = new Map(LOCALE_DIRS.map(entry => [entry.tag, readUsageStrings(entry.tag)]));
 const en = localized.get("en");
+const localizationsXml = LOCALE_DIRS
+  .map(({ lproj }) => `    <string>${escapeXml(lproj)}</string>`)
+  .join("\n");
 
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,6 +69,10 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
   <key>CFBundleShortVersionString</key><string>${escapeXml(version)}</string>
   <key>CFBundleVersion</key><string>${escapeXml(version)}</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+${localizationsXml}
+  </array>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>${escapeXml(en.mic)}</string>

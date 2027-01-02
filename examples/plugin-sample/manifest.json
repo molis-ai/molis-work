@@ -484,6 +484,10 @@
         },
         "result_view": {
           "summary": "Sample result saved",
+          "summary_text": {
+            "owner": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
+            "key": "notes.action-result.sample-saved"
+          },
           "title_pointer": "/payload/title"
         },
         "scope": "project",

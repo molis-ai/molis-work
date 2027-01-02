@@ -243,6 +243,7 @@
     "inbox.ui.collapse-original": "元のメッセージを閉じる",
     "inbox.ui.open-in-plugin": "「{plugin}」で開く",
     "inbox.ui.open-todo": "作成した ToDo を見る",
-    "inbox.client.list-refresh-failed-with-reason": "一覧を更新できませんでした（入力内容は保持されています）：{reason}"
+    "inbox.client.list-refresh-failed-with-reason": "一覧を更新できませんでした（入力内容は保持されています）：{reason}",
+    "inbox.action-result.added": "Inbox に追加しました"
   }
 }

@@ -33,9 +33,9 @@ const input = (mac: boolean): MwComposerAiLabels => {
   return {
     input: t.text("common.conversation.input.input"), send: t.text("common.conversation.input.send"), sendTitle: t.text("common.conversation.input.send-title"), add: t.text("common.conversation.input.add"), more: t.text("common.conversation.input.more"),
     files: t.text("common.conversation.input.files"), filesHint: t.text("common.conversation.input.files-hint"), dropRefused: t.text("common.conversation.input.drop-refused"), commands: t.text("common.conversation.input.commands"),
-    searching: t.text("common.conversation.input.searching"), nothing: t.text("common.conversation.input.nothing"), unavailable: t.text("common.conversation.input.not-now"),
-    reading: t.text("common.conversation.input.reading"), remove: t.text("common.conversation.input.remove"), retryFile: t.text("common.conversation.input.retry-file"), blocked: t.text("common.conversation.input.blocked"),
-    restored: t.text("common.conversation.input.restored"), clear: t.text("common.conversation.input.clear"), unsaved: t.text("common.conversation.input.unsaved"), notice: t.text("common.conversation.input.notice"),
+    searching: t.text("common.conversation.input.searching"), nothing: t.text("common.conversation.input.nothing"), unavailable: t.text("common.conversation.input.not-now", { name: "{name}" }),
+    reading: t.text("common.conversation.input.reading"), remove: t.text("common.conversation.input.remove", { name: "{name}" }), retryFile: t.text("common.conversation.input.retry-file", { name: "{name}" }), blocked: t.text("common.conversation.input.blocked"),
+    restored: t.text("common.conversation.input.restored", { time: "{time}" }), clear: t.text("common.conversation.input.clear"), unsaved: t.text("common.conversation.input.unsaved"), notice: t.text("common.conversation.input.notice"),
     sending: t.text("common.conversation.input.sending"), sendingText: t.text("common.conversation.input.sending-text"), failed: t.text("common.conversation.input.failed"), retry: t.text("common.control.retry"),
     unknown: t.text("common.conversation.input.unknown"), unknownText: t.text("common.conversation.input.unknown-text"), check: t.text("common.conversation.input.check"), notSent: t.text("common.conversation.input.not-sent"),
     to: t.text("common.conversation.input.to"), stop: t.text("common.conversation.stop"), stopTitle: t.text("common.conversation.input.stop-title"), delivery: t.text("common.conversation.input.delivery"), deliveryGroup: t.text("common.conversation.input.delivery-group"),

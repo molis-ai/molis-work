@@ -605,6 +605,8 @@
     "shelf.rows.incomplete": "May be incomplete",
     "shelf.ai.coverage-issues": "{source} · {reason} · {issues}",
     "shelf.sample.filename": "Sample.pdf",
-    "shelf.sample.pdf-text": "Put materials in. Take artifacts out. The original file stays unchanged."
+    "shelf.sample.pdf-text": "Put materials in. Take artifacts out. The original file stays unchanged.",
+    "shelf.action-result.material-received": "Material received",
+    "shelf.action-result.open-material": "Open material"
   }
 }

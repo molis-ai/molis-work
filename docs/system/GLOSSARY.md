@@ -432,7 +432,7 @@ This glossary answers "what is the same thing called in this repository". It res
 | Name | What it is | Example |
 | --- | --- | --- |
 | `manifest.plugin_uuid` | The plugin's unique identity. Install, enablement, grants, the plugin database, events and prompt overrides use it. The workbench's directory, pages, side panel, deep links, settings, search, boards and plugin resource addresses use it too. Two plugins may have the same name | UUIDv4 |
-| `manifest.name` and `name_text` | The name in the Manifest and its key in each language. When the UI shows a plugin's name, the Host reads `name_text` in the current language through `pluginNameWords` (the same for built-in plugins, Studio plugins and installed packages), and shows `name` only when the plugin has no words for that language. The directory, the producer of an artifact type, the "Continue" (继续) and "Referenced by" (被谁引用) entry points, onboarding's list of plugins that can take these materials (可以接收这些资料的插件) and `{plugin}` in platform sentences all get the name this way ([UI text ownership](CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97)). The name is for display only; choosing a target and checking permissions look only at `plugin_uuid` | `Forms`, `待办` |
+| `manifest.name` and `name_text` | The name in the Manifest and its key in each language. When the UI shows a plugin's name, the Host reads `name_text` in the current language through `pluginNameWords` (the same for built-in plugins, Studio plugins and installed packages), and shows `name` only when the plugin has no words for that language. The directory, the producer of an artifact type, the "Continue" (继续) and "Referenced by" (被谁引用) entry points, onboarding's list of plugins that can take these materials (可以接收这些资料的插件) and `{plugin}` in platform sentences all get the name this way ([UI text ownership](CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97)). The name is for display only; choosing a target and checking permissions look only at `plugin_uuid` | `Forms`, `Todo` |
 | UI display name | `manifest.ui.views[].title`, used by the plugin switcher and tab titles | `Forms`, `角色` |
 | Directory and package name | `plugins/native/<directory>`, `@molis-ai/molis-work-plugin-<directory>` | `plugins/native/todo` |
 
@@ -456,20 +456,20 @@ The table below lists the UI display names by source directory. The platform par
 | `git` | Git | Git | Git | Git | |
 | `diff` | Diff | 差异对比 | Diff | Diff | |
 | `cognia` | Cognia | Cognia | Cognia | Cognia | |
-| `images` | 图片 | 图片 | Images | 画像 | `manifest.name` is Chinese |
+| `images` | Images | 图片 | Images | 画像 | |
 | `jelly` | Jelly | Jelly | Jelly | Jelly | |
-| `lingguang` | 灵光 | 灵光 | Lingguang | Lingguang | `manifest.name` is Chinese |
-| `todo` | 待办 | 待办 | Todo | ToDo | `manifest.name` is Chinese; EN `Todo`, JA `ToDo` |
+| `lingguang` | Lingguang | 灵光 | Lingguang | Lingguang | |
+| `todo` | Todo | 待办 | Todo | ToDo | EN `Todo`, JA `ToDo` |
 | `pages` | Pages | 文档 | Pages | Pages | |
 | `form` | Forms | 问卷 | Forms | フォーム | id singular, display name plural |
 | `dataset` | Dataset | 数据表 | Dataset | Dataset | |
 | `ppt` | PPT | 演示稿 | PPT | PPT | |
-| `workflows` | 工作流 | 工作流 | Workflows | ワークフロー | `manifest.name` is Chinese |
+| `workflows` | Workflows | 工作流 | Workflows | ワークフロー | |
 | `issues` | Issue | 问题记录 | Issue | Issue | id plural, display name singular |
-| `risk` | 风险 | 风险 | Risk | リスク | `manifest.name` is Chinese |
+| `risk` | Risk | 风险 | Risk | リスク | |
 | `work-brief` | Work Brief | 简报 | Work Brief | Work Brief | |
 
-The `zh` UI shows 16 of these 20 built-in plugins by their Chinese display names, keeping `Coding`, `Git`, `Cognia`, and `Jelly` in English. The `en` UI renders all 20 English display names via `name_text` (matching `*.directory.name` in `locales/en.json`). The `ja` UI renders 5 localized names (`フォーム`, `画像`, `リスク`, `ToDo`, `ワークフロー`) and keeps the remaining 15 in their English/brand forms via `name_text`. Characters (`modules/characters`, UI `角色` / `Roles` / `ロール`), Artifacts (`modules/artifacts`, UI `成果` / `成果库` / `Artifacts` / `成果物`), Shelf (`modules/shelf`, UI `置物架` / `Shelf` / `シェルフ`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
+All 20 built-in native plugins declare canonical English `manifest.name` values matching their `locales/en.json` `*.directory.name` entries, while all UI display names across `zh`/`en`/`ja` are driven by `name_text`. The `zh` UI shows 16 of these 20 built-in plugins by their Chinese display names, keeping `Coding`, `Git`, `Cognia`, and `Jelly` in English. The `en` UI renders all 20 English display names via `name_text` (matching `*.directory.name` in `locales/en.json`). The `ja` UI renders 5 localized names (`フォーム`, `画像`, `リスク`, `ToDo`, `ワークフロー`) and keeps the remaining 15 in their English/brand forms via `name_text`. Characters (`modules/characters`, UI `角色` / `Roles` / `ロール`), Artifacts (`modules/artifacts`, UI `成果` / `成果库` / `Artifacts` / `成果物`), Shelf (`modules/shelf`, UI `置物架` / `Shelf` / `シェルフ`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
 
 A UI contribution's `contribution_id` identifies one contribution. The platform fills in `plugin_id` from the trusted Manifest or install context (`ownedContribution`) and refuses a plugin that names its own owner. Plugin identity must not be inferred from a contribution's namespace.
 
@@ -579,7 +579,7 @@ Grouped by kind. Sizes were counted on main `bf99c8cb` on 2026-10-08 and only es
 
 ### R-A Identifier-only renames (no persisted data, no contract ids; the compiler and existing tests can check them)
 
-Most R-A slices landed in October–November 2026 (`W5-14` slices 1–6, `T-111`, `T-392`, `#1747`, `PG-098`, `SC-4`): Goals dropped `board-` file prefixes and renamed `requireBoard` → `requireGoalsLibrary`; Functions types, package, and directories moved to `judgment-rules` and `*Option`/`recommendation-catalog`; Agent method types/files moved to `AgentSkill*`/`SKILL_TOOLS`/`*Skills`/`skills.ts`; the old `work` plugin and old `*en.ts` files were removed. The old Sessions plugin was taken offline (`SC-4`); its redo is [BL-177](../../specs/backlog/BL-177.md). The remaining follow-ups are listed below:
+Most R-A slices landed in October–November 2026 (`W5-14` slices 1–6, `T-111`, `T-392`, `#1747`, `PG-098`, `SC-4`): Goals dropped `board-` file prefixes and renamed `requireBoard` → `requireGoalsLibrary`; Functions types, package, and directories moved to `judgment-rules` and `*Option`/`recommendation-catalog`; Agent method types/files moved to `AgentSkill*`/`SKILL_TOOLS`/`*Skills`/`skills.ts`; the old `work` plugin and old `*en.ts` files were removed; and the 5 remaining native plugin manifests (`images`, `lingguang`, `risk`, `todo`, `workflows`) unified their raw `manifest.name` to canonical English matching §3.3 (preserving localized `name_text` across `zh`/`en`/`ja`). The old Sessions plugin was taken offline (`SC-4`); its redo is [BL-177](../../specs/backlog/BL-177.md). The remaining follow-ups are listed below:
 
 | # | Old identifier | Proposed new name | Status / Notes |
 | --- | --- | --- | --- |

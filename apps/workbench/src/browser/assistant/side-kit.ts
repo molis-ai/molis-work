@@ -126,7 +126,7 @@ export function createSideKit({ island, host, showObject, store }: Options) {
     node.replaceChildren(fold);
   };
   const group = (label: string, ...children: Node[]) => { const box = el("div", "assistant-group"); if (label) box.append(el("p", "assistant-block-sub", label)); box.append(...children); return box; };
-  const stack = (cards: Node[], key?: string) => { const box = el("div", "assistant-stack"); cards.forEach((one) => box.append(one)); if (key) window.molisShowMore?.(box, { key, label: sideText("workbench.assistant-side-kit.show-n-more"), keep: ":has(> .is-blocked)" }); return box; };
+  const stack = (cards: Node[], key?: string) => { const box = el("div", "assistant-stack"); cards.forEach((one) => box.append(one)); if (key) window.molisShowMore?.(box, { key, label: (n: number) => sideText("workbench.assistant-side-kit.show-n-more", { n }), keep: ":has(> .is-blocked)" }); return box; };
   const progress = (done: number, total: number, label: string) => {
     const meter = el("span", "assistant-progress"); const fill = el("span"); fill.style.width = Math.round(total ? done / total * 100 : 0) + "%"; meter.append(fill);
     meter.setAttribute("role", "img"); meter.setAttribute("aria-label", label + " " + done + "/" + total);

@@ -126,6 +126,7 @@
     "notes.connection.capability.read": "Read saved notes",
     "notes.artifact.result": "Sample result",
     "notes.skill.short-note.name": "Short notes",
-    "notes.skill.short-note.description": "Writing or tidying a note the user will read later."
+    "notes.skill.short-note.description": "Writing or tidying a note the user will read later.",
+    "notes.action-result.sample-saved": "Sample result saved"
   }
 }

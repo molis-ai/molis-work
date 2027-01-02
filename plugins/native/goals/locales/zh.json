@@ -1317,6 +1317,9 @@
     "goals.proposal.revision-summary": "你要求修订第 {version} 版：{reasons}",
     "goals.event-config.local-definition": "仅用于当前目标",
     "goals.split.review-title": "使用 AI 拆分目标步骤？只有在你确认方案后才会创建目标。",
-    "goals.split.review-request": "请求"
+    "goals.split.review-request": "请求",
+    "goals.action-result.proposal-submitted": "已提交目标提案，请在目标页确认生效",
+    "goals.action-result.confirm-in-goals": "前往目标页确认",
+    "goals.action-result.step-breakdown": "目标步骤拆分"
   }
 }

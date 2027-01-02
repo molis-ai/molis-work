@@ -5,7 +5,7 @@ import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewLaterAnswer, type AgentReviewRemember, type AgentReviewRequest, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputSubject, actionResultOwnerScope, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { spentUndos, TakingBack, undoOf, type UndoRecord } from "./change-undos.js";
@@ -372,7 +372,7 @@ export class AssistantOutcomes {
 
 /** A directly executed command's declared entry stays usable even when the model omits it from its answer. */
 export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard">, work: StoredWork, view: ActionView, output: unknown, now: Date, run_id?: string): void {
-  const presentation = presentActionResult(view.action.result_view, output, workPartition(work));
+  const presentation = presentActionResult(view.action.result_view, output, workPartition(work), actionResultOwnerScope(view.provider));
   if (view.operation !== "command" || !presentation?.link) return;
   const at = now.toISOString();
   store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: run_id ?? null,

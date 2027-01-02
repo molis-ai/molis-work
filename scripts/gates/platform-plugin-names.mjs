@@ -12,6 +12,7 @@ import ts from "typescript";
 
 export const PLATFORM_PLUGIN_NAMES_FILE = "tooling/gates/platform-plugin-names.json";
 const PLATFORM_SOURCE = /^(?:apps|packages|horizontal|modules|server)\//;
+const PLATFORM_RUST_SOURCE = /^apps\/desktop\/.+\.rs$/;
 const PLUGIN_PACKAGE_FILE = /^plugins\/(native|official-integrations|content)\/([a-z0-9-]+)\/package\.json$/;
 
 const PLUGIN_UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -134,6 +135,137 @@ function stripTypeScriptComments(file, text) {
   return out + text.slice(cursor);
 }
 
+// Blank out Rust line/nested-block comments and #[cfg(test)] items while preserving newlines and string literals.
+function stripRustCommentsAndTests(text) {
+  let out = "", i = 0;
+  const n = text.length;
+  const blank = (from, to) => { out += text.slice(from, to).replace(/[^\n]/g, " "); };
+  const skipString = (start) => {
+    let j = start + 1;
+    while (j < n) {
+      if (text[j] === "\\") { j += 2; continue; }
+      if (text[j] === '"') return j + 1;
+      j++;
+    }
+    return n;
+  };
+  const matchRawString = (pos) => {
+    let j = pos;
+    if (text[j] === "b" && text[j + 1] === "r") j += 2;
+    else if (text[j] === "r") j += 1;
+    else return -1;
+    let hashes = 0;
+    while (j < n && text[j] === "#") { hashes++; j++; }
+    if (text[j] !== '"') return -1;
+    j++;
+    const close = '"' + "#".repeat(hashes);
+    const end = text.indexOf(close, j);
+    return end === -1 ? n : end + close.length;
+  };
+  const skipBlockComment = (start) => {
+    let j = start + 2, depth = 1;
+    while (j < n && depth > 0) {
+      if (text[j] === "/" && text[j + 1] === "*") { depth++; j += 2; }
+      else if (text[j] === "*" && text[j + 1] === "/") { depth--; j += 2; }
+      else j++;
+    }
+    return j;
+  };
+  const skipWsAndComments = (pos) => {
+    let j = pos;
+    while (j < n) {
+      if (/\s/.test(text[j])) { j++; continue; }
+      if (text[j] === "/" && text[j + 1] === "/") {
+        const nl = text.indexOf("\n", j + 2);
+        j = nl === -1 ? n : nl + 1;
+        continue;
+      }
+      if (text[j] === "/" && text[j + 1] === "*") { j = skipBlockComment(j); continue; }
+      break;
+    }
+    return j;
+  };
+  const skipBalanced = (start, open, close) => {
+    let j = start + 1, depth = 1;
+    while (j < n && depth > 0) {
+      if (text[j] === "/" && text[j + 1] === "/") {
+        const nl = text.indexOf("\n", j + 2);
+        j = nl === -1 ? n : nl + 1;
+        continue;
+      }
+      if (text[j] === "/" && text[j + 1] === "*") { j = skipBlockComment(j); continue; }
+      const rawEnd = (text[j] === "r" || text[j] === "b") ? matchRawString(j) : -1;
+      if (rawEnd !== -1) { j = rawEnd; continue; }
+      if (text[j] === '"') { j = skipString(j); continue; }
+      if (text[j] === "'" && (text[j + 1] === "\\" || (text[j + 1] !== "'" && text[j + 2] === "'"))) {
+        j += text[j + 1] === "\\" ? 3 : 3;
+        while (j < n && text[j - 1] !== "'") j++;
+        continue;
+      }
+      if (text[j] === open) depth++;
+      else if (text[j] === close) depth--;
+      j++;
+    }
+    return j;
+  };
+  const skipCfgTestItem = (start) => {
+    let j = start;
+    while (j < n) {
+      j = skipWsAndComments(j);
+      if (text[j] === "#" && text[j + 1] === "[") { j = skipBalanced(j + 1, "[", "]"); continue; }
+      break;
+    }
+    while (j < n) {
+      if (text[j] === "/" && text[j + 1] === "/") {
+        const nl = text.indexOf("\n", j + 2);
+        j = nl === -1 ? n : nl + 1;
+        continue;
+      }
+      if (text[j] === "/" && text[j + 1] === "*") { j = skipBlockComment(j); continue; }
+      const rawEnd = (text[j] === "r" || text[j] === "b") ? matchRawString(j) : -1;
+      if (rawEnd !== -1) { j = rawEnd; continue; }
+      if (text[j] === '"') { j = skipString(j); continue; }
+      if (text[j] === "{") return skipBalanced(j, "{", "}");
+      if (text[j] === ";") return j + 1;
+      j++;
+    }
+    return n;
+  };
+  while (i < n) {
+    if (text[i] === "/" && text[i + 1] === "/") {
+      const nl = text.indexOf("\n", i + 2);
+      const end = nl === -1 ? n : nl;
+      blank(i, end);
+      i = end;
+      continue;
+    }
+    if (text[i] === "/" && text[i + 1] === "*") {
+      const end = skipBlockComment(i);
+      blank(i, end);
+      i = end;
+      continue;
+    }
+    const rawEnd = (text[i] === "r" || text[i] === "b") ? matchRawString(i) : -1;
+    if (rawEnd !== -1) { out += text.slice(i, rawEnd); i = rawEnd; continue; }
+    if (text[i] === '"') { const end = skipString(i); out += text.slice(i, end); i = end; continue; }
+    if (text[i] === "#" && text[i + 1] === "[") {
+      const attrEnd = skipBalanced(i + 1, "[", "]");
+      const attrBody = text.slice(i + 2, attrEnd - 1);
+      if (/^\s*cfg\s*\(\s*(?:test|all\s*\(\s*test\b)/u.test(attrBody)) {
+        const itemEnd = skipCfgTestItem(attrEnd);
+        blank(i, itemEnd);
+        i = itemEnd;
+        continue;
+      }
+      out += text.slice(i, attrEnd);
+      i = attrEnd;
+      continue;
+    }
+    out += text[i++];
+  }
+  return out;
+}
+
 const namePatterns = new Map();
 /** Counts the plugin names one platform source carries (G1). Exported for tests. */
 export const countPlatformPluginNames = (file, text, { plugins, integrations, uuids = [] }) => {
@@ -159,7 +291,7 @@ export const countPlatformPluginNames = (file, text, { plugins, integrations, uu
     ];
     namePatterns.set(key, patterns);
   }
-  const code = stripTypeScriptComments(file, text);
+  const code = file.endsWith(".rs") ? stripRustCommentsAndTests(text) : stripTypeScriptComments(file, text);
   const base = file.slice(file.lastIndexOf("/") + 1);
   return patterns.reduce((count, pattern) => count + (code.match(pattern) ?? []).length, 0)
     + (distinct.some((id) => base.startsWith(`${id}-`) || base.startsWith(`${id}.`)) ? 1 : 0);
@@ -176,10 +308,12 @@ const PLATFORM_DICTIONARY = /^(?:apps\/workbench\/resources|horizontal\/plugin-s
 const PLUGIN_DICTIONARY = /^plugins\/(?:(?:native|official-integrations|content)|official-integrations\/catalog\/providers)\/([a-z0-9-]+)\/locales\/([a-z]{2}(?:-[A-Za-z]+)?)\.json$/;
 const INTEGRATION_SPEC_SOURCE = /^plugins\/official-integrations\/catalog\/src\/(?:services\/([^/]+)\/(?:spec|index)\.ts|web-search\.ts)$/;
 // Molis Account OAuth login IdP keys name the external sign-in provider, not a plugin (coordinator ruling #220).
-const ACCOUNT_IDP_KEYS = new Set([
+// `workbench.work-line-specimens.kind-todo` is a dev component-board specimen label (`/__ui/catalog/work-line`, analogous to `catalog/*.json`).
+const EXEMPT_PLATFORM_KEYS = new Set([
   "workbench.account.sign-in-with-github",
   "workbench.account.link-github",
   "workbench.account.if-all-methods-lost-recover-original-method-through",
+  "workbench.work-line-specimens.kind-todo",
 ]);
 const messagesOf = (text) => {
   try {
@@ -199,27 +333,38 @@ const stringsOf = (value) => {
   return [];
 };
 
-// Plugin display names that are ordinary Chinese words the platform's own sentences need (a target language, an email subscription):
-// the word alone says nothing about the plugin. Every other identity of these plugins stays counted (user 2026-12-25).
-const ORDINARY_DISPLAY_NAMES = new Set(["目标", "订阅", "简报", "数据表"]);
+// Plugin display names that are genuinely ordinary vocabulary or shared platform concepts in that specific language (decision 90:
+// exemption is strictly by display value, never by plugin directory id, so distinctive ZH/JA/EN display names such as 差异对比,
+// 收件箱/Inbox, 问题记录/Issue, 演示稿/PPT, 问卷/Forms, 待办/Todo/ToDo stay strictly blocked).
+const ORDINARY_DISPLAY_NAMES = new Set([
+  // Ordinary Chinese words / platform concepts (existing + empirically verified platform vocabulary):
+  "目标", "订阅", "简报", "数据表", "自动", "图片", "文档", "工作流", "风险", "编写代码",
+  // Ordinary Japanese words / platform concepts (`フォーム` is also a substring of `プラットフォーム`):
+  "画像", "フォーム", "ワークフロー", "リスク",
+  // Ordinary English/Latin technical or platform-concept words:
+  "Diff", "Git", "Images", "Pages", "Risk", "Schedule", "Workflows", "Zoom",
+]);
 
 /** Each plugin's display name per locale: { locale: [names] }. Exported for tests. */
 export const pluginDisplayNames = (files, read) => {
   const byLocale = new Map();
   const locales = new Set();
   const add = (locale, id, value) => {
-    if (!id || GENERIC_PLATFORM_WORDS.has(id) || typeof value !== "string" || !value.trim() || ORDINARY_DISPLAY_NAMES.has(value.trim())) return;
+    if (!id || typeof value !== "string") return;
+    const trimmed = value.trim();
+    if (!trimmed || ORDINARY_DISPLAY_NAMES.has(trimmed)) return;
     locales.add(locale);
     if (!byLocale.has(locale)) byLocale.set(locale, new Set());
-    byLocale.get(locale).add(value.trim());
+    byLocale.get(locale).add(trimmed);
   };
   const shared = [];
   for (const file of files) {
     const match = PLUGIN_DICTIONARY.exec(file);
     if (match) {
       locales.add(match[2]);
+      const isContentPack = file.startsWith("plugins/content/");
       for (const [key, value] of Object.entries(messagesOf(read(file)))) {
-        if ((key.endsWith(".directory.name") || key.endsWith(".connection.title")) && typeof value === "string") {
+        if ((key.endsWith(".directory.name") || key.endsWith(".connection.title") || (isContentPack && key === `${match[1]}.title`)) && typeof value === "string") {
           add(match[2], match[1], value);
         }
       }
@@ -267,11 +412,12 @@ export const countDictionaryPluginNames = (text, names) => {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     return /^[\x20-\x7e]+$/.test(name) ? new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`) : new RegExp(escaped);
   });
-  return Object.entries(messagesOf(text)).filter(([key, value]) => !ACCOUNT_IDP_KEYS.has(key)
+  return Object.entries(messagesOf(text)).filter(([key, value]) => !EXEMPT_PLATFORM_KEYS.has(key)
     && stringsOf(value).some((entry) => patterns.some((pattern) => pattern.test(entry)))).length;
 };
 
-/** Plugin names per platform source file and platform dictionary: { file: count }, only files with at least one. */
+/** Plugin names per platform source file (TS/JS + desktop Rust) and platform dictionary: { file: count }, only files with at least one.
+ * Note: `apps/local-host/src/release-profiles.json` is release-distribution JSON configuration (`defaultProjectPlugins`, decision Q5), not platform code. */
 export function measurePlatformPluginNames(snapshot, isSource) {
   const read = (file) => snapshot.read(file);
   const ids = pluginIdsOf(snapshot.files, read);
@@ -280,7 +426,8 @@ export function measurePlatformPluginNames(snapshot, isSource) {
   for (const file of snapshot.files) {
     const dictionary = PLATFORM_DICTIONARY.exec(file);
     const count = dictionary ? countDictionaryPluginNames(read(file), names[dictionary[1]] ?? [])
-      : isSource(file) && PLATFORM_SOURCE.test(file) ? countPlatformPluginNames(file, read(file), ids) : 0;
+      : ((isSource(file) && PLATFORM_SOURCE.test(file)) || PLATFORM_RUST_SOURCE.test(file))
+        ? countPlatformPluginNames(file, read(file), ids) : 0;
     if (count) counts[file] = count;
   }
   return counts;

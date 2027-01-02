@@ -114,6 +114,7 @@
     "notes.connection.capability.read": "保存済みのメモを読み取る",
     "notes.artifact.result": "サンプル結果",
     "notes.skill.short-note.name": "短いメモ",
-    "notes.skill.short-note.description": "あとで素早く読み返せるように短いメモを作成・整理します。"
+    "notes.skill.short-note.description": "あとで素早く読み返せるように短いメモを作成・整理します。",
+    "notes.action-result.sample-saved": "サンプル結果を保存しました"
   }
 }

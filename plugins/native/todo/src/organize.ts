@@ -492,7 +492,7 @@ export const todoOrganizeActions = {
       method: { ...choices([["basic", "Basic organization", { key: "todo.field.method-basic" }], ["organizer", "Todo organizer method", { key: "todo.agent-prompt.todo-organize-organizer.title" }]], "Organization method"), title_text: { key: "todo.field.method" } } }, ["materials"]),
     object({ batch: batchSchema, replayed: { type: "boolean" } }), [...WRITE, "model:invoke"], ALL_AUD,
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" },
-      result_view: { summary: "Organize result saved for review", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
+      result_view: { summary: "Organize result saved for review", summary_text: { owner: TODO_PLUGIN_ID, key: "todo.action-result.organize-saved" }, title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
   list: withResultItems(defineBatch<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
     object({ ...pageFields, status: choices([["open", "Awaiting review"], ["all", "All"]], "Filter") }, []), pageOutput(batchSchema), READ, ALL_AUD), { list: "items", id: "batch_id", title: "title" }),

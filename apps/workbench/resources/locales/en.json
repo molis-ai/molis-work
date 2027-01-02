@@ -19470,6 +19470,8 @@
     "workbench.computer.error.file-delivery-unavailable": "macOS didn’t allow sending the file directly to that app. Check permissions in System Settings › Privacy & Security › Automation and try again.",
     "workbench.native-voice.plist-microphone-usage": "Molis Work uses the microphone only while you dictate and inserts what you say into the active input field.",
     "workbench.native-voice.plist-speech-recognition-usage": "Molis Work converts your dictation into text on this Mac.",
-    "workbench.material-native.issue.pdf-page-unsupported-language": "Page {page} uses a recognition language this computer doesn’t support."
+    "workbench.material-native.issue.pdf-page-unsupported-language": "Page {page} uses a recognition language this computer doesn’t support.",
+    "workbench.native-app.plist-apple-events-usage": "Molis Work sends Apple Events only when you use a shortcut to send the active web page or selected Finder files to the Shelf.",
+    "workbench.native-computer.plist-apple-events-usage": "Molis Work Computer Helper sends Apple Events only when you approve handing a local file to a target desktop app to open."
   }
 }

@@ -285,6 +285,7 @@
     "inbox.ui.collapse-original": "Hide original message",
     "inbox.ui.open-in-plugin": "Open in {plugin}",
     "inbox.ui.open-todo": "View created to-do",
-    "inbox.client.list-refresh-failed-with-reason": "Couldn’t refresh the list (your input has been kept): {reason}"
+    "inbox.client.list-refresh-failed-with-reason": "Couldn’t refresh the list (your input has been kept): {reason}",
+    "inbox.action-result.added": "Added to Inbox"
   }
 }

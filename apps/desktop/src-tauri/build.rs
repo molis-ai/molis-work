@@ -45,6 +45,10 @@ fn tray_words() {
         "folder-custom",
     ];
     let key_fields = ["key-space", "key-esc", "key-unknown"];
+    // Read by the macOS Desktop App bundle builder (`apps/desktop/tooling/macos-plist.mjs`).
+    let app_plist_fields = ["plist-apple-events-usage"];
+    // Read by the macOS Computer Helper bundle builder (`apps/local-host/native/computer/plist-strings.mjs`).
+    let computer_plist_fields = ["plist-apple-events-usage"];
     // Read by the macOS Voice Helper bundle builder (`apps/local-host/native/voice/plist-strings.mjs`).
     let voice_plist_fields = ["plist-microphone-usage", "plist-speech-recognition-usage"];
     // Every other word the shell shows (errors, menus, notices): one key per word, all keys of these families in the default language.
@@ -69,6 +73,16 @@ fn tray_words() {
             .get(format!("workbench.native-shelf.{field}"))
             .is_some()
     });
+    let has_app_plist_words = app_plist_fields.iter().any(|field| {
+        default_pack["messages"]
+            .get(format!("workbench.native-app.{field}"))
+            .is_some()
+    });
+    let has_computer_plist_words = computer_plist_fields.iter().any(|field| {
+        default_pack["messages"]
+            .get(format!("workbench.native-computer.{field}"))
+            .is_some()
+    });
     let mut word_keys = default_pack["messages"]
         .as_object()
         .expect("default locale messages")
@@ -78,6 +92,9 @@ fn tray_words() {
                 && !key
                     .strip_prefix("workbench.native-shelf.")
                     .is_some_and(|field| key_fields.contains(&field))
+                && !key
+                    .strip_prefix("workbench.native-app.")
+                    .is_some_and(|field| app_plist_fields.contains(&field))
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -85,12 +102,14 @@ fn tray_words() {
     // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
     // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
     let boot_fields = ["boot-loading", "boot-failed", "boot-log-file"];
-    let fixed: [(&str, &[&str]); 6] = [
+    let fixed: [(&str, &[&str]); 8] = [
         ("workbench.native-tray.", &fields),
         ("workbench.native-tray.", &boot_fields),
         ("workbench.native-wheel.", &wheel_fields),
         ("workbench.native-dialog.", &dialog_fields),
         ("workbench.native-shelf.", &key_fields),
+        ("workbench.native-app.", &app_plist_fields),
+        ("workbench.native-computer.", &computer_plist_fields),
         ("workbench.native-voice.", &voice_plist_fields),
     ];
     for key in default_pack["messages"]
@@ -180,6 +199,16 @@ fn tray_words() {
                 "unknown": read_key("workbench.native-shelf", "key-unknown"),
             })
         });
+        if has_app_plist_words {
+            for field in app_plist_fields {
+                let _ = read_key("workbench.native-app", field);
+            }
+        }
+        if has_computer_plist_words {
+            for field in computer_plist_fields {
+                let _ = read_key("workbench.native-computer", field);
+            }
+        }
         for field in voice_plist_fields {
             let _ = read_key("workbench.native-voice", field);
         }

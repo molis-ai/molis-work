@@ -1372,6 +1372,9 @@
     "goals.proposal.revision-summary": "あなたが v{version} の修正を依頼：{reasons}",
     "goals.event-config.local-definition": "この目標でのみ使用",
     "goals.split.review-title": "AI でステップ案を作成しますか？目標は提案を確認して確定した後に作成されます。",
-    "goals.split.review-request": "依頼内容"
+    "goals.split.review-request": "依頼内容",
+    "goals.action-result.proposal-submitted": "目標の提案を送信しました。Goals で確認すると反映されます",
+    "goals.action-result.confirm-in-goals": "Goals で確認",
+    "goals.action-result.step-breakdown": "目標ステップの分解"
   }
 }

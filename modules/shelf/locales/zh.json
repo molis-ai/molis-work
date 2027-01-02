@@ -476,7 +476,7 @@
     "shelf.skill.summarize.when-to-use": "需要快速了解材料的结论、依据和主要内容。",
     "shelf.skill.summarize.when-not-to-use": "需要完整译文、格式转换或逐字引用。",
     "shelf.skill.extract-structure.name": "提取结构化信息",
-    "shelf.skill.extract-structure.description": "从材料中提取要点、待办、引用与数据，或整理成 JSON 对象。",
+    "shelf.skill.extract-structure.description": "从材料中提取要点、行动项、引用与数据，或整理成 JSON 对象。",
     "shelf.skill.extract-structure.when-to-use": "只需要材料中的某类信息。",
     "shelf.skill.extract-structure.when-not-to-use": "需要连贯的摘要或整份文档的格式转换。",
     "shelf.skill.translate.name": "翻译材料",
@@ -545,11 +545,11 @@
     "shelf.action.recipe-try.title": "测试快捷操作",
     "shelf.action.recipe-try.description": "将所选材料和正在编辑的处理说明发送给模型进行测试，可能产生模型费用。结果仅在本机预览，不会添加到置物架。",
     "shelf.recipe.summarize.method": "用 Markdown 输出，按所选篇幅撰写：\n- 短：一小段，写出最核心的结论与最有力的支撑事实。\n- 中：几小段，概括要点、依据与需要注意之处。\n- 长：详细展开，每个主题单独分节；保留材料中的依据、前提、已定事项与下一步。\n- 提纲：仅列提纲，不展开为段落。",
-    "shelf.recipe.extract-structure.method": "按所选类型抽取：\n- 要点：用 Markdown 列出主要要点。\n- 待办：用 Markdown 列出需要跟进的事项。\n- 引用与数据：用 Markdown 收集引文与数据，原样保留措辞与数字。\n- 全量 JSON：将事实抽取为一个 JSON 对象，字段名需清晰表达含义。",
+    "shelf.recipe.extract-structure.method": "按所选类型抽取：\n- 要点：用 Markdown 列出主要要点。\n- 任务：用 Markdown 列出需要跟进的事项。\n- 引用与数据：用 Markdown 收集引文与数据，原样保留措辞与数字。\n- 全量 JSON：将事实抽取为一个 JSON 对象，字段名需清晰表达含义。",
     "shelf.recipe.translate.method": "自动识别原文语言，译为所选目标语言。使用 Markdown 输出，尽量保留原有结构。",
     "shelf.recipe.redact.method": "保留原文语言，用 Markdown。将所选范围内的每一处替换为 [REDACTED]，其余照原样写。只输出副本，不附说明或来源，不要在别处写出被替换的内容。\n- 联系方式：电话、邮箱、通信地址。\n- 金额与编号：金额、证件号、账号和类似的编号。\n- 五类信息：敏感姓名、电话、邮箱、密钥等机密信息和金额。",
     "shelf.recipe.to-markdown.method": "保持原文语言，按所选版式转为 Markdown：\n- 保留结构：尽量保留原有结构。\n- 仅正文：只转换正文，去除导航、页眉和页脚。\n- 含目录：用清晰的标题组织内容，并附带目录。",
-    "shelf.recipe.combine.method": "将多份材料整合为一份 Markdown 文档。保留结论、数字、日期、人名、待办与重要原话；合并重复内容；对存在分歧的说法并排列出，并注明各自出自哪份材料。直接输出文档正文，不要只回复一句话或文件名。按所选篇幅撰写：\n- 一页简报：约一页篇幅。\n- 完整文档：完整详尽，保留每份材料的相关内容。",
+    "shelf.recipe.combine.method": "将多份材料整合为一份 Markdown 文档。保留结论、数字、日期、人名、行动项与重要原话；合并重复内容；对存在分歧的说法并排列出，并注明各自出自哪份材料。直接输出文档正文，不要只回复一句话或文件名。按所选篇幅撰写：\n- 一页简报：约一页篇幅。\n- 完整文档：完整详尽，保留每份材料的相关内容。",
     "shelf.recipes.words-needed": "请先填写这个快捷操作的处理说明。",
     "shelf.ai.left-out-many-note": "{source}：{count} 个文件未使用（{reason}）",
     "shelf.use.more": "另外 {count} 个",
@@ -563,6 +563,8 @@
     "shelf.rows.incomplete": "可能不完整",
     "shelf.ai.coverage-issues": "{source} · {reason} · {issues}",
     "shelf.sample.filename": "试用示例.pdf",
-    "shelf.sample.pdf-text": "放进资料，取出成果。原始文件不会被修改。"
+    "shelf.sample.pdf-text": "放进资料，取出成果。原始文件不会被修改。",
+    "shelf.action-result.material-received": "已收到材料",
+    "shelf.action-result.open-material": "打开材料"
   }
 }

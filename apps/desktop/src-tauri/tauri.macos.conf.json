@@ -2,6 +2,11 @@
   "bundle": {
     "macOS": {
       "signingIdentity": "-",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "resources/lproj/en.lproj/InfoPlist.strings",
+        "Resources/zh-Hans.lproj/InfoPlist.strings": "resources/lproj/zh-Hans.lproj/InfoPlist.strings",
+        "Resources/ja.lproj/InfoPlist.strings": "resources/lproj/ja.lproj/InfoPlist.strings"
+      },
       "dmg": {
         "windowSize": { "width": 660, "height": 400 },
         "appPosition": { "x": 180, "y": 200 },

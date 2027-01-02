@@ -364,7 +364,7 @@ export function mountCodingComposer(page: Page, id: string) {
     mentions: (query, signal) => refs.mentions(query, signal),
     // Pictures pasted, dropped or picked (A3): the platform keeps each; the strip shows them as thumbnails that open larger.
     ...(images ? { attachments: { accept: images.accept, upload: (file: File, signal: AbortSignal) => images.upload(file, signal),
-      pictures: { get label() { return readText("coding.images.strip"); }, get open() { return readText("coding.images.open"); }, get close() { return readText("coding.images.close"); } } } } : {}),
+      pictures: { get label() { return readText("coding.images.strip"); }, get open() { return readText("coding.images.open", { name: "{name}" }); }, get close() { return readText("coding.images.close"); } } } } : {}),
     // A passage let go over the box from another page is kept as a material of this session, never as the person's own words.
     ...(id ? { excerpts: { keep: (excerpt, signal) => api<ComposerPickItem>(page, sessionPath(id) + "/excerpts", "POST", { ...excerpt }, signal) } } : {}),
     // Said in the composer's status line rather than by a send that does nothing.

@@ -30,6 +30,7 @@ export MOLIS_WORK_MACOS_ARCH="$RELEASE_ARCH"
 export MOLIS_WORK_RELEASE_PROFILE="$PROFILE"
 export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:-$SIGNING_IDENTITY}"
 pnpm --dir "$REPO_ROOT" build
+node "$SCRIPT_DIR/macos-plist.mjs"
 bash "$SCRIPT_DIR/prepare-macos-runtime.sh"
 
 BUNDLE_ROOT="$REPO_ROOT/apps/desktop/src-tauri/target/release/bundle"

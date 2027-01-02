@@ -643,6 +643,10 @@
     "todo.work-event.follow-up-on": "{date} 跟进",
     "todo.view.closed": "已结束",
     "todo.note.no-longer-waiting": "所选待办均已不再等待他人回复，未记录跟进。",
-    "todo.view.search": "全部未归档待办"
+    "todo.view.search": "全部未归档待办",
+    "todo.action-result.created": "已添加到待办",
+    "todo.action-result.updated": "已更新待办",
+    "todo.action-result.status-updated": "已更新待办状态",
+    "todo.action-result.organize-saved": "整理结果已保存，等待确认"
   }
 }

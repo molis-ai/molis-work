@@ -25,8 +25,8 @@ function molisShowMore(list: HTMLElement, { key, label, limit = 5, keep }: ShowM
   const button = document.createElement("button");
   button.type = "button";
   button.className = "mw-btn mw-btn--ghost mw-btn--sm mw-show-more";
-  // The page translated one sentence; the count it carries is filled by name here (only now is it known). No hand-spliced template.
-  button.textContent = label.split("{n}").join(String(tucked.length));
+  // The page formats the count through the SDK dictionary (or supplies a translated `{n}` template).
+  button.textContent = typeof label === "function" ? label(tucked.length) : label.split("{n}").join(String(tucked.length));
   button.addEventListener("click", () => {
     revealed.add(key);
     for (const item of tucked) item.removeAttribute(TUCKED);

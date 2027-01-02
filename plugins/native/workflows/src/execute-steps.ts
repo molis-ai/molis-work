@@ -8,6 +8,7 @@ import {
   isIrreversible,
   isPlatformTextKey,
   platformErrorKind,
+  actionResultOwnerScope,
   presentActionResult,
   type ActionAvailability,
   type ActionReference,
@@ -239,7 +240,7 @@ async function perform(deps: StepRunnerDeps, control: PluginExecutionControl, re
     const sent = marked.steps[index]!.send!;
     return deps.save(control, marked, withStep(marked, index, { state: "waiting", problem: problemOf(error), send: { ...sent, version: sent.version + 1 } }, gone));
   }
-  const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined), made = actionResultSubject(view.action, input, output);
+  const presentation = presentActionResult(view.action.result_view, output, control.project_id ?? undefined, actionResultOwnerScope(view.provider)), made = actionResultSubject(view.action, input, output);
   const declared = declaredUndo(view, output), command = declared ? await reach.find(declared.reference) : undefined;
   // A run that started by itself reaches only what it was turned on for; whether the undo is there is asked again when the person presses it.
   const undo = declared && (command ? command.availability.available && !isIrreversible(command.action.effect) : !!(run.outer?.run ?? run).by) ? declared : undefined;

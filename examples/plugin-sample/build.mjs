@@ -90,7 +90,7 @@ const actions = localizeManifestActions([
     subject_kinds: [],
     input_schema: emptyInput,
     output_schema: resultVersionSchema,
-    result_view: { summary: "Sample result saved", title_pointer: "/payload/title" },
+    result_view: { summary: "Sample result saved", summary_text: { owner: PLUGIN_UUID, key: "notes.action-result.sample-saved" }, title_pointer: "/payload/title" },
   }),
   {
     ...previewAction,

@@ -69,8 +69,8 @@ interface ShellOptions {
 export const composerLabelsIn = (say: Say, to: string, add: string): MwComposerAiLabels => ({
   input: say("workbench.catalog-composer.message-to-who", { who: to }), send: say("workbench.assistant-dock.send"), sendTitle: say("common.conversation.input.send-title"), add: say("workbench.catalog-composer.add-files-and-materials"), more: say("workbench.context-toolbar.more"),
   files: say("workbench.catalog-composer.files-and-images"), filesHint: say("workbench.catalog-composer.pick-from-this-computer-or-drag-them"), dropRefused: say("common.conversation.input.drop-refused"), commands: say("workbench.pane.command"),
-  searching: say("common.conversation.input.searching"), nothing: say("workbench.agent-question-card.no-matches"), unavailable: say("common.conversation.input.not-now"), reading: say("workbench.assistant-context-strip.reading"), remove: say("common.conversation.input.remove"), retryFile: say("common.conversation.input.retry-file"),
-  blocked: say("common.conversation.input.blocked"), restored: say("common.conversation.input.restored"), clear: say("common.conversation.input.clear"), unsaved: say("workbench.catalog-composer.the-draft-could-not-be-saved-on-this"),
+  searching: say("common.conversation.input.searching"), nothing: say("workbench.agent-question-card.no-matches"), unavailable: say("common.conversation.input.not-now", { name: "{name}" }), reading: say("workbench.assistant-context-strip.reading"), remove: say("common.conversation.input.remove", { name: "{name}" }), retryFile: say("common.conversation.input.retry-file", { name: "{name}" }),
+  blocked: say("common.conversation.input.blocked"), restored: say("common.conversation.input.restored", { time: "{time}" }), clear: say("common.conversation.input.clear"), unsaved: say("workbench.catalog-composer.the-draft-could-not-be-saved-on-this"),
   notice: say("common.conversation.input.notice"), sending: say("common.conversation.input.sending"), sendingText: say("common.conversation.input.sending-text"),
   failed: say("common.conversation.input.failed"), retry: say("common.control.retry"), unknown: say("workbench.catalog-composer.pending-confirmation"), unknownText: say("common.conversation.input.unknown-text"), check: say("common.conversation.input.check"),
   notSent: say("common.conversation.input.not-sent"),
@@ -472,7 +472,7 @@ const SAMPLE_PICTURE = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xml
 const fill = (text: string, values: Readonly<Record<string, string>>) => text.replace(/\{(\w+)\}/gu, (whole, name: string) => values[name] ?? whole);
 
 export function codingBasicsSection(say: Say = t): string {
-  const remove = (name: string) => fill(say("common.conversation.input.remove"), { name });
+  const remove = (name: string) => say("common.conversation.input.remove", { name });
   const chip = renderCommandChip({ name: "review-pr", source: say("workbench.catalog-coding-basics.command-source"), removeLabel: remove("/review-pr") });
   const prompt = renderCommandPrompt({ label: say("workbench.catalog-coding-basics.command-prompt-label"), text: say("workbench.catalog-coding-basics.command-prompt-text"), open: true });
   const builtin = renderCommandChip({ name: "init", source: say("workbench.catalog-coding-basics.command-builtin"), removeLabel: remove("/init") });

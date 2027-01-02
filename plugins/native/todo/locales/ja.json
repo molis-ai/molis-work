@@ -668,6 +668,10 @@
     "todo.work-event.follow-up-on": "{date} にフォローアップ",
     "todo.view.closed": "終了済み",
     "todo.note.no-longer-waiting": "選択した ToDo はすべて相手待ちではなくなったため、フォローアップは記録していません。",
-    "todo.view.search": "未アーカイブの ToDo すべて"
+    "todo.view.search": "未アーカイブの ToDo すべて",
+    "todo.action-result.created": "ToDo に追加しました",
+    "todo.action-result.updated": "ToDo を更新しました",
+    "todo.action-result.status-updated": "ToDo のステータスを更新しました",
+    "todo.action-result.organize-saved": "整理結果を保存しました（確認待ち）"
   }
 }

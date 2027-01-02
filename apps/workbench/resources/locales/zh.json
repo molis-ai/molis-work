@@ -17619,6 +17619,8 @@
     "workbench.computer.error.file-delivery-unavailable": "系统不允许直接把文件交给这个应用。请在「系统设置 › 隐私与安全性 › 自动化」中检查权限后重试。",
     "workbench.native-voice.plist-microphone-usage": "仅在你听写时使用麦克风，将你说的话转为文字并填入当前输入框。",
     "workbench.native-voice.plist-speech-recognition-usage": "在这台 Mac 上将你的听写转为文字。",
-    "workbench.material-native.issue.pdf-page-unsupported-language": "第 {page} 页所选识别语言在本机不支持"
+    "workbench.material-native.issue.pdf-page-unsupported-language": "第 {page} 页所选识别语言在本机不支持",
+    "workbench.native-app.plist-apple-events-usage": "仅在你用快捷键把当前网页或 Finder 里选中的文件放入置物架时，Molis Work 才会向对应应用读取地址或文件路径。",
+    "workbench.native-computer.plist-apple-events-usage": "仅在你批准把本地文件交给目标桌面应用打开时，Molis Work 电脑辅助程序才会向目标应用发送打开文件的请求。"
   }
 }

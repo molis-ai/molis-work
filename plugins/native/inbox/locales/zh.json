@@ -243,6 +243,7 @@
     "inbox.ui.collapse-original": "收起原消息",
     "inbox.ui.open-in-plugin": "在「{plugin}」中打开",
     "inbox.ui.open-todo": "查看已建待办",
-    "inbox.client.list-refresh-failed-with-reason": "列表刷新失败，你填写的内容已保留：{reason}"
+    "inbox.client.list-refresh-failed-with-reason": "列表刷新失败，你填写的内容已保留：{reason}",
+    "inbox.action-result.added": "已添加到收件箱"
   }
 }

@@ -1,4 +1,4 @@
-import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultLinkRef, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionLocale, type ActionResultOwnerScope, actionResultOwnerScope, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultLinkRef, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginAgentClient, PluginAgentStartInput, PluginDefinition, PluginInstanceRecord, PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions, type CharacterRoleCatalog, type CharacterTaskSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -213,21 +213,29 @@ const choice = (value: unknown) => { const item = fieldsOf(value); return !!item
 const cardFieldOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.key) && text(item.label) && text(item.value) && typeof item.editable === "boolean"
   && (item.raw === undefined || text(item.raw)) && (item.options === undefined || Array.isArray(item.options) && item.options.every(choice)) && (item.input === undefined || CARD_INPUTS.has(item.input)); };
 const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!item && text(item.field) && text(item.question); };
-const presentationOf = (value: unknown) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
-  if (item.summary_text !== undefined && !validActionResultSummaryRef(item.summary_text)) return false;
+const presentationOf = (value: unknown, scope?: ActionResultOwnerScope) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
+  if (item.summary_text !== undefined && !validActionResultSummaryRef(item.summary_text, scope)) return false;
   if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
   if (item.link === undefined) return true; const link = fieldsOf(item.link);
-  return !!link && text(link.label) && (link.label_text === undefined || validActionResultLinkRef(link.label_text)) && text(link.href); };
+  return !!link && text(link.label) && (link.label_text === undefined || validActionResultLinkRef(link.label_text, scope)) && text(link.href); };
 const originOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.surface) && (item.title === undefined || text(item.title)); };
 const sourceObjectOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.kind) && text(item.id)
   && (item.version === undefined || item.version === null || text(item.version) || number(item.version)) && (item.title === undefined || text(item.title)); };
 /**
- * A card's outcome as a plugin hands it over: its own words as they came, an allowlisted action-result summary ref
- * (`validActionResultSummaryRef`), or one of the platform's shared words the SDK's card rules write (`common.*`).
+ * A card's outcome as a plugin hands it over: its own words as they came, an allowlisted or same-owner action-result
+ * summary ref (`validActionResultSummaryRef`), or one of the platform's shared words the SDK's card rules write (`common.*`).
  * Never another owner's key: a plugin does not show its words as another's.
  */
-const outcomeOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && textRefProblems(item, { owned: true }).length === 0
-  && (item.literal !== undefined || validActionResultSummaryRef(item) || item.owner === "workbench" && text(item.key) && (item.key as string).startsWith("common.")); };
+const outcomeOf = (value: unknown, scope?: ActionResultOwnerScope) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && textRefProblems(item, { owned: true }).length === 0
+  && (item.literal !== undefined || validActionResultSummaryRef(item, scope) || item.owner === "workbench" && text(item.key) && (item.key as string).startsWith("common.")); };
+const cardOwnerScope = (given: Record<string, unknown>): ActionResultOwnerScope | undefined => {
+  const ref = fieldsOf(given.reference);
+  if (ref && text(ref.provider_id) && ref.provider_id) {
+    return actionResultOwnerScope({ kind: ref.provider_id.startsWith("system.") ? "system" : "plugin", provider_id: ref.provider_id });
+  }
+  const active = currentPluginInvocation()?.caller.principal;
+  return active?.kind === "plugin" ? { owner: active.plugin_uuid } : undefined;
+};
 const questionDefaultOf = (value: unknown) => value === undefined || text(value) || number(value) || Array.isArray(value) && value.every(number);
 const agentOptionOf = (value: unknown) => { const item = fieldsOf(value); return !!item && number(item.index) && text(item.label)
   && (item.description === undefined || text(item.description)) && (item.recommended === undefined || typeof item.recommended === "boolean"); };
@@ -253,10 +261,11 @@ function question(value: unknown): AgentPendingQuestion {
 }
 function card(value: unknown): AssistantCard {
   const given = fieldsOf(value);
+  const scope = given ? cardOwnerScope(given) : undefined;
   if (!given || !text(given.card_id) || !text(given.title) || !text(given.summary) || !text(given.provider) || !text(given.capability_title)
     || !CARD_STATUSES.has(given.status) || !EFFECTS.has(given.effect) || !Array.isArray(given.fields) || !given.fields.every(cardFieldOf)
-    || !Array.isArray(given.missing) || !given.missing.every(missingOf) || (given.presentation !== undefined && !presentationOf(given.presentation))
-    || !originOf(given.from) || !sourceObjectOf(given.source_object) || !outcomeOf(given.outcome))
+    || !Array.isArray(given.missing) || !given.missing.every(missingOf) || (given.presentation !== undefined && !presentationOf(given.presentation, scope))
+    || !originOf(given.from) || !sourceObjectOf(given.source_object) || !outcomeOf(given.outcome, scope))
     throw interactionErrors.plugin_interaction_invalid("Invalid plugin action card or nested field", { key: "common.error.invalid" });
   return value as AssistantCard;
 }

@@ -47,8 +47,8 @@ export type DropMark = (on: boolean) => void;
 export type ShowMoreOptions = {
   /** Names the list for the page's life: revealed once, it stays revealed when drawn again under this key. */
   key: string;
-  /** The button's words, with `{n}` for how many are tucked away (「再显示 {n} 项」). */
-  label: string;
+  /** The button's words, either a formatter `(n) => t.text(key, { n })` or a translated template with `{n}` for how many are tucked away. */
+  label: string | ((n: number) => string);
   /** How many items stay in sight; 5 unless said. */
   limit?: number;
   /** Items matching this selector (a failure) are never tucked away. */

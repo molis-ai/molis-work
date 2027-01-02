@@ -274,9 +274,9 @@ test("pack only follows SDK translators and ignores repository conventions and u
     'globalThis.t("notes.unrelated.global");',
     'function useOther(translate) { translate("notes.unrelated.shadow"); }',
     'const VIEW = { title: "notes.main.saved", route: "notes.home-view" };',
-    'translate(VIEW.title); translate(VIEW["title"]);',
+    'translate(VIEW.title, { count: 1 }); translate(VIEW["title"], { count: 1 });',
     'const rows = ["notes.main.saved", "保存", "Save"];',
-    'export const label = i => translate(rows[i]);',
+    'export const label = i => translate(rows[i], { count: i });',
   ].join("\n"));
   writeFileSync(path.join(directory, "format.ts"), 'const format: (a: string, b: Record<string, number|string>) => string = a => a; format("notes.other.format", {});');
   const output = outputOf();
@@ -389,12 +389,21 @@ test("dev accepts in-project links for locales and manifest while pack refuses e
 
 test("pack checks TypeScript against only the languages the plugin declares", withProject(async directory => {
   writeProject(directory, manifestOf({}, { ...LOCALES, default: "zh", available: ["zh"] }), { "locales/zh.json": GOOD["locales/zh.json"]! });
-  const source = 'import * as ui from "@molis-ai/molis-work-plugin-sdk/ui"; export const word = () => ui.t("notes.main.saved");';
+  const source = 'import * as ui from "@molis-ai/molis-work-plugin-sdk/ui"; export const word = () => ui.t("notes.main.saved", { count: 1 });';
   writeFileSync(path.join(directory, "labels.ts"), source);
   writeFileSync(path.join(directory, "labels.test.ts"), 'globalThis.t("notes.test.only");');
   const output = outputOf();
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out.json")], output), 0, output.lines.join());
   assert.equal(JSON.parse(output.lines[0]!).locale_notes, undefined);
+
+  // Omitting a required placeholder argument surfaces a non-blocking locale_notes advisory in plugin CLI mode.
+  writeFileSync(path.join(directory, "labels.ts"), 'import * as ui from "@molis-ai/molis-work-plugin-sdk/ui"; export const word = () => ui.t("notes.main.saved");');
+  const missingArg = outputOf();
+  assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-note.json")], missingArg), 0, missingArg.lines.join());
+  assert.deepEqual(
+    JSON.parse(missingArg.lines[0]!).locale_notes.map(({ code, key, blocking }: LocaleIssue) => [code, key, blocking]),
+    [["ui.locale_missing_args", "notes.main.saved", false]],
+  );
 }));
 
 test("pack reports a spliced key and an unused word while counting Manifest references", withProject(async directory => {
@@ -804,25 +813,39 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
 test("audit-ui-copy.mjs enforces tightened zh rules, cross-language en/ja leak checks, and source multi-locale hygiene", async t => {
   type AuditFinding = { file: string; key: string; rule: string; label: string; text: string };
   const auditModule = (await import(new URL("../scripts/audit-ui-copy.mjs", import.meta.url).href)) as {
-    auditRepositoryCopy: (root: string) => AuditFinding[];
+    auditRepositoryCopy: (root: string, options?: { includeCatalog?: boolean }) => AuditFinding[];
     auditLocaleText: (input: { file: string; locale: string; key: string; text: string; categoryFilter?: string | null }) => AuditFinding[];
     auditSourceText: (file: string, source: string, options?: { category?: string | null }) => AuditFinding[];
   };
   const localeRules = (file: string, locale: string, key: string, text: string) =>
     auditModule.auditLocaleText({ file, locale, key, text }).map((item) => item.rule);
 
-  // D-1: both deployed Workbench packs are scanned, even if a product label refers to a specimen.
+  // D-1: both deployed Workbench packs are scanned, even if a product label refers to a specimen,
+  // while intentional mixed-script typography specimens in locales/catalog/* are exempt unless --include-catalog is set,
+  // and flat (unwrapped) locale JSON files are explicitly flagged as locale.unwrapped-pack.
   const root = mkdtempSync(path.join(tmpdir(), "molis-copy-packs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const locales = path.join(root, "apps/workbench/resources/locales");
   mkdirSync(path.join(locales, "catalog"), { recursive: true });
+  mkdirSync(path.join(root, "modules/demo/public/locales"), { recursive: true });
   const sharedKey = "workbench.appearance-picker.in-the-specimen", boardKey = "workbench.catalog-board.example";
+  const mixedKey = "workbench.catalog.assistant-mixed.reply";
   writeFileSync(path.join(locales, "zh.json"), packText("zh", { [sharedKey]: "数据已落盘" }));
   writeFileSync(path.join(locales, "catalog/zh.json"), packText("zh", { [boardKey]: "数据已落盘" }));
+  writeFileSync(path.join(locales, "catalog/en.json"), packText("en", { [mixedKey]: "Mixed 中文 typography specimen", "workbench.catalog-board.en-leak": "Save 笔记" }));
+  writeFileSync(path.join(root, "modules/demo/public/locales/en.json"), JSON.stringify({ title: "Flat island" }));
   execFileSync("git", ["init", "--quiet"], { cwd: root });
-  execFileSync("git", ["add", "apps"], { cwd: root });
-  assert.deepEqual(auditModule.auditRepositoryCopy(root).filter(finding => finding.rule === "zh.arch-jargon")
+  execFileSync("git", ["add", "apps", "modules"], { cwd: root });
+  const defaultFindings = auditModule.auditRepositoryCopy(root);
+  assert.deepEqual(defaultFindings.filter(finding => finding.rule === "zh.arch-jargon")
     .map(finding => finding.key).sort(), [sharedKey, boardKey]);
+  assert.deepEqual(defaultFindings.filter(finding => finding.rule === "en.cjk-leak")
+    .map(finding => finding.key), ["workbench.catalog-board.en-leak"]);
+  assert.deepEqual(defaultFindings.filter(finding => finding.rule === "locale.unwrapped-pack")
+    .map(finding => finding.file), ["modules/demo/public/locales/en.json"]);
+  assert.ok(auditModule.auditRepositoryCopy(root, { includeCatalog: true }).some(
+    finding => finding.rule === "en.cjk-leak" && finding.key === mixedKey,
+  ));
 
   // Tightened Chinese rules.
   assert.ok(localeRules("apps/workbench/resources/locales/zh.json", "zh", "workbench.demo.a", "数据已写入并落盘").includes("zh.arch-jargon"));
@@ -870,4 +893,6 @@ test("audit-ui-copy.mjs enforces tightened zh rules, cross-language en/ja leak c
   assert.deepEqual(srcRules("apps/workbench/src/page.ts", '// <html lang="zh-CN">\nconst doc = `<html lang="${htmlLang()}">`;'), []);
   assert.deepEqual(srcRules("apps/workbench/src/sample.ts", 'const label = count.toLocaleString("en-US");'), ["src.bare-to-locale-string"]);
   assert.deepEqual(srcRules("apps/workbench/src/sample.ts", 'const label = count.toLocaleString(activeLocale);'), []);
+  assert.deepEqual(srcRules("apps/local-host/src/sample.ts", 'const label = count.toLocaleString();'), ["src.bare-to-locale-string"]);
+  assert.deepEqual(srcRules("server/src/sample.ts", 'const label = count.toLocaleString("zh-CN");'), ["src.bare-to-locale-string"]);
 });

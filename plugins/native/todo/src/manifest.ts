@@ -116,7 +116,7 @@ const TODO_BODY_BYTES = 1_000_000;
 export const todoManifest: PluginManifest = {
   prompts: todoPrompts,
   plugin_uuid: TODO_PLUGIN_ID,
-  name: "待办",
+  name: "Todo",
   name_text: { key: "todo.directory.name" },
   summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
   market: { category: "plan" },

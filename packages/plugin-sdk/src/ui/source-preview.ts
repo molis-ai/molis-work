@@ -87,7 +87,7 @@ const FIRST_VISIT_MS = 250, CROSS_GAP_MS = 200;
 /** Shared by material chips and answer citations. In a plugin frame,
  * declare ui.style_features: ["composer"] for the interactive preview. */
 export function sourcePreviews(root: HTMLElement, words: {
-  loading: string; open: string; close: string; failed: (error: unknown) => string;
+  loading: string; open: string; close: string;
   onReading?: (trigger: HTMLElement) => void;
 }) {
   const triggers = new WeakMap<HTMLElement, SourcePreview>();
@@ -172,7 +172,20 @@ export function sourcePreviews(root: HTMLElement, words: {
     async function read() {
       let result: SourceReading;
       try { result = await item!.read(signal); }
-      catch (error) { if (signal.aborted) return; result = { problem: words.failed(error) }; }
+      catch (error) {
+        if (signal.aborted) return;
+        molisWorkRequest.show(body, error, undefined, { read_again() {
+          body.textContent = words.loading;
+          body.removeAttribute("data-problem");
+          // The button pressed is gone; the keyboard stays in the card.
+          panel.focus({ preventScroll: true });
+          void read();
+        } });
+        body.toggleAttribute("data-problem", true);
+        body.toggleAttribute("data-inline", true);
+        place();
+        return;
+      }
       if (signal.aborted) return;
       if (result.location) {
         const location = document.createElement("small");

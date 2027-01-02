@@ -225,7 +225,7 @@ export function createRoundView(page: Page) {
       return html;
     },
     words: { loading: uiText.text("coding.reading.reading-changes"),
-      failed: error => molisWorkRequest.text(error, uiText.text("coding.reading.changes-failed")), empty: uiText.text("coding.change.reader.no-text-review") },
+      empty: uiText.text("coding.change.reader.no-text-review") },
   });
   bindDiffFolds(turns, { signal: lifetime.signal });
   const takeBack = bindTakeBack(turns, { host: page.host, failed: error => status(page, { error }), settled: () => { void page.s.ports.refresh(); },

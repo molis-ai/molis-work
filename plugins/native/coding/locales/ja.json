@@ -151,7 +151,6 @@
     "coding.reading.checked-not-run": "確認済み・未実行 · {what}",
     "coding.reading.check": "確認",
     "coding.reading.reading-changes": "変更を読み込んでいます…",
-    "coding.reading.changes-failed": "変更を読み込めませんでした。もう一度お試しください。",
     "coding.reading.more": "その他",
     "coding.reading.show-detail": "内容を見る",
     "coding.reading.cut-off": "このターンは中断しました。結果を確認してから再開してください。",

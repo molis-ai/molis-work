@@ -86,8 +86,8 @@ export interface PluginInstallPorts {
   activeSkillScenes?(projectId: string | null, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>>;
   ledger: PluginConsentLedger;
   packages: PluginPackageStore;
-  /** `replaces`: it took the place of another version. */
-  recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, replaces?: boolean): Promise<void>;
+  /** `over`: it took the place of another version, or the same one ran elsewhere already. Either way other spaces have it, and are not agreed for. */
+  recordInstallConsent(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, over?: "another" | "same"): Promise<void>;
   /** What the person turned off among what this Manifest declares, in this project (`closedPluginPermissions`). */
   closedPermissions?(manifest: PluginManifest, projectId: string | null): readonly ClosedPluginPermission[];
   openPermissions?(manifest: PluginManifest, projectId: string | null, caller: ActionExecutionContext, shown: readonly Pick<ClosedPluginPermission, "permission" | "expected">[]): readonly ClosedPluginPermission[];
@@ -202,7 +202,7 @@ export interface PluginInstallPreviewResult {
   goes_back?: { replaced_at: string; /** Nobody tried on a copy whether it still reads what the installed one left. */ untried?: true };
   /** What it changes besides, where it takes the installed one's place. */
   effects?: PluginReplaceEffects;
-  /** Where it takes an installed one's place: what of it nobody has agreed to in this space yet, which agreeing now does. */
+  /** Where it takes an installed one's place, or is installed in other spaces already: what of it nobody has agreed to in this space yet, which agreeing now does. */
   asks_here?: readonly string[];
 }
 
@@ -459,7 +459,7 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   const leftData = left?.retain_private_data === true;
   const leftAgreements = left ? ports.ledger.consents(manifest.plugin_uuid).some(row => row.revoked_at === null) : false;
   const previous = replacing ?? (leftData || leftAgreements ? left : null);
-  const asks_here = replacing ? ports.unagreedPermissions?.(manifest, who.project_id) : undefined;
+  const asks_here = prior && (replacing || !here) ? ports.unagreedPermissions?.(manifest, who.project_id) : undefined;
   const told = replacing ? await ports.effects?.(manifest, { locale: locale ?? null, goesBack: earlier !== undefined, again: replacing.went_back === "is", ...(caller?.signal ? { signal: caller.signal } : {}) }) : undefined;
   const { files: _files, network: _network, ...more } = told?.more ?? {} as PluginReplaceEffects["more"];
   const effects = told && { ...told, ...(asks_here ? { more: { ...more, ...(asks_here.includes(capability.localFiles) ? { files: true as const } : {}), ...(asks_here.includes(capability.localNetwork) ? { network: true as const } : {}) } } : {}), ...(installed && !declaresOnly(installed.manifest) ? { kept: true as const } : {}) };
@@ -532,7 +532,7 @@ async function finalizeConfirmedInstall(
       try { reopened = ports.openPermissions?.(held.pkg.manifest, held.project_id, caller, held.view.closed_permissions) ?? []; }
       catch (error) { hostLog.warn("plugins", "install_reopen_unrecorded", error, { plugin_id: id }); }
     }
-    try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller, prior !== null && prior.package_digest !== release.digest); }
+    try { await ports.recordInstallConsent(held.pkg.manifest, runtimeScope === "home" ? null : held.project_id, caller, prior ? prior.package_digest === release.digest ? "same" : "another" : undefined); }
     catch (error) { hostLog.warn("plugins", "install_consent_unrecorded", error, { plugin_id: id }); }
     // Only the sheet that started the trial said that later versions come by themselves; one that carries it on leaves the person's choice as it is.
     if (held.trial && held.view.trial?.state === "starts") {

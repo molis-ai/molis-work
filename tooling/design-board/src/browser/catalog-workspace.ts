@@ -9,7 +9,7 @@ function wireWeekly(root: HTMLElement) {
   const side = root.querySelector("aside")!, back = side.querySelector("button")!;
   const panel = root.querySelector<HTMLElement>("[data-weekly-main]")!;
   const previews = sourcePreviews(root, { loading: root.dataset.loading!, open: root.dataset.open!,
-    close: root.dataset.close!, failed: () => root.dataset.failed! });
+    close: root.dataset.close! });
   for (const link of all("[data-weekly-list]")) {
     const markers = all("button[data-quote]").filter(item => item.dataset.weeklyId === link.dataset.weeklyList);
     linkSource(link, markers.map(marker => ({ marker, text: [marker.previousElementSibling as HTMLElement] })));

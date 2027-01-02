@@ -87,7 +87,7 @@ function createContextStrip(input: { signal: AbortSignal; settled(draw: () => vo
   row.dataset.overflowFade = ""; strip.append(row);
   const previews = sourcePreviews(strip, {
     loading: readText("workbench.assistant-source.loading"), close: readText("workbench.assistant-source.close"),
-    open: readText("workbench.assistant-source.open"), failed: () => readText("workbench.assistant-source.failed"), onReading: input.onReading,
+    open: readText("workbench.assistant-source.open"), onReading: input.onReading,
   });
   input.signal.addEventListener("abort", previews.dispose, { once: true });
   row.addEventListener("focusin", (event) => (event.target as Element).scrollIntoView({ block: "nearest", inline: "nearest" }), { signal: input.signal });

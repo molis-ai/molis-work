@@ -83,7 +83,7 @@ export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" |
 export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string, signal?: AbortSignal) => Promise<T>;
 export interface Store { get(key: string): string | null; set(key: string, value: string | null): void }
 export interface Problem extends Error {
-  action?: string; recovery?: string; code?: string; status?: number;
+  action?: string; recovery?: string; code?: string; status?: number; callId?: string | null;
   /** The message never left: its words are still in the input. */
   unsent?: boolean;
   body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };

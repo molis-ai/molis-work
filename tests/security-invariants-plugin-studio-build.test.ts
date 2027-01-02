@@ -15,7 +15,7 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 // S-studio-build-contained (C-03): a draft builds from a copy the Host takes without following links, into a directory only the Host
 // owns; nothing outside the draft's real directory is read — not by a link, an import, esbuild's own tsconfig.json or package.json
 // lookups, nor a file swapped for a link while the build runs — and FIFOs, sockets and device files are refused before they are opened.
-// The drafts' own folders keep the same floor: a link at drafts/ or builds/ is refused, and a draft id becomes a path only as the Host's UUID.
+// The drafts' own folders keep the same floor: a link at drafts/, builds/ or kept/ is refused, and a draft id becomes a path only as the Host's UUID.
 
 function draft(files: Record<string, string>) {
   const base = mkdtempSync(join(tmpdir(), "molis-work-studio-build-"));
@@ -190,8 +190,8 @@ test("C-03: the build output may not sit inside the draft", async () => {
   } finally { d.done(); }
 });
 
-test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
-  for (const which of ["drafts", "builds"]) {
+test("C-03: a link at drafts/, builds/ or kept/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
+  for (const which of ["drafts", "builds", "kept"]) {
     const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
     const partition = join(realpathSync(home), "projects", "personal"), outside = join(realpathSync(home), "outside");
     try {

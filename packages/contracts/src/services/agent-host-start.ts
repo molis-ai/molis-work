@@ -51,8 +51,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Has another AI look over what the round's work changed, before it reaches the person (`agent.conversation.second_look`). Absent: nobody does. */
   secondLook?: import("./agent-second-look.js").AgentLooker;
-  /** Why a result the round hands in does not stand, in words for the model; undefined when it does. */
-  refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | undefined>;
+  /** Why a result the round hands in does not stand, in words for the model; otherwise, where something of it is kept beside the round's own record, how: asked for once the round may still write (C-09). */
+  refuseResult?(result: Record<string, unknown>, run: import("./agent-host-runtime.js").AgentRunRef): Promise<string | { keep(): Promise<void> } | undefined>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(purpose?: "stop-record"): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
@@ -718,11 +718,18 @@ export interface AgentDelegatedWork {
   taken_back?: boolean;
   /** As it is handed out or called back: what the person attached that did not go along (`AgentHandoutOriginal.left_out`). */
   left_out?: readonly string[];
-  /** What the delegating round should make of this state, in words (set when the person took it back). */
+  /** What the delegating round should make of this state, in words (set when the person took it back, and with a `review`). */
   note?: string;
   /** Its requirements and where each stands, when it was handed any. */
   requirements?: AgentDelegatedAcceptance;
+  review?: AgentDelegatedReview;
 }
+
+/**
+ * Another AI looked its code over: how many findings are left, of how many files, and what nobody could establish. The person sees the findings themselves
+ * under the answer the result came back to (115-8).
+ */
+export interface AgentDelegatedReview { readonly left: number; readonly files: number; readonly unverified: readonly string[] }
 
 export interface AgentReportRange {
   /** Omitted: to the end of the report. */

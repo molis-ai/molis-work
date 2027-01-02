@@ -265,7 +265,7 @@ export class Dispatches {
       return { work_id: part.id, title: part.title, state: (unstarted?.before ? undefined : unstarted?.state) ?? (!active && step?.attempt_run && !reply ? "needs-check" : standsAs(state, handout, steps)),
         ...(reply?.over ? { result_run_id: reply.run_id } : {}),
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}), ...(writes.length ? { writes } : {}),
-        follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
+        follow_ups: followUps(steps), ...facts?.shown, ...(reply?.over && facts?.review ? { review: facts.review } : {}), ...(part.taken_back ? { taken_back: true } : {}) };
     };
     const tools: AgentDelegation = {
       ...(scene.facts ? { itemized: true as const } : {}),

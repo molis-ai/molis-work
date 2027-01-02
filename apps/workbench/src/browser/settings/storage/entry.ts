@@ -39,7 +39,10 @@ const STORAGE_STYLES = `
   .storage-unread [aria-disabled="true"] { opacity: var(--busy-dim, .65); }
   .storage-row[data-storage-row="shared"] > .storage-unread { padding: 0 0 16px; }
   .storage-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
-  .storage-note a { display: inline-block; margin-left: 4px; }
+  .storage-bar { display: flex; height: 7px; gap: 2px; border-radius: 7px; overflow: hidden; }
+  .storage-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 0 20px; font-size: 12px; color: var(--muted); }
+  .storage-legend > span { min-width: 0; overflow-wrap: anywhere; }
+  .storage-legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-inline-end: 6px; }
   @container storage-page (max-width: 560px) {
     .storage-rows { grid-template-columns: minmax(0, 1fr) auto 14px; }
     .storage-row__head > .mw-progress { display: none; }
@@ -184,14 +187,32 @@ export function renderStorageRows(
   use: WebStorageUse,
   view: StorageView,
   isOpen: (key: string, first: boolean) => boolean,
+  rows = rowsOf(use, view),
 ): string {
-  const rows = rowsOf(use, view);
   const top = Math.max(1, ...rows.map((row) => row.total.bytes));
   const shared = sum([use.shared]);
   return (
     rows.map((row, index) => rowHtml(row, view, top, isOpen(row.key, index === 0), index)).join("") +
     `<li class="storage-row" data-storage-row="shared"><div class="storage-row__head"><span class="storage-name">${escapeHtml(text("workbench.settings-storage.shared"))}</span><span class="storage-what">${escapeHtml(text("workbench.settings-storage.shared-what"))}</span><span class="storage-size">${escapeHtml(sizeText(shared))}</span></div>${unreadHtml(shared.unread)}</li>`
   );
+}
+
+/** Parts of the measured subtotal. Keep unknown parts visible in the breakdown and never give them a share. */
+function distribution(use: WebStorageUse, rows: readonly Row[]): string {
+  const parts = rows.filter(row => row.total.bytes > 0);
+  const segments = parts.slice(0, 3).map(({ name, total }) => ({ name, total }));
+  const rest = parts.slice(3);
+  if (rest.length) segments.push({ name: text("workbench.settings-storage.other"), total: {
+    bytes: rest.reduce((n, row) => n + row.total.bytes, 0), unread: rest.reduce((n, row) => n + row.total.unread, 0),
+  } });
+  if (use.shared) segments.push({ name: text("workbench.settings-storage.shared"), total: sum([use.shared]) });
+  if (!segments.length) return "";
+  const colors = ["var(--hue-blue)", "var(--hue-green)", "var(--hue-yellow)", "var(--hue-purple)", "var(--muted)"];
+  const bars = segments.map(({ total }, index) => `<span style="flex:${total.bytes};background:${colors[index]}"></span>`);
+  const legend = segments.map(({ name, total }, index) =>
+    `<span><i aria-hidden="true" style="background:${colors[index]}"></i>${escapeHtml(name)} · ${escapeHtml(sizeText(total))}</span>`);
+  const partial = use.shared === null || rows.some(row => row.total.unread);
+  return `<div class="storage-bar" aria-hidden="true">${bars.join("")}</div><div class="storage-legend">${partial ? escapeHtml(text("workbench.settings-storage.measured")) : ""}${legend.join("")}</div>`;
 }
 
 const mounted = new WeakMap<HTMLElement, () => void>();
@@ -219,7 +240,9 @@ export function mount(root: HTMLElement): void {
     const held = document.activeElement?.closest<HTMLElement>("[data-storage-row] button");
     const row = held?.closest<HTMLElement>("[data-storage-row]")!.dataset.storageRow;
     total.textContent = storageTotal(use);
-    rows.innerHTML = renderStorageRows(use, view, (key, first) => open.get(view + key) ?? first);
+    const groups = rowsOf(use, view);
+    part("distribution").innerHTML = distribution(use, groups);
+    rows.innerHTML = renderStorageRows(use, view, (key, first) => open.get(view + key) ?? first, groups);
     if (!held) return;
     const buttons = [...rows.querySelectorAll<HTMLElement>("[data-storage-row] button")].filter(
       (button) => button.closest<HTMLElement>("[data-storage-row]")!.dataset.storageRow === row,
@@ -233,7 +256,10 @@ export function mount(root: HTMLElement): void {
   const busy = (on: boolean) => {
     measuring.hidden = !on;
     rows.setAttribute("aria-busy", String(on));
-    for (const button of rows.querySelectorAll("[data-storage-measure]")) button.setAttribute("aria-disabled", String(on));
+    for (const button of root.querySelectorAll("[data-storage-measure]")) {
+      button.setAttribute("aria-busy", String(on));
+      button.setAttribute("aria-disabled", String(on));
+    }
   };
   const measure = async () => {
     if (reading) return;

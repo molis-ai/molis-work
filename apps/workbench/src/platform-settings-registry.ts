@@ -73,7 +73,9 @@ const ROW_LABEL = {
   connections: "workbench.settings-sections.service-connections",
   runtimes: "workbench.settings-sections.external-ai-tools",
   authorizations: "workbench.settings-sections.permissions-and-allowances",
-  update: "workbench.settings-sections.updates-sync-storage",
+  sync: PAGE_TITLE.sync,
+  storage: PAGE_TITLE.storage,
+  update: PAGE_TITLE.update,
   history: PAGE_TITLE.history,
   deleted: PAGE_TITLE.deleted,
   diagnostics: PAGE_TITLE.diagnostics,
@@ -101,6 +103,8 @@ const ROW_GROUP = {
   connections: "workbench.settings-sections.access",
   runtimes: "workbench.settings-sections.access",
   authorizations: "workbench.settings-sections.access",
+  sync: "workbench.settings-sections.this-device",
+  storage: "workbench.settings-sections.this-device",
   update: "workbench.settings-sections.this-device",
   history: "workbench.settings-sections.this-device",
   deleted: "workbench.settings-sections.this-device",
@@ -155,10 +159,8 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // settings-authorizations.ts lists local directory grants in the Folders group.
   { id: "authorizations", title: PAGE_TITLE.authorizations, query: "view plugin",
     row: { label: ROW_LABEL.authorizations, icon: "lock", group: ROW_GROUP.authorizations, order: 60 } },
-  // 本机: the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app), with sync and what takes space under it.
-  { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "system", group: ROW_GROUP.update, order: 70 } },
-  { id: "sync", title: PAGE_TITLE.sync, under: "update" },
-  { id: "storage", title: PAGE_TITLE.storage, under: "update" },
+  { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "cloud", group: ROW_GROUP.sync, order: 70 } },
+  { id: "storage", title: PAGE_TITLE.storage, row: { label: ROW_LABEL.storage, icon: "database", group: ROW_GROUP.storage, order: 71 } },
   // 最近删除: what anyone deleted that can still be put back (decision 143).
   { id: "deleted", title: PAGE_TITLE.deleted, row: { label: ROW_LABEL.deleted, icon: "trash", group: ROW_GROUP.deleted, order: 72 } },
   // 调用记录: diagnostics links to it. web-mcp-action-settings.ts reads project/q/kind for it.
@@ -167,6 +169,7 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // diagnostics: the Host's web-mcp-action-settings.ts reads call.
   { id: "diagnostics", title: PAGE_TITLE.diagnostics, query: "call", hash: "#agent-diagnostics",
     row: { label: ROW_LABEL.diagnostics, icon: "bug", group: ROW_GROUP.diagnostics, order: 80 } },
+  { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "system", group: ROW_GROUP.update, order: 85 } },
   // Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
   { id: "projects", title: PAGE_TITLE.projects },
 ] as const satisfies readonly PlatformSettingsSection[])();
@@ -201,8 +204,6 @@ export function platformSettingsAt(pathname: string): { readonly section: Platfo
 
 /** The page the bar's Skills key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
 export const KIT_SETTINGS_SECTION = "kit";
-/** The links shown below the running and update controls. */
-export const UPDATE_SETTINGS_PAGES = /* @__PURE__ */ (() => SECTIONS.filter(section => "under" in section && section.under === "update"))();
 
 /** The row the directory shows for a page it has no row for: pages reached from links. */
 export const UNLISTED_SETTINGS_ROWS: Readonly<Record<string, string>> = /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY

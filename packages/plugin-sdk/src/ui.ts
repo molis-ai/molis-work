@@ -9,6 +9,7 @@ export * from "./ui/recovery-parts.js";
 export * from "./ui/on-demand-help.js";
 export * from "./ui/run-state.js";
 export * from "./ui/reading.js";
+export * from "./ui/reading-look.js";
 export { mountReadingIndex, type ReadingIndexItem } from "./ui/reading-index.js";
 export { READING_INDEX_STYLES } from "./ui/reading-index-styles.js";
 export { renderOutcomes, type MwOutcome, type MwOutcomeItem, type MwOutcomesOptions } from "./ui/outcomes.js";

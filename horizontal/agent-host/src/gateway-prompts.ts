@@ -499,6 +499,8 @@ const DELEGATION_REFUSALS = {
     "This work cannot see the requested event. No subtask started. Use the kind and ID of an event returned by the work line."),
   delegateTakenBack: internalPrompt("system:agent-host", "tool.feedback.delegate-taken-back",
     "The person took this task back. It has stopped and prior outputs are retained. Finish it here and do not send it further requests."),
+  delegateReviewed: internalPrompt("system:agent-host", "tool.feedback.delegate-reviewed",
+    "Another AI looked over the code of this result. Each finding still left is listed for the person in this conversation, with what shows it and a way to have it put right. Say whether it can go ahead and what matters most, in a sentence or two, with what in `unverified` they should know before they go ahead, and do not list the findings again."),
   delegateArchived: internalPrompt("system:agent-host", "tool.feedback.delegate-archived",
     "The person archived this task. Do not follow up. If needed, ask the person to restore it first."),
   delegateElsewhere: internalPrompt("system:agent-host", "tool.feedback.delegate-elsewhere",

@@ -99,6 +99,11 @@ export interface AgentSecondLook {
   readonly covered?: string;
   readonly unverified: readonly string[];
   readonly deeper?: AgentDeeperLook;
+  /**
+   * The round it is kept with was itself asked to review (`AgentRoleDeclaration.reviews`), rather than looked over after it had changed something: `files` are
+   * what it was asked about, as they were then. `committed`: whether git had them as they were, where the review asked it.
+   */
+  readonly review?: { readonly committed?: boolean };
 }
 
 type ObjectSchema = Extract<JsonSchema, { type: "object" }>;
@@ -125,6 +130,18 @@ export const AGENT_LOOK_RESULT_SCHEMA: ObjectSchema = {
     unverified: { type: "array", items: words, description: "What matters for these changes and you could not establish, each with why." },
   },
 };
+
+/** What a round that was asked to review hands in: the same, with what it looked at, which here nobody but the round knows. */
+export const AGENT_REVIEW_RESULT_SCHEMA: ObjectSchema = (() => {
+  const { findings, ...rest } = AGENT_LOOK_RESULT_SCHEMA.properties! as { readonly findings: Extract<JsonSchema, { type: "array" }> }, one = findings.items as ObjectSchema, { earlier: _earlier, ...fields } = one.properties!;
+  return { ...AGENT_LOOK_RESULT_SCHEMA, required: ["files", ...AGENT_LOOK_RESULT_SCHEMA.required!], properties: {
+    files: { type: "array", minItems: 1, items: words, description: "The files this review is about, by their paths in this folder: of changes, those that were changed. Leave out what you only read to judge them, unless a finding points there." },
+    committed: { type: "boolean", description: "Whether what you reviewed is committed. Say it whenever a git command of yours in this round showed it, as the person is told which version you looked at; leave it out where none did." },
+    findings: { ...findings, items: { ...one, properties: { ...fields, file: { ...words, description: "One of `files`." }, line: { type: "integer", minimum: 1, description: "The line of the file as it is now." } } } },
+    ...rest,
+  } };
+})();
+export interface AgentReviewResult extends AgentLookResult { readonly files: readonly string[]; readonly committed?: boolean }
 
 /** A look's result as it was handed in. `earlier`: the number of the finding it still is, from 1. */
 export interface AgentLookResult {

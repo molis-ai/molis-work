@@ -10,7 +10,7 @@ import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter }
 import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
 import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createWorkbenchExport, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
-import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
+import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, type PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, sha256Json, syncSectionsTracking, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
 import { sha256Hex } from "@molis-ai/molis-work-plugin-sdk/digest";
 import { assertSqliteBaselineTriggers, databaseStamp, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
@@ -360,6 +360,15 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
   return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.startsWith('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));
 }
+
+/** The tables a library holds for the platform, by name alone: also where nothing the plugin declares can be read (batch 114-4). */
+export function isPlatformTable(name: string): boolean {
+  kept ??= new Set([...Object.keys(describeSqliteBaseline({ version: 1, schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL, FIXED_VERSIONS_SCHEMA_SQL, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL].join('\n') }).tables), 'molis_storage_space']
+    .map(table => table.toLowerCase()));
+  // `journalNamespace`: the change journal of one collection.
+  return kept.has(name.toLowerCase()) || /^sync_[0-9a-f]{28}_/iu.test(name);
+}
+let kept: ReadonlySet<string> | undefined;
 
 /** Normal plugin SQL never receives the technical tables, including through a guessed name. */
 export function pluginSyncBusinessRecord(manifest: PluginManifest, declaration: PluginDatabaseDeclaration): PluginProjectDatabaseRecord {

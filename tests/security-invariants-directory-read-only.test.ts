@@ -256,7 +256,10 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
   const dbB = openHomeSqliteDatabase(`${standaloneAlias}/`, ASSISTANT_STORE_NAME);
   const storeA = new AssistantStore(dbA);
   const storeB = new AssistantStore(dbB);
+  let host: MolisWorkLocalHost | undefined;
   t.after(async () => {
+    // The Host still writes to its Home until it is closed, and hooks run in the order they were set.
+    await host?.close();
     storeA.close();
     storeB.close();
     releaseHeldHomeSqlite(standaloneReal);
@@ -283,8 +286,7 @@ test("P1-26: directory-access and AssistantStore canonicalize symlinked and trai
   const workspaceId = added.directories.find(item => item.canonical_path === repoDir)!.workspace_id;
   catalog.close();
 
-  const host = new MolisWorkLocalHost({ homeDirectory: hostReal, completeText: null });
-  t.after(() => host.close());
+  host = new MolisWorkLocalHost({ homeDirectory: hostReal, completeText: null });
   const hostPermissions = host.permissions!.service;
   const revokedCaps: string[] = [];
   const stopRevoked = hostPermissions.onRevoked(event => revokedCaps.push(event.capability));

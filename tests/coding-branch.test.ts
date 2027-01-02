@@ -7,7 +7,9 @@ import type { AgentConversationExport } from "@molis-ai/molis-work-contracts/ser
 import { codingLibrary } from "./fixtures/coding-sessions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { type Read, type Session, codingPage } from "./fixtures/coding-page.js";
-import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { asideReply } from "./fixtures/background-calls.js";
+import { decide } from "./fixtures/coding-conversation.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 test("a branch of a conversation keeps what was set for it, shows the rounds it was given, and leaves the conversation as it was", { timeout: 120_000 }, async t => {
   const c = await codingPage(t, request => cogniaModelResponse(JSON.stringify(request).includes("换成下拉框") ? "换好了。" : "做好了。"));
@@ -52,6 +54,15 @@ test("a branch of a conversation keeps what was set for it, shows the rounds it 
   await c.ok(`/${id}`, { archive: true }, "PATCH");
   assert.equal((await c.refused(`/${id}/fork`, {})).body.code, "coding.fork_archived");
   assert.equal((await c.read(branch.session_id)).saved_history.runs.length, 1, "what it was given stays readable");
+});
+
+test("115-7: a round a branch was given says whose a failure is as it does in its own conversation", { timeout: 120_000 }, async t => {
+  const script = [{ name: "write", input: { path: "a.txt", text: "one" } }, { name: "run-command", input: { executable: "false", argv: [] } }, "还没过。", "先放着。", { name: "run-command", input: { executable: "false", argv: [] } }, "还是没过。"];
+  const c = await codingPage(t, request => { const aside = asideReply(JSON.stringify(request)); if (aside) return cogniaModelResponse(aside); const next = script.shift() ?? "好。"; return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next); }), id = await c.make();
+  decide(t, { home: c.f });
+  await c.round(id, "改一下"); await c.round(id, "再试一次");
+  const own = (await c.read(id)).runs.at(-1) as { before?: object }, branch = (await c.ok<{ session: Session }>(`/${id}/fork`, {})).session, given = (await c.read(branch.session_id)).saved_history.runs.at(-1)!;
+  assert.deepEqual([own.before, given.before], [{ changed: true, commands: { false: "own" } }, own.before]);
 });
 
 test("115-5 export includes the whole saved history before and after the first local turn", { timeout: 120_000 }, async t => {

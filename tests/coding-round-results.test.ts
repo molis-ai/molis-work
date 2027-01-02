@@ -402,6 +402,21 @@ test("a round the platform went on with by itself is one piece of work with the 
   assert.deepEqual(ending(ended([], itself), { earlier: [named("r0", [wrote("w"), command("t", "pnpm test", 0)])] }).line, [], "what passed there is said there");
 });
 
+test("a round that set out to put it right and changed nothing leaves it as it was: still not passed, and still to be handed over", () => {
+  const tried = (stand: string, end = 1) => ended([step("r", "read", "a.ts"), command("t", "pnpm test", end)], { before: { changed: true, commands: { "pnpm test": stand } } }), { left, act } = ending(tried("own"));
+  assert.deepEqual([left, act, readRound(tried("own")).originalReply], [["pnpm test 未通过 退出码 1"], ["让它接着修"], undefined]);
+  assert.match(fix(tried("own"))!, /pnpm test/);
+  for (const other of [tried("before"), tried("passed"), tried("own", 0), ended([command("t", "pnpm test", 1)])]) assert.deepEqual([ending(other).left, ending(other).act], [[], []], "nothing of it is the work's doing");
+  const had = { before: { changed: true, commands: { "pnpm test": "own" } } }, test = (id: string, end: number) => command(id, "pnpm test", end), nothing = (run: RunView, context: Parameters<typeof ending>[1] = {}) => assert.deepEqual([ending(run, context).left, ending(run, context).act], [[], []]);
+  nothing(ended([test("a", 1), command("i", "pnpm install", 0), test("b", 0)], had));
+  assert.deepEqual(ending(ended([test("a", 1), test("b", 1)], had)).left, ["pnpm test 未通过 退出码 1"]);
+  // The round before, which the platform went on from, failed; this one passes.
+  nothing(ended([test("b", 0)], { ...had, frozen: { goes_on: "wait" } }), { earlier: [{ run: { ...ended([test("a", 1)], had), ref: { run_id: "r0" } } }] });
+  // A look around that finds nothing is no failure, however often it is made: no receipt tells it from a check.
+  const looks = [command("g", "grep -rn legacy .", 1), command("h", "grep -rn legacy .", 1)];
+  nothing(ended(looks, { before: { changed: true } })); nothing(ended([looks[0]!], { before: { changed: true, commands: { "grep -rn legacy .": "own" } }, frozen: { goes_on: "wait" } }), { earlier: [{ run: { ...ended([looks[1]!], { before: { changed: true } }), ref: { run_id: "r0" } } }] });
+});
+
 test("the page and the saved report judge a round alike", () => {
   const { failed, passed, none, edited } = roundChecks(ended([command("b", "pnpm test", 1), wrote("w1"), command("t", "pnpm test", 1), command("l", "pnpm lint", 0), wrote("w2", "b.ts")]));
   assert.deepEqual([failed.map(one => [one.command, one.end, one.stale, one.failed_before]), passed?.command, passed?.stale, none, edited], [[["pnpm test", 1, true, true]], "pnpm lint", true, false, ["a.ts", "b.ts"]]);
@@ -477,7 +492,13 @@ test("all checks are only said to have passed when nothing that looked, or shoul
   assert.deepEqual(names([wrote("w")], { runs: [passed], blind: "background" }), ["「类型检查」已通过", "未检查命令修改的文件"]);
   assert.deepEqual(names([wrote("w"), command("t", "pnpm test", 0), wrote("x")], { runs: [ran("passed", { call_id: "x" })] }).at(-1), "「类型检查」已通过", "the AI's own tests are of before the last change");
   assert.deepEqual(names([wrote("w")], { runs: [ran("failed", { check_id: "guard", display_name: "守卫", when: "before-step", call_id: "w" }), passed] }).at(-1), "「类型检查」已通过", "one step went unguarded");
-  assert.deepEqual(names([wrote("w")], { runs: [passed, ran("running", { check_id: "lint", display_name: "规范" })] }), ["「类型检查」已通过"]);
+  assert.deepEqual(names([wrote("w")], { runs: [passed, ran("running", { check_id: "lint", display_name: "规范" })] }), ["「类型检查」已通过", "正在运行「规范」"]);
+});
+
+test("a check the person sets off once a round is over is said to run, not to have come to nothing that could be read", () => {
+  const run = ended([wrote("w")], { checks: { runs: [ran("running", { call_id: "w" })] } }), { line: said, left, act } = ending(run), { process } = drawRound(run);
+  assert.deepEqual([said, left, act], [["a.ts", "正在运行「类型检查」"], [], []]);
+  assert.doesNotMatch(process, /未能读取|结果未确认/); assert.match(process, /正在运行「类型检查」/);
 });
 
 test("a check that came to nothing is not a read that failed, and one that waits for its turn says what it waits for", () => {
@@ -510,6 +531,16 @@ test("what a check of the person's found or stopped, and a file kept from the AI
   const folded = (activity: Parameters<typeof ended>[0], runs: object[] = []) => readRound(ended(activity, { checks: { runs } })).originalReply !== undefined;
   assert.deepEqual([folded([wrote("w")], [ran("failed", { exit_code: 1 })]), folded([kept("HOOK_DENIED")], [guard("stopped-step", { output: "走评审" })]), folded([kept("HOOK_DENIED")], [guard("not-run", { reason: "timed-out" })]), folded([kept("ROOT_PATH_PROTECTED")])], [false, false, false, false]);
   assert.deepEqual([folded([wrote("w"), command("c", "npm test", 1)]), folded([kept("STORAGE_UNAVAILABLE")]), folded([kept("STORAGE_UNAVAILABLE")], [ran("failed", { exit_code: 1 })]), folded([kept("STORAGE_UNAVAILABLE")], [guard("not-run", { reason: "turned-off" })])], [true, true, true, true]);
+});
+
+test("its answer stays open where nothing is left, where it was told a round before, and where a note had no room to name all", () => {
+  const folded = (activity: Parameters<typeof ended>[0], more: object = {}, context: Parameters<typeof readRound>[1] = {}) => readRound(ended(activity, more), context).originalReply !== undefined;
+  const note = (sequence: number, items: object[], more?: number) => ({ turn_id: `n${sequence}`, kind: "notice", text: "", sequence, reminder: { kind: "unsettled", items, ...(more ? { more } : {}) } }), failed = { what: "command", command: "pnpm test", end: 1 };
+  assert.equal(folded([command("b", "pnpm lint", 1), wrote("w"), command("l", "pnpm lint", 1), command("t", "pnpm test", 0)]), false, "it had failed before the change");
+  const before = (turns: object[]) => ({ earlier: [{ run: { ...ended([wrote("w"), command("t", "pnpm test", 1)], { turns }), ref: { run_id: "r0" } } }] });
+  assert.deepEqual([folded([], { frozen: { goes_on: "wait" } }, before([note(25, [failed])])), folded([], { frozen: { goes_on: "wait" } }, before([]))], [false, true]);
+  const many = [wrote("w"), ...Array.from({ length: 3 }, (_, n) => command(`c${n}`, `check ${n}`, 1))], named = [{ ...failed, command: "check 2" }];
+  assert.deepEqual([folded(many, { turns: [note(45, named, 2)] }), folded(many, { turns: [note(45, named)] }), folded(many, { turns: [note(25, named, 1)] })], [false, true, true], "only what had run by then is among the rest of a note");
 });
 
 const fix = (run: RunView) => inWords("zh", () => fixWords(roundChecks(run)));

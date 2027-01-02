@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { ActionError, type ActionExecutionContext, asActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, type PluginEarlierVersion, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { ClosedPluginPermission, PluginEarlierKept, PluginEarlierRows, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginReplaceEffects, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, KeptPlugin, PluginEarlierKept, PluginEarlierRows, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginReplaceEffects, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -20,7 +20,7 @@ import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
 import type { PluginClearEarlierInput, PluginEarlierInput, PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput, PluginInstallWaitInput } from "./installed-plugin-consent-actions.js";
 import { agreedToHere, hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
-import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
+import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, isPackageReadFailure, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
 import { assertSafeManifestPatterns, type KeptPackage, readKeptPackage } from "./plugin-package.js";
@@ -104,6 +104,10 @@ export interface PluginInstallPorts {
   trials?: TrialConsent;
   /** Where the person has a plugin changed that they made on this computer. */
   madeHere?(pluginId: string): PluginInstalledView["made_here"];
+  /** The uninstalled plugins of which something the person kept is still there, but for those that shipped with the application. */
+  keptData?(locale: string | undefined): KeptPlugin[];
+  /** The name of a plugin whose package cannot be read and comes back without a file the person would have to find. */
+  putsBack?(record: PluginInstanceRecord, locale: string | undefined): Promise<{ readonly name: string } | undefined>;
   /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
   settled?(pluginId: string, packageDigest: string | null): void;
   /** What the package changes besides, for the person who is about to let it take the installed one's place (`plugin-replace-effects.ts`). */
@@ -718,6 +722,8 @@ export class PluginInstallService {
     return { in_use: this.told((await this.ports.underWay?.(plugin_id))?.by ?? [], who.project_id) };
   }
 
+  keptData(locale?: string): KeptPlugin[] { return this.ports.keptData?.(locale ?? activeLocale() ?? undefined) ?? []; }
+
   restorable(locale?: string) {
     return restorablePlugins(this.ports.packages.records(), locale ?? activeLocale() ?? undefined);
   }
@@ -895,16 +901,24 @@ export class PluginInstallService {
   /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */
   async homeInstalled(locale?: string): Promise<PluginInstalledView[]> {
     const entries = await (this.ports.personalSpaceInstalled?.() ?? this.ports.homeInstalled?.() ?? []);
-    return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => ({ ...view, ...this.closedOf(entries[index]!, PERSONAL_SPACE_PROJECT_ID) }));
+    const back = await this.backOf(entries, locale);
+    return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => ({ ...view, ...this.closedOf(entries[index]!, PERSONAL_SPACE_PROJECT_ID), ...back[index] }));
   }
 
   /** The project's installed plugins as their detail page shows them: permissions, jobs and the person's agreements. */
   async installed(projectId: string, locale?: string): Promise<ProjectPluginInstalledView[]> {
-    const entries = await this.ports.installed(projectId);
+    const entries = await this.ports.installed(projectId), back = await this.backOf(entries, locale);
     return installedPluginViewsFor(this.ports, entries, locale).map((view, index) => {
       const { installation_generation, manifest_digest } = entries[index]!.record;
-      return { ...view, ...this.closedOf(entries[index]!, projectId), installation_generation, manifest_digest };
+      return { ...view, ...this.closedOf(entries[index]!, projectId), ...back[index], installation_generation, manifest_digest };
     });
+  }
+
+  private backOf(entries: readonly InstalledPluginEntry[], locale: string | undefined): Promise<Pick<PluginInstalledView, "puts_back">[]> {
+    return Promise.all(entries.map(async ({ record, recoveryCode }) => {
+      const puts_back = isPackageReadFailure(recoveryCode) && record.state !== "uninstalled" ? await this.ports.putsBack?.(record, locale ?? activeLocale() ?? undefined) : undefined;
+      return puts_back ? { puts_back } : {};
+    }));
   }
 
   private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous" | "made_here" | "made_elsewhere"> {

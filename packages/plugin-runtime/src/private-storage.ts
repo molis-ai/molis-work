@@ -51,6 +51,16 @@ export const PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL = `
     );
 `;
 
+/**
+ * What one installation keeps by key in a library, for the Host to read row by row (`sql` with `parameters`, as `[key, value]`): how much there is does not
+ * matter, and a file without the table has none. Never for the plugin itself, whose every read asks for its grant.
+ */
+export function privateValuesIn(db: { prepare(sql: string): { get(...parameters: readonly string[]): unknown } }, installId: string): { readonly count: number; readonly sql: string; readonly parameters: readonly string[] } {
+  const parameters = [installId], sql = "SELECT item_key, item_value FROM plugin_private_values WHERE install_id = ? ORDER BY item_key";
+  const there = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_private_values'").get() !== undefined;
+  return { count: there ? Number((db.prepare("SELECT count(*) AS count FROM plugin_private_values WHERE install_id = ?").get(installId) as { count: number | bigint }).count) : 0, sql, parameters };
+}
+
 /** Host-owned private data repository. Never expose this object or its database to Plugin code. */
 export class SqlitePluginPrivateStorage {
   private readonly table: string;

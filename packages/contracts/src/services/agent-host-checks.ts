@@ -187,7 +187,7 @@ export interface AgentChecksView {
 }
 
 /** `outputs`: how many of a round's runs keep what they wrote, newest first, so one command over many files does not make a record nobody can open (L5). */
-export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, outputs: 40, script: 32_000 } as const;
+export const AGENT_CHECK_LIMITS = { name: 120, command: 8000, files: 32, checks: 60, output: 4000, outputs: 40, script: 32_000, error: 300 } as const;
 export const MOLIS_HOOKS_FILE = ".molis/hooks.json";
 /** A name as it is kept, on one line; and what a check goes by while it was given none, which is its command the same way. */
 export const checkName = (text: string): string => text.replace(/\s+/gu, " ").trim().slice(0, AGENT_CHECK_LIMITS.name);

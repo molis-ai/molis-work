@@ -18,7 +18,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { closeInOrder } from "./ordered-cleanup.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
-import { isMemoryExtract, isMemoryTidy, MEMORY_EXTRACT_EMPTY, MEMORY_TIDY_EMPTY } from "./memory-extract.js";
+import { isMemoryExtract, MEMORY_EXTRACT_EMPTY, memoryUpkeepNothing } from "./memory-extract.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./coding-session-title.js";
 import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -54,7 +54,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   /** What the person enables in both projects; Coding brings Git. Diff is reachable only when listed (S-72). */
   plugins?: readonly string[];
   /**
-   * Answer the Home's background memory work, the extraction after a completed round (memory.extract, sweep-07 / P1-21) and upkeep (memory.tidy), aside with nothing found,
+   * Answer the Home's background memory work, the extraction after a completed round (memory.extract, sweep-07 / P1-21) and the questions of upkeep, aside with nothing found,
    * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
    */
   memoryExtractAside?: boolean;
@@ -98,10 +98,10 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
       // Naming a new Coding session is a separate draft. Keep that response out of the scripted turns of its running task.
-      const result = isCodingSessionTitle(JSON.stringify(payload.system ?? payload.messages)) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
+      const night = memoryUpkeepNothing(body), result = isCodingSessionTitle(JSON.stringify(payload.system ?? payload.messages)) ? cogniaModelResponse(CODING_SESSION_TITLE_ANSWER)
         : isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE_ANSWER)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY)
-        : options.memoryExtractAside && isMemoryTidy(body) ? cogniaModelResponse(MEMORY_TIDY_EMPTY) : await respond(payload, requests.push(payload));
+        : options.memoryExtractAside && night !== undefined ? cogniaModelResponse(night) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); const text = await result.text(), answer = options.thinking && text.startsWith("event: ") ? thinkingFirst(text, `THOUGHT_${providerRequests.length}`) : text;
       response.end(options.chatCompletions ? chatFrames(answer) : answer);
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }

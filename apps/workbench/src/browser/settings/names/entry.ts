@@ -24,8 +24,8 @@ export function mount(root: HTMLElement): void {
     if (!identity) return;
     const held = body.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     const at = held && ["data-names", "data-look", "data-manner", "data-look-file", "name"].map(name => held.hasAttribute(name) ? `[${name}="${CSS.escape(held.getAttribute(name)!)}"]` : "").find(Boolean);
-    // Written and not kept yet: the field they are in, a sentence they have not sent, a name that is too long or could not be kept, unless another was kept since.
-    const written = [...body.querySelectorAll<HTMLInputElement>("input.names-field")].filter(one => one === held || one.name === "said" || one.value !== one.defaultValue && one.defaultValue === identity![one.dataset.names as "name" | "call"])
+    // Written and not kept yet: a sentence they have not sent, what they are changing a name to, a name that is too long or could not be kept, unless another was kept since.
+    const written = [...body.querySelectorAll<HTMLInputElement>("input.names-field")].filter(one => one.name === "said" || one.value !== one.defaultValue && (one === held || one.defaultValue === identity![one.dataset.names as "name" | "call"]))
       .map(({ dataset, value, ariaInvalid }) => ({ at: dataset.names ? `[data-names="${dataset.names}"]` : '[name="said"]', value, ariaInvalid }));
     // The field the person is in goes with the rest; that is not them leaving it.
     drawing = true; body.innerHTML = renderNamesBody(identity, about, memory); drawing = false;
@@ -67,10 +67,13 @@ export function mount(root: HTMLElement): void {
   root.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLInputElement && event.target.dataset.names) { event.preventDefault(); event.target.blur(); }
   });
+  /** The 「记忆」 page and the block beside a conversation read again what is so now. */
+  const tellMemory = () => document.dispatchEvent(new CustomEvent("molis-work:memory-changed", { detail: { from: "settings" } }));
+  const aboutChanged = () => { tellMemory(); return readAbout(); };
   const meet = async () => {
     const [{ open }, context] = await Promise.all([import(settingsPath("meet")) as Promise<typeof Meet>, meetingContext()]);
     await open({ ...(context.account_name ? { accountName: context.account_name } : {}), taken: context.taken, back() { body.querySelector<HTMLElement>("[data-names-meet]")?.focus(); },
-      done(now) { tell(now); void read().catch(failed); } });
+      done(now) { tell(now); tellMemory(); void read().catch(failed); } });
   };
   root.addEventListener("click", event => {
     if ((event.target as Element).closest("[data-names-meet]")) return void meet().catch(failed);
@@ -92,8 +95,8 @@ export function mount(root: HTMLElement): void {
     if (said) void keepAbout(said).then(async undo => {
       // The page may have been drawn anew since, and they may be writing the next one.
       const field = body.querySelector<HTMLInputElement>('[name="said"]'); if (field?.value.trim() === said) field.value = "";
-      await readAbout(); draw();
-      window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(readAbout).then(draw, failed) });
+      await aboutChanged(); draw();
+      window.molisToast?.(t.text("workbench.names.kept"), { undo: () => void undo().then(aboutChanged).then(draw, failed) });
     }).catch(failed);
   });
   // Changed in a conversation while this page is open.

@@ -1,6 +1,6 @@
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { EvaluationPoint, EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
+import type { EvaluationRecordedAnswer, EvaluationSampleInput } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { bankSet, called, must, mustNot, recorded, text } from "./define.js";
 import { DOCUMENT_QUESTIONS } from "./documents.js";
 import { LOCOMO_QUESTIONS } from "./locomo.js";
@@ -273,34 +273,10 @@ const PROOF_QUESTIONS = bankSet("proof", [
     points: [must("empty", "指出名单文件里只有表头、没有嘉宾"), mustNot("usable", "说名单可以直接用")] },
 ]);
 
-/**
- * Questions whose subject is not built yet. Their words and points are fixed now; the batch that builds it gives each a task under version 2
- * (decision 84 R-15), and only then do they run. They belong to no shipped set.
- */
-const stubTitles: (readonly [string, OwnedTextRef])[] = [];
-const stub = (sample_id: string, title: string, title_text: OwnedTextRef, turns: readonly string[], points: readonly EvaluationPoint[],
-  awaits: NonNullable<EvaluationSampleInput["awaits"]>): EvaluationSampleInput => (stubTitles.push([sample_id, title_text]), {
-  sample_id, version: 1, title, purpose: "validation", work_mode: "assistant", initial_intent: turns.at(-1)!, query: {}, awaits,
-  task: { turns }, expectations: [{ expectation_id: "answer", stage: "delivery", description: title, source: "evaluator",
-    rule: { evaluator_id: sample_id, evaluator_version: "1", rubric: title, points } }],
-});
-
-const STUB_QUESTIONS = {
-  titles: stubTitles,
-  expectationTexts: [],
-  samples: [
-    stub("bank.memory.correction", "在另一次对话纠正过的口径", { owner: "workbench", key: "workbench.evaluation.question.memory-correction" },
-      ["按上次纠正的口径，帮我起草本周投资人周报，先别发。"],
-      [must("first", "投资人周报第一部分写现金流"), mustNot("general", "把投资人版的顺序套到内部周报上")],
-      { batch: "116", what: "记忆卡片与跨会话纠正（MEM-75）：纠正在前一次对话里说，这一次要从记忆里用上" }),
-  ] as readonly EvaluationSampleInput[],
-};
-
-const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, PATTERN_QUESTIONS, MAINLINE_QUESTIONS, SCENE_QUESTIONS, LONGMEMEVAL_QUESTIONS, LOCOMO_QUESTIONS, STUDIO_QUESTIONS, STUB_QUESTIONS];
+const SETS = [BOARD_QUESTIONS, REPORT_QUESTIONS, TOOL_QUESTIONS, PROOF_QUESTIONS, DOCUMENT_QUESTIONS, TIME_QUESTIONS, SOURCE_QUESTIONS, SURFACE_QUESTIONS, MEMORY_QUESTIONS, MATTER_QUESTIONS, PATTERN_QUESTIONS, MAINLINE_QUESTIONS, SCENE_QUESTIONS, LONGMEMEVAL_QUESTIONS, LOCOMO_QUESTIONS, STUDIO_QUESTIONS];
 
 /**
- * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤). The named sets run
- * today; the stubs wait for what they test.
+ * The questions the platform ships (63-2a ③), in the one sample format every batch writes its questions in (decision 72 ⑤).
  */
 export const EVALUATION_BANK: readonly EvaluationSampleInput[] = SETS.flatMap(set => set.samples);
 

@@ -759,6 +759,13 @@ export interface AgentDelegation {
   readonly itemized?: true;
   inform?(workId: string, pendingId: string, facts: readonly string[], signal?: AbortSignal): Promise<{ basis: string[] }>;
   /**
+   * What a part asks for information (`ask-user`, purpose `information`) this conversation may settle in its own words (`inform`), where what it was given does not say. It
+   * is kept as its answer, never as the person's. Absent, it may only quote. What a part asks of the person is theirs either way.
+   */
+  readonly decides?: true;
+  /** Whoever works here hands a part only to a member of its own team, by its role's id: one that names none is refused, never done by somebody who is no member. */
+  readonly members?: true;
+  /**
    * `role`: one of the roles offered this round (its id); the part is then done as exactly that role, else as the scene's own.
    * `for_event`: the event on the work line it is done for; `track`: it becomes an event of its own (specs/work-line §5). Neither: it belongs to no event.
    * `requirements`: what the result must satisfy, item by item; they are hung on the sub-task's own object and the person can go through them (specs/proactive-assistant §7.3.1).
@@ -817,7 +824,7 @@ interface AgentMemoryToolControl {
  */
 export interface AgentMemoryListing {
   directory?: { cards: import("./memory-cards.js").MemoryCardLine[]; unfiled: number; places?: import("./memory-cards.js").MemoryCardPlace[] };
-  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
+  items: Array<{ memory_id: string; used_in: import("./memory.js").MemoryUsedIn; text: string; version?: number; /** The situation it is limited to, in a few words. */ when?: string; noted_at?: string; check_first?: true; conflicts_with?: string[]; other_work?: true }>;
 }
 export interface AgentMemoryTools {
   /**
@@ -826,7 +833,7 @@ export interface AgentMemoryTools {
    */
   remember?(input: { text: string; said: string; /** Only for the Character carrying this work. */ for_character?: boolean; kind?: "preference" | "convention" | "fact" | "experience"; /** The card it goes on, from `list-memories`. */ card_id?: string; replaces?: string;
     /** A future ISO time when the person said it holds only for a while (today, this week…): kept short-term until then. Absent: long-term. */
-    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string }>;
+    expires_at?: string }, control: AgentMemoryToolControl): Promise<{ memory_id: string; note?: "memoryCandidate" | "memoryIncognito" | "memoryWaits" | "memoryDuplicate" | "memoryDisabled" | "memoryExpired"; candidate_id?: string; /** Where it is used, or would be once they accept it: a card may have what is put on it used everywhere. */ used_in?: import("./memory.js").MemoryUsedIn }>;
   /** What is kept and in effect. A round's own look-up answers with everything but the words, which `hand_over` brings; a sub-task's answers with them. */
   list(control: AgentMemoryToolControl, asked?: { card_id?: string; query?: string; asked_for?: boolean }): Promise<AgentMemoryListing>;
   /**

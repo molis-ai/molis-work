@@ -91,21 +91,40 @@ const words = (label: string, point: { x: number; y: number }, named: string, pl
   : readWorkbenchText(placed, undefined, textArgs({ origin, x: String(Math.round(point.x)), y: String(Math.round(point.y)) }));
 
 async function drag(round: BrowserSurfaceRound, session: BrowserSurfaceSession, action: Extract<HostSurfaceAction, { what: "drag" }>, origin: string, dispatched: () => void): Promise<void> {
-  const from = { x: action.x, y: action.y }, to = { x: action.to_x, y: action.to_y };
-  const summary = words(await surfacePoint(session, from.x, from.y), from, "workbench.browser.step.drag-label", "workbench.browser.step.drag-point", origin);
-  round.assertPlace();
-  let held = false, failure: unknown;
+  const held = action.node === undefined ? null : await round.nodes.resolve(action.node, session.assertCurrent);
+  let pressed = false, failure: unknown;
   try {
+    const from = { x: held?.x ?? action.x, y: held?.y ?? action.y }, to = { x: from.x + action.to_x - action.x, y: from.y + action.to_y - action.y };
+    const summary = words(held?.label ?? await surfacePoint(session, from.x, from.y), from, "workbench.browser.step.drag-label", "workbench.browser.step.drag-point", origin);
+    if (!held) round.assertPlace();
     await round.page.drag(from, to, (method, params) => session.send(method, params, () => {
-      if (params.type === "mousePressed") { round.mark(summary, from); dispatched(); held = true; }
-    }).then(result => { if (params.type === "mouseReleased") held = false; return result; }), session.assertCurrent);
+      if (params.type === "mousePressed") { held?.assertCurrent(); round.mark(summary, from); dispatched(); pressed = true; }
+    }).then(result => { if (params.type === "mouseReleased") pressed = false; return result; }), session.assertCurrent);
     round.mark(summary, to);
   } catch (error) { failure = error; throw error; }
   finally {
-    if (held) try { await session.cleanup("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0 }); }
+    await held?.release();
+    if (pressed) try { await session.cleanup("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: "left", buttons: 0, clickCount: 0 }); }
     catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "Mouse release unconfirmed"); }
   }
   await round.settle();
+}
+
+/** A day, a month, a week, a time or both, as a field that has a picker for it keeps it. */
+const PICKED = /^(?:\d{4}-(?:\d{2}(?:-\d{2}(?:T\d{2}:\d{2})?)?|W\d{2})|\d{2}:\d{2})$/u;
+/**
+ * Such a field takes no text: a person turns its parts one by one, in the order of their own language. It is given the value whole, and the page
+ * hears of it as of any other. Answers false for every other field, and where the value is not of its kind: nothing was done then.
+ */
+async function pick(session: BrowserSurfaceSession, focus: string, value: string, dispatched: () => void): Promise<boolean> {
+  const { object } = await session.send("DOM.resolveNode", { backendNodeId: Number(focus) }) as { object?: { objectId?: string } }, objectId = object?.objectId;
+  if (!objectId) return false;
+  const ask = async (body: string, before?: () => void) => (await session.send("Runtime.callFunctionOn", { objectId, functionDeclaration: `function(value) { ${body} }`, arguments: [{ value }], returnByValue: true }, before) as { result?: { value?: unknown } }).result?.value === true;
+  try {
+    const takes = `const field = this, type = field.localName === "input" ? field.type : ""; if (!["date", "datetime-local", "month", "week", "time"].includes(type) || field.readOnly || field.disabled) return false; const trial = Object.assign(document.createElement("input"), { type }); trial.value = value; if (trial.value === "") return false;`;
+    if (!await ask(`${takes} return true;`)) return false;
+    return await ask(`${takes} Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value); for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true, composed: true })); return true;`, dispatched);
+  } finally { void session.cleanup("Runtime.releaseObject", { objectId }).catch(() => undefined); }
 }
 
 /** Waits in short steps so a cancelled or revoked round stops waiting at once. */
@@ -140,14 +159,16 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         await round.settle(); return;
       case "key": return await key(round, session, action.keys, sent);
       case "text": {
-        await withSurfaceField(session, field => {
+        await withSurfaceField(session, async field => {
           if (field.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
           if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("Approved input focus changed", { key: "workbench.prologue.error.focus-changed" });
-          return session.send("Input.insertText", { text: action.text }, () => {
+          const written = () => {
             round.mark(field.label
               ? readWorkbenchText("workbench.browser.step.type-field", undefined, textArgs({ origin, field: field.label, count: [...action.text].length }))
               : readWorkbenchText("workbench.browser.step.type", undefined, textArgs({ origin, count: [...action.text].length })), null); round.page.typedInto(); sent();
-          });
+          };
+          if (field.focus !== undefined && PICKED.test(action.text) && await pick(session, field.focus, action.text, written)) return;
+          await session.send("Input.insertText", { text: action.text }, written);
         });
         round.assertCurrent(); return;
       }

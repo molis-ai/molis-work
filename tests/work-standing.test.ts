@@ -50,6 +50,8 @@ test("a round is read once, by whatever asks after it, and never again: not as t
   talk.restart();
   for (const n of [59, 40, 3]) assert.equal((await talk.before(n, T))?.commands?.[T], "before");
   assert.deepEqual(talk.reads(), []);
+  assert.equal(await talk.left(59, T), false);
+  assert.deepEqual([new Set(talk.reads()), (talk.saved.work as { through: number }).through], [new Set(["r59"]), 59], "a look at the newest round's steps writes nothing down: it is nothing that was done in the conversation");
   talk.add([]);
   await Promise.all([talk.before(60, T), talk.before(60, T)]);
   assert.deepEqual(talk.reads(), ["r59"], "two that ask at once read it once");

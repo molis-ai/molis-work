@@ -329,7 +329,7 @@ test("63-2a: a new version of an own question keeps the old scores apart, and de
 
 test("63-2a: a question whose subject is not built yet does not run", async t => {
   const fx = rig(t, async () => ({ reply: "" }));
-  const stub = EVALUATION_BANK.find(sample => sample.awaits)!;
+  const stub = { ...EVALUATION_BANK[0]!, sample_id: "own-waits", awaits: { batch: "999", what: "What it asks about" } };
   await fx.call(evaluationActions.samplesPut, stub);
   await assert.rejects(fx.call(evaluationActions.runsExecute, { sample_id: stub.sample_id }), (error: unknown) => error instanceof ActionError && error.code === "evaluation.not_ready");
 });

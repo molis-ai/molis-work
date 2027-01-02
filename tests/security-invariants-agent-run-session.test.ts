@@ -24,6 +24,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
+import { agreeToTheirOwn } from "./fixtures/runtime-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
@@ -80,6 +81,7 @@ async function world(t: TestContext) {
     directoriesFor: projectId => withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)) }));
   served = await serveTestHost(null, { home, host: localHost });
   const project = await served.createProject("Round sessions", [builtinPluginUuid("goals")]);
+  await agreeToTheirOwn(localHost.permissions?.service, [keeper.definition], project.project_id);
   // The directory a round may write in is the project's output, as a person sets it in the project's settings; the Host holds no other.
   await setProjectDefaultFolder(served.web, project.project_id, home);
   const handled: Array<{ actor_id: string; runtime_session_id: string | undefined; audit_actor_id: string | undefined }> = [];

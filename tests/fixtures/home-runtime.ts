@@ -22,7 +22,7 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { closeInOrder, type CleanupStep } from "./ordered-cleanup.js";
 import { testPluginUuid } from "./plugin-uuids.js";
-import { setServiceSwitch } from "./runtime-grants.js";
+import { agreeToTheirOwn, setServiceSwitch } from "./runtime-grants.js";
 
 /** Count self invalidations published by the actual activation, after the current publication turn. */
 export function watchSelfRefresh(t: TestContext, home: string, partition: string | null) {
@@ -122,11 +122,13 @@ export async function serveHomeRuntime(t: TestContext, options: NonNullable<Cons
     }),
     async project(title: string, plugins: readonly string[] = []) {
       const project = await createProject(web, title);
+      await agreeToTheirOwn(host.permissions?.service, options.pluginFixtures?.project, project.project_id);
       for (const pluginId of plugins) await addProjectPlugin(web, project.project_id, pluginId);
       return { ...project, reference: molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }) };
     },
     /** The personal space, with these plugins added the way its settings add them (only those declared on by default are there at first). */
     async personal(plugins: readonly string[] = []) {
+      await agreeToTheirOwn(host.permissions?.service, options.pluginFixtures?.project, PERSONAL_SPACE_PROJECT_ID);
       for (const pluginId of plugins) await addProjectPlugin(web, PERSONAL_SPACE_PROJECT_ID, pluginId);
       // The Host's own catalog handle (it holds the Home's storage lock); typed here because `withCatalog` is inferred through the Host.
       const project = await withCatalog({ homeDirectory: home }, (catalog: Parameters<Parameters<typeof withMolisWorkProjectCatalog>[1]>[0]) => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));

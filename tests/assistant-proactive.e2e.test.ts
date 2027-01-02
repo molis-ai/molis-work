@@ -240,6 +240,19 @@ test("117-7 one back from yesterday and one that reminds of what was started say
       await shot(`117-7-${at ? "reminder" : "back"}-${language}-${width}-${theme}`);
     }
   }
+  // By keyboard the person stays at the one they answered, and what came of it is read with the button.
+  const press = async (selector: string) => {
+    await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
+  };
+  const here = (what: string, said: string) => waitFor(`document.activeElement.matches('${GROUP} ${what}') && document.getElementById(document.activeElement.getAttribute('aria-describedby'))?.innerText === ${JSON.stringify(said)}`);
+  const first = "document.querySelectorAll('" + GROUP + " .work-stack-head')[0]";
+  await evaluate(`(() => { const one = ${first}; if (!one.closest('.work-stack-card').hasAttribute('data-open')) one.click(); })()`);
+  await waitFor(`${first}.closest('.work-stack-card').hasAttribute('data-open') && !!document.querySelector('${GROUP} [data-suggestion="skip"]')`);
+  await press(`${GROUP} [data-suggestion="skip"]`); await here("[data-suggestion-later]", "已忽略，有变化时再提醒");
+  await press(`${GROUP} [data-suggestion-later]`); await here("[data-suggestion-undo]", "明天重新核对后再提醒");
+  await press(`${GROUP} [data-suggestion-undo]`); await waitFor(`document.activeElement === ${first} && document.activeElement.innerText.includes('提醒里还写着南门')`);
+  await evaluate(`document.querySelectorAll('${GROUP} .work-stack-head')[1].click()`); await waitFor(`!!document.querySelector('${GROUP} .work-stack-card[data-open] .suggestion-note')`);
   const notes = await evaluate<string[]>(`[...document.querySelectorAll('${GROUP} .suggestion-note')].map(one => one.innerText.trim())`);
   assert.ok(notes.some(words => words.startsWith("你之前选择了明天再说")) || notes.some(words => words.includes("还没有完成")), notes.join(" / "));
   await evaluate(`[...document.querySelectorAll('${GROUP} footer button')].find(one => one.innerText.trim() === '回到原对话').click()`);

@@ -63,10 +63,13 @@ export function createSuggestionProgram(ports: SuggestionPorts): SuggestionProgr
         if (!("card_id" in one) && what.startsWith("open:")) { const source = one.sources[Number(what.slice(5))]; if (source?.elsewhere) openElsewhere(source.subject.id, source.elsewhere); else if (source) void ports.openObject(source.subject); return; }
         const press = () => "card_id" in one ? ports.skipProject(one) : what === "start" ? ports.start(one) : what === "skip" ? ports.skip(one) : ports.mute(one);
         slot.setAttribute("aria-busy", "true");
+        // A disabled button lets go of the focus, and with it the person's place in the list: the card keeps it meanwhile.
+        const held = slot.contains(document.activeElement);
+        if (held) { slot.tabIndex = -1; slot.focus({ preventScroll: true }); }
         for (const each of slot.querySelectorAll<HTMLButtonElement>("footer button")) each.disabled = true;
         const status = slot.querySelector<HTMLElement>("[data-checking]");
         if (what === "start" && status) status.textContent = status.dataset.checking!;
-        void press().finally(() => { if (life.signal.aborted) return; slot.removeAttribute("aria-busy"); draw(); });
+        void press().finally(() => { if (life.signal.aborted) return; slot.removeAttribute("aria-busy"); draw(); if (held && document.activeElement === slot) slot.querySelector<HTMLElement>(`[data-suggestion="${CSS.escape(what)}"]`)?.focus({ preventScroll: true }); });
       }, { signal: life.signal });
       return {
         update() {

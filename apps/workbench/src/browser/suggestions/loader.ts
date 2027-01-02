@@ -163,21 +163,23 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
 
   document.addEventListener("click", event => {
     const pressed = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-suggestion-undo], [data-suggestion-again], [data-suggestion-later]") : null;
-    if (!pressed) return;
+    if (!pressed || pressed.ariaDisabled === "true") return;
     if (pressed.hasAttribute("data-suggestion-again")) { void read(); return; }
     const put_off = pressed.dataset.suggestionLater, later = put_off === undefined ? undefined : settled.get(put_off)?.later;
-    if (later && !pressed.disabled) {
-      pressed.disabled = true;
+    // Kept focusable while it is on its way: what comes in its place takes the focus over.
+    if (later) {
+      pressed.ariaDisabled = "true";
       void act(later, { do: "later", suggestion_id: later.suggestion_id }, { words: t.text("workbench.suggestions.put-off"), undo: { do: "reopen", suggestion_id: later.suggestion_id } });
       return;
     }
     const id = pressed.dataset.suggestionUndo!, undo = settled.get(id)?.undo;
-    if (!undo || pressed.disabled) return;
-    pressed.disabled = true;
-    void change(undo).then(() => { settled.delete(id); told(); void read(); }, error => { pressed.disabled = false; host.toast(error, true); });
+    if (!undo) return;
+    pressed.ariaDisabled = "true";
+    // Read before its row takes the place of what was said, so that it is there as that goes.
+    void change(undo).then(async () => { await read(); settled.delete(id); told(); }, error => { pressed.ariaDisabled = null; host.toast(error, true); });
   });
   const note = (id: string, words: string, button = "", mark: "check" | "info" = "check"): StackItem => ({ id, title: words, note: true,
-    draw: () => `<p class="work-stack-done" data-suggestion-done>${icon(mark)}<span title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });
+    draw: () => `<p class="work-stack-done" data-suggestion-done data-work-stack-note="${escapeHtml(id)}">${icon(mark)}<span id="${escapeHtml(`note-${id}`)}" title="${escapeHtml(words)}">${escapeHtml(words)}</span>${button}</p>` });
   const row = (own: string, title: string, from: string): StackItem => {
     const id = `suggestion:${own}`;
     return { id, title, subject: { kind: SUGGESTION, id: own }, about: { kind: SUGGESTION, id: own }, draw: open => renderStackItem({ id, title, owner: { name: "", glyph: "assistant", hue: "" }, open, from, stays: true }) };
@@ -185,7 +187,7 @@ export function createSuggestions(host: SuggestionsHost): Suggestions {
   return {
     items() {
       const standing = list.filter(one => !settled.has(one.suggestion_id)).map(one => row(one.suggestion_id, one.words, one.kind.name));
-      const over = [...settled].map(([id, { words, undo, later }]) => note(`suggestion:${id}`, words, (later ? `<button type="button" class="work-stack-open" data-suggestion-later="${escapeHtml(id)}">${t("workbench.suggestions.later")}</button>` : "") + (undo ? `<button type="button" class="work-stack-open" data-suggestion-undo="${escapeHtml(id)}">${t("workbench.mainline.undo")}</button>` : "")));
+      const over = [...settled].map(([id, { words, undo, later }]) => note(`suggestion:${id}`, words, (later ? `<button type="button" class="work-stack-open" aria-describedby="${escapeHtml(`note-suggestion:${id}`)}" data-suggestion-later="${escapeHtml(id)}">${t("workbench.suggestions.later")}</button>` : "") + (undo ? `<button type="button" class="work-stack-open" aria-describedby="${escapeHtml(`note-suggestion:${id}`)}" data-suggestion-undo="${escapeHtml(id)}">${t("workbench.mainline.undo")}</button>` : "")));
       const unread = failed && open ? [note("suggestions:failed", t.text("workbench.suggestions.failed"), `<button type="button" class="work-stack-open" data-suggestion-again>${t("workbench.suggestions.again")}</button>`, "info")] : [];
       const offer = project && !settled.has(project.card_id) ? [row(project.card_id, projectWords(project), t.text("workbench.suggestions.project"))] : [];
       return [...unread, ...over, ...standing, ...offer];

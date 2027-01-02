@@ -10,7 +10,7 @@ import { WORKSPACE_COMMAND_KIND, type BatchCheckContext, type CheckCommand, type
 import { checkInput, checkProgram, runsPackageScript, scriptPathsNow } from "../checks/command-line.js";
 import { checkIsOn, checkOfRevoked, checkPermission, createFolderChecksStore, repositoryChecks, repositoryChecksNow, seenAndOn, unseenHooks, type FolderChecksStore, type KeptChecks, type SeenCheck } from "../checks/folder-checks.js";
 import { hookToolName, looksAtStep } from "../checks/hooks-file.js";
-import { createLandedLook } from "../checks/landed-look.js";
+import { createLandedLook, leftStanding } from "../checks/landed-look.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import type { ReviewPermission } from "../review-decisions.js";
 import { CHECKS_CHANGED_FILES, CHECKS_KEPT_FILE, CHECKS_NOT_PASSED, ERRORS_STAND, hostNote } from "../run-prompts.js";
@@ -373,7 +373,9 @@ export function createRoundChecks(deps: RoundCheckDeps) {
     });
   };
 
-  const landedLook = ({ session, run }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
+  const landedLook = ({ session, run, folder }: Place) => createLandedLook({ lookOf: id => state.landedLooks.get(id), record: one => writeDown({ session, run }, one),
+    left: async () => { const all = (await index.read(session))?.attempts ?? []; return leftStanding(all.slice(0, all.findIndex(one => one.run_id === run)).flatMap(one => one.looked_at && one.frozen.directory?.canonical_path === folder ? [one.looked_at] : [])); },
+    keep: now => index.update(session, saved => { const attempt = saved.attempts.find(one => one.run_id === run); if (attempt) attempt.looked_at = now; }),
     tell: facts => tell(run, ERRORS_STAND, facts, { this_round: true }) }, session);
 
   const resolver = (given: { readonly beforeDispatch?: () => void | Promise<void> }): ResolveBatchChecks => async about => {

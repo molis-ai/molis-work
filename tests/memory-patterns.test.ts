@@ -402,7 +402,7 @@ test("116-5: what a pattern rests on reworded while its card is closed puts it o
 });
 
 test("116-5: what a plugin keeps for itself is summed up for that plugin alone, and never together with what others may read", { timeout: 60_000 }, async t => {
-  const { service, card, write, tell, night, list } = await nights(t), plugin = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "plugin", plugin_id: CODING, operation_id });
+  const { service, asked, card, write, tell, night, list } = await nights(t), plugin = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, consumer: "plugin", plugin_id: CODING, operation_id });
   const keep = async (id: string, text: string) => {
     const { candidate_id, version: expected_version } = await service.propose(plugin(id), { text, kind: "preference", basis: "inferred", why: "做的时候看到的", from: "work" });
     const { memory } = await service.accept({ ...person, operation_id: `yes-${id}` }, candidate_id, { expected_version });
@@ -411,12 +411,11 @@ test("116-5: what a plugin keeps for itself is summed up for that plugin alone, 
   };
   const own = [await keep("one", TIME), await keep("two", ASK)];
   assert.deepEqual(own.map(one => one.plugin_id), [CODING, CODING]);
-  await write(SHORT, card);
-  tell(data => sum(data));
-  assert.equal((await night()).patterns, 0, "one of them is for everyone");
-  await write("通知发出前念一遍", card);
-  tell(data => sum(data, { rests_on: [TIME, ASK].map(text => idOf(data, text)) }));
+  await write(SHORT, card); await write("通知发出前念一遍", card);
+  tell(data => data.memories.some(one => one.text === TIME) ? { ...nothing, patterns: [{ kind: "preference", text: SUM, rests_on: data.memories.map(one => one.id) }] } : nothing);
   assert.equal((await night()).patterns, 1);
+  const texts = (all: readonly string[]) => [...all].sort().join("|");
+  assert.deepEqual(new Set(asked.map(data => texts(data.memories.map(one => one.text)))), new Set([texts([TIME, ASK]), texts([SHORT, "通知发出前念一遍"])]), "asked about apart");
   assert.equal((await list()).find(one => one.pattern)!.plugin_id, CODING);
   const given = async (reader: MemoryCaller) => (await service.list({ ...reader, asked_for: true } as MemoryCaller, { query: "通知" })).items.map(one => one.text);
   assert.ok((await given(plugin("read"))).includes(SUM));

@@ -109,6 +109,17 @@ test("S-97 120-4 nobody asks before the service said so, unless it is signed in 
   assert.deepEqual([await take("feed", { told: 1 }, { marker: "signed in anew" }), asked.length], [{ failed: "rate_limited" }, length + 1]);
 });
 
+test("S-97 120-4 a limit that was over soon takes nothing from the one that met it: it is told all since its own place", async t => {
+  const { s, take } = await service(t);
+  s.events.push("e1", "e2", "e3");
+  await take("feed", { told: 2 });
+  s.fails = { ok: false, mode: "live", failure: "rate_limited", message: "slow down", retry_after_at: new Date(Date.now() + 5_000).toISOString() };
+  assert.deepEqual(await take("other", { told: 0 }), { failed: "rate_limited" });
+  s.fails = undefined;
+  t.mock.timers.tick(8_000);
+  assert.deepEqual(await take("other", { told: 0 }), { told: ["e1", "e2", "e3"], cursor: { told: 3 } });
+});
+
 test("S-97 120-4 what came while nobody took it is told to those it is new to, and not to one that begins after it", async t => {
   const { s, asked, take, later } = await service(t);
   s.events.push("e1");

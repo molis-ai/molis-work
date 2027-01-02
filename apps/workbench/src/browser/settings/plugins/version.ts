@@ -1,6 +1,6 @@
 import type { PluginEarlierKept } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { askGoBack } from "../../go-back.js";
-import { clearOf, earlierLines, replaceLinesHtml, type ReplaceLine } from "../../../replace-details.js";
+import { clearOf, earlierLines, heldBack, replaceLinesHtml, type ReplaceLine } from "../../../replace-details.js";
 import type { Plugin, PluginPage } from "./page.js";
 
 /** `actions.usages.plugin`, as one list (`installed/usages`). */
@@ -108,7 +108,7 @@ export function versionBefore(page: PluginPage, plugin: Plugin, { route, changed
           const after = await api<PluginEarlierKept>("/installed/earlier/clear", clearOf(plugin_id, target, kept));
           if (!after.held.length) { toast(read("workbench.plugin-update.cleared")); await changed(); return; }
           // A space that did not let go of it keeps the rest: that is not done, and why is said right here.
-          const said = el("p", "settings-form-error", read("workbench.plugin-update.clear-held"));
+          const said = el("p", "settings-form-error", read(heldBack(after)));
           said.tabIndex = -1; said.setAttribute("role", "alert");
           draw(after, said);
         } catch (failure) { yes.disabled = no.disabled = false; fail(failure); }

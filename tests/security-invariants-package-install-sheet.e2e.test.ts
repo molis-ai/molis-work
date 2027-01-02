@@ -8,10 +8,11 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import path from "node:path";
-import { unlinkSync } from "node:fs";
+import { chmodSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
@@ -345,19 +346,35 @@ test("S-plugin-earlier-version the press that clears the old copy does clear it,
     assert.equal((await list()).items.length, 2);
     assert.equal(old(), 2, "what was copied from is there still");
     if (by === "sheet") {
-      await p.child.evaluate(`(() => { const element = document.body.appendChild(document.createElement("div")); element.style.cssText = "position:fixed;z-index:2147483647;left:4px;top:4px;width:min(660px,calc(100% - 8px))";
+      const ask = () => p.child.evaluate(`(() => { document.getElementById("earlier")?.remove(); const element = document.body.appendChild(Object.assign(document.createElement("div"), { id: "earlier" })); element.style.cssText = "position:fixed;z-index:2147483647;left:4px;top:4px;width:min(660px,calc(100% - 8px))";
         pageHost.packageInstall(element, { earlier: ${JSON.stringify(id)} }).then(outcome => { window.cleared = JSON.stringify(outcome); }, error => { window.cleared = "refused: " + error.message; }); })()`);
-      await p.staged("earlier"); await p.ready(); await p.press(p.control("ask-clear"));
-      await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("clear"))})`); await p.ready(); await p.press(p.control("clear"));
+      await ask();
+      const clear = async () => {
+        await p.staged("earlier"); await p.ready(); await p.press(p.control("ask-clear"));
+        await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("clear"))})`); await p.ready(); await p.press(p.control("clear"));
+      };
+      const late = (statement: string) => { const db = openSqliteConnection(library(browser.homeDirectory, id, project)); try { db.exec(statement); } finally { db.close(); } };
+      // A row that did not come along turned up since the sheet was drawn: nothing is cleared, and that is what it says.
+      await p.staged("earlier"); late("INSERT INTO entries (id, title, amount) VALUES ('late', 'Late', 1)");
+      await clear();
+      await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)})?.dataset.stage === "earlier" && !document.querySelector(${JSON.stringify(p.control("clear"))}) && document.querySelector(${JSON.stringify(`${SHEET} [data-replace-part="held"]`)})`);
+      assert.deepEqual([old(), await browser.evaluate(`Boolean(document.querySelector(${JSON.stringify(p.control("back"))}))`)], [3, true]);
+      late("DELETE FROM entries WHERE id = 'late'");
+      await p.ready(); await p.press(p.control("later")); await p.staged("line");
+      await ask();
+      await clear();
       await p.staged("line");
       assert.equal(await p.child.evaluate("window.cleared"), JSON.stringify({ status: "cleared", plugin_id: id }));
     } else {
       await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${project}/settings/plugins?plugin=${id}` }, browser.sessionId));
-      const group = `document.querySelector('[data-project-plugin="${id}"]').closest("details").querySelector("[data-plugin-before]")`;
-      await browser.waitFor(`document.querySelector('[data-project-plugin="${id}"]') && [...${group}.querySelectorAll("button")].some(button => button.matches(".mw-btn--ghost"))`);
-      await browser.evaluate(`${group}.querySelector(".mw-btn--ghost").click()`);
-      await browser.evaluate(`${group}.querySelector("[data-clear-before]").click()`);
-      await browser.waitFor(`document.querySelector('[data-project-plugin="${id}"]') && !document.querySelector("[data-clear-before]")`);
+      const row = `document.querySelector('[data-project-plugin="${id}"]')?.closest("details")`, clear = `${row}?.querySelector("[data-plugin-before] .mw-btn--ghost")`;
+      await browser.waitFor(row);
+      await browser.evaluate(`void (${row}.open = true)`);
+      await browser.waitFor(clear);
+      await browser.evaluate(`${clear}.click()`);
+      await browser.evaluate(`${row}.querySelector("[data-clear-before]").click()`);
+      // The list is drawn anew once it is cleared, and there is nothing left of the version before to show.
+      await browser.waitFor(`${row} && !document.querySelector("[data-clear-before]")`);
     }
     assert.deepEqual([old(), (await list()).items.length, new PluginPackageStore(browser.homeDirectory).record(id)!.previous], [0, 2, undefined], `${by}: the old copy is gone, and what they use stays`);
   }
@@ -374,7 +391,17 @@ test("114-4 a version that is in place and does not start says so on the sheet, 
   await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
   await p.staged("failed");
   assert.notEqual(digest(), first, "it did take its place");
-  assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll(${JSON.stringify(`${SHEET} [data-framed-control]`)})].map(one => one.dataset.framedControl)`), ["dismiss", "back"]);
+  const controls = () => browser.evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(`${SHEET} [data-framed-control]`)})].map(one => one.dataset.framedControl)`);
+  assert.deepEqual(await controls(), ["dismiss", "back"]);
+  // What was kept is not what it was: that the way back did not work is told, and not once more that the version does not start.
+  const kept = path.join(browser.homeDirectory, "plugin-packages", id, first!, "bundle.json"), whole = readFileSync(kept);
+  chmodSync(kept, 0o600); writeFileSync(kept, "{}");
+  await p.ready(); await p.press(p.control("back"));
+  await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("retry"))})`);
+  assert.deepEqual(await controls(), ["dismiss", "retry"]);
+  writeFileSync(kept, whole);
+  await p.ready(); await p.press(p.control("retry"));
+  await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("back"))})`);
   await p.ready(); await p.press(p.control("back"));
   await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
   await p.staged("done");

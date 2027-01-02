@@ -17,7 +17,7 @@ export const rowOf = async (f: Awaited<ReturnType<typeof serveHomeRuntime>>, plu
 /** What the press asks, in two: what is shown first writes nothing that matters here. */
 export async function pressed(f: Awaited<ReturnType<typeof serveHomeRuntime>>, plugin: string, press: Press, bundle?: object): Promise<() => Promise<unknown>> {
   const { previous, uninstall_target: target } = await rowOf(f, plugin), named = { plugin_id: plugin, target };
-  if (press === "clear") return () => f.web.post(`${BASE}/installed/earlier/clear`, { ...named, ...previous });
+  if (press === "clear") return () => f.web.post(`${BASE}/installed/earlier/clear`, { ...named, replaced_at: previous?.replaced_at ?? null });
   const { preview_id } = await f.web.post<{ preview_id: string }>(`${BASE}/install/preview`, press === "back" ? { previous: named } : { bundle });
   return () => f.web.post(`${BASE}/install/confirm`, { preview_id, consent: true });
 }

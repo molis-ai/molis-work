@@ -326,8 +326,8 @@ function standing(facts: StudioFacts, state: PanelState): string {
     case "trial": {
       const lost = renewalLost(facts);
       return now + change + (busy === "sheet" ? "" : cutOf(state)) + waitingView(facts, state) + tablesView(facts, state)
-        + (lost ? "" : lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")))
-        + place + (busy === "sheet" || lost ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
+        + (lost ? "" : facts.installed?.stopped ? stoppedView(state.change.after, state) : lead(t(foundWrong(facts.qa).length && !state.working ? "plugin-builder.page.trial.wrong" : "plugin-builder.page.trial.title"), t("plugin-builder.page.trial.note")))
+        + place + (busy === "sheet" || lost || facts.installed?.stopped ? "" : buttons(press("keep", t("plugin-builder.page.trial.keep"), { variant: "secondary", size: "md", loading: busy === "keep" })));
     }
     case "kept": {
       const { removals, update, after } = state.change, newer = !!facts.installed && !facts.installed.current && !state.working && facts.builds.length > 0;

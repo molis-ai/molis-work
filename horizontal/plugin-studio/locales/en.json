@@ -466,9 +466,9 @@
     "plugin-builder.page.after.before": "The previous version is kept",
     "plugin-builder.page.after.before-note": "Go back to it, or delete the old copy of your data",
     "plugin-builder.page.after.before-look": "Look",
-    "plugin-builder.page.after.stopped-title": "The new version is in place, but it doesn’t start.",
-    "plugin-builder.page.after.stopped-note": "Your data is all still there. You can go back to the previous version to keep working, then come back and fix this one.",
-    "plugin-builder.page.after.stopped-alone": "Your data is all still there. Say that it doesn’t open, and it will be fixed.",
+    "plugin-builder.page.after.stopped-title": "It’s installed, but it doesn’t start.",
+    "plugin-builder.page.after.stopped-note": "The previous version is still kept. You can go back to it to keep working, then come back and fix this one.",
+    "plugin-builder.page.after.stopped-alone": "Say that it doesn’t open, and it will be fixed.",
     "plugin-builder.page.after.go-back": "Restore previous version",
     "plugin-builder.page.after.mend.said": {
       "plural_arg": "count",

@@ -32,7 +32,7 @@ export interface ChangeState {
 
 const line = (name: string, icon: PluginIconName | "ring", body: string, note = "", end = "", more = ""): string => `<li ${key(name)} data-on><span class="as-mark">${icon === "ring" ? renderStateRing({ state: "answer", label: "" }) : glyph(icon)}</span><span class="as-line">${esc(body)}${note ? `<span class="as-why">${esc(note)}</span>` : ""}${more}</span>${end ? `<span class="as-end">${end}</span>` : ""}</li>`;
 const lines = (all: readonly string[]): string => all.some(Boolean) ? `<ul class="as-lines">${all.join("")}</ul>` : "";
-const lead = (text: string, note: string): string => `<h2 class="as-lead">${esc(text)}</h2><p class="as-note">${esc(note)}</p>`;
+const lead = (text: string, note: string): string => `<h2 class="as-lead">${esc(text)}</h2>${note && `<p class="as-note">${esc(note)}</p>`}`;
 const buttons = (...all: string[]): string => `<div class="as-buttons">${all.join("")}</div>`;
 const quoted = (value: string): string => t("common.punctuation.quoted", { value });
 const partName = ({ name, of_name }: StudioNamedPart): string => of_name === undefined ? quoted(name) : t("plugin-builder.page.cut.of", { name: quoted(name), of: quoted(of_name) });
@@ -122,7 +122,8 @@ export function updateView(update: ChangeFacts["update"], state: ChangeState, we
 /** What they have is in place and does not start. Nothing of theirs is lost, and where there is a version to go back to, that is the next thing to do. */
 export function stoppedView(after: StudioEarlier | undefined, { busy }: Pick<ChangeState, "busy">): string {
   const earlier = after?.earlier, back = earlier?.previous !== undefined && !earlier.went_back;
-  return lead(t("plugin-builder.page.after.stopped-title"), t(back ? "plugin-builder.page.after.stopped-note" : "plugin-builder.page.after.stopped-alone"))
+  // Until it is read whether there is one, nothing is said of it.
+  return lead(t("plugin-builder.page.after.stopped-title"), after === undefined ? "" : t(back ? "plugin-builder.page.after.stopped-note" : "plugin-builder.page.after.stopped-alone"))
     + (back ? buttons(press("earlier", t("plugin-builder.page.after.go-back"), { variant: "primary", size: "md", loading: busy === "earlier" })) : "");
 }
 

@@ -285,3 +285,45 @@ test("114-4 a clearing that a space held back is not called done: the settings s
   })()`);
   assert.deepEqual(observed, { asked: [["money", "2026-12-28T09:00:00.000Z"]], said: [true, true], left: [false, false] });
 });
+
+test("114-4 in the settings a version that is in place and does not start is told as that, with the way back in the same place", sandboxTimeout, async t => {
+  const browser = await openGoalBrowser(t, "user");
+  if (!browser) return;
+  const url = browser.origin + "/projects/" + browser.projectId + "/settings/plugins";
+  await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
+  const observed = await browser.evaluate(`(async () => {
+    const original = document.querySelector("[data-plugin-trust-settings]"), root = original.cloneNode(true), previous = globalThis.molisWorkRequest, asked = [], state = {};
+    delete root.dataset.pluginTrustBound;
+    for (const name of ["list", "home"]) root.querySelector("[data-plugin-trust-" + name + "]").replaceChildren();
+    original.replaceWith(root);
+    const target = { install_id: "money", installation_generation: "two", manifest_digest: "a".repeat(64) }, since = { replaced_at: "2026-12-28T09:00:00.000Z" }, project = root.dataset.project;
+    const row = { plugin_id: "money", install_id: "money", name: "Money", state: "crashed", uninstall_target: target, manifest_available: true, permissions: [], jobs: [], consents: [], pending_defaults: [], previous: since };
+    const shown = { preview_id: "p", name: "Money", runtime_scope: "project", already_installed: false, already_installed_here: false, replacing: true, publisher: { publisher_id: "" }, preview: { plugin_id: "money", permissions: [], artifact_reads: [], declarations: [], jobs: [] } };
+    globalThis.molisWorkRequest = Object.assign((path, options) => {
+      if (path.endsWith("/bundled/list")) return Promise.resolve({ plugins: [], refused: [] });
+      if (path.endsWith("/overview")) return Promise.resolve({ plugins: [row] });
+      if (path === "/api/settings/plugin-permissions/list") return Promise.resolve({ plugins: [] });
+      if (path === "/api/settings/project-plugins") return Promise.resolve({ projects: [{ project_id: project, display_name: "Here", canManagePlugins: true }] });
+      if (path.endsWith("/installed/usages")) return Promise.resolve({ places: [], unknown: [], not_open: [] });
+      if (path.endsWith("/installed/earlier")) return Promise.resolve({ previous: since, spaces: [], held: [], clears: true });
+      if (path.endsWith("/install/preview")) { asked.push(options.body); return Promise.resolve(options.body.previous ? { ...shown, preview_id: "b", goes_back: since } : shown); }
+      if (path.endsWith("/install/confirm")) return Promise.reject(Object.assign(new Error("no"), { code: "actions.execution_failed", body: { details: { install_phase: "start" } } }));
+      return previous(path, options);
+    }, previous);
+    sessionStorage.setItem("molis-work:kit-package", "{}");
+    globalThis.molisWorkBindPluginTrustSettings(root);
+    const until = async what => { for (let turn = 0; !what() && turn < 300; turn += 1) await new Promise(resolve => setTimeout(resolve, 10)); return what(); };
+    const word = key => globalThis.t.text("workbench.plugin-update." + key), review = () => root.querySelector(".plugin-trust-review"), button = key => [...review().querySelectorAll("button")].find(one => one.textContent === word(key));
+    await until(() => review()?.querySelector("[data-install-confirm]"));
+    review().querySelector("[data-install-confirm]").click();
+    await until(() => review().querySelector("[role=alert]") && button("restore"));
+    state.said = [review().textContent.includes(word("stopped-title")), review().textContent.includes(word("stopped-note")), Boolean(review().querySelector("[data-install-confirm]"))];
+    button("restore").click();
+    await until(() => review().querySelector(".go-back"));
+    state.back = [Boolean(review().querySelector("[data-go-back-now]")), asked.at(-1)];
+    globalThis.molisWorkRequest = previous;
+    return state;
+  })()`);
+  assert.deepEqual(observed, { said: [true, true, false], back: [true, { previous: { plugin_id: "money", target: { install_id: "money", installation_generation: "two", manifest_digest: "a".repeat(64) } } }] });
+});

@@ -4,7 +4,7 @@ import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginEarlierKept, PluginInUseBy, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { installOnceFree } from "../install-once-free.js";
-import { clearOf, talkOf } from "../../replace-details.js";
+import { clearOf, heldBack, talkOf } from "../../replace-details.js";
 import { openTalk } from "../open-talk.js";
 import { offerPackage } from "../install-target.js";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,9 +18,9 @@ export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 type Confirmed = { plugin_id: string; open_surface?: string; in_use?: readonly PluginInUseBy[] };
 /** What the Host says is kept of the version before an installed one. `target`: the very installation it was read of. */
 type Before = { readonly name: string; readonly target: PluginUninstallTarget; readonly kept: PluginEarlierKept };
-const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", held: "workbench.plugin-update.clear-held", transfer: "workbench.kit.package-not-retained" } as const;
+const NOTE = { moved: "common.package-install.just-moved-press-again", partial: "common.package-install.show-whole-area-first", held: "workbench.plugin-update.clear-held", not_yet: "workbench.plugin-update.clear-not-yet", transfer: "workbench.kit.package-not-retained" } as const;
 const LINE = { later: "common.package-install.kept-for-later", dismiss: "common.package-install.not-installed", trying: "workbench.package-install-card.still-trying", kept: "workbench.package-install-card.kept",
-  unchanged: "workbench.plugin-update.unchanged", closed: "workbench.plugin-update.nothing-changed", stopped: "workbench.plugin-update.stopped-title", cleared: "workbench.plugin-update.cleared" } as const;
+  unchanged: "workbench.plugin-update.unchanged", closed: "workbench.plugin-update.nothing-changed", stopped: "workbench.plugin-update.stopped-title", cleared: "workbench.plugin-update.cleared", partly: "workbench.plugin-update.clear-partly" } as const;
 interface Entry extends PackageInstallView {
   note: keyof typeof NOTE | "";
   line?: keyof typeof LINE;
@@ -31,6 +31,8 @@ interface Entry extends PackageInstallView {
   readonly earlier?: string;
   before?: Before;
   clearing?: boolean;
+  /** A clearing went as far as a space let it: there is no going back any more. */
+  partly?: boolean;
   stopped?: boolean;
   in_use?: readonly PluginInUseBy[];
   /** The press that waits for whoever is using it: to have it done now, or to leave it. */
@@ -169,6 +171,8 @@ function createInstallFlow(
     } catch (error) {
       if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
+      // Why that did not work is the news, and no longer what does not start.
+      entry.stopped = false;
     }
     entry.busy = false; draw(entry, true);
   };
@@ -179,7 +183,7 @@ function createInstallFlow(
       if (!isLive(entry)) return;
       if (!kept.held.length) { fold(entry, "cleared", { status: "cleared", plugin_id: entry.earlier! }); return; }
       // A space that did not let go of it keeps the rest: that is not done, and the sheet says why.
-      Object.assign(entry, { before: { ...entry.before!, kept }, clearing: false, note: "held", busy: false });
+      Object.assign(entry, { before: { ...entry.before!, kept }, clearing: false, partly: !kept.previous, note: heldBack(kept) === NOTE.held ? "held" : "not_yet", busy: false });
       draw(entry, true);
     } catch (error) {
       if (!isLive(entry) || isAbortError(error)) return;
@@ -229,6 +233,7 @@ function createInstallFlow(
     } catch (error) {
       if (!isLive(entry) || isAbortError(error)) return;
       recordInstallFailure(entry, error);
+      entry.stopped = false;
       if (entry.step === 2 && entry.sheet!.replacing) await standsStill(entry);
       if (!isLive(entry)) return;
     } finally { entry.waits = undefined; }
@@ -250,7 +255,7 @@ function createInstallFlow(
   };
   const steps: Record<string, (entry: Entry) => void> = {
     // Left as it is, it is still the version that does not start: that is what the page is told.
-    later: entry => entry.stopped ? fold(entry, "stopped", { status: "failed", code: entry.code }) : fold(entry, entry.keep !== undefined ? "trying" : entry.stage === "earlier" ? "closed" : entry.sheet?.replacing ? "unchanged" : "later", { status: "cancelled" }),
+    later: entry => entry.stopped ? fold(entry, "stopped", { status: "failed", code: entry.code }) : entry.partly ? fold(entry, "partly", { status: "cleared", plugin_id: entry.earlier! }) : fold(entry, entry.keep !== undefined ? "trying" : entry.stage === "earlier" ? "closed" : entry.sheet?.replacing ? "unchanged" : "later", { status: "cancelled" }),
     back: entry => { if (entry.stage === "earlier" || entry.stage === "failed" && entry.stopped && entry.before) void back(entry); },
     "ask-clear": entry => { if (entry.stage === "earlier" && entry.before?.kept.clears) { entry.clearing = true; draw(entry, true); } },
     unclear: entry => { entry.clearing = false; draw(entry, true); },

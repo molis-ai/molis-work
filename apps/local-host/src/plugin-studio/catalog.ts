@@ -35,8 +35,14 @@ function offersOf(list: readonly Offered[], manifest: PluginManifest | null | un
   return [...by("assistant", "agent"), ...there("file", takes("file")), ...there("words", takes("text")), ...there("reminder", tells), ...there("search", list.some(({ action }) => !!action.search_source?.kinds.length)), ...by("workflow", "workflow"), ...by("plugin", "plugin")];
 }
 
-/** It is in place and does not start in the personal space, where the person uses what they make. Each space knows that of its own; the Home's row need not. */
-const stopsHere = (home: string, { plugin_id, state }: PluginInstanceRecord) => state === "crashed" || state === "quarantined" || state !== "disabled" && existingPartitionPluginHost(home)?.failure(plugin_id, PERSONAL_SPACE_PROJECT_ID) !== undefined;
+/**
+ * It is switched on in the personal space, where the person uses what they make, and does not start there. Each space knows both of its own; the Home's row
+ * need not.
+ */
+const stopsHere = (home: string, { plugin_id, state }: PluginInstanceRecord) => {
+  const space = existingPartitionPluginHost(home);
+  return space?.isOn(plugin_id, PERSONAL_SPACE_PROJECT_ID) !== false && (state === "crashed" || state === "quarantined" || space?.failure(plugin_id, PERSONAL_SPACE_PROJECT_ID) !== undefined);
+};
 
 /** What the Studio may look up of the rest of Molis Work (S-studio-sandbox-contained): the names and shapes of what is offered. Nothing here runs an action. */
 export function pluginStudioCatalog(ports: {

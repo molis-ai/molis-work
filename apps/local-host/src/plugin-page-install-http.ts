@@ -155,7 +155,7 @@ function triedOnCopies(
   return {
     said: words,
     spaces: spaces.map(({ name, entries }) => ({ name, ...(entries ? { before: entries.before, ...(entries.after === undefined ? {} : { after: entries.after }) } : {}) })),
-    found: said(false), stops: said(true), way_back: spaces.every(one => one.way_back === true), ...(slow > LONG_START_MS ? { minutes: Math.max(1, Math.round(slow / 60_000)) } : {}),
+    found: said(false), stops: said(true), way_back: spaces.length > 0 && spaces.every(one => one.way_back === true), ...(slow > LONG_START_MS ? { minutes: Math.max(1, Math.round(slow / 60_000)) } : {}),
   };
 }
 

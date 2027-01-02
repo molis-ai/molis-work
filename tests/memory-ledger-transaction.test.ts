@@ -75,7 +75,7 @@ test("M25: ledger.changes filters by actor, authorized spaces and work before li
     rule: "自动记住 · 规则 v1",
     trigger_evidence: [{ kind: "said", text: "evidence quote", at: overrides.at }],
     reason: "依据：你两次这样要求",
-    work: { work_id: "work-target", title: "Target Work" },
+    work: { work_id: "work-target" },
     undoable: true,
     undo: { action: "remove" },
     state: "active",
@@ -95,7 +95,7 @@ test("M25: ledger.changes filters by actor, authorized spaces and work before li
       ledger.saveChange(makeChange({
         change_id: `later-${i}`,
         at,
-        work: { work_id: `work-other-${i % 30}`, title: `Other ${i % 30}` },
+        work: { work_id: `work-other-${i % 30}` },
         undoable: false,
         undo: null,
       }));

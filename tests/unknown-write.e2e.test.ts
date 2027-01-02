@@ -220,7 +220,7 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     const thread = 'document.querySelector(".assistant-task-record [data-subtask-thread][role=region]")';
     const mask = `getComputedStyle(${thread}).maskImage`;
     await page.wait(`${thread}.scrollTop === 0 && !${thread}.dataset.more && ${mask} === "none"`);
-    // With two rows of buttons over it the text still has most of a narrow record, all of it in view. What went up ends softly under them,
+    // With two rows of buttons over it, and the line above that the step was not finished (115-7), the text still has most of a narrow record, all of it in view. What went up ends softly under them,
     // by the one shared fade; with the keyboard on it the ring is whole.
     const text = await page.evaluate<{ height: number; below: number; more: string; soft: string; ringed: boolean; focused: string }>(`(async () => {
       const read = document.querySelector(".assistant-task-record [data-subtask-thread]"), frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
@@ -230,7 +230,7 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
       return { height: read.clientHeight, below: read.getBoundingClientRect().bottom - document.querySelector(".assistant-panel").getBoundingClientRect().bottom,
         more, soft, ringed: read.matches(":focus-visible"), focused: getComputedStyle(read).maskImage };
     })()`);
-    assert.ok(text.height >= 164 && text.below <= 0, JSON.stringify(text));
+    assert.ok(text.height >= 134 && text.below <= 0, JSON.stringify(text));
     assert.equal(text.more, "start");
     assert.match(text.soft, /^linear-gradient\(rgba\(0, 0, 0, 0\)/);
     assert.deepEqual([text.ringed, text.focused], [true, "none"]);

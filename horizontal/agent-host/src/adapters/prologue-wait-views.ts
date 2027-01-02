@@ -9,6 +9,7 @@ import { ACTION_QUERY_CHECKER, CHANGE_ARRIVED_CHECKER, EXTERNAL_SESSION_CHECKER,
 import { goingOnFrom, stillThere, type ContinuationKinds, type ContinuationStarts, type DueContinuation } from "./prologue-collaboration.js";
 import { JOB, type Node } from "./prologue-board-nodes.js";
 import type { SessionIndex } from "./prologue-session-index.js";
+import { keptStart } from "./whole-keys.js";
 import { backIn, boardNode, boardRef, codeOf, forChange, helpersOf, isStepWait, onParts, onSubtasks, OVER, personQueued, settledOf, subagentReturn, waiterOf, type RoundsTogether, type StepWait } from "./prologue-work-waits.js";
 
 /** The Host's wait that ends a followed job's step: the latest one the step was followed by. */
@@ -75,7 +76,7 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
       if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph lacks a root for tracking jobs", { key: "common.error.invalid" });
       try {
         await runtime.boards.add({ ref, expectedVersion: board.version,
-          nodes: [{ id: node_id, title: Array.from(input.title).slice(0, 120).join("") || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], ...(work ? { parent: root } : {}), onFailure: "block-for-human" }] });
+          nodes: [{ id: node_id, title: keptStart(input.title, 120) || (tryUiText("workbench.agent-host.work.background-job") ?? "Background task"), dependsOn: [], ...(work ? { parent: root } : {}), onFailure: "block-for-human" }] });
       } catch (error) {
         // Followed meanwhile (the same job reported twice at once): that follow arms its wait.
         if (runtime.boards.get(ref).nodes.some(node => node.id === node_id)) return { node_id };

@@ -114,14 +114,16 @@ function markRowRead(row: HTMLElement): void {
   if (label) label.textContent = uiText.text("feed.stage.read");
 }
 
-function showDetailPlaceholder(page: FeedPage, text: string, retry = false): void {
+function showDetailPlaceholder(page: FeedPage, text: string, failure?: { readonly error: unknown; again(): void }): void {
   const empty = page.q("[data-feed-detail-empty]");
   if (!empty) return;
   empty.hidden = false;
   const title = page.q("[data-feed-detail-empty-title]", empty);
   if (title) title.textContent = text;
-  const button = page.q("[data-retry-feed-detail]", empty);
-  if (button) button.hidden = !retry;
+  const copy = page.q("[data-feed-detail-empty-copy]", empty);
+  if (!copy) return;
+  copy.hidden = !failure;
+  if (failure) molisWorkRequest.show(copy, failure.error, undefined, { read_again: failure.again }); else copy.textContent = "";
 }
 
 function applyStageFilter(
@@ -198,6 +200,7 @@ async function loadPersistedDetail(
   check: () => void,
   settle: (node: Element) => void,
   publish: () => void,
+  again: () => void,
 ): Promise<HTMLElement | null> {
   const { host } = page;
   const controller = state.detailRequest = new AbortController();
@@ -232,7 +235,7 @@ async function loadPersistedDetail(
   } catch (error) {
     if (isAbortError(error)) return null;
     if (state.selected === id && state.detailRequest === controller) {
-      try { check(); if (hadDetail) page.error(error); else showDetailPlaceholder(page, molisWorkRequest.text(error, uiText.text("feed.stage.could-not-load-item")), true); }
+      try { check(); if (hadDetail) page.error(error); else showDetailPlaceholder(page, uiText.text("feed.stage.could-not-load-item"), { error, again }); }
       catch { /* A departed reader keeps no late result. */ }
     }
     return null;
@@ -349,7 +352,7 @@ export function feedStage(page: FeedPage) {
     publish();
     let detail = cached || carried || null;
     if ((!detail || reloadDetail && kept) && persisted && slot) {
-      detail = await loadPersistedDetail(page, state, id, itemId, slot, Boolean(detail), kept, signal, more, check, settle, publish);
+      detail = await loadPersistedDetail(page, state, id, itemId, slot, Boolean(detail), kept, signal, more, check, settle, publish, () => void select(id, true).catch(page.error));
       if (!detail) return;
     }
     check();

@@ -136,7 +136,7 @@ async function showTemplates(page: PagesPage, dialog: HTMLDialogElement, change?
     if (!dialog.open) return;
     const status = required(dialog, "[data-pages-template-status]");
     status.hidden = false;
-    molisWorkRequest.show(status, error, uiText.text("pages.error.request"));
+    molisWorkRequest.show(status, error);
   }
 }
 
@@ -229,7 +229,7 @@ export function openSaveTemplate(page: PagesPage): void {
       named.hidden = true;
     } catch (failure) {
       error.hidden = false;
-      molisWorkRequest.show(error, failure, uiText.text("pages.error.save"));
+      molisWorkRequest.show(error, failure);
     } finally {
       settle(false);
       if (dialog.open) store.focus();

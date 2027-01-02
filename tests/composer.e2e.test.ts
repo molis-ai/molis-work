@@ -372,8 +372,9 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   await c.page.wait("document.querySelector('#composer-probe [data-composer-status-action=settings]')");
   assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connections"]);
   // A definite failure with no named step: sending again is the person's own send.
-  await fail({ state: "failed", message: "refused" });
+  await fail({ state: "failed", message: "refused", call_id: "composer-12345678" });
   assert.deepEqual(await c.page.evaluate(action), ["retry", null]);
+  assert.equal(await c.page.evaluate("document.querySelector('#composer-probe .mw-composer__status [data-molis-call-id]')?.dataset.molisCallId"), "composer-12345678", "with the diagnostic ID, to copy");
   // Every failure kept what was typed and attached.
   assert.equal(await c.page.evaluate("document.querySelector('#composer-probe textarea').value"), "写好的草稿");
   assert.equal(await c.page.evaluate("document.querySelectorAll('#composer-probe .mw-upload').length"), 1);
@@ -1536,7 +1537,7 @@ test("CUI-18: opening an unsent message after a failed receipt in another conver
     window.reopen = conversation => window.molisComposer(document.getElementById("composer-probe"), {
       kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, draft: { conversation }, entry: "late-selection",
       newDraftOnSend: { restore: "恢复", returnToDraft: "返回", checking: "核对" },
-      submit: () => new Promise(resolve => { window.refuse = () => resolve({ state: "failed", message: "未送达" }); })
+      submit: () => new Promise(resolve => { window.refuse = () => resolve({ state: "failed", message: "未送达", call_id: "held-12345678" }); })
     });
     window.composerHandle = reopen("A");
     const field = ${field};

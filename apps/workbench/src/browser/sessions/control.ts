@@ -255,7 +255,7 @@ export function createSessionControl({ detailEl, reload, handoff, mount, signal 
       return { state: "sent" };
     } catch (failure) {
       // An answer from the Host is a refusal: nothing was sent. Without one, the Host is asked whether it has the message.
-      if ((failure as { status?: number }).status) { void load(); return { state: "failed", message: (failure as Error).message }; }
+      if ((failure as { status?: number }).status) { void load(); return { state: "failed", message: (failure as Error).message, call_id: (failure as { callId?: string | null }).callId ?? undefined }; }
       return { state: "unknown", check: async () => {
         try {
           const now = await sessionsApi.control({ session_key: sessionKey });

@@ -99,7 +99,7 @@ export async function openDiff(page: GitPage, path: readonly string[], side: Sel
     draw(page);
     paintIndexAction(page);
   } catch (error) {
-    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.diff.read-failed"), { retry: () => void openDiff(page, path, side, options) }));
+    if (currentResult(page, selection)) noteFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void openDiff(page, path, side, options) }));
   } finally {
     clearTimeout(slow);
     if (currentResult(page, selection)) said.textContent = "";
@@ -374,7 +374,7 @@ export async function openConflict(page: GitPage, path: string, options: ShowOpt
     const first = openPlaces(page)[0];
     if (first !== undefined) goTo(page, first, false);
   } catch (error) {
-    if (current()) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.conflict.unreadable"), { retry: () => void openConflict(page, path, options) }));
+    if (current()) noteFailure(page, target => molisWorkRequest.show(target, error, undefined, { retry: () => void openConflict(page, path, options) }));
   } finally { clearTimeout(slow); end(); }
   return selection;
 }

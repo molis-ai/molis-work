@@ -16,7 +16,7 @@ export type ScheduleAction = "schedule.tasks.get" | "schedule.tasks.created" | "
 export type Failure = Error & { status?: number; code?: string };
 
 type CallAction = <O>(capability: ScheduleAction, input: unknown) => Promise<O>;
-type ShowError = (slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void) => void;
+type ShowError = (slot: HTMLElement | null, error: unknown, retry?: () => void) => void;
 
 const timingOf = (draft: Omit<Draft, "opened">) => JSON.stringify(draft.mode === "once" ? [draft.date, draft.time] : draft.repeat);
 export const handOf = (hand: ScheduleItem["hand_to"]) => JSON.stringify([hand?.plugin_id ?? "", hand?.folder ?? ""]);
@@ -352,7 +352,7 @@ export function createScheduleEditor(
       if (box) [editor, editorLife] = mountDraftRecurrence(box, draft, readable, host, saveable);
     }
     for (const field of panel.querySelectorAll("[name]")) field.toggleAttribute("aria-invalid", field.getAttribute("name") === draft.invalid);
-    showError(panel.querySelector("[data-schedule-error]"), draft.error, uiText.text("schedule.error.save"), () => run(save));
+    showError(panel.querySelector("[data-schedule-error]"), draft.error, () => run(save));
     saveable();
   }
   return [paintDraft, clearEditor, readForm, leaveForm, write, begin, readSentence, agree, save] as const;

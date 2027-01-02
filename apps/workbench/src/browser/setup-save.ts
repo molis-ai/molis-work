@@ -126,9 +126,8 @@ function open(host: SetupSaveHost): void {
         catch (problem) { toastFailure(problem); }
       } });
     } catch (problem) {
-      const why = molisWorkRequest.text(problem);
-      if (!leave) { window.molisToast?.(why, { tone: "error" }); return; }
-      saving = false; error.textContent = why; error.hidden = false; settle();
+      if (!leave) { toastFailure(problem); return; }
+      saving = false; error.textContent = molisWorkRequest.text(problem); error.hidden = false; settle();
     }
   }
   function keys(event: KeyboardEvent) {

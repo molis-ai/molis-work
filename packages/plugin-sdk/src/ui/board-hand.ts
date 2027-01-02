@@ -20,7 +20,8 @@ export interface BoardHand {
   words?: string;
   /** A rename can arrive before the board shows the replacement row. */
   renamed?: string;
-  said?: { readonly text: string; readonly problem?: true };
+  /** A `problem` is `html`: what the shared failure view drew of it, its diagnostic ID with it. */
+  said?: { readonly text: string; readonly problem?: true } | { readonly html: string; readonly problem: true };
   /** The step the last change was about: what came of it, and the way to go on, stand right under it. `NEW_STEP`, or one that is over by now: after the last step. */
   on?: string;
   /** What the page last said of the conversation (`keepHand`). */
@@ -124,8 +125,9 @@ export function saidUnder(hand: BoardHand, tasks: readonly AgentBoardTask[]): st
 /** What became of the last change, and the way to let a stopped AI go on, which stands in one place of what the person sees. */
 export function renderBoardSaid(hand: BoardHand, tasks: readonly AgentBoardTask[], depth?: number): string {
   const goOn = hand.now?.goesOn !== "there" && (hand.over === undefined ? takesUp(hand, tasks) !== undefined : boardGoesOn(tasks));
-  const said = [hand.said?.text, goOn ? t.text("common.board.paused") : undefined].filter(Boolean).join(" ");
-  return said ? `<div class="mw-step-said" data-task="${NEW_STEP}/said" role="status"${hand.said?.problem ? " data-problem" : ""}${depth === undefined ? "" : ` data-under style="--depth:${depth}"`}><span>${escapeHtml(said)}</span>${goOn ? renderButton({ label: t.text("common.board.go-on"), variant: "secondary", size: "sm", icon: "play", attrs: { "data-board-go-on": "" } }) : ""}</div>` : "";
+  const came = hand.said && ("html" in hand.said ? hand.said.html : escapeHtml(hand.said.text));
+  const said = [came, goOn ? escapeHtml(t.text("common.board.paused")) : undefined].filter(Boolean).join(" ");
+  return said ? `<div class="mw-step-said" data-task="${NEW_STEP}/said" role="status"${hand.said?.problem ? " data-problem" : ""}${depth === undefined ? "" : ` data-under style="--depth:${depth}"`}><span>${said}</span>${goOn ? renderButton({ label: t.text("common.board.go-on"), variant: "secondary", size: "sm", icon: "play", attrs: { "data-board-go-on": "" } }) : ""}</div>` : "";
 }
 
 /** The end of the list: where a new step is written, and what became of a change that stands under no step. */
@@ -206,8 +208,13 @@ export function carryFit(drawn: ParentNode, next: ParentNode): void {
  * What a press, a key or a choice in a board's changes does. The page listens where the board stands and asks this first: `true` when it was
  * for the hand alone. `change` sends the person's change as it is; `goOn` lets the stopped AI go on, as the page's own way to continue does.
  */
-export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(change: AgentBoardChange): Promise<AgentBoardChangeResult>; goOn(): unknown; redraw(): void; explain(error: unknown): string }) {
-  const refuse = (error: unknown) => { hand.said = { text: does.explain(error), problem: true }; };
+export function boardHand(place: HTMLElement, hand: BoardHand, does: { change(change: AgentBoardChange): Promise<AgentBoardChangeResult>; goOn(): unknown; redraw(): void }) {
+  // Kept as markup: the board is drawn from a string, as often as it moves. What it offers of itself (the ID to copy, a link to the settings) works from the page.
+  const refuse = (error: unknown) => {
+    const line = document.createElement("span");
+    molisWorkRequest.show(line, error);
+    hand.said = { html: line.innerHTML, problem: true };
+  };
   /** What was open is gone and the keyboard with it: back to `line`, or to the end of the list, which is always there. */
   const land = (line?: string) => {
     if (place.contains(document.activeElement)) return;

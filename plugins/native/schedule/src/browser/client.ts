@@ -283,7 +283,7 @@ export function scheduleClient(host: ScheduleHost): void {
   ime.bind(page, scope.signal);
   let shown: unknown = null, listTop = 0;
 
-  const fail = (error: unknown) => toastFailure(error, uiText.text("schedule.error.action"));
+  const fail = (error: unknown) => toastFailure(error);
   const run = (task: () => Promise<unknown> | unknown) => { void Promise.resolve().then(task).catch(fail); };
   const call = createScheduleCaller(host);
 
@@ -310,10 +310,10 @@ export function scheduleClient(host: ScheduleHost): void {
     }
     return true;
   }
-  function showError(slot: HTMLElement | null, error: unknown, fallback: string, retry?: () => void): void {
+  function showError(slot: HTMLElement | null, error: unknown, retry?: () => void): void {
     if (!slot) return;
     slot.hidden = !error;
-    if (error) molisWorkRequest.show(slot, error, fallback, retry ? { retry, retry_save: retry } : undefined);
+    if (error) molisWorkRequest.show(slot, error, undefined, retry ? { retry, retry_save: retry } : undefined);
   }
   const inView = () => { article.scrollTop = 0; };
   function paintPanel(): void {
@@ -326,7 +326,7 @@ export function scheduleClient(host: ScheduleHost): void {
       if (draft) paintDraft(draft);
       else if (sentence) {
         draw(panel, renderSentence(sentence, state));
-        showError(panel.querySelector("[data-schedule-error]"), sentence.error, uiText.text(sentence.read ? "schedule.error.save" : "schedule.sentence.failed"), () => run(sentence.read ? agree : readSentence));
+        showError(panel.querySelector("[data-schedule-error]"), sentence.error, () => run(sentence.read ? agree : readSentence));
       }
       if (!dialog.open) dialog.showModal();
       return;
@@ -334,7 +334,7 @@ export function scheduleClient(host: ScheduleHost): void {
     if (dialog.open) { dialog.close(); draw(panel, ""); draw(dialog.querySelector<HTMLElement>(".sch-model")!, ""); }
     state.shownFolder = state.detail ? reviewFolder(state, state.detail) : undefined;
     draw(article, state.open ? renderDetail(state, otherOf(state.open)) : "");
-    if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, uiText.text("schedule.error.load"), () => run(() => open(state.open)));
+    if (state.open) showError(article.querySelector("[data-schedule-error]"), state.readError, () => run(() => open(state.open)));
   }
   function paint(): void {
     if (!state.items.length && !state.others.length && !state.next && state.load === "ready" && !state.unread) { state.query = ""; state.filter = "all"; }
@@ -343,7 +343,7 @@ export function scheduleClient(host: ScheduleHost): void {
     article.hidden = !state.open;
     draw(head, renderHead(state));
     draw(list, renderList(state));
-    if (state.load === "failed") showError(list.querySelector("[data-schedule-load-error]"), state.error, uiText.text("schedule.error.load"), () => run(load));
+    if (state.load === "failed") showError(list.querySelector("[data-schedule-load-error]"), state.error, () => run(load));
     paintPanel();
     const item = state.draft || state.sentence ? null : state.detail;
     root.setAttribute("data-assistant-context", JSON.stringify({
@@ -426,7 +426,7 @@ export function scheduleClient(host: ScheduleHost): void {
     try { await task(); }
     catch (error) {
       if (isAbort(error)) return;
-      if (state.open === id && !state.draft) showError(article.querySelector("[data-schedule-error]"), error, uiText.text("schedule.error.action"));
+      if (state.open === id && !state.draft) showError(article.querySelector("[data-schedule-error]"), error);
       else fail(error);
     }
   }

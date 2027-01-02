@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PagesFixedVersion, PagesVersionChoice, PagesVersionDiffResult } from "../operations.js";
-import { required, statusOf, withCursor } from "./dom.js";
+import { required, withCursor } from "./dom.js";
 import type { PagesRecord } from "./dom.js";
 import { placed, publishPage } from "./document.js";
 import { pageTail } from "./page.js";
@@ -112,7 +112,7 @@ function chooseVersions({ page, sel, dialog, selects, more, status, initial, cha
       more.hidden = cursor === null;
       if (!append || starting) await changed(signal);
     } catch (error) {
-      if (current()) { molisWorkRequest.show(status, error, uiText.text("pages.error.request")); more.hidden = false; }
+      if (current()) { molisWorkRequest.show(status, error); more.hidden = false; }
     } finally { if (current()) more.disabled = false; }
   };
   more.onclick = () => { void versions(cursor !== null); };
@@ -186,7 +186,7 @@ export function openVersionDiff(page: PagesPage) {
       renderVersionDiff(result, diff);
       word.disabled = false;
     } catch (error) {
-      if (current()) molisWorkRequest.show(status, error, statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request"));
+      if (current()) molisWorkRequest.show(status, error);
     }
   };
   word.onclick = () => { openWordExport(page, after.value); };
@@ -238,7 +238,7 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
       shown = found;
       say(null);
     } catch (error) {
-      if (current()) { status.hidden = false; molisWorkRequest.show(status, error, statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request")); }
+      if (current()) { status.hidden = false; molisWorkRequest.show(status, error); }
     }
   };
   send.onclick = async () => {
@@ -258,7 +258,7 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
       placed({ verb: "exported", title, file: { name: file.filename, format: "Word" },
         ...(file.pictures_left_out ? { note: uiText.text("pages.word.pictures-left-out", { count: file.pictures_left_out }) } : {}) });
     } catch (error) {
-      if (dialog.open && requested === sequence) { send.disabled = false; molisWorkRequest.show(status, error, uiText.text("pages.word.failed")); }
+      if (dialog.open && requested === sequence) { send.disabled = false; molisWorkRequest.show(status, error); }
     }
   };
   // The first fixed version is made here, so the way to a Word file does not end at an empty list.
@@ -268,7 +268,7 @@ export function openWordExport(page: PagesPage, versionUuid?: string) {
       await publishPage(page, sel.id);
       await reload();
     } catch (error) {
-      if (dialog.open) molisWorkRequest.show(status, error, uiText.text("pages.error.save"));
+      if (dialog.open) molisWorkRequest.show(status, error);
     } finally { pin.disabled = false; }
   };
   preview.hidden = send.disabled = pin.hidden = true;

@@ -159,6 +159,7 @@ async function feedPage(
   }), {
     text: (error: unknown) => error instanceof Error ? error.message : "failed",
     show: (node: Node, error: unknown) => { node.textContent = error instanceof Error ? error.message : "failed"; },
+    toast: (node: Node, error: unknown) => { assert.equal(node.dataset.failureToast, ""); toasts.push((error as Error).message); },
   });
   const storage = new Map<string, string>();
   const webStorage = { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => void storage.set(key, value), removeItem: (key: string) => void storage.delete(key) };
@@ -168,7 +169,7 @@ async function feedPage(
     CSS: { escape: (value: string) => value }, sessionStorage: webStorage, localStorage: webStorage, window: { setTimeout, addEventListener: () => {} },
     matchMedia: () => ({ matches: true }),
     document: {
-      documentElement: { hasAttribute: () => false }, hasFocus: () => false, activeElement: null,
+      documentElement: { hasAttribute: () => false }, body: new Node("body"), hasFocus: () => false, activeElement: null,
       createElement: (tag: string) => tag === "template" ? { set innerHTML(_: string) {}, content: { get firstElementChild() { return new Node("section"); } } } : new Node(tag),
     },
   };

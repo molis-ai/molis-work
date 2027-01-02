@@ -93,7 +93,6 @@
     "form.error.prompt-required": "作成したい質問の内容を入力してください。",
     "form.error.questions-changed": "現在の質問と合わない回答があります。残したい回答をコピーしてからフォームを再読み込みし、質問を確認して再度送信してください。",
     "form.error.rating-invalid": "1 から 5 までの評価を選んでください。",
-    "form.error.request": "フォームの処理を完了できませんでした。少し待ってからもう一度お試しください。",
     "form.error.submission-conflict": "この送信にはすでに別の回答が保存されています。新しい回答を送るには、もう一度入力して送信してください。",
     "form.error.submit-not-started": "まだ回答を収集していません。ツールから回答を送信するには、フォームで「収集を開始」を選んでください。",
     "form.error.submit-stopped": "回答の収集が停止しています。ツールから回答を送信するには、フォームで「収集を再開」を選んでください。",
@@ -116,7 +115,6 @@
     "form.fill.done-title": "送信しました。ありがとうございます",
     "form.fill.exit": "入力ページを終了",
     "form.fill.edits-unsubmitted": "前の回答は送信されました。その後の変更はまだ送信されていません。",
-    "form.fill.failed": "送信できませんでした。少し待ってからもう一度お試しください。",
     "form.fill.keep": "入力を続ける",
     "form.fill.kicker": "回答はフォームと同じスペースに保存されます。そのスペースで同期を有効にすると、回答も同期されます。",
     "form.fill.leave-confirm": "この回答はまだ送信されていません。このまま終了すると入力内容は失われます。",
@@ -139,7 +137,6 @@
     "form.help.what": "フォームを作成して回答を集め、質問ごとに集計を確認できます。AI で質問案を作成したり、固定版として保存したりすることもできます。",
     "form.import.action": "回答ファイルをインポート…",
     "form.import.done": "{count} 件インポートしました",
-    "form.import.failed": "インポートの結果を確認できませんでした。「結果」で回答を確認し、不足している場合は同じファイルをもう一度インポートしてください。",
     "form.import.rejected-detail": "{count} 件はインポートされませんでした：{items}",
     "form.import.rejected-item": "{name}（{reason}）",
     "form.import.skipped": "インポート済みの {count} 件をスキップしました",
@@ -196,7 +193,6 @@
     "form.result.empty-hint": "回答の収集中はこのコンピューターで入力ページを開けます。「その他の操作」からオフライン入力ページをエクスポートし、届いた回答ファイルをここでインポートすることもできます。",
     "form.result.loading": "読み込み中…",
     "form.result.read-failed": "回答を更新できませんでした",
-    "form.result.retry": "結果を再読み込み",
     "form.result.source-count": "{source} {count} 件",
     "form.result.none": "回答がまだありません",
     "form.result.people": {
@@ -353,7 +349,6 @@
     },
     "form.table.stopped": "このテーブルを管理するプラグインは現在利用できません。フォームの回答収集設定に影響はありません。",
     "form.table.missing": "選択したデータテーブルが見つかりません。別のテーブルを選んでください。",
-    "form.table.read-failed": "回答の保存先を読み込めませんでした。結果を再読み込みしてください。",
     "form.table.gone-option": "{title}（利用できません）",
     "form.table.elsewhere": "{title}・{plugin}"
   }

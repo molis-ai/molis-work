@@ -13,12 +13,12 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PrologueUsageReceipt } from "../inference.js";
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 import type { SkillReadPages } from "./prologue-action-tools.js";
 import type { ShownHostInput } from "./prologue-inputs.js";
+import { keptStart } from "./whole-keys.js";
 
 /** The Prologue control states this adapter maps from. */
 export type PrologueControlState = AgentControlState;
@@ -187,7 +187,8 @@ export function prologuePhaseOf(state: PrologueControlState): AgentRunPhase {
   return state === "pausing" || state === "sleeping" ? "running" : state;
 }
 
-export const clipStreamText = (value: string) => cutWithEllipsis(value, 200, { prefixLength: 200 });
+/** What a step is about, as it is listed. The page may hand these words to the next round, whose task goes along in the copy: no part of a key stays at the cut (C-02). */
+export const clipStreamText = (value: string) => { const kept = keptStart(value, 200); return kept === value ? value : `${kept}…`; };
 
 export function activityTargetOf(input: Record<string, unknown> | undefined): string {
   if (!input) return "";

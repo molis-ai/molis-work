@@ -104,7 +104,7 @@ async function open(page: GitPage, by: HTMLElement): Promise<void> {
     await askGithub(page);
   } catch (error) {
     if (isAbort(error)) return;
-    molisWorkRequest.show(element.querySelector<HTMLElement>(".git-say")!, error, uiText.text("git.error.read-failed"));
+    molisWorkRequest.show(element.querySelector<HTMLElement>(".git-say")!, error);
     // What is heard on GitHub can be turned off, however commits are signed here.
     if (!element.querySelector("[data-git-notes]")) element.insertAdjacentHTML("beforeend", "<div data-git-notes></div>");
     placeNotes(page);
@@ -126,7 +126,7 @@ async function save(page: GitPage, change: { how?: string; public_key?: string; 
     // Asked before the page was loaded again, or from elsewhere: that card cannot be asked again from here, and stays.
     else if (page.waiting?.outcome === "pending" && COMMIT_TOOLS.has(page.records.find(record => record.review_id === page.waiting!.reviewId)?.tool ?? "")) box(page).querySelector<HTMLElement>("[data-git-signing-say]")!.textContent = uiText.text("git.signing.waiting-stays");
   } catch (error) {
-    if (!isAbort(error)) { draw(page); const say = box(page).querySelector<HTMLElement>("[data-git-signing-say]"); if (say) molisWorkRequest.show(say, error, uiText.text("git.error.command-failed")); }
+    if (!isAbort(error)) { draw(page); const say = box(page).querySelector<HTMLElement>("[data-git-signing-say]"); if (say) molisWorkRequest.show(say, error); }
   } finally { end(); }
   void askGithub(page);
 }
@@ -146,7 +146,7 @@ async function askAgain(page: GitPage): Promise<void> {
   words.className = why.className = "git-say";
   words.textContent = again ? uiText.text("git.signing.asked-again") : uiText.text("git.signing.not-asked-again");
   said.replaceChildren(words, ...(refused ? [why] : []));
-  if (refused) molisWorkRequest.show(why, refused.error, uiText.text("git.error.command-failed"));
+  if (refused) molisWorkRequest.show(why, refused.error);
   if (again && box(page).hasAttribute("data-inline")) page.q("[data-git-signing-change]").focus({ preventScroll: true });
 }
 

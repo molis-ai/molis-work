@@ -25,7 +25,6 @@
     "issues.detail.delete": "Delete",
     "issues.detail.edit": "Edit",
     "issues.detail.edited-on": "Edited {time}",
-    "issues.detail.missing": "This issue doesn’t exist or was deleted",
     "issues.detail.recorded-on": "Recorded on {page}",
     "issues.detail.still-organizing": "Still organizing. Please wait.",
     "issues.directory.name": "Issue",
@@ -79,7 +78,6 @@
     "issues.list.empty": "No issues recorded yet. Press {keys} whenever something comes up.",
     "issues.list.more": "Load more",
     "issues.list.organizing": "Organizing…",
-    "issues.list.read-failed": "Couldn’t load the issue list.",
     "issues.list.screenshots": "Screenshot ×{count}",
     "issues.list.shot-count": {
       "plural_arg": "count",

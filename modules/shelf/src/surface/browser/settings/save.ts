@@ -81,7 +81,7 @@ export function say(scope: ParentNode, selector: string, error?: unknown): void 
   if (!node || isAbort(error)) return;
   node.hidden = error === undefined;
   if (node.hidden) node.textContent = "";
-  else molisWorkRequest.show(node, error, uiText.text("shelf.settings.save-failed"));
+  else molisWorkRequest.show(node, error);
 }
 
 function clearSettingsLoadError(scope: ParentNode): void {
@@ -106,7 +106,7 @@ export function showSettingsLoadError(scope: ParentNode, error: unknown, retry?:
     else (scope as Element).prepend(node);
   }
   node.hidden = false;
-  molisWorkRequest.show(node, error, uiText.text("shelf.settings.load-failed"), retry ? { retry } : undefined);
+  molisWorkRequest.show(node, error, undefined, retry ? { retry } : undefined);
 }
 
 function paintChord(page: SettingsPage, row: HTMLElement, chord: Chord | undefined): void {
@@ -185,7 +185,7 @@ function startRecording(page: SettingsPage, row: HTMLElement, scope: ParentNode,
 export type SettingsChange = ShelfSettingsPatch | ((now: Settings) => ShelfSettingsPatch);
 
 async function readBar(page: SettingsPage): Promise<Settings> {
-  const answer = await molisWorkRequest<SettingsValues>(page.api + "/preferences/read", { method: "POST", body: { keys: ["shelf.action_bar"] }, scope: page.scope, fallback: uiText.text("shelf.settings.save-failed") });
+  const answer = await molisWorkRequest<SettingsValues>(page.api + "/preferences/read", { method: "POST", body: { keys: ["shelf.action_bar"] }, scope: page.scope });
   for (const item of answer.values) page.preferences.set(item.key, item);
   return page.settings = applyDeviceValues(page.settings!, answer);
 }
@@ -201,7 +201,6 @@ export async function savePatch(page: SettingsPage, root: ParentNode, change: Se
     method: "POST",
     body: { key, layer: "personal", expected_revision: before.revision, request_id: crypto.randomUUID(), change: deviceChange(page.settings!, key, patch) },
     scope: page.scope,
-    fallback: uiText.text("shelf.settings.save-failed"),
   });
   page.scope.assertCurrent();
   const saved = response.values[0];
@@ -216,14 +215,12 @@ export async function savePatch(page: SettingsPage, root: ParentNode, change: Se
 }
 
 export async function refreshSettings(page: SettingsPage, scope: ParentNode): Promise<Settings> {
-  const fallback = uiText.text("shelf.settings.load-failed");
   const read = await Promise.all([
-    molisWorkRequest<Settings>(page.api + "/settings", { scope: page.scope, fallback }),
+    molisWorkRequest<Settings>(page.api + "/settings", { scope: page.scope }),
     molisWorkRequest<SettingsValues>(page.api + "/preferences/read", {
       method: "POST",
       body: { keys: Object.keys(SHELF_PREFERENCE_FIELDS) },
       scope: page.scope,
-      fallback,
     }),
   ]);
   page.scope.assertCurrent();
@@ -249,7 +246,7 @@ export async function save(page: SettingsPage, scope: ParentNode, patch: Setting
       line.setAttribute("role", "alert");
       block.append(line);
     }
-    if (line && !isAbort(error)) { molisWorkRequest.show(line, error, uiText.text("shelf.settings.save-failed")); line.hidden = false; }
+    if (line && !isAbort(error)) { molisWorkRequest.show(line, error); line.hidden = false; }
     throw error;
   }
 }

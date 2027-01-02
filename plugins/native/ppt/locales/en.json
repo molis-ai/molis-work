@@ -53,7 +53,6 @@
     "ppt.error.move-changed": "This presentation has changed. Reload it before moving it.",
     "ppt.error.no-project": "Missing project",
     "ppt.error.not-found": "This presentation couldn’t be found.",
-    "ppt.error.request": "Couldn’t complete that presentation action. Please try again.",
     "ppt.export.json": "Data only (.json)",
     "ppt.export.json-format": "Data file, not a presentation",
     "ppt.export.menu": "Export",
@@ -86,7 +85,6 @@
     "ppt.list.more": "Show more",
     "ppt.more.aria": "More",
     "ppt.outline.close": "Close",
-    "ppt.outline.docs-failed": "Couldn’t read the documents",
     "ppt.outline.done": {
       "plural_arg": "count",
       "forms": {
@@ -230,7 +228,6 @@
     "ppt.image.no-documents": "No documents with images are available right now. Check your access, or choose a file from this computer.",
     "ppt.image.unsupported": "Couldn’t open this image. Choose a PNG, JPEG, GIF, or WebP file.",
     "ppt.image.gone": "This image is no longer in the presentation.",
-    "ppt.image.unreadable": "Couldn’t read image",
     "ppt.chart.insert": "Insert chart",
     "ppt.chart.replace": "Change chart data",
     "ppt.chart.remove": "Remove chart",

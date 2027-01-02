@@ -32,7 +32,7 @@ interface MountedInboxClient {
 }
 
 function mountInboxClient(initialEntryKeys: readonly string[] = ["entry-1"]): MountedInboxClient {
-  const document = Object.assign(new EventTarget(), { documentElement: { lang: "zh" } });
+  const document = Object.assign(new EventTarget(), { documentElement: { lang: "zh" }, createElement: () => ({ dataset: {}, setAttribute() {}, remove() {} }) });
   const workspace = { hidden: true };
   const details = new Map<string, DetailStub>(
     initialEntryKeys.map(key => [key, { dataset: { inboxDetail: key }, hidden: true }]),
@@ -42,6 +42,7 @@ function mountInboxClient(initialEntryKeys: readonly string[] = ["entry-1"]): Mo
     innerHTML: "",
     isConnected: true,
     ownerDocument: document,
+    append() {},
     querySelector(selector: string) {
       if (selector === "[data-inbox-stage-workspace]") return workspace;
       const match = /^\[data-inbox-detail="([^"]+)"\]$/u.exec(selector);
@@ -79,6 +80,7 @@ function mountInboxClient(initialEntryKeys: readonly string[] = ["entry-1"]): Mo
         return failure instanceof Error ? failure.message : String(failure);
       },
       show: () => {},
+      toast: (_target: unknown, failure: Error) => void toasts.push({ message: failure.message, options: { failure } }),
     }),
   }) as (host: Record<string, unknown>) => void;
 
@@ -217,7 +219,7 @@ test("Inbox client suppresses AbortError (DOMException and plain Error) and acti
   const toast = mounted.toasts[0];
   assert.ok(toast);
   assert.match(toast.message, /server failed/u);
-  assert.deepEqual({ ...(toast.options as Record<string, unknown>) }, { tone: "error" });
+  assert.ok((toast.options as { failure?: unknown }).failure, "the failure itself is shown, with its diagnostic ID and next step");
 });
 
 test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes picks via paintPicks in stepOut, and never swallows batch AbortError", async t => {
@@ -248,6 +250,8 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       super();
       if (roleAttr) this.attrs.set("role", roleAttr);
     }
+    append(...children: FakeEl[]) { for (const child of children) this.appendChild(child); }
+    remove() {}
     appendChild(child: FakeEl) { child.parent = this; this.children.push(child); return child; }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, value: string) { this.attrs.set(name, value); }
@@ -334,6 +338,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
       documentElement: { lang: "zh", hasAttribute: (name: string) => name === "data-craft-still" && Boolean(opts.still) },
       activeElement: null as FakeEl | null,
       body: new FakeEl(),
+      createElement: () => new FakeEl(),
     });
     const root = Object.assign(new FakeEl(), {
       ownerDocument: doc,
@@ -389,6 +394,7 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
         {
           text: (failure: unknown) => ((failure as { name?: string } | null)?.name === "AbortError" ? "" : failure instanceof Error ? failure.message : String(failure)),
           show: () => {},
+          toast: (_target: unknown, failure: Error) => void toasts.push({ message: failure.message, options: { failure } }),
         },
       ),
     }) as (host: Record<string, unknown>) => void;
@@ -538,8 +544,8 @@ test("P2-5 Inbox guards scope.alive across stepOut pause/waitForMotion, prunes p
     m.rows[0]!.row.dataset.inboxStatus = shown;
     m.clickTarget(m.list, m.rows[0]!.mark);
     await drain();
-    const { undo, tone } = m.toasts.at(-1)!.options as { undo?: () => void; tone?: string };
-    assert.equal(tone, saved === "open" ? "error" : undefined, "a newer open entry was not completed");
+    const { undo, failure } = m.toasts.at(-1)!.options as { undo?: () => void; failure?: Error };
+    assert.equal(Boolean(failure), saved === "open", "a newer open entry was not completed");
     assert.equal(Boolean(undo), Boolean(before), "no undo when the entry was already handled");
     undo?.();
     await drain();

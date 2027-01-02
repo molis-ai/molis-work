@@ -396,7 +396,7 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
     if (isAbort(error) || !page.host.scope.alive) return;
     if (page.el.workspace.hidden) {
       directoryError.hidden = false;
-      molisWorkRequest.show(directoryError, error, uiText.text("ppt.error.request"));
+      molisWorkRequest.show(directoryError, error);
       directoryError.scrollIntoView({ block: "nearest" });
       return;
     }

@@ -21,7 +21,7 @@ function weeklyReport(say: CatalogSay): string {
   const verified = say("workbench.catalog-board.weekly.verified");
   return specimen(esc(say("workbench.catalog-board.weekly.caption")), `<div data-weekly
       data-loading="${esc(say("workbench.assistant-source.loading"))}" data-open="${esc(say("workbench.assistant-source.open"))}"
-      data-close="${esc(say("workbench.assistant-source.close"))}" data-failed="${esc(say("workbench.assistant-source.failed"))}">
+      data-close="${esc(say("workbench.assistant-source.close"))}">
     <div class="mw-ws-sheet" data-weekly-main><div class="mw-ws-record">
       <div class="mw-ws-asked"><p>${esc(say("workbench.catalog-board.weekly.ask"))}</p></div>
       <div class="mw-weekly-chips">${chip(report, 0)}${chip(report, 1)}${chip(cost, 2)}</div>

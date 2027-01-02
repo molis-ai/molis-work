@@ -189,7 +189,7 @@ export function installMaterial(page: ShelfPage): void {
     try {
       await flushEdit(page);
       await page.editWrites;
-      const data = await read<{ fingerprint: string; project_title: string; payload: { title: string; text: string } }>(page, "/items/" + encodeURIComponent(id) + "/project-material", uiText.text("shelf.material.could-not-read-the-material"));
+      const data = await read<{ fingerprint: string; project_title: string; payload: { title: string; text: string } }>(page, "/items/" + encodeURIComponent(id) + "/project-material");
       if (ticket !== page.materialTicket) return;
       page.materialPreview = { id, fingerprint: data.fingerprint };
       destination.textContent = data.project_title + " / " + data.payload.title;
@@ -199,7 +199,7 @@ export function installMaterial(page: ShelfPage): void {
     } catch (error) {
       if (page.lifetime.alive && ticket === page.materialTicket && !isAbort(error)) {
         if (refresh) refresh.hidden = stepOf(error) === "retry";
-        molisWorkRequest.show(status, error, uiText.text("shelf.material.could-not-read-the-material"), { retry: open });
+        molisWorkRequest.show(status, error, undefined, { retry: open });
       }
     }
   };
@@ -239,7 +239,7 @@ export function installResult(page: ShelfPage): void {
   let choices: { title: string; reference: ArtifactReference; version: number }[] = [];
   let current: { text: string; fingerprint: string; source: { reference: ArtifactReference } } | null = null;
   const failed = (token: number, error: unknown, retry: () => void) => {
-    if (lifetime.alive && token === ticket && !isAbort(error)) molisWorkRequest.show(status, error, uiText.text("shelf.result.could-not-read-result"), { retry });
+    if (lifetime.alive && token === ticket && !isAbort(error)) molisWorkRequest.show(status, error, undefined, { retry });
   };
   const preview = async () => {
     const candidate = choices[Number(select.value)], token = ++ticket;
@@ -249,7 +249,7 @@ export function installResult(page: ShelfPage): void {
     if (!candidate) { status.textContent = uiText.text("shelf.result.no-saved-reports-or-changes"); return; }
     status.textContent = uiText.text("shelf.material.reading-the-full-text");
     try {
-      const value = await read<{ text: string; fingerprint: string; source: { reference: ArtifactReference } }>(page, "/project-result?version_uuid=" + encodeURIComponent(candidate.reference.version_uuid), uiText.text("shelf.result.could-not-read-result"));
+      const value = await read<{ text: string; fingerprint: string; source: { reference: ArtifactReference } }>(page, "/project-result?version_uuid=" + encodeURIComponent(candidate.reference.version_uuid));
       if (token !== ticket) return;
       current = value;
       body.textContent = value.text;
@@ -267,7 +267,7 @@ export function installResult(page: ShelfPage): void {
     status.textContent = uiText.text("shelf.result.reading-project-results");
     try {
       await flushEdit(page);
-      const value = await read<{ results: typeof choices }>(page, "/project-results", uiText.text("shelf.result.could-not-read-result"));
+      const value = await read<{ results: typeof choices }>(page, "/project-results");
       if (token !== ticket) return;
       choices = value.results;
       select.replaceChildren(...choices.map((item, index) => {

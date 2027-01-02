@@ -16,6 +16,7 @@ import { INSTALL_DETAIL_STYLES } from "./install-details.js";
 export const PACKAGE_INSTALL_AREA_STYLES = `
 ${INSTALL_DETAIL_STYLES}
 .install-sheet__main > .install-facts { margin: 0 20px 8px; }
+.install-sheet__main[data-joins] > .install-sheet__tiles { margin: 0 20px 8px; }
 .install-sheet__head > button { grid-area: 1 / 3; }
 .install-sheet__lasting { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
 .install-sheet{position:relative;gap:0;padding:0;border-radius:16px;background:var(--paper);box-shadow:none}

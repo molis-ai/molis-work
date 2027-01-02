@@ -91,7 +91,6 @@ async function submitGoalCreateForm(
     const result = await molisWorkRequest<{ goal_path?: string; goal?: { goal_id?: string } }>(route(GOALS_PLUGIN_API + "/goals"), {
       method: "POST",
       body: { ...payload, idempotency_key: key },
-      fallback: globalThis.t.text("goals.dialogs-client.create-failed"),
     });
     clearCurrentGoalUiState();
     emptyCreate();
@@ -108,7 +107,7 @@ async function submitGoalCreateForm(
       drafts.save(form);
     }
     if (formError) {
-      molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));
+      molisWorkRequest.show(formError, error);
       formError.hidden = false;
     }
   } finally {

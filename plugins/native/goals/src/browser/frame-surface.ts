@@ -1,6 +1,6 @@
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf, type ShowToast } from "./dom.js";
-import { fillBody, kindLabel, readAsset, readTransfer, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock } from "./frame-blocks.js";
+import { kindLabel, readAsset, readTransfer, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock } from "./frame-blocks.js";
 
 export const LIST_TAB = "list";
 export const CANVAS_TAB = "canvas";
@@ -203,7 +203,7 @@ function bindSurfacePointerPan(
     const el = elementOf(event);
     const goalId = goalOf();
     if (event.button !== 0 || !goalId || boardTab(goalId) || !el) return;
-    if (el.closest("[data-frame-add-content], [data-frame-block-close], [data-frame-block-retry], [data-frame-block-body]")) return;
+    if (el.closest("[data-frame-add-content], [data-frame-block-close], [data-frame-block-body]")) return;
     const block = el.closest<HTMLElement>("[data-frame-block]");
     const frame = frameOf(goalId);
     const moving = block ? frame.blocks.find((item) => item.id === block.dataset.frameBlock) : undefined;
@@ -249,7 +249,6 @@ function bindSurfacePointerPan(
 
 function bindSurfaceBlockClicks(
   canvas: HTMLElement,
-  host: SurfaceHost,
   goalOf: () => string,
   frameOf: (goalId: string) => Frame,
   drawGoalFrames: (goalId: string) => void,
@@ -271,14 +270,6 @@ function bindSurfaceBlockClicks(
       frameOf(goalId).expanded = "";
       drawGoalFrames(goalId);
       persist(goalId);
-      return;
-    }
-    const retry = el.closest("[data-frame-block-retry]");
-    if (retry) {
-      event.preventDefault();
-      const article = retry.closest<HTMLElement>("[data-frame-block]");
-      const block = frameOf(goalId).blocks.find((item) => item.id === article?.dataset.frameBlock);
-      if (article && block) void fillBody(article, block, host.readBlock, true, host.pluginTitle);
       return;
     }
     if (el.closest('[data-frame-block-body] :is(a, button, summary, input, select, textarea, [role="button"])')) return;
@@ -338,7 +329,7 @@ export function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
     routeAsset(asset, event.clientX, event.clientY, target, goalId);
   });
   bindSurfacePointerPan(target, canvas, goalOf, frameOf, setCamera, persist, (value) => { ignoreClick = value; });
-  bindSurfaceBlockClicks(canvas, host, goalOf, frameOf, drawGoalFrames, persist, () => ignoreClick);
+  bindSurfaceBlockClicks(canvas, goalOf, frameOf, drawGoalFrames, persist, () => ignoreClick);
   canvas.addEventListener("wheel", (event) => {
     const goalId = goalOf();
     if (!goalId || boardTab(goalId) || elementOf(event)?.closest("[data-frame-block-body]")) return;

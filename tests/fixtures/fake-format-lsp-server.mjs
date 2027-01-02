@@ -18,7 +18,7 @@ const send = (message) => {
   process.stdout.write(body);
 };
 const errors = (text) => text.split("\n").flatMap((line, index) => line.includes("BAD")
-  ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E1", message: "bad line\nmore detail" }]
+  ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E1", message: `${process.env.FAKE_LSP_MESSAGE ?? "bad line"}\nmore detail` }]
   : line.startsWith("NEEDS ") && ![...docs.values()].some(held => held.text.split("\n").includes(line.replace("NEEDS", "HAS")))
   ? [{ range: { start: { line: index, character: 0 }, end: { line: index, character: line.length } }, severity: 1, code: "E2", message: `${line.slice(6)} is nowhere` }] : []);
 const publish = ({ uri, version }, text, previous) => {

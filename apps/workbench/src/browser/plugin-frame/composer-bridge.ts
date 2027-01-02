@@ -67,7 +67,7 @@ export interface ComposerSnapshot {
 /** An outcome as it crosses: `unknown` names the page's check by a number the parent asks with. */
 export type BridgedOutcome =
   | { state: "sent"; receipt?: unknown }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[]; recovery?: ActionRecovery }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[]; recovery?: ActionRecovery; call_id?: string }
   | { state: "unknown"; check: number };
 
 export type ComposerCalls = {

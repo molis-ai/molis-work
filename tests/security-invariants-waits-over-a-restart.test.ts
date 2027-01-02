@@ -112,12 +112,12 @@ test("S-27 a plugin that is off is no permission taken back: what it keeps is no
 
 test("S-27 a plugin that is off while a query waits has not said anything yet, and the query goes on once it is on again", { timeout: 300_000 }, async t => {
   const c = await world(t, id => [() => asks(id()), "等它勾掉。", "可以通知大家了。"]);
-  await c.done();
   await c.plugin(false);
   await c.restarts();
   const last = await until("a look while it is off", async () => { const look = await c.look(); return /unavailable/iu.test(look?.note ?? "") ? look : undefined; }, c.look, 90_000);
   assert.deepEqual([last.status, last.checker_error], ["pending", undefined]);
   await c.plugin(true);
+  await c.done();
   assert.equal((await until("the conversation to go on", async () => { const view = await c.read(); return view.rounds[1]?.phase === "completed" ? view : undefined; }, c.look, 90_000)).rounds.length, 2);
 });
 

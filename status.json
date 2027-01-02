@@ -1,18 +1,17 @@
 {
-  "revision": "05c0649271b119d129ebe3e3011c80500eac05b2",
-  "generatedAt": "2027-01-02T04:56:35Z",
+  "revision": "3d625ddb8feb6c3f4361aa97d3c32cd0814c8571",
+  "generatedAt": "2027-01-02T05:11:33Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
-    "active": 4,
+    "active": 3,
     "next": 2,
-    "ready": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
   },
   "groups": {
     "active": [
-      "116-5",
       "117-6",
       "118-6",
       "120-4"
@@ -24,7 +23,8 @@
     "ready": [
       "57",
       "114-4",
-      "115-8"
+      "115-8",
+      "116-5"
     ],
     "design": [],
     "check": [],
@@ -7015,22 +7015,20 @@
       "batch": "116",
       "title": "记忆质量、成本与恢复验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
-      "condition": "",
-      "group": "active",
+      "status": "部分合入",
+      "progressText": "部分合入",
+      "condition": "可继续",
+      "group": "ready",
       "prs": [
         "4852",
         "4954",
         "5055",
         "5098"
       ],
-      "openPrs": [
-        "5098"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#5098 lane/116-5-locomo。此前评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。",
+      "who": "",
+      "note": "评测、走查和查出的问题都做完；还差本人试用签认。；换包拦下 DeepSeek 密钥；116-5 还差本人试用签认。；问题卡片里自己写的回答也学进记忆；116-5 还差本人试用签认。；整体复审的整改，评测加 LoCoMo；116-5 还差本人试用签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9239,7 +9237,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/05c0649271b119d129ebe3e3011c80500eac05b2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3d625ddb8feb6c3f4361aa97d3c32cd0814c8571/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10194,16 +10192,24 @@
       "title": "P0-04 AI 用量计费、中断归因与团队流式撤权"
     },
     {
-      "number": 5118,
-      "title": "会话之间的消息等这一轮真正开始了再标已送达"
-    },
-    {
       "number": 5119,
       "title": "115-7 · 检查结果按整段对话判断：后台测试、子任务、修了还没过、只跑测试的一步"
     },
     {
       "number": 5121,
       "title": "图片 · 按日期浏览生成记录，逐张查看、下载和存入置物架"
+    },
+    {
+      "number": 5123,
+      "title": "外部工具装了但跑不起来时照实说，不再说成没装"
+    },
+    {
+      "number": 5124,
+      "title": "测试 · 日历的六个场景共用浏览器进程，按项目隔离"
+    },
+    {
+      "number": 5125,
+      "title": "116-5 · 记忆里没有的，助理先去搜以前的对话"
     }
   ]
 }

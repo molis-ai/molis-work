@@ -252,6 +252,7 @@ export const ACTION_ERROR_KINDS = {
 const ACTION_ERROR_RECOVERIES: Readonly<Partial<Record<keyof typeof ACTION_ERROR_KINDS, ActionRecovery>>> = {
   "actions.outcome_unknown": "check_result", "actions.delivery_unknown": "check_result",
   "actions.connection_required": "reconnect", "actions.reauthorize": "reconnect", "actions.binding_required": "reconnect",
+  "actions.binding_disabled": "reconnect",
   "actions.model_required": "open_model_settings",
 };
 

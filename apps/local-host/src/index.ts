@@ -26,7 +26,7 @@ export { createLocalUninstallService } from "./web-runtime-settings.js";
 export { LocalMcpServer, type MolisWorkMcpAudience, type MolisWorkMcpToolCallContext } from "./mcp-server.js";
 export { runLocalCli, workAssetsForCli } from "./cli-host.js";
 export { LocalActionGatewayClient } from "./action-gateway.js";
-export { installHostUiText } from "./ui-text-provider.js";
+export { continuityLocales, installHostUiText } from "./ui-text-provider.js";
 export { reportSqliteVersion } from "./navigation-pins-store.js";
 export { TERMINAL_RUNTIMES, terminalRuntimeRecipe } from "./terminal-launch.js";
 export { singleHomeWebServer } from "./single-home-web-server.js";

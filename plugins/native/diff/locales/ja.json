@@ -7,7 +7,7 @@
     "diff.directory.name": "Diff",
     "diff.directory.summary": "ファイルのバージョンや、Coding が提案した変更、Git で選んだ変更を行単位で比較できます。",
     "diff.error.choose-change": "この差分を読み込めませんでした。比較する変更を選び直してください。",
-    "diff.error.keep-conversation": "このターンの変更を一時的に読み込めません。元の会話を残したまま、あとでもう一度お試しください。",
+    "diff.error.keep-conversation": "このターンの変更を一時的に読み込めません。元の会話を残したまま、しばらくしてからもう一度お試しください。",
     "diff.fold.reveal": "変更のない {count} 行を表示",
     "diff.fold.collapse": "変更のない {count} 行を折りたたむ",
     "diff.help.advanced": "「プロジェクト資料を開く」からファイルを開き、「固定版として保存」›「変更前の版として指定」を選びます。もう一方の版を開き、「固定版として保存」›「変更後の版として指定」を選びます。",
@@ -92,7 +92,7 @@
     "diff.version.before": "変更前 v{version}",
     "diff.version.after": "変更後 v{version}",
     "diff.version.materials": "プロジェクト資料",
-    "diff.version.fixed": "固定した 2 つのバージョン",
+    "diff.version.fixed": "2 つの固定版",
     "diff.column.before": "変更前",
     "diff.column.after": "変更後"
   }

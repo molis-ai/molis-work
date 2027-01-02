@@ -54,12 +54,11 @@ use std::sync::{
 };
 use std::thread;
 use std::time::{Duration, Instant};
+#[cfg(target_os = "macos")]
+use tauri::menu::AboutMetadata;
 use tauri::{
     image::Image,
-    menu::{
-        AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID,
-        WINDOW_SUBMENU_ID,
-    },
+    menu::{Menu, MenuItem, PredefinedMenuItem, Submenu, HELP_SUBMENU_ID, WINDOW_SUBMENU_ID},
     tray::TrayIconBuilder,
     webview::PageLoadEvent,
     Emitter, Manager, State, Url, WindowEvent,
@@ -173,10 +172,7 @@ fn update_tray_menu(
         })?;
     let opening = state.opening_logs.load(Ordering::Acquire);
     let log_label = if opening {
-        native_language::text_for(
-            native_language::BuiltinLocale::from_tag(&locale.language.tag),
-            words::FILES_OPENING_LOGS,
-        )
+        locale.opening_logs_label()
     } else {
         locale.open_logs_label()
     };
@@ -344,28 +340,42 @@ fn show_native_quit_alert(locale: &NativeLanguage) -> bool {
     alert.runModal() == NSAlertSecondButtonReturn
 }
 
-#[cfg(not(target_os = "macos"))]
-fn show_native_quit_alert(_locale: &NativeLanguage) -> bool {
-    true
+#[cfg(any(not(target_os = "macos"), test))]
+fn parse_confirm_result(response: Option<&str>) -> Option<bool> {
+    match response.map(str::trim) {
+        Some("true") => Some(true),
+        Some("false") => Some(false),
+        _ => None,
+    }
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(not(target_os = "macos"))]
+fn webview_confirm(app: &tauri::AppHandle, message: &str, timeout: Duration) -> Option<bool> {
+    let shown = app.clone();
+    let _ = app.run_on_main_thread(move || show_main_window(&shown));
+    let main = app.get_webview_window("main")?;
+    let encoded = serde_json::to_string(message).ok()?;
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    main.eval_with_callback(format!("window.confirm({encoded})"), move |value| {
+        let _ = tx.try_send(value);
+    })
+    .ok()?;
+    let raw = rx.recv_timeout(timeout).ok();
+    parse_confirm_result(raw.as_deref())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn show_native_quit_alert(app: &tauri::AppHandle, locale: &NativeLanguage) -> bool {
+    let (title, body, _cancel, _quit) = locale.quit_confirmation();
+    let prompt = format!("{title}\n\n{body}");
+    webview_confirm(app, &prompt, Duration::from_secs(60)).unwrap_or(false)
+}
+
 fn unresponsive_quit_copy(
     locale: &NativeLanguage,
     owns_host: bool,
-) -> (&'static str, &'static str, &'static str, &'static str) {
-    let lang = native_language::BuiltinLocale::from_tag(&locale.language.tag);
-    let body = if owns_host {
-        words::APP_QUIT_UNRESPONSIVE_ACTIVE_BODY
-    } else {
-        words::APP_QUIT_UNRESPONSIVE_BODY
-    };
-    (
-        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_TITLE),
-        native_language::text_for(lang, body),
-        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_WAIT),
-        native_language::text_for(lang, words::APP_QUIT_UNRESPONSIVE_QUIT),
-    )
+) -> (String, String, String, String) {
+    locale.unresponsive_quit_confirmation(owns_host)
 }
 
 #[cfg(target_os = "macos")]
@@ -379,11 +389,11 @@ fn show_unresponsive_quit_alert(locale: &NativeLanguage, owns_host: bool) -> boo
     let (title, body, wait_label, quit_label) = unresponsive_quit_copy(locale, owns_host);
     let alert = NSAlert::new(mtm);
     alert.setAlertStyle(NSAlertStyle::Warning);
-    alert.setMessageText(&NSString::from_str(title));
-    alert.setInformativeText(&NSString::from_str(body));
+    alert.setMessageText(&NSString::from_str(&title));
+    alert.setInformativeText(&NSString::from_str(&body));
     // First button is the safe default (Return key = Keep waiting); second button confirms Quit anyway.
-    let _wait = alert.addButtonWithTitle(&NSString::from_str(wait_label));
-    let quit_button = alert.addButtonWithTitle(&NSString::from_str(quit_label));
+    let _wait = alert.addButtonWithTitle(&NSString::from_str(&wait_label));
+    let quit_button = alert.addButtonWithTitle(&NSString::from_str(&quit_label));
     quit_button.setHasDestructiveAction(true);
     #[allow(deprecated)]
     NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
@@ -391,8 +401,16 @@ fn show_unresponsive_quit_alert(locale: &NativeLanguage, owns_host: bool) -> boo
 }
 
 #[cfg(not(target_os = "macos"))]
-fn show_unresponsive_quit_alert(_locale: &NativeLanguage, _owns_host: bool) -> bool {
-    true
+fn show_unresponsive_quit_alert(
+    app: &tauri::AppHandle,
+    locale: &NativeLanguage,
+    owns_host: bool,
+) -> bool {
+    let (title, body, _wait, _quit) = unresponsive_quit_copy(locale, owns_host);
+    let prompt = format!("{title}\n\n{body}");
+    // If the webview is genuinely frozen and cannot even answer confirm within 5s, allow quit
+    // rather than deadlocking exit; if it answers, honor the user's explicit choice.
+    webview_confirm(app, &prompt, Duration::from_secs(5)).unwrap_or(true)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -540,9 +558,24 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
                 cancel_quit(&handle);
                 return;
             };
+            #[cfg(not(target_os = "macos"))]
+            let non_macos_confirmed = match prompt {
+                QuitPrompt::None => true,
+                QuitPrompt::ActiveWork => {
+                    let tray_state = handle.state::<TrayState>();
+                    let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
+                    show_native_quit_alert(&handle, &locale)
+                }
+                QuitPrompt::Unresponsive { owns_host } => {
+                    let tray_state = handle.state::<TrayState>();
+                    let locale = current_tray_locale(tray_state.inner()).unwrap_or_default();
+                    show_unresponsive_quit_alert(&handle, &locale, owns_host)
+                }
+            };
             let main_handle = handle.clone();
             let dispatched = handle.run_on_main_thread(move || {
                 let runtime = main_handle.state::<runtime::RuntimeState>();
+                #[cfg(target_os = "macos")]
                 let confirmed = match prompt {
                     QuitPrompt::None => true,
                     QuitPrompt::ActiveWork => {
@@ -557,6 +590,8 @@ pub(crate) fn request_quit(app: &tauri::AppHandle) {
                         show_unresponsive_quit_alert(&locale, owns_host)
                     }
                 };
+                #[cfg(not(target_os = "macos"))]
+                let confirmed = non_macos_confirmed;
                 if confirmed {
                     runtime.quit_confirmed.store(true, Ordering::Release);
                     runtime.quit_in_progress.store(false, Ordering::Release);
@@ -622,9 +657,34 @@ fn open_log_folder(app: &tauri::AppHandle) {
 fn try_open_logs(app: tauri::AppHandle) {
     tauri::async_runtime::spawn_blocking(move || {
         let result = host_log::reveal(&web_service::molis_work_home(), external_links::open_folder);
+        #[cfg(not(target_os = "macos"))]
+        if let Err(reason) = result {
+            if retry_log_folder(&app, reason) {
+                try_open_logs(app);
+                return;
+            }
+            let handle = app.clone();
+            if app
+                .run_on_main_thread(move || {
+                    handle
+                        .state::<TrayState>()
+                        .opening_logs
+                        .store(false, Ordering::Release);
+                    refresh_tray_menu(&handle);
+                })
+                .is_err()
+            {
+                app.state::<TrayState>()
+                    .opening_logs
+                    .store(false, Ordering::Release);
+                eprintln!("could not finish the log folder request on the main thread");
+            }
+            return;
+        }
         let handle = app.clone();
         if app
             .run_on_main_thread(move || {
+                #[cfg(target_os = "macos")]
                 if let Err(reason) = result {
                     if retry_log_folder(&handle, reason) {
                         try_open_logs(handle);
@@ -723,13 +783,10 @@ fn retry_log_folder(_app: &tauri::AppHandle, reason: host_log::RevealError) -> b
 
 #[cfg(not(target_os = "macos"))]
 fn retry_log_folder(app: &tauri::AppHandle, reason: host_log::RevealError) -> bool {
-    show_main_window(app);
-    if let Some(main) = app.get_webview_window("main") {
-        let (title, detail) = log_failure_text(&reason);
-        let message = serde_json::json!(format!("{title}\n{detail}"));
-        let _ = main.eval(format!("window.alert({message})"));
-    }
-    false
+    let (title, detail) = log_failure_text(&reason);
+    let retry_label = text(words::FILES_LOGS_RETRY);
+    let message = format!("{title}\n\n{detail}\n\n({retry_label})");
+    webview_confirm(app, &message, Duration::from_secs(60)).unwrap_or(false)
 }
 
 fn show_appearance_recovery(app: &tauri::AppHandle) {
@@ -862,9 +919,13 @@ fn change_zoom(app: &tauri::AppHandle, menu_id: &str) {
 }
 
 /// The app menu in the interface language: the commands of Tauri's default menu, every title read from the
-/// dictionary, with the zoom commands in View. Built at start and again when the page changes the language.
-fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+/// dictionary (or the active N-language projection), with the zoom commands in View. Built at start and again
+/// when the page changes the language.
+fn app_menu(handle: &tauri::AppHandle, locale: &NativeLanguage) -> tauri::Result<Menu<tauri::Wry>> {
+    #[cfg(target_os = "macos")]
     let info = handle.package_info();
+    let labels = locale.menu_words();
+    #[cfg(target_os = "macos")]
     let about = AboutMetadata {
         name: Some(info.name.clone()),
         version: Some(info.version.to_string()),
@@ -873,21 +934,21 @@ fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let zoom_in = MenuItem::with_id(
         handle,
         "zoom_in",
-        text(words::APP_ZOOM_IN),
+        &labels.zoom_in,
         true,
         Some("CmdOrCtrl+="),
     )?;
     let zoom_out = MenuItem::with_id(
         handle,
         "zoom_out",
-        text(words::APP_ZOOM_OUT),
+        &labels.zoom_out,
         true,
         Some("CmdOrCtrl+-"),
     )?;
     let actual = MenuItem::with_id(
         handle,
         "zoom_reset",
-        text(words::APP_ACTUAL_SIZE),
+        &labels.actual_size,
         true,
         Some("CmdOrCtrl+0"),
     )?;
@@ -901,24 +962,17 @@ fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 info.name.clone(),
                 true,
                 &[
-                    &PredefinedMenuItem::about(
-                        handle,
-                        Some(text(words::APP_MENU_ABOUT)),
-                        Some(about),
-                    )?,
+                    &PredefinedMenuItem::about(handle, Some(&labels.about), Some(about))?,
                     &separator()?,
-                    &PredefinedMenuItem::services(handle, Some(text(words::APP_MENU_SERVICES)))?,
+                    &PredefinedMenuItem::services(handle, Some(&labels.services))?,
                     &separator()?,
-                    &PredefinedMenuItem::hide(handle, Some(text(words::APP_MENU_HIDE)))?,
-                    &PredefinedMenuItem::hide_others(
-                        handle,
-                        Some(text(words::APP_MENU_HIDE_OTHERS)),
-                    )?,
+                    &PredefinedMenuItem::hide(handle, Some(&labels.hide))?,
+                    &PredefinedMenuItem::hide_others(handle, Some(&labels.hide_others))?,
                     &separator()?,
                     &MenuItem::with_id(
                         handle,
                         "app_quit",
-                        text(words::APP_MENU_QUIT),
+                        &labels.quit,
                         true,
                         Some("CmdOrCtrl+Q"),
                     )?,
@@ -926,73 +980,59 @@ fn app_menu(handle: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             )?,
             &Submenu::with_items(
                 handle,
-                text(words::APP_MENU_FILE),
+                &labels.file,
                 true,
                 &[&PredefinedMenuItem::close_window(
                     handle,
-                    Some(text(words::APP_MENU_CLOSE_WINDOW)),
+                    Some(&labels.close_window),
                 )?],
             )?,
             &Submenu::with_items(
                 handle,
-                text(words::APP_MENU_EDIT),
+                &labels.edit,
                 true,
                 &[
-                    &PredefinedMenuItem::undo(handle, Some(text(words::APP_MENU_UNDO)))?,
-                    &PredefinedMenuItem::redo(handle, Some(text(words::APP_MENU_REDO)))?,
+                    &PredefinedMenuItem::undo(handle, Some(&labels.undo))?,
+                    &PredefinedMenuItem::redo(handle, Some(&labels.redo))?,
                     &separator()?,
-                    &PredefinedMenuItem::cut(handle, Some(text(words::APP_MENU_CUT)))?,
-                    &PredefinedMenuItem::copy(handle, Some(text(words::APP_MENU_COPY)))?,
-                    &PredefinedMenuItem::paste(handle, Some(text(words::APP_MENU_PASTE)))?,
-                    &PredefinedMenuItem::select_all(
-                        handle,
-                        Some(text(words::APP_MENU_SELECT_ALL)),
-                    )?,
+                    &PredefinedMenuItem::cut(handle, Some(&labels.cut))?,
+                    &PredefinedMenuItem::copy(handle, Some(&labels.copy))?,
+                    &PredefinedMenuItem::paste(handle, Some(&labels.paste))?,
+                    &PredefinedMenuItem::select_all(handle, Some(&labels.select_all))?,
                 ],
             )?,
             &Submenu::with_items(
                 handle,
-                text(words::APP_VIEW),
+                &labels.view,
                 true,
                 &[
                     &actual,
                     &zoom_in,
                     &zoom_out,
                     &separator()?,
-                    &PredefinedMenuItem::fullscreen(
-                        handle,
-                        Some(text(words::APP_MENU_FULL_SCREEN)),
-                    )?,
+                    &PredefinedMenuItem::fullscreen(handle, Some(&labels.full_screen))?,
                 ],
             )?,
             &Submenu::with_id_and_items(
                 handle,
                 WINDOW_SUBMENU_ID,
-                text(words::APP_MENU_WINDOW),
+                &labels.window,
                 true,
                 &[
-                    &PredefinedMenuItem::minimize(handle, Some(text(words::APP_MENU_MINIMIZE)))?,
-                    &PredefinedMenuItem::maximize(handle, Some(text(words::APP_MENU_ZOOM)))?,
+                    &PredefinedMenuItem::minimize(handle, Some(&labels.minimize))?,
+                    &PredefinedMenuItem::maximize(handle, Some(&labels.zoom))?,
                     &separator()?,
-                    &PredefinedMenuItem::close_window(
-                        handle,
-                        Some(text(words::APP_MENU_CLOSE_WINDOW)),
-                    )?,
+                    &PredefinedMenuItem::close_window(handle, Some(&labels.close_window))?,
                 ],
             )?,
-            &Submenu::with_id_and_items(
-                handle,
-                HELP_SUBMENU_ID,
-                text(words::APP_MENU_HELP),
-                true,
-                &[],
-            )?,
+            &Submenu::with_id_and_items(handle, HELP_SUBMENU_ID, &labels.help, true, &[])?,
         ],
     )
 }
 
 fn install_app_menu(app: &tauri::App) -> tauri::Result<()> {
-    app.set_menu(app_menu(app.handle())?)?;
+    let locale = current_tray_locale(app.state::<TrayState>().inner()).unwrap_or_default();
+    app.set_menu(app_menu(app.handle(), &locale)?)?;
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
         if id == "app_quit" {
@@ -1262,7 +1302,9 @@ fn native_set_locale(
         #[cfg(target_os = "macos")]
         drop_wheel_macos::refresh_labels();
         if language.revision != revision {
-            if let Err(error) = app_menu(&app).and_then(|menu| app.set_menu(menu)) {
+            if let Err(error) =
+                app_menu(&app, &language.displayed).and_then(|menu| app.set_menu(menu))
+            {
                 eprintln!("app menu not rebuilt in the new language: {error}");
             }
         }
@@ -1762,7 +1804,10 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
             }} catch {{ /* Placeholder CSSOM token injection is best-effort. */ }}
             host.querySelector('h1').textContent = data.failure === null ? language.loading : language.failed;
             const detail = host.querySelector('p');
-            detail.textContent = data.failure || '';
+            const failureText = data.failure_by_locale && typeof data.failure_by_locale[language.tag] === 'string'
+                ? data.failure_by_locale[language.tag]
+                : (data.failure || '');
+            detail.textContent = failureText;
             detail.hidden = data.failure === null;
             let logLine = document.getElementById('molis-work-bootstrap-log');
             if (data.failure !== null && typeof data.log_path === 'string' && data.log_path) {{
@@ -2857,5 +2902,35 @@ mod tests {
             assert_eq!(quit, expected_quit, "{tag}");
             assert_eq!(active_quit, expected_quit, "{tag}");
         }
+    }
+
+    #[test]
+    fn p4_2_non_macos_confirm_parser_honors_explicit_choices_and_rejects_unknown() {
+        assert_eq!(super::parse_confirm_result(Some("true")), Some(true));
+        assert_eq!(super::parse_confirm_result(Some(" false ")), Some(false));
+        assert_eq!(super::parse_confirm_result(Some("undefined")), None);
+        assert_eq!(super::parse_confirm_result(None), None);
+    }
+
+    #[test]
+    fn p4_2_bootstrap_script_resolves_failure_key_in_selected_language() {
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let home = std::env::temp_dir().join(format!(
+            "molis-p4-2-bootstrap-{}-{stamp}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&home).unwrap();
+        let zh_failure = crate::native_language::text_for(
+            crate::native_language::BuiltinLocale::from_tag("zh"),
+            crate::native_language::words::SERVICE_MOLIS_WORK_TOOK_TOO_LONG,
+        );
+        let script = super::bootstrap_view_for_home(Some(zh_failure), &home);
+        assert!(script.contains("data.failure_by_locale[language.tag]"));
+        assert!(script.contains("workbench.native-service.molis-work-took-too-long"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

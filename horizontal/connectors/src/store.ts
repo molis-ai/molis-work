@@ -1,7 +1,7 @@
 import { connectionSettingsPath } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionErrorFromAvailability, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { hostLog, localizeActionErrorResponse, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import {
   type FailureClass, lastConnectorCheck, readConnectorsStore, REFRESH_REFUSED, rejectedAuthorization, replacedOAuthShape, withConnectorConnections, withConnectorObservations,
@@ -41,7 +41,7 @@ export function projectConnectorStatus(input: {
     capability_id: view.capability_id, provider_id: view.provider.provider_id,
     title: view.action.title, operation: view.operation, input_schema: view.action.input_schema, permissions: view.action.permissions,
     available: view.availability.available && authorized(view) && connectivity === "connected" && !input.refreshRefused,
-    ...(!view.availability.available ? { reason: resolveActionErrorText(view.availability) ?? view.availability.reason }
+    ...(!view.availability.available ? { reason: localizeActionErrorResponse(actionErrorFromAvailability(view.availability)).body.error }
       : !authorized(view) ? { reason: readWorkbenchText("common.error.forbidden") }
       : !active ? { reason: readWorkbenchText("workbench.connectors.error.disconnected") }
       : input.refreshRefused ? { reason: readWorkbenchText("workbench.connectors.error.login-expired") }

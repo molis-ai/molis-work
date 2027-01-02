@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { fencedMaterials, fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   AUTOMATION_CATEGORIES, type AutomationCategory, type AutomationEvidence, type AutomationGap,
@@ -58,6 +58,7 @@ export interface AutomationFitPort {
 export const evidenceKey = (entry: Pick<AutomationEvidence, "workspace_id" | "path">) => JSON.stringify([entry.workspace_id, entry.path]);
 export const fitKey = (candidate: Pick<AutomationCandidate, "category" | "key">) => JSON.stringify([candidate.category, candidate.key]);
 export const fencedProjectDocument = (text: string) => fencedMaterials({ text }, `PROJECT_DOCUMENT_${randomUUID().replaceAll("-", "")}`);
+const fencedProjectDocumentMaterial = (text: string) => fencedMaterialText({ text }, `PROJECT_DOCUMENT_${randomUUID().replaceAll("-", "")}`);
 
 const FIT_SCHEMA = { type: "object", properties: { verdicts: { type: "array", items: { type: "object", properties: {
   candidate: { type: "integer" }, fits: { type: "boolean" }, already_configured: { type: "boolean" }, confidence: { type: "string", enum: ["high", "medium"] },
@@ -114,7 +115,7 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
           const text_materials: AgentOnDemandTextMaterial[] = [];
           const refs = fitMaterials(question, (entry, ref, text) => {
             const material_id = `project-document-${ref}`;
-            text_materials.push({ material_id, title: entry.path, text: fencedProjectDocument(text), delivery: "on-demand" });
+            text_materials.push({ material_id, title: entry.path, ...fencedProjectDocumentMaterial(text), delivery: "on-demand" });
             return { material_id };
           });
           return { prompt: fencedMaterials(refs, fence), text_materials };

@@ -124,7 +124,7 @@ test("a step called done with a command that failed says so first, and goes back
   await shown('[data-coding-record-tasks] [data-task="cap"]');
   await frame.click('[data-coding-record-tasks] [data-task="cap"]', 1, "center", 30_000);
   await shown(judge("fix"));
-  assert.match(await frame.evaluate<string>(said), /^Cap the signups .*它说做完了，但 node -e .* 未通过。 改了 cap\.ts \+1 跑了 node -e .* 失败（退出码 3） seat is taken 它说 The cap is 50 now\. 你 让它接着修 仍然验收$/, "what is left is open to read at once");
+  assert.match(await frame.evaluate<string>(said), /^Cap the signups .*步骤已报告完成，但 node -e .* 未通过。 修改的文件 cap\.ts \+1 运行的命令 node -e .* 失败（退出码 3） seat is taken 报告内容 The cap is 50 now\. 验收 继续修复 仍然验收$/, "what is left is open to read at once");
   assert.equal(await frame.evaluate("document.querySelector('[data-coding-turns]').checkVisibility()"), false, "the record stands alone");
   // Accepted all the same, and taken back: the same step is theirs to judge again.
   await frame.click(judge("accepted"), 1, "center", 30_000);
@@ -132,8 +132,8 @@ test("a step called done with a command that failed says so first, and goes back
   await frame.click(judge("none"), 1, "center", 30_000);
   await shown(judge("fix"));
   await frame.click(judge("fix"), 1, "center", 30_000);
-  await frame.waitFor(`${said}.includes('已交给它')`, 60_000);
-  await until(async () => (await told()).some(one => /「Cap the signups」：node -e [^]*未通过，接着修。/u.test(one)) || undefined);
+  await frame.waitFor(`${said}.includes('已交给 AI')`, 60_000);
+  await until(async () => (await told()).some(one => /「Cap the signups」：node -e [^]*未通过，请继续修复。/u.test(one)) || undefined);
   // In their own words: put away, what they wrote waits for them; Enter hands it over, once.
   const field = "document.querySelector('[data-coding-record-work] [data-step-say] textarea')", type = (words: string) => page.command("Input.insertText", { text: words });
   const press = async (key: string, windowsVirtualKeyCode: number) => { for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode }); };
@@ -150,7 +150,7 @@ test("a step called done with a command that failed says so first, and goes back
   await frame.click(judge("say"), 1, "center", 30_000);
   await frame.waitFor(`document.activeElement===${field}`, 30_000);
   await press("Enter", 13);
-  await frame.waitFor(`!${field}&&${said}.includes('满 50 人后 还能报 已交给它')`, 60_000);
+  await frame.waitFor(`!${field}&&${said}.includes('满 50 人后 还能报 已交给 AI')`, 60_000);
   await until(async () => (await told()).some(one => one.includes("「Cap the signups」：满 50 人后\n还能报")) || undefined);
   assert.equal((await told()).filter(one => one.includes("满 50 人后")).length, 1);
   assert.equal(await frame.evaluate(`Boolean(document.querySelector('dialog[open]'))`), false);

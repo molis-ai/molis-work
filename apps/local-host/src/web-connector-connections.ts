@@ -15,7 +15,7 @@ import { homeIntegrationRegistry } from "./integration-registry.js";
 import { settleConnectionNotices } from "./notifications/platform-notices.js";
 import type { HostActionClients } from "./project-host-ports.js";
 import { confirmAddresses, connectorWebDoor, connectorWebDoorActions } from "./web-connector-door-actions.js";
-import { requestAbortSignal, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 
 export { connectorWebDoorActions, connectorWebDoorProvider, type ConnectorCliAvailabilityView } from "./web-connector-door-actions.js";
 export { handleConnectorApiMethodsHttp, handleConnectorLocalHttp, handleConnectorMethodsHttp } from "./web-connector-methods-http.js";
@@ -70,7 +70,7 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
       const connection = (await actions.invoke(connectorManagementActions.list, {})).connections.find(row => row.connection_id === connection_id);
       if (!connection) throw new ActionError("actions.missing", "Project MCP connection not found", { text_key: "workbench.web.error.connection-missing" });
       sendJson(response, 200, { connection, ...(connection.source === "project_mcp" ? { tools: connection.tools } : {}) });
-    } else writeLocalJson(response, 405, { error: "Method not allowed" });
+    } else sendMethodNotAllowed(response);
   } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }

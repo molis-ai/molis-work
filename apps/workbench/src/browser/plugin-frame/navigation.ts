@@ -423,18 +423,18 @@ export function frameContext(
     if (message.type === "context-taken") { if (current?.id === message.choice) current.reply(message.taken === true); return; }
     if (message.type !== "context-call" || !Number.isSafeInteger(message.id)) return;
     try {
-      if (!current || current.id !== message.choice || !["prepare", "run"].includes(message.operation)) throw new Error("Choice expired");
+      if (!current || current.id !== message.choice || !["prepare", "run"].includes(message.operation)) throw new Error(globalThis.t.text("common.error.conflict"));
       const callback = current.value[message.operation];
-      if (typeof callback !== "function") throw new Error("Choice unavailable");
+      if (typeof callback !== "function") throw new Error(globalThis.t.text("common.error.unavailable"));
       const value = await (current.pending[message.operation] ??= callback({ signal: scope.signal, page_id: pageId }).catch(error => {
         if (message.operation === "run") delete current.pending.run;
         throw error;
       }));
       scope.assertCurrent();
-      if (chosen !== current) throw new Error("Choice expired");
+      if (chosen !== current) throw new Error(globalThis.t.text("common.error.conflict"));
       send({ type: "context-result", id: message.id, value });
     } catch (error) {
-      if (scope.alive) send({ type: "context-result", id: message.id, error: error instanceof Error ? error.message : "Choice unavailable" });
+      if (scope.alive) send({ type: "context-result", id: message.id, error: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) });
     }
   };
 }

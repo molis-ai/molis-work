@@ -97,7 +97,16 @@ export interface Composer {
 }
 
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
-export const http = () => (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
+export const http = () => (globalThis as { molisWorkRequest?: Request & { text?: (error: unknown, fallback?: string) => string } }).molisWorkRequest;
+const requestErrorText = (error: unknown, fallback: string): string => http()?.text?.(error, fallback) || fallback;
+const errorCallId = (error: unknown): string | null => {
+  const id = (error as { callId?: unknown } | null)?.callId;
+  return typeof id === "string" && id !== "" ? id : null;
+};
+const errorCode = (error: unknown): string | null => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && code !== "" ? code : null;
+};
 export const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
 export const parentPicker = () => (globalThis as { molisComposerSourcePicker?: ComposerParentPicker }).molisComposerSourcePicker;
 export const storage = () => localStorage;
@@ -519,7 +528,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
     if (retained.submitted() !== submitted) return;
     if (outcome.state !== "unknown") retained.remember();
     const current = retained.current();
-    c.phase = ""; c.check = null;
+    c.phase = ""; c.check = null; c.callId = undefined;
     if (!options.newDraftOnSend && outcome.state !== "sent" && current && !current.field.value && retained.revision() === submitted.revision) {
       current.field.value = submitted.text; window.molisFit?.(current.field);
     }
@@ -601,8 +610,9 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
         outcome = await sending;
       }
       catch (error) {
-        const { recovery, callId } = (error ?? {}) as { recovery?: unknown; callId?: unknown };
-        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}), ...(typeof callId === "string" ? { call_id: callId } : {}) };
+        const recovery = (error as { recovery?: unknown } | null)?.recovery;
+        const callId = errorCallId(error);
+        outcome = { state: "failed", message: requestErrorText(error, labels.notSent), ...(isActionRecovery(recovery) ? { recovery } : {}), ...(callId ? { call_id: callId } : {}) };
       }
       if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
     },
@@ -649,7 +659,11 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
     let done: Awaited<ReturnType<typeof take.upload>>, retry = false;
     const reading = item.reading = new AbortController();
     try { done = await take.upload(file, AbortSignal.any([signal, reading.signal])); }
-    catch (error) { done = { state: "failed", reason: error instanceof Error ? error.message : String(error) }; retry = true; }
+    catch (error) {
+      const recovery = (error as { recovery?: unknown } | null)?.recovery;
+      done = { state: "failed", reason: requestErrorText(error, labels.notSent) };
+      retry = recovery !== "check_result" && errorCode(error) !== "actions.input_too_large";
+    }
     finally { if (item.reading === reading) delete item.reading; }
     // Reading continues while the person checks a previous unsent message.
     // A temporarily parked draft still owns its upload.

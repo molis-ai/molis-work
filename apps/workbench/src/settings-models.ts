@@ -326,7 +326,7 @@ function renderDiagnostics(provider: ModelProviderRecord, health: ModelProviderH
   const last = health?.last_check;
   const lines = [
     [uiText.text("workbench.settings-models.provider-id"), provider.provider_id],
-    [uiText.text("workbench.settings-models.last-check"), last ? `${last.at}  ${last.outcome}${last.code ? `  ${last.code}` : ""}${last.current ? "" : `  (${uiText.text("workbench.settings-models.changed-since")})`}` : "—"],
+    [uiText.text("workbench.settings-models.last-check"), last ? `${last.at}  ${last.outcome}${last.code ? `  ${last.code}` : ""}${last.current ? "" : `  ${uiText.text("common.punctuation.in-parens", { value: uiText.text("workbench.settings-models.changed-since") })}`}` : "—"],
     ...(last?.retry_at ? [[uiText.text("workbench.settings-models.wait-until"), last.retry_at]] : []),
     [uiText.text("workbench.settings-models.key-connection"), model.selected_connection_ids?.[provider.provider_id] || "—"],
   ];

@@ -58,7 +58,7 @@ function view(): GoalsCollectionWebView {
 
 const collections = [
   { name: "archive", trash: false, label: "Archived", pageTitle: "Archived goals · Molis Work", emptyTitle: "No archived goals yet",
-    note: "Can be restored any time", detail: "Goals can be archived from the top of their page while keeping full history.",
+    note: "Can be restored any time", detail: "Goals can be archived from the “···” menu at the top of a goal’s page, keeping full history.",
     zhLabel: "已归档", zhTitle: "已归档目标 · Molis Work", zhNote: "可随时恢复" },
   // The existing Host EN entry for 回收站 is "In trash"; Host words retain priority over the plugin's short label.
   { name: "trash", trash: true, label: "Trash", pageTitle: "Trash · Molis Work", emptyTitle: "Trash is empty",

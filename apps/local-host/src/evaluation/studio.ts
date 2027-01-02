@@ -4,6 +4,7 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { EvaluationMade, EvaluationMakeEnd, EvaluationMakeTable, EvaluationMakeTask } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import {
   asked, type AskedQuestion, builderManifest, latestRound, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, type StudioDraft, type StudioPlanState, type StudioProgress, StudioQa, type StudioQaState, studioQaVerdict, toPick, tried, working,
@@ -85,7 +86,7 @@ function saidOf({ prompt, questions }: AskedQuestion, given: { text: string } | 
 function pageSays(key: "plugin-builder.page.pick.said" | "plugin-builder.page.go-on.said", locale: string, way = ""): string {
   const reader = platformSurfaceText(builderManifest), said = (reader?.pack(locale) ?? reader?.pack(reader.default))?.messages[key];
   if (typeof said !== "string") throw new Error(`The Studio has no words for ${key}`);
-  return said.replace("{way}", way);
+  return way ? fillMessage(said, { way }) : said;
 }
 
 /**

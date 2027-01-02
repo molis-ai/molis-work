@@ -11,7 +11,7 @@ import {
   type AccountNavigation, type PersonalAccountLease, type WebAccountSession,
 } from "./personal-auth.js";
 import { TeamAccessRevoked } from "./team-spaces.js";
-import { requestHost, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { requestHost, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 
 /** The account protocol uses 401 to ask for sign-in. Other refusals use their ordinary status. */
 export function personalSignInRequired(response: ServerResponse, text_key: CommonErrorKey = "common.error.account-session-expired") {
@@ -36,7 +36,7 @@ export function createPersonalPageHttp(refreshPages: AccountRefreshPages) {
       const heartbeat = setInterval(() => send({ type: "heartbeat" }), 10_000); heartbeat.unref();
       response.once("close", () => { clearInterval(heartbeat); streams.delete(response); unsubscribe(); }); return true;
     }
-    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
     const action = url.searchParams.get("action");
     let preparation;
     if (action === "start") {
@@ -543,7 +543,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request: IncomingMes
         if (session) { webSessions.remove(session); session = null; response.setHeader("Set-Cookie", webSessions.cookie(null, origin.startsWith("https:"))); }
         sendLocalWebJson(response, 200, { signedOut: true, remoteRevoked, redirectTo: home }); return true;
       }
-      writeLocalJson(response, 405, { error: "Method not allowed" });
+      sendMethodNotAllowed(response);
     } catch (error) {
       const failedLogin = ["/api/personal/login", "/api/personal/switch"].includes(url.pathname) && navigation !== null && navigation === state.pendingNavigation;
       if (failedLogin) {

@@ -222,11 +222,12 @@ const originOf = (value: unknown) => { if (value === undefined) return true; con
 const sourceObjectOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.kind) && text(item.id)
   && (item.version === undefined || item.version === null || text(item.version) || number(item.version)) && (item.title === undefined || text(item.title)); };
 /**
- * A card's outcome as a plugin hands it over: its own words as they came, or one of the platform's shared words the SDK's card rules
- * write (`common.*`). Never another owner's key: a plugin does not show its words as another's.
+ * A card's outcome as a plugin hands it over: its own words as they came, an allowlisted action-result summary ref
+ * (`validActionResultSummaryRef`), or one of the platform's shared words the SDK's card rules write (`common.*`).
+ * Never another owner's key: a plugin does not show its words as another's.
  */
 const outcomeOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && textRefProblems(item, { owned: true }).length === 0
-  && (item.literal !== undefined || item.owner === "workbench" && text(item.key) && (item.key as string).startsWith("common.")); };
+  && (item.literal !== undefined || validActionResultSummaryRef(item) || item.owner === "workbench" && text(item.key) && (item.key as string).startsWith("common.")); };
 const questionDefaultOf = (value: unknown) => value === undefined || text(value) || number(value) || Array.isArray(value) && value.every(number);
 const agentOptionOf = (value: unknown) => { const item = fieldsOf(value); return !!item && number(item.index) && text(item.label)
   && (item.description === undefined || text(item.description)) && (item.recommended === undefined || typeof item.recommended === "boolean"); };

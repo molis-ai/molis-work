@@ -42,7 +42,11 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
         requireSynchronous(onDispatch?.());
       }).catch(error => {
         if (sent && isHelperFailure(error) && error.partial !== true && (error.partial === false
-          || ["landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable"].includes(error.code)
+          || [
+            "landing.covered", "capture.password", "field.password", "field.none", "presence.unavailable",
+            "app.not_installed", "app.not_front", "app.gone", "key.unknown", "menu.none", "menu.missing",
+            "menu.disabled", "file.missing",
+          ].includes(error.code)
           || error.code.startsWith("permission."))) dispatches--;
         throw error;
       });
@@ -63,7 +67,9 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     ready: async () => { assertCurrent(); await context.beforeEffect(); assertCurrent(); await desk.ready(context); assertCurrent(); },
     readiness: async () => { assertCurrent(); const result = await desk.readiness(context); assertCurrent(); return result; },
     noteRepeats: count => use(() => desk.noteRepeats?.(count)),
-    mark: (summary, point) => use(() => desk.mark(summary, point)), activity: () => use(() => desk.activity()),
+    mark: (summary, point, summaryText) => use(() => desk.mark(summary, point, summaryText)),
+    activity: () => use(() => desk.activity()),
+    ...(desk.activitySummaryText ? { activitySummaryText: () => use(() => desk.activitySummaryText!()) } : {}),
     recordStep: (step, png) => use(() => desk.recordStep(step, png)), emitFrame: png => use(() => desk.emitFrame(png)),
     rememberProduced: png => use(() => desk.rememberProduced(png)), masked: bytes => use(() => desk.masked(bytes)),
     pauseForPerson: () => use(() => desk.pauseForPerson()), pendingPersonMove: () => use(() => desk.pendingPersonMove()),

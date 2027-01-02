@@ -191,7 +191,7 @@ export function frameRequests(port: MessagePort, pageId: string, scope: FrameSco
   stage: PresentationStage, takePasted?: (text: string) => boolean, refused?: (failure: unknown) => void, pressed?: (credential: unknown) => boolean) {
   const active = new Map<number, ActiveFetch>();
   const send = (message: FrameAnswer, transfer: Transferable[] = []) => port.postMessage(message, transfer);
-  const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: error instanceof Error ? error.message : "Request failed" }); };
+  const fail = (id: number, error: unknown) => { stop(id); if (scope.alive) send({ type: "fetch-error", id, message: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) }); };
   const stop = (id: number) => {
     const entry = active.get(id); active.delete(id); entry?.controller.abort();
     void entry?.reader?.cancel().catch(() => { /* The request was already cancelled. */ });
@@ -504,7 +504,7 @@ export function pageDrafts(port: MessagePort, scope: FrameScope, storagePrefix: 
       if (message.value !== undefined && message.expected === undefined) await store.write(message.key, message.value);
       scope.assertCurrent(); port.postMessage({ type: "draft-result", id: message.id, value, ...(swapped === undefined ? {} : { swapped }) } satisfies FrameDown);
     } catch (error) {
-      if (scope.alive) port.postMessage({ type: "draft-result", id: message.id, error: error instanceof Error ? error.message : "Draft unavailable" } satisfies FrameDown);
+      if (scope.alive) port.postMessage({ type: "draft-result", id: message.id, error: molisWorkRequest.text(error, globalThis.t.text("common.error.unavailable")) } satisfies FrameDown);
     }
   };
 }

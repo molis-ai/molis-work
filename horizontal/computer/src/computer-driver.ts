@@ -36,7 +36,7 @@ import {
   type ComputerWindowTarget,
   type LandingProbe,
 } from "./computer-policy.js";
-import { computerStepFailure, type ComputerRecords } from "./computer-records.js";
+import { computerStepFailure, type ComputerRecords, type ComputerStepSummaryText } from "./computer-records.js";
 import { modelPicture, ocrText, scopedDeskContext, StepProgress, windowMenuHint } from "./computer-round.js";
 import type { HelperConnection } from "./helper-connection.js";
 
@@ -113,7 +113,33 @@ function translateDesktopError(ctx: DeskContext, error: unknown): Error {
         // Some of the step's events may have landed already: Prologue settles it as needing reconciliation, never replays it.
         return refused("person-present", "Paused for user input", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" }, error.partial !== false);
       case "window.changed": return refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" }, error.partial === true);
-      case "file.delivery_unavailable": return refused("outside-target", "File delivery unavailable", { key: "workbench.desktop-shelf.file-read-failed" }, error.partial === true);
+      case "app.not_installed": return computerErrors.not_found("Requested application is not installed", { key: "workbench.computer.error.app-not-installed" });
+      case "app.not_front": return refused("outside-target", "Target application is no longer in front", { key: "workbench.computer.error.app-not-front" }, error.partial === true);
+      case "app.failed": return computerErrors.failed("System did not open the target application", { key: "workbench.computer.error.app-open-failed" });
+      case "app.gone": return refused("outside-target", "Target application has exited", { key: "workbench.computer.error.app-gone" }, error.partial === true);
+      case "display.none": return refused("outside-target", "Target window is not on an active display", { key: "workbench.computer.error.display-none" }, error.partial === true);
+      case "window.offscreen": return refused("outside-target", "Target window is off-screen or minimized", { key: "workbench.computer.error.window-offscreen" }, error.partial === true);
+      case "key.unknown": return computerErrors.invalid("Unsupported key name", { key: "workbench.computer.error.key-unknown" });
+      case "input.text_failed": return refused("outside-target", "Failed to enter text into the focused field", { key: "workbench.computer.error.input-text-failed" }, error.partial === true);
+      case "menu.none": return computerErrors.not_found("Application has no menu bar", { key: "workbench.computer.error.menu-none" });
+      case "menu.missing": {
+        const available = Array.isArray(error.detail?.available)
+          ? error.detail.available.filter((item): item is string => typeof item === "string" && item.length > 0).slice(0, 40)
+          : [];
+        const diagnostic = available.length
+          ? `Menu item not found; available: ${available.join(", ")}`
+          : "Menu item not found";
+        return computerErrors.not_found(
+          diagnostic,
+          { key: "workbench.computer.error.menu-missing" },
+          available.length ? { available } : undefined,
+        );
+      }
+      case "menu.disabled": return computerErrors.invalid("Menu item is currently disabled", { key: "workbench.computer.error.menu-disabled" });
+      case "menu.failed": return refused("outside-target", "Could not activate the menu item", { key: "workbench.computer.error.menu-failed" }, error.partial === true);
+      case "file.missing": return refused("outside-target", "File does not exist", { key: "workbench.computer.error.file-missing" }, error.partial === true);
+      case "file.delivery_failed": return refused("outside-target", "Target application did not confirm receiving the file", { key: "workbench.computer.error.file-delivery-failed" }, error.partial === true);
+      case "file.delivery_unavailable": return refused("outside-target", "File delivery unavailable", { key: "workbench.computer.error.file-delivery-unavailable" }, error.partial === true);
       case "landing.covered": return refused("outside-target", "Pointer target covered", { key: "workbench.computer.error.landing" }, error.partial);
       case "capture.password": return refused("capture-password", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" }, error.partial);
       case "field.password": return refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" }, error.partial);
@@ -276,7 +302,12 @@ async function assessDesktopAction(
   }, { beforeDispatch });
   ctx.assertCurrent(context);
   if (risk.raw_reply) {
-    ctx.recordStep({ kind: "note", app: appRefOf(ctx), summary: readWorkbenchText("workbench.computer.risk.raw-reply-note", undefined, textArgs({ why: risk.why, reply: risk.raw_reply })) });
+    ctx.recordStep({
+      kind: "note",
+      app: appRefOf(ctx),
+      summary: readWorkbenchText("workbench.computer.risk.raw-reply-note", undefined, textArgs({ why: risk.why, reply: risk.raw_reply })),
+      summary_text: { key: "workbench.computer.risk.raw-reply-note", args: { why: risk.why, reply: risk.raw_reply } },
+    });
   }
   return { irreversible: risk.irreversible, why: risk.why, ...(pointer ? { pointer } : {}) };
 }
@@ -361,8 +392,9 @@ export interface DeskContext {
   assertReady(context: HostSurfaceContext): void;
   ready(context: HostSurfaceContext): Promise<void>;
   readiness(context: HostSurfaceContext): Promise<{ refusal: HostSurfaceRefusal; detail: string } | null>;
-  mark(summary: string, point: { x: number; y: number } | null): void;
+  mark(summary: string, point: { x: number; y: number } | null, summaryText?: ComputerStepSummaryText): void;
   activity(): ComputerActivity | null;
+  activitySummaryText?(): ComputerStepSummaryText | null;
   noteRepeats?(count: number): void;
   recordStep(step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void;
   emitFrame(png: Buffer): void;
@@ -452,11 +484,20 @@ export class ComputerDriver {
     if (!state) throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
     try { assertNotForbidden(this.desk, state); } catch (error) { rememberRefusal(this.desk, appRefOf(this.desk), translateDesktopError(this.desk, error)); }
     if (!state.window || !state.target) throw computerErrors.invalid("Application has no open window", { key: "workbench.computer.error.no-window", args: { app: target.name } });
-    this.desk.mark(readWorkbenchText("workbench.computer.step.viewing", undefined, textArgs({ app: target.name })), null);
+    this.desk.mark(
+      readWorkbenchText("workbench.computer.step.viewing", undefined, textArgs({ app: target.name })),
+      null,
+      { key: "workbench.computer.step.viewing", args: { app: target.name } },
+    );
     if (kind === "screenshot") {
       const png = await captureScreenshot(this.desk, state).catch(error => rememberRefusal(this.desk, appRefOf(this.desk), translateDesktopError(this.desk, error)));
       this.desk.rememberProduced(png);
-      this.desk.recordStep({ kind: "look", app: appRefOf(this.desk), summary: readWorkbenchText("workbench.computer.step.screenshot", undefined, textArgs({ app: target.name })) }, png);
+      this.desk.recordStep({
+        kind: "look",
+        app: appRefOf(this.desk),
+        summary: readWorkbenchText("workbench.computer.step.screenshot", undefined, textArgs({ app: target.name })),
+        summary_text: { key: "workbench.computer.step.screenshot", args: { app: target.name } },
+      }, png);
       return png;
     }
     if (kind === "window-metadata") {
@@ -480,7 +521,14 @@ export class ComputerDriver {
     this.state.observedAt = this.desk.now?.() ?? Date.now();
     const lastStep = this.state.progress.seen(base);
     this.desk.noteRepeats?.(this.state.progress.unchangedRepeats);
-    this.desk.recordStep({ kind: "look", app: appRefOf(this.desk), summary: readWorkbenchText("workbench.computer.step.window", undefined, textArgs({ app: target.name, title: state.window.title || readWorkbenchText("workbench.computer.step.untitled-window") })) }, png);
+    this.desk.recordStep({
+      kind: "look",
+      app: appRefOf(this.desk),
+      summary: readWorkbenchText("workbench.computer.step.window", undefined, textArgs({ app: target.name, title: state.window.title || readWorkbenchText("workbench.computer.step.untitled-window") })),
+      summary_text: state.window.title
+        ? { key: "workbench.computer.step.window", args: { app: target.name, title: state.window.title } }
+        : { key: "workbench.computer.step.window", args: { app: target.name }, key_args: { title: "workbench.computer.step.untitled-window" } },
+    }, png);
     return new TextEncoder().encode(text + lastStep);
   }
 
@@ -516,8 +564,11 @@ export class ComputerDriver {
     } catch (error) {
       const translated = translateDesktopError(this.desk, error);
       if (isHelperFailure(error) && error.code === "window.changed" && error.partial === false) throw translated;
+      const activitySummaryText = this.desk.activitySummaryText?.() ?? undefined;
       this.desk.recordStep({ kind: isRefused(translated) ? "refused" : "failed", app: appRefOf(this.desk),
-        summary: this.desk.activity()?.summary ?? "", failure: computerStepFailure(translated),
+        summary: this.desk.activity()?.summary ?? "",
+        ...(activitySummaryText ? { summary_text: activitySummaryText } : {}),
+        failure: computerStepFailure(translated),
         ...(this.desk.activity()?.point ? { point: this.desk.activity()!.point! } : {}) });
       throw translated;
     }
@@ -527,8 +578,9 @@ export class ComputerDriver {
   }
 
   private async receipt(state: AppState | null, action: HostSurfaceAction, step?: ReturnType<StepProgress["before"]>): Promise<HostSurfaceActReceipt> {
-    const target = this.desk.target(), activity = this.desk.activity();
+    const target = this.desk.target(), activity = this.desk.activity(), activitySummaryText = this.desk.activitySummaryText?.() ?? undefined;
     const record = (png?: Uint8Array) => this.desk.recordStep({ kind: "act", app: appRefOf(this.desk), summary: activity?.summary ?? action.what,
+      ...(activitySummaryText ? { summary_text: activitySummaryText } : {}),
       ...(activity?.point ? { point: activity.point } : {}) }, png);
     const noView = () => { this.state.progress.reset(); record(); return noViewReceipt(); };
     if (!target || !state?.window || !state.target) return noView();
@@ -558,7 +610,11 @@ export class ComputerDriver {
     const blocked = refuseSelfApproval(known, "", this.desk.settings.forbiddenIds());
     if (blocked) rememberRefusal(this.desk, { bundle_id: known.bundle_id, name: known.name }, blocked);
     await waitForMouseSettled(this.desk);
-    this.desk.mark(readWorkbenchText("workbench.computer.step.switching-app", undefined, textArgs({ app: known.name })), null);
+    this.desk.mark(
+      readWorkbenchText("workbench.computer.step.switching-app", undefined, textArgs({ app: known.name })),
+      null,
+      { key: "workbench.computer.step.switching-app", args: { app: known.name } },
+    );
     let state: AppState;
     try { state = await this.desk.helper.call<AppState>("app.open", { bundle_id: bundleId, self_pids: selfPidsOf(this.desk) }, 30_000); }
     catch (error) { throw translateDesktopError(this.desk, error); }

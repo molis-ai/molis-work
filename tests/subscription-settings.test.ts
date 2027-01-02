@@ -595,7 +595,7 @@ const historyCopy = {
   zh: {
     unit: "天",
     details: ["连续编辑可能合并", "历史稿占用云空间", "主动固定的版本不受此期限限制"],
-    purchased: ["本期已购", "仅适用于已支持的功能", "尚未开放"], catalog: "暂未开售",
+    purchased: ["本期已购", "仅适用于已支持的功能", "暂未开放"], catalog: "暂未开售",
   },
   en: {
     unit: "days",

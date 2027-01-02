@@ -27,6 +27,8 @@ export interface StoredItem extends Omit<ShelfItemRecord, "hidden" | "size_bytes
   retained_paths?: string[];
   /** The version an AI's edit replaced, for the person to take that edit back; let go with the next edit, or after a month. */
   previous?: { relative_path: string; copy_hash: string; at: string };
+  /** Marks the first-run seeded onboarding sample so re-seeding never depends on a localized filename. */
+  is_sample?: boolean;
   origin_realpath: string | null;
 }
 
@@ -99,6 +101,7 @@ function validItem(value: unknown): value is StoredItem {
       && item.previous.relative_path.startsWith("files/" + item.item_id + "/") && item.previous.relative_path.split("/").every(part => part && part !== "." && part !== "..")))
     && (item.origin_realpath === null || typeof item.origin_realpath === "string")
     && (item.sensitive === undefined || typeof item.sensitive === "boolean")
+    && (item.is_sample === undefined || typeof item.is_sample === "boolean")
     && (item.artifact_source === undefined || isUuid(item.artifact_source?.reference?.version_uuid))
     && (item.reference_only === undefined || typeof item.reference_only === "boolean");
 }

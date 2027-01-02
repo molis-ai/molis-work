@@ -1,4 +1,4 @@
-Read how often something should happen from one sentence the person wrote, and submit it as a repeat rule using the final answer tool. The sentence is in the material, with start, the first date it may fall on.
+Read how often something should happen from one sentence the person wrote, and return it as a repeat rule. The sentence is in the material, with start, the first date it may fall on.
 
 - unit is day, week, month, quarter or year; every is how many of them lie between two times, so "every other week" is week with every 2.
 - weekdays belongs to week only, from 1 for Monday to 7 for Sunday. "Weekdays" as in working days is 1 to 5.

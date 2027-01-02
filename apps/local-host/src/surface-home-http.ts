@@ -39,7 +39,7 @@ import {
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation, type SurfaceProjectContext } from "./surface-project-read.js";
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
 import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, sendHomePicture } from "./surface-home-pictures.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 
 // --- Recent events read ---
@@ -751,7 +751,7 @@ export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Pro
   request.once("aborted", cancel); response.once("close", cancel);
   try {
     const picture = url.pathname === HOME_PICTURE_PATH;
-    if (request.method !== "POST" && !(picture && request.method === "GET")) { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (request.method !== "POST" && !(picture && request.method === "GET")) { sendMethodNotAllowed(response, picture ? ["GET", "POST"] : ["POST"]); return true; }
     if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Home requires the workbench owner", { text_key: "common.error.forbidden" });
     if (!options.project) throw new ActionError("actions.scope_mismatch", "Home requires a current project", { text_key: "workbench.local.error.open-project" });
     if (picture) {

@@ -1,5 +1,6 @@
 import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitRequiredFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
@@ -212,8 +213,11 @@ type StepStates = readonly { readonly step_id: string }[];
 function validStepPresentation(presentation: unknown): boolean {
   if (presentation === undefined) return true;
   if (!record(presentation)) return false;
+  if (presentation.summary_text !== undefined && !validActionResultSummaryRef(presentation.summary_text)) return false;
   if (presentation.link === undefined) return true;
-  return record(presentation.link) && typeof presentation.link.label === "string" && !!presentation.link.label.trim() && isInternalHref(presentation.link.href);
+  return record(presentation.link) && typeof presentation.link.label === "string" && !!presentation.link.label.trim()
+    && (presentation.link.label_text === undefined || validActionResultLinkRef(presentation.link.label_text))
+    && isInternalHref(presentation.link.href);
 }
 /** The steps of a run or of one thing as they are kept, or nothing when they are not what this version writes. */
 function stepStates(json: unknown): StepStates | undefined {

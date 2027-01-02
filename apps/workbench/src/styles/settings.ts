@@ -10,7 +10,7 @@ export const APPEARANCE_NOTICE_STYLES = `
 export const SETTINGS_STYLES = `
   html:has(> body.settings-page), body.settings-page { height: 100dvh; max-height: 100dvh; min-height: 0; overflow: hidden; overscroll-behavior: none; background: var(--page); }
   body.settings-page { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-shell { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: grid; grid-template-columns: 228px minmax(0, 1fr); }
+  .settings-shell { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
   .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   .settings-shell--standalone .settings-document { margin-inline: auto; }
   .settings-navigation { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 12px; background: var(--paper); display: flex; flex-direction: column; gap: 4px; }
@@ -503,13 +503,14 @@ export const SETTINGS_IA_NAV_STYLES = /* @__PURE__ */ (() => `
   body.settings-page .settings-navigation--codex .settings-nav-body > a[hidden] { display: none; }
   body.settings-page .settings-navigation--codex .settings-nav-body > a {
     min-height: 32px;
-    padding: 0 8px;
+    padding: 5px 8px;
     border-radius: var(--r-control, 8px);
     color: var(--ink-soft);
     display: flex;
     align-items: center;
     grid-template-columns: none;
     font-size: 13px;
+    line-height: 1.35;
     font-weight: 400;
   }
   body.settings-page .settings-navigation--codex .settings-nav-body > a:hover { background: var(--nav-hover, color-mix(in srgb, var(--ink) 6%, transparent)); box-shadow: none; }

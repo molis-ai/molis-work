@@ -8,8 +8,20 @@
     "diff.directory.summary": "Compare file versions, proposed edits from Coding, or a selected Git change line by line.",
     "diff.error.choose-change": "Couldn’t load this diff. Select the change again.",
     "diff.error.keep-conversation": "Changes from this turn are temporarily unavailable. Keep the original conversation and try again later.",
-    "diff.fold.reveal": "Show {count} unchanged lines",
-    "diff.fold.collapse": "Hide {count} unchanged lines",
+    "diff.fold.reveal": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Show {count} unchanged line",
+        "other": "Show {count} unchanged lines"
+      }
+    },
+    "diff.fold.collapse": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Hide {count} unchanged line",
+        "other": "Hide {count} unchanged lines"
+      }
+    },
     "diff.help.advanced": "Select “Open project materials” and open a file. Choose Save fixed version › Use as the “before” version. Open the other version and choose Save fixed version › Use as the “after” version.",
     "diff.help.advanced-summary": "How to select two file versions",
     "diff.help.example-1": "Select a change in Git to review added and removed lines",
@@ -92,7 +104,7 @@
     "diff.version.before": "Before v{version}",
     "diff.version.after": "After v{version}",
     "diff.version.materials": "Project materials",
-    "diff.version.fixed": "Two pinned versions",
+    "diff.version.fixed": "Two fixed versions",
     "diff.column.before": "Before",
     "diff.column.after": "After"
   }

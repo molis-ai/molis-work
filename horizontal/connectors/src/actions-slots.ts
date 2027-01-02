@@ -6,6 +6,7 @@ import {
   ActionError,
   type ActionHandlerBinding,
   type InferActionInput,
+  actionErrorFromAvailability,
   bindActionHandler,
   defineErrorCodes,
   retainActionAuthority,
@@ -29,7 +30,7 @@ import {
   defineConnectorUsagesSwitchAction,
 } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginTextOwner, resolveManifestText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pluginSlotScope, targetScope } from "./access-transport.js";
 import { connectorHost } from "./connector-host.js";
 import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-permissions.js";
@@ -145,7 +146,7 @@ export function connectorUsagesHandler(home: string, clientFor?: (caller: Action
           : !usage.enabled ? readWorkbenchText("workbench.connectors.error.usage-disabled")
           : !view ? readWorkbenchText("workbench.connectors.error.action-missing")
           : !authorized ? readWorkbenchText("common.error.forbidden")
-          : !view.availability.available ? resolveActionErrorText(view.availability) ?? view.availability.reason : undefined;
+          : !view.availability.available ? localizeActionErrorResponse(actionErrorFromAvailability(view.availability)).body.error : undefined;
         return { ...entry, available: !reason, ...(reason ? { reason } : {}), ...(view ? { title: view.action.title, input_schema: view.action.input_schema, permissions: view.action.permissions } : {}) };
       }),
     })), issues };

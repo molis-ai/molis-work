@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { StudioQa } from "@molis-ai/molis-work-plugin-studio";
+import { studioHandbookChapters } from "@molis-ai/molis-work-app-local-host/testing";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
@@ -233,6 +234,8 @@ test("114-1 a helper that waited for its turn when the Home closed starts once t
   assert.equal(world.others.length, 0, "nothing by itself");
   await world.call("session.continue", { build_uuid });
   await world.until(() => world.others.some(body => JSON.stringify(body).includes("HELPER_LOOKS")), 30_000);
+  const helperBody = JSON.stringify(world.others.find(body => JSON.stringify(body).includes("HELPER_LOOKS"))!);
+  assert.match(helperBody, /You work in the Plugin Studio/u, "PS-11: helper subagents inherit plugin-studio-base via layer: base");
   assert.deepEqual(world.failures, []);
 });
 
@@ -427,4 +430,14 @@ test("114-2 QA is told why a page does not open, so that it is not taken for a b
   // Nobody confirms anything on a draft's page: a tool that asks for it would leave the member waiting for good.
   for (const names of offered) assert.deepEqual([names.includes("change-reversible"), names.includes("change-capability")], [true, false]);
   assert.equal(offered.length, 2);
+});
+
+test("PS-10: Studio handbook chapter resolution scopes to plugin-development and fails loudly on missing chapters", () => {
+  const resolved = studioHandbookChapters(["plugin-overview", "design-system", "interface-design"]);
+  assert.deepEqual(resolved, [
+    { source: { kind: "plugin", plugin_id: "cc7c9cdf-4bc1-46a9-a563-db3afa45314f" }, skill_id: "plugin-overview" },
+    { source: { kind: "plugin", plugin_id: "cc7c9cdf-4bc1-46a9-a563-db3afa45314f" }, skill_id: "design-system" },
+    { source: { kind: "plugin", plugin_id: "cc7c9cdf-4bc1-46a9-a563-db3afa45314f" }, skill_id: "interface-design" },
+  ]);
+  assert.throws(() => studioHandbookChapters(["nonexistent-handbook-chapter"]), /Missing Studio handbook chapter skill/);
 });

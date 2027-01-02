@@ -45,7 +45,7 @@ test("while hooks.json cannot be read the list says that its checks before a ste
   const view = (checks: AgentCheckRow[]): AgentChecksView => ({ folders: [], folder: { workspace_id: "w", name: "app", read_only: false }, checks, sandboxed: true, broken: { line: 4, text: '"hooks": <' } });
   const list = (locale: "zh" | "en" | "ja", checks: AgentCheckRow[]) => inWords(locale, () => renderChecksList({ view: view(checks), picked: new Set(), busy: false }));
   assert.ok(list("zh", [row("before-step")]).includes("&quot;hooks&quot;: &lt;"), "the line itself, escaped");
-  assert.match(words(list("zh", [row("before-step"), row("after-changes")])), /第 4 行格式有误。已开启的「执行步骤前」检查会暂停对应步骤.*配置文件无法读取，将暂停此步骤.*配置文件无法读取，暂不运行/);
+  assert.match(words(list("zh", [row("before-step"), row("after-changes")])), /第 4 行格式有误。已开启的「执行步骤前」检查会暂停对应步骤.*配置文件无法读取，将暂停这一步.*配置文件无法读取，暂不运行/);
   assert.match(words(list("zh", [row("after-changes")])), /其中的检查已暂停运行/);
   const english = words(list("en", [row("before-step")]));
   assert.match(english, /will pause that step/); assert.doesNotMatch(english, /on hold/, "elsewhere on the page that is a check that does not run");

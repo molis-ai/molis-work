@@ -464,7 +464,7 @@ test("a step reads what surely ran before it: never what is inside a path, unles
   const s = world(), reads = (title: object) => { const list = forked(); list[2] = FILE("step-last1", "", { title }); return list; };
   const { workflow } = await s.call(w.create, { title: "", steps: reads({ step: WRITE, path: "title" }) as never });
   const gaps = (await s.call(w.get, { id: workflow.workflow_id })).gaps;
-  assert.deepEqual(gaps, { "step-last1": "引用的结果位于某个分支内部，执行时不一定会经过该分支，请改选其他结果。" });
+  assert.deepEqual(gaps, { "step-last1": "引用的结果位于某个分支内部，执行时不一定会经过这个分支，请改选其他结果。" });
   const across = parseSteps(forked({ paths: [{ path_id: "path-few-1", when: ["yes"], steps: [FILE("step-few-1", "", { title: { step: WRITE, path: "title" } })] }, { path_id: "path-many1", when: ["no"], steps: [steps[2]!] }] }));
   assert.equal(brokenValue(across, flatSteps(across)[2]!)?.why, "apart", "moving it up would not bring it onto this path");
   await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });

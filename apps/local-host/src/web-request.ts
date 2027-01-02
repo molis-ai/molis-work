@@ -26,7 +26,6 @@ import type { RuntimeIntegrationService, MolisWorkWebServiceManager } from "@mol
 import { cachedMolisWorkWebView, dispatchWebRoutes, isCatalogIndexPath, resolveWebRequest, type MolisWorkWebView, type MolisWorkWebViewCache, type ResolvedWebRequest, type WebRequestContext, type WebRoute, type WebServerOptions } from "./web-routing.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import { redirectProjectShellEvents, sendLocalWebNotFound, sendLocalWebRefusal } from "./web-http.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { readCatalogAccess } from "./team-spaces.js";
@@ -193,7 +192,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
       sendLocalWebRefusal(response, new ActionError("actions.missing", "Project database missing", { text_key: "common.error.not-found" }));
     } else {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
+      response.end(`${readWorkbenchText("workbench.request.project-database-missing")}\n`);
     }
     return true;
   } },

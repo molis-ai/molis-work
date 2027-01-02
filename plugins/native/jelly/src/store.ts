@@ -5,7 +5,7 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { clockInstant, createCreationTokenStore, definePluginSyncErrors, definePublishedKind, finishMappedPage, isRecord, localDate, ObjectChanges, overviewRows, type OverviewRowsWriter, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CATEGORY_COLORS, dateArg, recurrenceText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATEGORY_COLORS, dateArg, recurrenceText, textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertJellyDateRange, compareJellyOccurrences, compareOccurrenceOrder, JELLY_PAGE_SIZE, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyAssert, jellyErrors, jellyOccurrences, occurrenceOrder, pageSize, validateJellyEntry, validateJellySeries, type JellyCategoryIds } from "./calendar.js";
 import { JELLY_PLUGIN_ID, type JellyCategory, type JellyItem, type JellyOccurrence, type JellySeries } from "./contract.js";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND } from "./ui.js";
@@ -116,7 +116,13 @@ export function jellyDue(db: OverviewRowsWriter, key: string, dueAt: string): Pl
 }
 
 /** The one category every calendar has. It is a row only once someone changes its colour; until then it is this. */
-export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "未分类", color: CATEGORY_COLORS.grey, sort_index: 0, revision: 0, other_name: null };
+export const JELLY_UNCATEGORIZED: JellyCategory = { id: JELLY_UNCATEGORIZED_ID, name: "Uncategorized", color: CATEGORY_COLORS.grey, sort_index: 0, revision: 0, other_name: null };
+
+function localizedUncategorized(row: JellyCategory): JellyCategory {
+  return row.id === JELLY_UNCATEGORIZED_ID
+    ? { ...row, name: tryUiText("jelly.category.uncategorized") ?? JELLY_UNCATEGORIZED.name }
+    : row;
+}
 export const JELLY_TABLES = { category: "jelly_categories", item: "jelly_items", series: "jelly_series" } as const;
 const MISSING_ROW_KEYS = {
   category: "jelly.error.category-missing", item: "jelly.error.item-missing",
@@ -219,7 +225,9 @@ export class JellyStore {
     return this.db.all(sql, parameters as never).map(row => decodeJellyRow(kind, row));
   }
   get<K extends JellyRowKind>(kind: K, id: string): JellyRows[K] | null {
-    if (kind === "category" && id === JELLY_UNCATEGORIZED_ID) return (this.one("category", "SELECT * FROM jelly_categories WHERE id = ?", [id]) ?? JELLY_UNCATEGORIZED) as JellyRows[K];
+    if (kind === "category" && id === JELLY_UNCATEGORIZED_ID) {
+      return localizedUncategorized(this.one("category", "SELECT * FROM jelly_categories WHERE id = ?", [id]) ?? JELLY_UNCATEGORIZED) as JellyRows[K];
+    }
     return this.one(kind, `SELECT * FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [id]);
   }
   require<K extends JellyRowKind>(kind: K, id: string): JellyRows[K] {
@@ -228,8 +236,8 @@ export class JellyStore {
     return row;
   }
   categories(): JellyCategory[] {
-    const rows = this.many("category", "SELECT * FROM jelly_categories ORDER BY sort_index, id");
-    return rows.some(row => row.id === JELLY_UNCATEGORIZED_ID) ? rows : [JELLY_UNCATEGORIZED, ...rows];
+    const rows = this.many("category", "SELECT * FROM jelly_categories ORDER BY sort_index, id").map(localizedUncategorized);
+    return rows.some(row => row.id === JELLY_UNCATEGORIZED_ID) ? rows : [localizedUncategorized(JELLY_UNCATEGORIZED), ...rows];
   }
   private categoryIds(): Set<string> { return new Set(this.categories().map(category => category.id)); }
   /** One-off entries that touch `start`..`end`. */

@@ -77,7 +77,7 @@ test("PG-026-S2-1 RAC-327 the Home instance lays the sample down once, in its ow
     let host = new MolisWorkLocalHost({ homeDirectory: home });
     try {
       const first = await as(host).invoke(shelfActions.snapshot, {});
-      assert.deepEqual(first.materials.map(item => item.name), ["试用示例.pdf"], "the first start writes the sample before any action reads");
+      assert.deepEqual(first.materials.map(item => item.name), ["Sample.pdf"], "the first start writes the sample before any action reads");
       const catalog = JSON.parse(readFileSync(join(root, "catalog.json"), "utf8")) as { items: Array<{ relative_path: string }> };
       assert.equal(existsSync(join(root, catalog.items[0]!.relative_path)), true, "the sample copy was written under files/ by the start-up writer");
       await as(host).invoke(shelfActions.delete, { item_id: first.materials[0]!.item_id });

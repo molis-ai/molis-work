@@ -18,7 +18,7 @@ import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-k
 import { contextualCandidates } from "./ranking.js";
 import { createActionDefinition, objectSchema, isExactAction, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { localizeActionErrorResponse, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
 /**
  * The one place that prepares what can be done with an object (specs/archive/contextual-interaction §6.4.3): the context row,
@@ -114,6 +114,9 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
         if (target && state.available) {
           try { kept = assertActionInput(target.action.input_schema, offer.input) as typeof kept; }
           catch { state = { available: false, code: "actions.input_invalid", reason: "Invalid offer input", text_key: "common.error.invalid" }; }
+        }
+        if (!state.available) {
+          state = { ...state, reason: localizeActionErrorResponse(actionErrorFromAvailability(state)).body.error };
         }
         offers.push({ ...offer, input: kept, action, source: providerReference, availability: state,
           ...(declaration ? { recommendation_key: subjectOfferChoiceKey(providerReference, declaration) } : {}) });

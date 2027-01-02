@@ -387,7 +387,7 @@ interface Offer {
   action: unknown;
   input: unknown;
   recommendation_key: string;
-  availability: { available: boolean; reason: string };
+  availability: { available: boolean; reason?: string; text_key?: string; text_args?: Record<string, string | number> };
 }
 interface OfferState {
   recorded?: string;
@@ -462,7 +462,10 @@ function renderHomeOffersMarkup(state: OfferState, offers: { offer: Offer; index
       ...state.issues,
       ...state.offers
         .filter((o) => !o.availability.available)
-        .map((o) => t.text("common.punctuation.label-value", { label: o.title, value: o.availability.reason })),
+        .map((o) => t.text("common.punctuation.label-value", {
+          label: o.title,
+          value: o.availability.reason || t.text("common.error.unavailable"),
+        })),
     ]
       .map((message) => '<p class="home-offers-note">' + esc(message) + "</p>")
       .join("") +

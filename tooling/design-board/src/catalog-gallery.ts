@@ -253,8 +253,8 @@ export const GALLERY_STYLES = `
   [data-gallery=topic] .mw-subtask { box-shadow: var(--gallery-lift); border-radius: 16px; border: 0; }
   [data-gallery=topic] .mw-subtask :is(.mw-subtask__context,.mw-subtask__head) { border: 0; box-shadow: none; }
   [data-gallery=topic] .mw-subtask-demo-tools { justify-content: center; }
-  [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-subtask-specimens) { background: var(--gallery-quiet); box-shadow: none; border: 0; padding: 28px 18px; border-radius: 18px; }
-  [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage) > .mw-platform-area { margin-inline: auto; border: 0; box-shadow: var(--gallery-lift); }
+  [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-send-board__stage,.mw-subtask-specimens) { background: var(--gallery-quiet); box-shadow: none; border: 0; padding: 28px 18px; border-radius: 18px; }
+  [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-send-board__stage) > .mw-platform-area { margin-inline: auto; border: 0; box-shadow: var(--gallery-lift); }
   [data-gallery=topic] [data-other-width] { display: none; }
   [data-gallery=topic] .mw-example-width { display: flex; margin-left: auto; gap: 2px; background: var(--gallery-quiet); padding: 3px; border-radius: 9px; }
   .mw-catalog[data-gallery] .mw-example-width button { padding-inline: 10px; font-variant-numeric: tabular-nums; font-size: 12px; }
@@ -297,7 +297,7 @@ export const GALLERY_STYLES = `
     .mw-example-nav { flex-wrap: wrap; }
     .mw-example-nav label { max-width: calc(100% - 155px); }
     .mw-example-width { flex-basis: 100%; justify-content: center; }
-    [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-subtask-specimens) { padding: 8px 0; }
+    [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-send-board__stage,.mw-subtask-specimens) { padding: 8px 0; }
     [data-gallery=topic] .mw-comp-stage:not(.mw-comp-was) { padding: 0 0 18px 30px; }
     [data-gallery=topic] #compose .mw-compose--split { grid-template-columns: minmax(0,1fr); gap: 14px; }
     [data-gallery=topic] :is(#platform-feedback,#composer) [data-current-example] > .mw-catalog__row { padding: 12px; }
@@ -356,7 +356,7 @@ export const GALLERY_STYLES = `
     [data-gallery=topic] #composition .mw-lead-row { margin-inline-start: -24px; }
     [data-gallery=topic] #composition .mw-rails { --mw-rails-lead: 22px; }
     [data-gallery=topic] .mw-example-nav:has(.mw-example-width) small { margin-left: auto; }
-    [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage) > .mw-platform-area[style*="width:375px"] { max-width: 100%; height: auto !important; min-height: fit-content; }
+    [data-gallery=topic] :is(.mw-cn-board__stage,.mw-is-board__stage,.mw-send-board__stage) > .mw-platform-area { max-width: 100%; box-sizing: border-box; height: auto !important; min-height: fit-content; }
     [data-gallery=topic] .mw-walkthrough { padding: 12px 10px 22px; border-radius: 15px; }
     [data-gallery=topic] .mw-walkthrough__scene { padding-block: 24px; }
     [data-gallery=topic] .mw-walkthrough .mw-arrival-wide { padding: 12px; }

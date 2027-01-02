@@ -282,7 +282,7 @@ test("a call whose approval never came when the round ended reads as not execute
 const STEP_WORDS = [
   ["lookup", ["查找能力", "正在查找能力", "已查找能力"], ["look up capabilities", "Looking up capabilities", "Looked up capabilities"]],
   ["read", ["读取", "正在读取", "已读取"], ["read", "Reading", "Read"]],
-  ["change", ["修改", "正在修改", "已修改"], ["change", "Changing", "Edited"]],
+  ["change", ["修改", "正在修改", "已修改"], ["change", "Changing", "Changed"]],
   ["suggest", ["准备操作卡", "正在准备操作卡", "已准备操作卡"], ["prepare an action card", "Preparing an action card", "Prepared an action card"]],
   ["ask", ["向你提问", "正在向你提问", "已向你提问"], ["ask you", "Asking you", "Asked you"]],
   ["lookup-tools", ["查找工具", "正在查找工具", "已查找工具"], ["look up tools", "Looking up tools", "Looked up tools"]],
@@ -293,7 +293,7 @@ const STEP_WORDS = [
   ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["remember your request", "Saving your request to memory", "Remembered your request"]],
   ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
-  ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
+  ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["turn off a memory", "Turning off a memory", "Turned off a memory"]],
   ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your review"]],
   ["file-read", ["读取文件", "正在读取文件", "已读取文件"], ["read", "Reading", "Read"]],
   ["file-list", ["查看文件夹", "正在查看文件夹", "已查看文件夹"], ["list", "Listing", "Listed"]],
@@ -320,7 +320,7 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
       assert.equal(process.activityLine({ verb, target, state: "started" }), words[1] + suffix, verb + ":started:" + locale);
       assert.equal(process.activityLine({ verb, target, state: "completed" }), words[2] + suffix, verb + ":completed:" + locale);
       assert.equal(process.activityLine({ verb, target, state: "failed", reason: "not-authorized" }),
-        words[0].charAt(0).toUpperCase() + words[0].slice(1) + suffix + " — " + (locale === "zh" ? "未获授权，未执行" : "not authorized; did not run"), verb + ":bare:" + locale);
+        words[0].charAt(0).toUpperCase() + words[0].slice(1) + suffix + " — " + (locale === "zh" ? "未获授权，未执行" : "not authorized; didn’t run"), verb + ":bare:" + locale);
     }
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
     assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
@@ -344,7 +344,7 @@ test("a round in a folder says which of the person's checks stopped a step and w
   withPageText("zh", [], () => {
     const read = (steps: Parameters<typeof presentActivity>[0], checks: AgentRoundChecks) => { const { process, after } = readRound(presentActivity(steps, true, undefined, checks), { checks }); return (process + after).replace(/<[^>]+>/g, " ").replace(/\s+/g, " "); };
     assert.match(read([wrote("a", "failed")], { runs: [guard("stopped-step", "a", { output: "走评审\n再写" })] }), /已被「守卫」阻止：走评审/);
-    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」未能运行，已暂停于此步骤：找不到需要运行的程序/);
+    assert.match(read([wrote("a", "failed")], { runs: [guard("not-run", "a", { reason: "program-missing" })] }), /「守卫」无法运行，当前步骤已暂停：找不到需要运行的程序/);
     const said = read([wrote("a", "completed")], { runs: [ran("failed", { exit_code: 2, output: "<bad>" }), guard("failed", "a", { exit_code: 1 })], unseen: 2 });
     for (const words of [/「类型检查」未通过/, /退出码 2/, /&lt;bad&gt;/, /「守卫」运行出错，未阻断后续步骤/, /仓库中的 2 项检查未运行/]) assert.match(said, words);
     assert.match(read([wrote("a", "completed"), wrote("b", "completed")], { runs: [guard("failed", "a"), guard("passed", "b")] }), /「守卫」运行出错，未阻断后续步骤/, "what it let by went by, whatever it judged of the next step");
@@ -469,7 +469,7 @@ test("CUI-26: a call written in the wrong form and written again is no failure; 
   assert.equal(readRound([slip, create("c2", {})]).after, "", "nothing was sent, and the next one went through");
   assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
   const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
-  assert.match(readRound([refused, create("c2", {})]).after, /无权执行此操作/, "another document made later does not cover the one that was refused");
+  assert.match(readRound([refused, create("c2", {})]).after, /无权执行这项操作/, "another document made later does not cover the one that was refused");
   const owners = create("c1", { state: "failed", error_code: "pages.title_taken", failure: { kind: "invalid" } });
   assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
 }));
@@ -696,9 +696,9 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure keeps effectRef.id an
   assert.equal(presented.error_code, "agent.approval_mirror_failed");
 
   const expectedMain: Record<"zh" | "en" | "ja", string> = {
-    zh: "送交确认 — 无法显示此待审批操作，未执行",
-    en: "Present for review — couldn’t display this approval request; did not run",
-    ja: "確認を依頼 — この確認を表示できなかったため実行しませんでした",
+    zh: "送交确认 — 无法显示这项审批请求，未执行",
+    en: "Present for review — couldn’t display this approval request; didn’t run",
+    ja: "確認を依頼 — この承認リクエストを表示できなかったため実行しませんでした",
   };
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
     const mainLine = assistantModule("process", { t: uiText }).activityLine(presented);

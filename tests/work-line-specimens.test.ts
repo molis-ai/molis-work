@@ -169,7 +169,7 @@ test("WLN-08, WLN-09, WLN-11: what is known about an event is said in a fixed or
   assert.match(live, /class="work-card-quote">把首屏错位修了[\s\S]*data-level="1"[^>]*><button[^>]*data-task-open="t-fix"[\s\S]*class="work-task-row-step">运行测试 · 第 3\/4 步 · Workshop<[\s\S]*data-level="2"[^>]*><button[^>]*data-subtask-open="s-shots"/u, "the words asked, the task behind it with its step and who does it, and the step it gave a sub-agent under it");
   assert.equal(live.split(">停止<").length - 1, 1, "one way to stop the work: on its task's row");
   assert.match(decision, /data-card-ask>[\s\S]*data-task-decision="d-quote"[\s\S]*data-task-open="t-quote"/u, "the question heads the card, the task that asks stands below");
-  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*待你查看[\s\S]*>认可<[\s\S]*>请求修改<[\s\S]*>逐项审阅<[\s\S]*aria-label="在新标签页打开"[\s\S]*aria-label="添加到置物架"/u);
+  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*待你查看[\s\S]*>认可<[\s\S]*>要求修改<[\s\S]*>逐项审阅<[\s\S]*aria-label="在新标签页打开"[\s\S]*aria-label="添加到置物架"/u);
 });
 
 test("WLN-07, POLISH-22 (the parts): the page the platform draws for an event that has none of its own says what is asked first, then what its owner registered — its words and its facts — beside who registered it, how it stands and the tasks done for it", () => {

@@ -350,7 +350,7 @@ function fitWidths(controls: HTMLElement) {
   widths.setAttribute("aria-label", say("workbench.catalog-board.gallery.width"));
   let requested = 0;
   return (item: HTMLElement) => {
-    const cards = all(item, ":is(.mw-is-board__stage,.mw-cn-board__stage) > .mw-platform-area");
+    const cards = all(item, ":is(.mw-is-board__stage,.mw-cn-board__stage,.mw-send-board__stage) > .mw-platform-area");
     const values = [...new Set(cards.map(card => card.style.width))];
     widths.remove();
     if (values.length < 2) return;

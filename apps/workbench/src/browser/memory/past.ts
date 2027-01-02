@@ -48,7 +48,7 @@ function foundRows({ query, rows, paint, late, openItem, signal }: Rows) {
   const who = (one: ConversationFound, said: ConversationPassage) => said.who === "person" ? say("workbench.past.you") : said.by ?? one.with;
   function insideHtml(one: ConversationFound, { read, failure, at }: Opened): string {
     const open = one.outside || one.discussion || one.subject ? act(say(putAway(one) ? "workbench.past.restore" : "workbench.past.open"), "past-go", keyOf(one)) : "", next = one.passages.length > 1 ? act(say("workbench.past.next", { at: at + 1, count: one.passages.length }), "past-next", keyOf(one), { variant: "ghost" }) : "";
-    if (failure) return `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p><div class="memory-actions">${act(say("common.control.retry"), "past-open", keyOf(one))}${open}</div>`;
+    if (failure) return `<p class="memory-hint" role="alert" data-past-row-error></p><div class="memory-actions">${act(say("common.control.retry"), "past-open", keyOf(one))}${open}</div>`;
     if (!read) return `<p class="memory-hint" role="status">${e(say("workbench.memory-page.reading"))}</p>`;
     const hit = one.passages[at]?.round;
     return `<ol class="memory-past__said" role="list">${read.said.map(said => { const here = said.round === hit && !!wordsAt(said.text, query());
@@ -72,7 +72,12 @@ function foundRows({ query, rows, paint, late, openItem, signal }: Rows) {
         .then(() => { delete one.archived; paint(); go(); }, error => { toastFailure(error); });
     },
   };
-  return { actions, close: () => { opened = undefined; }, html: () => `<ul class="memory-list" role="list">${rows().map(rowHtml).join("")}</ul>` };
+  const hydrate = (box: HTMLElement) => {
+    if (!opened?.failure) return;
+    const errEl = box.querySelector<HTMLElement>("[data-past-row-error]");
+    if (errEl) molisWorkRequest.show(errEl, opened.failure);
+  };
+  return { actions, close: () => { opened = undefined; }, hydrate, html: () => `<ul class="memory-list" role="list">${rows().map(rowHtml).join("")}</ul>` };
 }
 /** Drawn again, the button that had the keyboard has it still. */
 function redraw(box: HTMLElement, html: string): void {
@@ -101,7 +106,14 @@ export const mountPastFound: MountPastFound = (place, { words, ids }, openItem, 
   let found: ConversationFound[] = [], note: string | undefined = say("workbench.memory-page.reading"), failure: unknown;
   const settled = afterPress(target => place.contains(target), signal), late = () => settled(paint);
   const list = foundRows({ query: () => words, rows: () => found, paint: () => paint(), late, openItem, signal });
-  const paint = () => redraw(place, `${found.length ? list.html() : ""}${failure ? `<p class="memory-hint" role="alert">${e(molisWorkRequest.text(failure))}</p>${act(say("common.control.retry"), "past-again")}` : note ? `<p class="memory-hint" role="status">${e(note)}</p>` : ""}`);
+  const paint = () => {
+    redraw(place, `${found.length ? list.html() : ""}${failure ? `<p class="memory-hint" role="alert" data-past-found-error></p>${act(say("common.control.retry"), "past-again")}` : note ? `<p class="memory-hint" role="status">${e(note)}</p>` : ""}`);
+    list.hydrate(place);
+    if (failure) {
+      const errEl = place.querySelector<HTMLElement>("[data-past-found-error]");
+      if (errEl) molisWorkRequest.show(errEl, failure);
+    }
+  };
   const read = async () => {
     failure = undefined;
     paint();
@@ -198,7 +210,7 @@ export function mountPast(root: HTMLElement, given: { query: string; back: () =>
   function paint(): void {
     const box = root.querySelector<HTMLElement>("[data-past-found]"), status = root.querySelector<HTMLElement>("[data-past-status]");
     const count = shown().reduce((n, one) => n + looked[one].found.length, 0), told = outcome(count);
-    if (box) redraw(box, results(count, told));
+    if (box) { redraw(box, results(count, told)); list.hydrate(box); }
     if (status && status.textContent !== told) status.textContent = told;
   }
   const parts = () => segments(say("workbench.past.where"), "past-part", [["", say("workbench.past.all")], ["molis", say("workbench.past.molis")], ["outside", say("workbench.conversations.outside-tools")]], part);

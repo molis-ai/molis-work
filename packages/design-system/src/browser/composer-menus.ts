@@ -202,7 +202,7 @@ function createMentionActions(
           return [...choices, ...hits];
         },
         (found) => { now.found = found; draw(); },
-        (error) => { now.found = own && error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" }); draw(); },
+        (error) => { const fallback = c.fill(labels.unavailable, { name: "@" }); now.found = own ? (http()?.text?.(error, fallback) || fallback) : fallback; draw(); },
       ));
     },
     mentioned(index) {
@@ -234,7 +234,8 @@ function createMentionActions(
         },
         (error) => {
           if (c.mention !== now) return;
-          now.found = error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" });
+          const fallback = c.fill(labels.unavailable, { name: "@" });
+          now.found = http()?.text?.(error, fallback) || fallback;
           drawMention(now, "file");
         },
       );

@@ -19,16 +19,18 @@ export { readResearchLibrary, type ResearchLibraryEntry } from "./research-libra
 export const githubIntegrationManifest = {
   plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277",
   name: "GitHub",
+  summary: "Use your GitHub account to read unread notifications, browse repositories, and work with pull requests.",
+  summary_text: { key: "github.connection.summary" },
   publisher: {
     publisher_id: "io.adeptify",
   },
   runtime: { scope: "home" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
-    { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
-    { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },
-    { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
-    { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "github.permission.connections.reason" } },
+    { permission: "sources:read_repository", reason: "Read files in repositories you enter, including private repositories accessible to your local Git", reason_text: { key: "github.repository.read" } },
+    { permission: "network:github.com", reason: "Read GitHub notifications, repository files, issues, and pull requests. With your approval, manage issues and pull requests, comment, review, merge, or rerun checks", reason_text: { key: "github.permission.network.reason" } },
+    { permission: "secret:github", reason: "Use your securely stored GitHub connection credentials", reason_text: { key: "github.permission.secret.reason" } },
+    { permission: "connections:use", reason: "Use the account you choose to read source updates and run actions you request", reason_text: { key: "github.permission.connections.reason" } },
   ],
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },

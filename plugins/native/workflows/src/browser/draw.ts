@@ -1,5 +1,6 @@
 import { escapeHtml as esc, icon, recurrenceTimingText, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RunStep, WorkflowRun } from "../run.js";
 import { asText, isInternalHref, itemIdOf, OPEN_RUN_STATES, valueAt, type EachStep, type JudgeStep, type RunState, type WorkflowStep } from "../shape.js";
@@ -128,15 +129,19 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
     return note(t(run.outer ? "workflows.result.item-ended" : "workflows.result.ended"));
   }
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
+  const linkLabel = presentation?.link
+    ? (validActionResultLinkRef(presentation.link.label_text) ? say.text(presentation.link.label_text) : presentation.link.label ?? "")
+    : "";
   const link = presentation?.link
     ? isInternalHref(presentation.link.href)
-      ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>`
-      : `<span class="wf-low">${esc(presentation.link.label ?? "")}</span>`
+      ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(linkLabel)}</a>`
+      : `<span class="wf-low">${esc(linkLabel)}</span>`
     : step.subject && opens(ui, step.subject) ? button(t("workflows.result.open"), "open-made", at(run, step), "link") : "";
   const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${button(t("workflows.result.undo-again"), "undo-step-again", at(run, step), "link")}`
     : step.undo ? button(t("workflows.result.undo"), "undo-step", at(run, step), "link") : "";
   if (rows && ability?.effect === "read") return rows.length ? resultRows(rows) : note(t("workflows.result.none"));
-  const said = presentation?.title || presentation?.summary;
+  const summary = presentation ? (validActionResultSummaryRef(presentation.summary_text) ? say.text(presentation.summary_text) : presentation.summary) : "";
+  const said = presentation?.title || summary;
   return note(`${icon("check")}<span>${said ? esc(said) : sends ? t("workflows.result.sent", { time: when(step.ended_at ?? run.updated_at) }) : ability?.effect === "read" ? t("workflows.result.got") : t("workflows.result.did")}</span>${link}${back}`);
 }
 

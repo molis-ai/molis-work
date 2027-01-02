@@ -331,7 +331,7 @@ function buildShowToast(toast: HTMLElement): ShowToast {
       (typeof opts.undo === "function"
         ? { label: opts.undoLabel || globalThis.t.text("common.control.undo"), onClick: opts.undo }
         : null);
-    if (typeof window.molisToast === "function") {
+    if (typeof window.molisToast === "function" && (typeof message === "string" || !resolvedAction)) {
       window.molisToast(message, {
         ...opts,
         ...(resolvedAction && resolvedAction.label && typeof resolvedAction.onClick === "function"

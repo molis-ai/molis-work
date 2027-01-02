@@ -33,6 +33,6 @@ They repeat by hand what something here could do for them.
 ## When they say go
 
 1. Choose the lightest form that does it: a feature already installed, then a schedule, then a workflow; a Skill when it is a way of doing something and not a chain of steps.
-2. Build it as a draft that is off, with the steps in the order they do them.
+2. Build it without turning it on automatically, with the steps in the order they do them: create a workflow (unstarted until they enable auto-run), offer a schedule via suggest-action (or pause it immediately if created), or write out a Skill's draft text for them to review and save in Skill settings.
 3. Try it on past material where that changes nothing, and show the result.
 4. Say what would start it and what it would touch. Leave turning it on to them.

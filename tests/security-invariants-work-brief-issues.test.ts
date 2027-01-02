@@ -92,7 +92,7 @@ test("a time that comes with nobody there is written, its whole answer kept wher
   const issue = await until("the issue of that time", async () => (await w.view()).issues.items[0]);
   // Nobody's page asked for it, so its words come in the language the person last used.
   assert.match(issue.title, /^(?:日报|Daily|日報) · \S/u);
-  assert.match(JSON.stringify(w.seen[0]!.messages), /写这一期日报|Write this issue of the brief|今回の日報/u);
+  assert.match(JSON.stringify(w.seen[0]!.messages), /请撰写本期日报|Write this edition of the brief|今回の日報/u);
   assert.deepEqual([issue.issue.raw, issue.opening], [true, "The venue moved the doors forward.\n\nDusk is nearly full."]);
   assert.deepEqual([kept()?.due_at, Boolean(kept()?.repeat)], [before.due_at, true]);
   assert.deepEqual((await w.action.invoke(issueActions.running, {})).items.map(item => [item.id, item.state, item.last?.state]), [[rhythm_id, "on", "done"]]);

@@ -36,10 +36,11 @@ import { classify, copyKind, diskName, itemName, mimeFor, previewFor, safeRelati
 const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 /** R8 product preset (#2866, CQ §4.5): bounded clipboard history, newest first. */
 export const CLIPBOARD_LIMIT = 10;
-const SAMPLE_NAME = "试用示例.pdf";
+const sampleFilename = (): string => tryUiText("shelf.sample.filename") ?? "Sample.pdf";
+const samplePreviewText = (): string => tryUiText("shelf.sample.pdf-text") ?? SAMPLE_PDF_TEXT;
 
 /** Writes the copy (or stores a reference-only row for an oversized file or folder, D12) and puts its row first in the catalog. */
-function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input: ShelfAdmitInput, filename: string, bytes: Buffer, preparedPreview?: string | null): StoredItem {
+function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input: ShelfAdmitInput, filename: string, bytes: Buffer, preparedPreview?: string | null, isSample = false): StoredItem {
   const referenceOnly = input.reference_only === true;
   const kind = !referenceOnly ? copyKind(filename, input.mime ?? "", bytes) : input.mime === "inode/directory" ? "folder" : classify(filename, input.mime ?? "");
   const itemId = newId("item");
@@ -71,6 +72,7 @@ function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input:
     children: [],
     ...(referenceOnly ? { reference_only: true } : {}),
     ...(sensitive ? { sensitive: true } : {}),
+    ...(isSample ? { is_sample: true } : {}),
   };
   catalog.items.unshift(item);
   catalog.seeded_sample = true;
@@ -81,8 +83,10 @@ function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input:
 /** Creates the initial personal example before queries run, preserving every existing item. */
 export function initializeShelfFiles(writer: PluginOwnerFilesWriter, catalog = readLocalShelfCatalog(writer)): void {
   if (catalog.seeded_sample || catalog.items.length) return;
+  const filename = sampleFilename();
+  const preview = samplePreviewText();
   const bytes = Buffer.from(createExtractablePdf(SAMPLE_PDF_TEXT));
-  shelveItem(writer, catalog, { filename: SAMPLE_NAME, bytes, mime: "application/pdf" }, SAMPLE_NAME, bytes, SAMPLE_PDF_TEXT);
+  shelveItem(writer, catalog, { filename, bytes, mime: "application/pdf" }, filename, bytes, preview, true);
 }
 
 /** Parses only through the Host, then admits the authorized copy without an asynchronous commit gap. */
@@ -247,12 +251,14 @@ export async function captureUrlCopy(
 }
 
 export function seedSampleCopy(access: CatalogAccess): Promise<ShelfItemRecord> {
+  const filename = sampleFilename();
+  const preview = samplePreviewText();
   const bytes = Buffer.from(createExtractablePdf(SAMPLE_PDF_TEXT));
   return access.files.write((writer) => {
     const catalog = access.from(writer);
-    const existing = catalog.items.find((item) => item.name === SAMPLE_NAME && item.group === "material" && !item.hidden);
+    const existing = catalog.items.find((item) => item.is_sample === true && item.group === "material" && !item.hidden);
     if (existing) return publicItem(existing);
-    return publicItem(shelveItem(writer, catalog, { filename: SAMPLE_NAME, bytes, mime: "application/pdf" }, SAMPLE_NAME, bytes, SAMPLE_PDF_TEXT));
+    return publicItem(shelveItem(writer, catalog, { filename, bytes, mime: "application/pdf" }, filename, bytes, preview, true));
   });
 }
 

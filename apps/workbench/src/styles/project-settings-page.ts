@@ -23,7 +23,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   .project-preferences-chrome > a:hover { color: var(--ink); background: var(--nav-hover); }
   .project-preferences-chrome svg { width: 16px; height: 16px; }
   html[data-native-desktop="true"] .project-preferences-chrome { height: var(--window-titlebar-height); padding-left: var(--desktop-window-safe-inline-start, 88px); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line); }
-  :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: 228px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   :is(body.project-preferences-page, .settings-stage) .settings-navigation.settings-navigation--codex { padding: 16px 12px; }
   .settings-project-identity { display: grid; gap: 4px; padding: 16px 12px 24px; min-width: 0; }
   .settings-project-identity strong { font-size: 15px; line-height: 1.5; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -75,7 +75,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   .setting-copy { display: grid; gap: 4px; min-width: 0; color: var(--ink); }
   .setting-copy > strong { font-size: 13px; font-weight: var(--weight-control, 500); line-height: 1.4; }
   .setting-copy > span { color: var(--muted); font-size: 12px; line-height: 1.5; }
-  body.settings-page .settings-navigation--codex .settings-nav-body > a { gap: 10px; }
+  body.settings-page .settings-navigation--codex .settings-nav-body > a { gap: 8px; }
   body.settings-page .settings-navigation--codex .settings-nav-body > a svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
   .setting-number { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
   .project-name-form input { width: 220px; min-width: 0; }

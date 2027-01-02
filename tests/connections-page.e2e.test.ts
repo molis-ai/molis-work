@@ -220,9 +220,9 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { results: [{ provider_id: "system.connectors", switched: ["slot:1", "assistant:1"], refused: [] }], failed: [{ provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f", code: "connector.switch.target_unavailable" }] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
-  await page.wait(`${result}?.textContent.includes('另有部分位置未能检查或切换')`);
+  await page.wait(`${result}?.textContent.includes('另有部分位置无法检查或切换')`);
   const said = await text(page, result);
-  assert.match(said, /已切换 2 处，另有部分位置未能检查或切换：.*未能检查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
+  assert.match(said, /已切换 2 处，另有部分位置无法检查或切换：.*无法检查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
   assert.doesNotMatch(said, /无需切换|已切换全部/, "with places unchecked or a plugin failed, it never says all is well");
   assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
@@ -325,7 +325,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Checking says so on the line, and the page stays as it is.
   usages.set(HOME, { usages: [], issues: ["one plugin did not answer"] });
   await page.click(`${line(HOME)} .connection-line__more`);
-  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '未能检查所有位置'`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '无法检查所有位置'`);
   await page.click(`${line(HOME)} [data-line-act="check"]`);
   const check = await next();
   assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);

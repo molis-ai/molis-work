@@ -26,7 +26,7 @@ function loadBoard(): Promise<Board | null> {
 }
 
 function notFound(response: ServerResponse): true {
-  response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); response.end("Not found");
+  response.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); response.end(readText("common.error.not-found"));
   return true;
 }
 

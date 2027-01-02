@@ -48,7 +48,7 @@ async function callback(url, status = 200, init = {}) {
     assert.equal(r.headers['cache-control'], 'no-store'); assert.equal(r.headers['referrer-policy'], 'no-referrer');
     assert.equal(r.headers['x-content-type-options'], 'nosniff');
     assert.equal(r.headers['content-security-policy'], "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
-    assert.match(r.text, /^Molis Work\n\n验证(?:完成|已取消)\n请回到 Molis Work，可关闭此窗口。\n$/);
+    assert.match(r.text, /^Molis Work\n\n验证(?:完成|已取消)\n请回到 Molis Work，可以关闭这个窗口。\n$/);
     assert.doesNotMatch(r.text, /accessToken|refreshToken|<|>/);
   }
   return r.text;

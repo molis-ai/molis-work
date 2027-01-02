@@ -142,9 +142,9 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.match(facts, /<strong>Alpha 密钥<\/strong>/, "the key by its connection's name, never its value");
   assert.match(facts, /data-mw-state="idle"[\s\S]*?未检查/, "direct save does not claim a connectivity check");
   assert.match(facts, /已启用 a、b 等 3 个模型/);
-  assert.match(facts, /默认模型：未单独指定模型时默认使用此模型/, "the first provider that can run is the default");
+  assert.match(facts, /默认模型：未单独指定模型时默认使用/, "the first provider that can run is the default");
   assert.match(facts, /这个密钥同时用于 Alpha 备用/, "a key two providers share says so");
-  assert.match(page(undefined, "alpha-2"), /仅在显式选择的场景中使用/);
+  assert.match(page(undefined, "alpha-2"), /仅在手动选择时使用/);
   assert.match(never, /data-model-saved/, "a provider with a key is told apart from a first connection");
   assert.doesNotMatch(never, /data-connection-progress/, "a saved provider has no first-key steps");
 
@@ -159,9 +159,9 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
 
   // 高级 says the template filled the address only when it did; a proxy or custom address is told what the field is for.
   const inAdvanced = (fromTemplate: boolean) => advanced(render({ providers: [provider()], health: [providerHealth(provider(), true)], selected_provider_id: "alpha-1", address_from_template: fromTemplate }));
-  assert.match(inAdvanced(true), /模板已经填好；只有用代理或自己部署的服务才改。/);
-  assert.doesNotMatch(inAdvanced(false), /模板已经填好/);
-  assert.match(inAdvanced(false), /这个服务的接口地址；换代理或自己部署的服务时改这里。/);
+  assert.match(inAdvanced(true), /模板已填好，仅在使用代理或自建部署时修改。/);
+  assert.doesNotMatch(inAdvanced(false), /模板已填好/);
+  assert.match(inAdvanced(false), /这个服务的接口地址，切换代理或使用自建部署时可在此修改。/);
 });
 
 const managed: NonNullable<ModelSettingsModel["managed"]> = { signed_in: true, space_kind: "local", owner_kind: "USER", active_track: "managed", selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
@@ -236,9 +236,9 @@ test("while platform credits are on, no service of the person's own is called th
     providers: [provider(), second], health: [providerHealth(provider(), true), providerHealth(second, true)], selected_provider_id: selected ?? null,
     managed: { ...managed, active_track },
   });
-  assert.match(page("byok", "alpha-1"), /默认模型：未单独指定模型时默认使用此模型/);
-  assert.doesNotMatch(page("managed", "alpha-1"), /默认模型：未单独指定模型时默认使用此模型/);
-  assert.match(page("managed", "alpha-1"), /仅在显式选择的场景中使用/);
+  assert.match(page("byok", "alpha-1"), /默认模型：未单独指定模型时默认使用/);
+  assert.doesNotMatch(page("managed", "alpha-1"), /默认模型：未单独指定模型时默认使用/);
+  assert.match(page("managed", "alpha-1"), /仅在手动选择时使用/);
   // The backup is chosen on the list of services.
   assert.match(page("byok"), /data-model-fallback-choice/);
   assert.doesNotMatch(page("managed"), /data-model-fallback-choice/);
@@ -282,7 +282,7 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   assert.match(html, /连接正常 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/, "with the check the save just ran, and when");
   assert.match(html, /在所用服务的控制台中获取 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
   assert.equal(html.includes(good), false, "the key is nowhere in the page");
-  assert.doesNotMatch(html, /模板已经填好/, "the stand-in's address is no template's, so the page does not say a template filled it");
+  assert.doesNotMatch(html, /模板已填好/, "the stand-in's address is no template's, so the page does not say a template filled it");
 });
 
 // D-16 (12 assets): the primary Save saves directly (check_connection: false), an explicit Save & Check stays secondary, and removing a

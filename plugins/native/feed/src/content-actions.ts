@@ -114,10 +114,20 @@ function handInSourceFor(feed: FeedApplication, projectId: string, audience: Act
   });
 }
 
-export const feedContentActions = defineWorkflowContentActions({
+const rawFeedContentActions = defineWorkflowContentActions({
   id: "feed", title: "Feed", icon: "rss", subject_kind: "feed_item",
   read_permissions: ["feed:read"], write_permissions: ["feed:write"], receive_scheduling: "concurrent",
 });
+export const feedContentActions = {
+  ...rawFeedContentActions,
+  list: {
+    ...rawFeedContentActions.list,
+    action: {
+      ...rawFeedContentActions.list.action,
+      description: `${rawFeedContentActions.list.action.description} Summaries include item_id, title, caption, at, and optional published_at only (omitting body and url); read an item's text and url via feed.items.material or feed.content.read.`,
+    },
+  },
+};
 export const feedDirectoryListAction = defineDirectoryListAction("feed.directory.list", ["feed:read"]);
 /** The sources fetched by themselves, for the one table of what runs by itself in the project. */
 export const feedRunningAction = tellsOf(defineSelfRunningAction("feed.sources.running", "自动拉取的来源", [FEED_SOURCES_PERMISSION]), "feed:read");

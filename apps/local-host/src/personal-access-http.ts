@@ -14,7 +14,7 @@ import type { PersonalAccessRequest } from "./personal-space.js";
 import { visibleProjects } from "./team-project-scope.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import type { WebRequestContext } from "./web-routing.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
@@ -80,7 +80,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
   host: HostAuthorizationAccess & HostProjects, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/personal-access") return false;
   if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Personal access requires Home", { text_key: "common.error.invalid" })); return true; }
-  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();
@@ -321,7 +321,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
       sendLocalWebJson(response, 200, state);
       return true;
     }
-    writeLocalJson(response, 405, { error: "Method not allowed" });
+    sendMethodNotAllowed(response);
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   } finally {

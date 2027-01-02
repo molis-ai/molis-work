@@ -26,7 +26,6 @@ private struct MaterialCoverage: Codable {
     let status: String
     let processed_pages: Int
     let total_pages: Int
-    let issues: [String]
     let issue_codes: [MaterialIssue]
 }
 private struct MaterialOutput: Codable {
@@ -138,7 +137,6 @@ private func extractImage(_ url: URL, languages: [String]?, preferred: String?) 
             status: text.isEmpty ? "insufficient" : multiple ? "partial" : "sufficient",
             processed_pages: 1,
             total_pages: CGImageSourceGetCount(source),
-            issues: [],
             issue_codes: issueCodes
         ),
         extractor: "macos-vision"
@@ -199,7 +197,6 @@ private func extractPDF(_ url: URL, languages: [String]?, preferred: String?) th
             status: text.isEmpty ? "insufficient" : issueCodes.isEmpty ? "sufficient" : "partial",
             processed_pages: pages.count,
             total_pages: document.pageCount,
-            issues: [],
             issue_codes: issueCodes
         ),
         extractor: "macos-pdfkit-vision"

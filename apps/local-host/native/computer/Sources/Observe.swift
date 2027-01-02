@@ -590,7 +590,13 @@ enum Observe {
         var items = AX.elements(bar, kAXChildrenAttribute)
         for (depth, title) in path.enumerated() {
             guard let item = items.first(where: { menuTitle($0) == title }) else {
-                throw HelperError("menu.missing", "Menu item \"\(title)\" not found at level \(depth + 1); available: \(items.map(menuTitle).filter { !$0.isEmpty }.joined(separator: ", "))")
+                let available = Array(items.map(menuTitle).filter { !$0.isEmpty }.prefix(40))
+                throw HelperError(
+                    "menu.missing",
+                    "Menu item \"\(title)\" not found at level \(depth + 1); available: \(available.joined(separator: ", "))",
+                    partial: false,
+                    detail: ["title": title, "level": depth + 1, "available": available]
+                )
             }
             items = AX.elements(item, kAXChildrenAttribute).flatMap { AX.elements($0, kAXChildrenAttribute) }
         }

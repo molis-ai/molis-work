@@ -116,9 +116,9 @@ test("a part that waits for the one before it in the same folder says so on the 
     await page.wait(`${line}?.querySelector(".mw-task-line__note")?.textContent === "排队中"`, { timeoutMs: 180_000 });
     await shot("board");
     await page.evaluate(`${line}.click()`);
-    await page.wait(`${island}.includes("排队中。「登录页按钮」正在修改此文件夹，完成后将自动开始")`, { timeoutMs: 60_000 });
+    await page.wait(`${island}.includes("排队中。「登录页按钮」正在修改这个文件夹，完成后将自动开始")`, { timeoutMs: 60_000 });
     const said = await page.evaluate<string>(island);
-    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还未开始。如需补充要求，请在「对话」中告诉助理"), said);
+    assert.ok(said.includes(text) && said.includes("只改 home.css") && said.includes("还未开始。如果需要补充要求，请在「对话」中告诉助理"), said);
     assert.ok(!said.includes("请先核对原执行结果"), said);
     await shot("page");
   } finally { await browser.close(); }
@@ -194,7 +194,7 @@ test("@ lists whom the Assistant can hand to, the name stands in the person's wo
     // Named and given to nobody, once all is over.
     await page.click("[data-assistant-island] .mw-record-tab [role=tab]");
     await home.web.post(`/projects/${project}/api/assistant/send`, { work_id, text: "@Coding 现在什么颜色？", hand_to: [{ id: `plugin:${CODING_PLUGIN_ID}`, title: "Coding" }], request_id: randomUUID() });
-    await page.wait(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].some(one => one.checkVisibility() && one.textContent === "这句话没有交给 Coding")`, { timeoutMs: 60_000 });
+    await page.wait(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].some(one => one.checkVisibility() && one.textContent === "这条消息未交给 Coding")`, { timeoutMs: 60_000 });
     await page.evaluate(`[...document.querySelectorAll("[data-assistant-thread] [data-entry=not-handed]")].at(-1).scrollIntoView({ block: "center" })`);
     await shot("not-handed-wide");
   } finally { await browser.close(); }

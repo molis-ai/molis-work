@@ -264,7 +264,7 @@ test("119-3 words dropped on 说给助理 go into the message box as they are, a
   const without = wheelPage({ takes: false });
   await without.tell({ text });
   assert.deepEqual(without.requests, ["items=" + text]);
-  assert.deepEqual(without.toasts, ["desktop-shelf.left-on-shelf(desktop-shelf.no-message-box)"]);
+  assert.deepEqual(without.toasts, ["carry.left-on-shelf(carry.no-message-box)"]);
 });
 
 test("119-3 a file dropped on 说给助理 leaves the Shelf only when the message box has it", async () => {
@@ -280,7 +280,7 @@ test("119-3 a file dropped on 说给助理 leaves the Shelf only when the messag
   const without = wheelPage({ takes: false, items: [plan] });
   await without.tell({ item_ids: ["a"], transit: true });
   assert.deepEqual(without.requests, ["", "items/a/file"], "nothing took it: the copy stays");
-  assert.deepEqual(without.toasts, ["desktop-shelf.left-on-shelf(desktop-shelf.no-message-box)"]);
+  assert.deepEqual(without.toasts, ["carry.left-on-shelf(carry.no-message-box)"]);
 
   const row = wheelPage({ takes: true, items: [plan] });
   await row.tell({ item_ids: ["a"], transit: false });
@@ -300,7 +300,7 @@ test("119-3 what cannot be read stays on the Shelf, and the person reads the She
   const page = wheelPage({ takes: true, items: [{ item_id: "a", name: "a.png" }, { item_id: "big", name: "big.mov", refused: "这份文件太大，只记了位置。" }] });
   await page.tell({ item_ids: ["a", "big"], transit: true });
   assert.deepEqual(page.requests, ["", "items/a/file", "items/big/file", "items/a/delete"]);
-  assert.deepEqual(page.toasts, ["desktop-shelf.left-on-shelf(这份文件太大，只记了位置。)"]);
+  assert.deepEqual(page.toasts, ["carry.left-on-shelf(这份文件太大，只记了位置。)"]);
 });
 
 test("C-03 a sensitive file never reaches the message box from the wheel, dropped or dragged off the Shelf", async () => {
@@ -309,7 +309,7 @@ test("C-03 a sensitive file never reaches the message box from the wheel, droppe
     await page.tell({ item_ids: ["key"], transit });
     assert.deepEqual(page.requests, [""], "its bytes are not even read");
     assert.deepEqual(page.files(), []);
-    assert.deepEqual(page.toasts, ["desktop-shelf.left-on-shelf(shelf.error.sensitive-processing)"]);
+    assert.deepEqual(page.toasts, ["carry.left-on-shelf(shelf.error.sensitive-processing)"]);
   }
   const unknown = wheelPage({ takes: true });
   await unknown.tell({ item_ids: ["gone"], transit: true });
@@ -510,7 +510,7 @@ test("P2-12 cold-start failure log line matches selected language without mixing
     navigatorLanguages: ["en-US"],
   });
   assert.equal(en.documentElement.lang, "en");
-  assert.equal(en.h1.textContent, "Molis Work could not start");
+  assert.equal(en.h1.textContent, "Molis Work couldn’t start");
   assert.equal(en.detail.textContent, "spawn failed");
   assert.equal(en.detail.hidden, false);
   assert.equal(en.logLine?.textContent, "Log file: /Users/alice/.molis-work/logs/desktop-host.log");

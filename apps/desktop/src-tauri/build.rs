@@ -44,6 +44,9 @@ fn tray_words() {
         "folder-desktop",
         "folder-custom",
     ];
+    let key_fields = ["key-space", "key-esc", "key-unknown"];
+    // Read by the macOS Voice Helper bundle builder (`apps/local-host/native/voice/plist-strings.mjs`).
+    let voice_plist_fields = ["plist-microphone-usage", "plist-speech-recognition-usage"];
     // Every other word the shell shows (errors, menus, notices): one key per word, all keys of these families in the default language.
     let word_families = [
         "workbench.native-app.",
@@ -61,22 +64,34 @@ fn tray_words() {
     ];
     let default_tag = catalog["default"].as_str().expect("default language tag");
     let default_pack = design_resource(&languages, &format!("{default_tag}.json"));
+    let has_key_words = key_fields.iter().any(|field| {
+        default_pack["messages"]
+            .get(format!("workbench.native-shelf.{field}"))
+            .is_some()
+    });
     let mut word_keys = default_pack["messages"]
         .as_object()
         .expect("default locale messages")
         .keys()
-        .filter(|key| word_families.iter().any(|family| key.starts_with(family)))
+        .filter(|key| {
+            word_families.iter().any(|family| key.starts_with(family))
+                && !key
+                    .strip_prefix("workbench.native-shelf.")
+                    .is_some_and(|field| key_fields.contains(&field))
+        })
         .cloned()
         .collect::<Vec<_>>();
     word_keys.sort();
     // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
     // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
     let boot_fields = ["boot-loading", "boot-failed", "boot-log-file"];
-    let fixed: [(&str, &[&str]); 4] = [
+    let fixed: [(&str, &[&str]); 6] = [
         ("workbench.native-tray.", &fields),
         ("workbench.native-tray.", &boot_fields),
         ("workbench.native-wheel.", &wheel_fields),
         ("workbench.native-dialog.", &dialog_fields),
+        ("workbench.native-shelf.", &key_fields),
+        ("workbench.native-voice.", &voice_plist_fields),
     ];
     for key in default_pack["messages"]
         .as_object()
@@ -158,6 +173,16 @@ fn tray_words() {
                 )
             })
             .collect::<serde_json::Map<String, Value>>();
+        let keys = has_key_words.then(|| {
+            serde_json::json!({
+                "space": read_key("workbench.native-shelf", "key-space"),
+                "esc": read_key("workbench.native-shelf", "key-esc"),
+                "unknown": read_key("workbench.native-shelf", "key-unknown"),
+            })
+        });
+        for field in voice_plist_fields {
+            let _ = read_key("workbench.native-voice", field);
+        }
         tray.push(serde_json::json!({
             "language": {
                 "tag": tag,
@@ -167,6 +192,7 @@ fn tray_words() {
             "words": words,
             "wheel": wheel,
             "dialogs": dialogs,
+            "keys": keys,
         }));
         views.push(serde_json::json!({
             "tag": tag,
@@ -203,6 +229,13 @@ fn tray_words() {
         ));
     }
     code.push_str("}\n");
+    code.push_str("const SERVICE_WORD_KEYS: &[(&str, Word)] = &[\n");
+    for (index, key) in word_keys.iter().enumerate() {
+        if key.starts_with("workbench.native-service.") {
+            code.push_str(&format!("    ({key:?}, Word({index})),\n"));
+        }
+    }
+    code.push_str("];\n");
     let resources = Path::new(&workspace).join("../../../packages/design-system/resources");
     let spec = design_resource(&resources, "ui-spec.json");
     let baseline = spec["baseline_skin"]["id"].as_str().expect("baseline skin");

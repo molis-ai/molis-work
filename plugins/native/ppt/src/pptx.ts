@@ -2,7 +2,7 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import type { PptFixedDeck, PptFixedSlide, PptPictureType } from "./contract.js";
 import { chartWords } from "./words.js";
 import { CANVAS, chartColors, chartMarks, chartSentence, slideBoxes, type Box, type ChartMark, type ChartWords } from "./visuals.js";
-import { activeUiIntlLocale, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, escapeHtml, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A real PowerPoint file (Office Open XML) from a saved deck: one 16:9 slide per page with its title, bullets and
@@ -219,5 +219,6 @@ export function buildPptx(deck: Deck, words?: ChartWords): Uint8Array {
 
 export function pptxFilename(title: string): string {
   // 80 whole characters, not UTF-16 units: unit 80 of a title with emoji can fall inside one and leave half of it in the file name.
-  return [...(clean(title).replace(/[\\/:*?"<>|]/gu, "_").trim() || "演示稿")].slice(0, 80).join("") + ".pptx";
+  const fallback = tryUiText("ppt.export.default-filename") ?? "Presentation";
+  return [...(clean(title).replace(/[\\/:*?"<>|]/gu, "_").trim() || fallback)].slice(0, 80).join("") + ".pptx";
 }

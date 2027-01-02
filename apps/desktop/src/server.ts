@@ -1,3 +1,4 @@
+import { continuityLocales } from "@molis-ai/molis-work-app-local-host";
 import { errorCode } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
@@ -16,6 +17,7 @@ import {
 export interface ServerCompositionPorts {
   homeHostUrl(homeDirectory: string): string;
   pageLocale: NonNullable<ServerOptions["pageLocale"]>;
+  locales?: ServerOptions["locales"];
   continuityActions?: readonly ActionReference[];
   createActionGatewayClient(options: { url: string; homeDirectory: string; clientId: string; projectId: string }): ActionClient;
   restoreWorkAssets(bundle: unknown, destination: string): Promise<unknown>;
@@ -130,7 +132,7 @@ export async function runServer(args: string[], ports: ServerCompositionPorts): 
         const bootstrap = identity.code("bootstrap", owner.id);
         await writeFile(join(state, "connect.json"), JSON.stringify(bootstrap, null, 2), { mode: 0o600 });
         const running = await startServer({
-          pageLocale: ports.pageLocale, ...collab.serverOptions(),
+          pageLocale: ports.pageLocale, locales: ports.locales ?? continuityLocales, ...collab.serverOptions(),
           port: listenPort, hostname: values.hostname, publicOrigin: values.origin, tls,
         });
         transport = running;

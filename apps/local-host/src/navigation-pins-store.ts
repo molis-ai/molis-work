@@ -160,9 +160,9 @@ export function developerMode(env: Readonly<Record<string, string | undefined>> 
  */
 export function sqliteVersionNotice(running: string | undefined = process.versions.sqlite, node: string = process.version): string | null {
   if (running === PLUGIN_STATEMENT_SQLITE_VERSION) return null;
-  return `提示：当前 Node（${node}）自带的 SQLite 是 ${running ?? "未知版本"}，插件语句检查审过的是 ${PLUGIN_STATEMENT_SQLITE_VERSION}。`
-    + "项目库用的就是这份 SQLite，版本不符时项目库里的插件语句都会被拒绝，数据不受影响。"
-    + "请用 Node 24.15.0 运行。";
+  return `Note: this Node (${node}) bundles SQLite ${running ?? "unknown"}, while plugin statement checks were reviewed against ${PLUGIN_STATEMENT_SQLITE_VERSION}. `
+    + "Project databases use this SQLite build, so plugin statements on project databases are refused until versions match; existing data is unaffected. "
+    + "Run with Node 24.15.0.";
 }
 
 /**

@@ -24,7 +24,13 @@ struct HelperError: Error {
     let code: String
     let message: String
     let partial: Bool?
-    init(_ code: String, _ message: String, partial: Bool? = nil) { self.code = code; self.message = message; self.partial = partial }
+    let detail: [String: Any]?
+    init(_ code: String, _ message: String, partial: Bool? = nil, detail: [String: Any]? = nil) {
+        self.code = code
+        self.message = message
+        self.partial = partial
+        self.detail = detail
+    }
 }
 
 final class Channel {
@@ -103,6 +109,7 @@ func respond(_ id: Any, _ body: () throws -> Any) {
     } catch let error as HelperError {
         var failure: [String: Any] = ["code": error.code, "message": error.message]
         if let partial = error.partial { failure["partial"] = partial }
+        if let detail = error.detail { failure["detail"] = detail }
         channel?.send(["id": id, "ok": false, "error": failure])
     } catch {
         channel?.send(["id": id, "ok": false, "error": ["code": "helper.failed", "message": String(describing: error)]])

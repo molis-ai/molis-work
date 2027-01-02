@@ -85,7 +85,7 @@ type Listed = { activity: AgentActivityKind; writes: boolean; description: strin
 const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], Listed> = {
   "ask-user": { activity: "ask", writes: false, description: "Ask the person a question and wait for the answer." },
   "find-tools": { activity: "tool-lookup", writes: false, description: "Look up the full schema of a tool offered by name only." },
-  "context-remaining": { activity: "context", writes: false, description: "See how much context room this round has left." },
+  "context-remaining": { activity: "context", writes: false, description: "See how much context room this round has left. Estimates current packaged context only and does not prove compaction or saving." },
   // The conversation's own board is the AI's to keep (the user's 12-01 plan): it opens, adds and revises cells itself.
   "board-read": { activity: "board", writes: false, description: "Read the conversation's task board, or another board the round may read.", board: true },
   "board-open": { activity: "board", writes: true, description: "Take up a ready cell of the conversation's board.", unasked: true, board: true },

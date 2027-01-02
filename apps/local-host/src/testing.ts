@@ -16,6 +16,7 @@ export {
 export { RuntimeProjectConnection } from "./runtime-context.js";
 export { prepareLocalProjectStorage, CATALOG_SCHEMA_VERSION, projectOrNull } from "./catalog-lookup.js";
 export { PluginHostExecutor, runPluginDevelopment } from "./plugin-executor.js";
+export { studioHandbookChapters } from "./plugin-studio/rounds.js";
 export { hostDependencyCheck, isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
 export { ShelfPart, SHELF_INSTALLATION_GENERATION } from "./shelf-part.js";
 export { handleCharactersHttp, type CharactersInvoke, charactersProvider } from "./characters-host.js";

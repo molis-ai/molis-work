@@ -23,7 +23,7 @@ import type { PluginPlatform } from "./plugin-platform.js";
 import { runRefreshAction } from "./shell-events.js";
 import { runningPluginText } from "./running-plugin-text.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
-import { markMutationResponseFailed, readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { markMutationResponseFailed, readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
 
 export function refreshCapability(manifest: PluginManifest, capability: string): boolean {
   return contributionPolicies(manifest).some(policy => policy.refresh?.action === capability);
@@ -362,7 +362,7 @@ export async function dispatchRuntimePluginRoute(
   }
   const quarantined = records.some(record => record.state === "quarantined");
   if (operation === "restart" || operation === "release-quarantine") {
-    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
     const state = await platform.supervisor.restart(pluginId, { release_quarantine: operation === "release-quarantine" });
     if (state.status !== "running") {
       const refusal = new ActionError("actions.conflict", "Plugin restart failed", {
@@ -377,7 +377,7 @@ export async function dispatchRuntimePluginRoute(
     return true;
   }
   if (operation === "upgrade") {
-    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
     const state = await platform.upgrade(pluginId);
     if (!state || state.status !== "running") {
       const refusal = new ActionError("actions.conflict", "Plugin upgrade failed", {

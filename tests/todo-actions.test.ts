@@ -421,7 +421,7 @@ test("search entries and the object reader read this partition's todos", async t
   const context = await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id });
   assert.equal(context.subject.kind, "todo_item");
   assert.equal(context.revision, "1");
-  assert.match(context.content, /状态：待处理/u);
+  assert.match(context.content, /状态：未开始/u);
   assert.deepEqual(context.open, { surface: builtinPluginUuid("todo"), id: mine.id });
   await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: inA.id }), { code: "todo.not_found" });
   assert.equal((await f.agentA.invoke(todoSearchActions.subject, { subject_id: inA.id })).title, "A 项目的事");

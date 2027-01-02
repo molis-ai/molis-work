@@ -107,7 +107,7 @@ test("an open project that was never kept is waited for: what it has may go befo
   assert.equal(away.ready(), false);
   await calls[1]!.fail();
   assert.equal(away.ready(), true);
-  assert.deepEqual(inChinese(() => away.groups().map(group => group.notes.at(-1)!.replace(/ .*，/, "…"))), ["截至…刚才未能读取最新内容。", "暂时无法读取该项目的事项。"], "with nobody answering, neither passes for read just now");
+  assert.deepEqual(inChinese(() => away.groups().map(group => group.notes.at(-1)!.replace(/ .*，/, "…"))), ["截至…最新内容暂时无法读取。", "暂时无法读取这个项目的事项。"], "with nobody answering, neither passes for read just now");
   const other = page();
   void other.away.now(); await other.calls[0]!.answer([project("甲"), project("乙", { live: false, line: null })]);
   assert.equal(other.away.ready(), true, "one that is asleep is not waited for");
@@ -116,15 +116,15 @@ test("an open project that was never kept is waited for: what it has may go befo
 test("an open project that does not answer is said not to have, not that it was never opened, and stays so until it answers", async () => {
   const { away, calls } = page(), notes = () => inChinese(() => away.groups().map(group => group.notes));
   void away.now(); await calls[0]!.answer([project("甲", { line: null })]);
-  assert.deepEqual(notes(), [["正在读取该项目的事项。"]]);
+  assert.deepEqual(notes(), [["正在读取这个项目的事项。"]]);
   await calls[1]!.answer([project("甲", { line: null, unread: true })]);
-  assert.deepEqual(notes(), [["暂时无法读取该项目的事项。"]]);
+  assert.deepEqual(notes(), [["暂时无法读取这个项目的事项。"]]);
   void away.now(); await calls[2]!.answer([project("甲")]);
-  assert.match(notes()[0]!.join(), /截至 .*，刚才未能读取最新内容。/, "what was kept is answered without asking it");
+  assert.match(notes()[0]!.join(), /截至 .*，最新内容暂时无法读取。/, "what was kept is answered without asking it");
   await calls[3]!.answer([project("甲")]);
   assert.deepEqual(notes(), [["当前没有需要你处理的事项"]]);
   void away.now(); await calls[4]!.answer([project("甲", { live: false, line: null })]);
-  assert.deepEqual(notes(), [["还未读取。打开该项目一次后，事项会显示在这里。"]]);
+  assert.deepEqual(notes(), [["还未读取。打开这个项目一次后，事项会显示在这里。"]]);
 });
 
 test("every matter of theirs that waits for another one has its row, however many there are", async () => {

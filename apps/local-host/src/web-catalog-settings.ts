@@ -26,7 +26,7 @@ import { readCatalogAccess } from "./team-spaces.js";
 import { judgmentNamesakes } from "./judgment-rules-host.js";
 import type { CatalogRequestContext } from "./web-catalog.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 import { callDiagnosticsView, capabilitiesView, mcpAccessPageModel } from "./web-mcp-action-settings.js";
 import {
@@ -68,7 +68,7 @@ export async function webSearchSettingsView(host: HostPersonEntry): Promise<WebS
 
 export async function handleWebSearchSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== WEB_SEARCH_DEFAULT_PATH) return false;
-  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
   if ([...url.searchParams.keys()].length) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Unexpected web search parameters", { text_key: "common.error.invalid" })); return true; }
   try {
     const { assertCurrent } = authorizationSettingsControl(request, response, host, accountCurrent);

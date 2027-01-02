@@ -48,6 +48,7 @@ interface MakeState {
   chosenOff: OffPluginEntry | undefined;
   fallback: ContextualDraft["fallback"];
   failure: string;
+  failureError?: unknown;
   saving: boolean;
   seek: MakeSeek | undefined;
   wrote: Wrote | undefined;
@@ -84,7 +85,12 @@ function createMakeDrawer(
     else if (!state.mine) state.rows = next.map(rowOf);
   };
   const place = () => placeMakePanel(panel, request.rect);
-  const list = () => renderSeekTargets(panel, state.seek, state.failure);
+  const hydrateFailure = () => {
+    if (!state.failure || !state.failureError) return;
+    const alert = panel.querySelector<HTMLElement>('.mw-make__note[role="alert"]');
+    if (alert) molisWorkRequest.show(alert, state.failureError);
+  };
+  const list = () => { renderSeekTargets(panel, state.seek, state.failure); hydrateFailure(); };
   /** Redrawn whole; the field in use keeps its caret and what was typed is in `rows` already. */
   function draw() {
     if (ime.active() || state.pressing) { state.owed = true; return; }
@@ -98,6 +104,7 @@ function createMakeDrawer(
     panel.innerHTML = renderMakePanelHtml(snapshot());
     panel.setAttribute("aria-busy", String(state.saving));
     window.molisEnhanceDateInputs?.(panel);
+    hydrateFailure();
     list();
     // What is being saved is what was pressed: nothing on the page changes under it.
     if (state.saving) { for (const control of panel.querySelectorAll<HTMLInputElement>("input, textarea, select, button")) control.disabled = true; }
@@ -137,9 +144,9 @@ function createMakeOperations(
   close: (back?: "selection" | "focus" | false) => void,
 ) {
   const { api, from } = request, focus = "focus" in from ? from.focus : undefined;
-  const say = (error: unknown) => { state.failure = molisWorkRequest.text(error); };
+  const say = (error: unknown) => { state.failureError = error; state.failure = molisWorkRequest.text(error) || " "; };
   const stop = () => { state.drafting?.abort(); state.drafting = state.read = undefined; };
-  const begin = (): AbortController => { stop(); state.fallback = undefined; state.failure = ""; return state.drafting = new AbortController(); };
+  const begin = (): AbortController => { stop(); state.fallback = undefined; state.failure = ""; state.failureError = undefined; return state.drafting = new AbortController(); };
   const ask = (extra: Partial<DraftAsk>, id: string): DraftAsk => ({
     request_id: id, ...(state.choice ? { key: state.choice } : state.named), ...(state.several ? { several: true } : {}), ...extra,
     ...(focus ? { focus, ..."landing" in from && from.landing ? { landing: from.landing } : {} } : { said: state.said }),

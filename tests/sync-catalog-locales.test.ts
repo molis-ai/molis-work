@@ -28,7 +28,7 @@ test('the sync API presents catalog refusals in the request language', async () 
     ['catalog.sync_enablement_waiting','等待项目列表同步','Waiting for the project list to sync','一覧の同期を待っています'],
     ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
     ['catalog.sync_catalog_unavailable','暂时无法更新项目列表','project catalog is unavailable','プロジェクト一覧を利用できません'],
-    ['catalog.sync_project_scope','项目数据不属于当前个人空间。','The project data does not belong to this Personal Space.','プロジェクトのデータはこの個人スペースに属していません。'],
+    ['catalog.sync_project_scope','项目数据不属于当前个人空间。','The project data doesn’t belong to this Personal Space.','プロジェクトのデータはこの個人スペースに属していません。'],
   ] as const) {
     for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
       const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});
@@ -63,7 +63,7 @@ test('the same catalog registrations are named in the language of each sync sett
 test('journal refusals expose a stable code with its own words in every settings language', async () => {
   for (const [reason, zh, en, ja] of [
     ["invalid", "同步日志记录格式无效。", "The sync journal record is invalid.", "同期履歴の記録形式が正しくありません。"],
-    ["unsupported", "同步日志不支持此操作。", "The sync journal does not support this operation.", "同期履歴はこの操作に対応していません。"],
+    ["unsupported", "同步日志不支持这项操作。", "The sync journal doesn’t support this operation.", "同期履歴はこの操作に対応していません。"],
     ["scope", "这条同步记录不属于当前位置。", "This sync record belongs to a different location.", "この同期記録は別の場所に属しています。"],
     ["conflict", "同步记录已变更，请重新查看后再试。", "The sync record has changed. Review it and try again.", "同期記録が変更されました。内容を確認して再試行してください。"],
     ["dependencies", "正在等待关联记录同步。", "Waiting for related records to sync.", "関連する記録の同期を待っています。"],

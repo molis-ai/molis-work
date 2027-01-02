@@ -127,7 +127,7 @@ function open(host: SetupSaveHost): void {
       } });
     } catch (problem) {
       if (!leave) { toastFailure(problem); return; }
-      saving = false; error.textContent = molisWorkRequest.text(problem); error.hidden = false; settle();
+      saving = false; molisWorkRequest.show(error, problem); error.hidden = false; settle();
     }
   }
   function keys(event: KeyboardEvent) {

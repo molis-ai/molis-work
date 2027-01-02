@@ -334,7 +334,7 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
   await navigate(workbench + "&font-startup=1");
   await b.waitFor(`document.documentElement.lang === 'en' && ${notice}?.hidden === false`);
   assert.equal(await b.evaluate(`${notice}.querySelector('[data-appearance-message]').textContent`),
-    "This window couldn’t load the new look and is keeping its current style.");
+    "This window couldn’t load the new appearance and is keeping its current style.");
   assert.ok(replies.some(reply => reply.path === fontPath && reply.status === 503), JSON.stringify(replies));
   assert.equal(await b.evaluate(pageSkin), folio);
   assert.deepEqual(storedAppearance(b.homeDirectory), saved, "a page that cannot load a face does not write");

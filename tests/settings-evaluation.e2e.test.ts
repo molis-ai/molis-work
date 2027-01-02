@@ -355,7 +355,7 @@ test("114-3b the plugins a round had made stand in one list with each result and
   assert.match(await text(), /制作插件[^]*通过 5\/8 题\s*1 题需要试用\s*1 题未通过\s*1 题无法判定[^]*DeepSeek · 平均每题 26 分钟，返工 1 次/u);
   assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("[data-ev-item]")].map(item => item.dataset.evItem)`), ["weekly", "lending", "outing", "units", "expenses", "travel", "bills", "medicine"].map(studioId), "what needs a look comes first");
   assert.equal(await rowOf("weekly"), "每周周报草稿 插件已制作完成。以下 2 项无法在评测中验证，需要你试用后判定： 每周五 17:00 自动生成草稿 点击「复制」后，内容能粘贴到其他应用 安装插件 需要试用");
-  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：新增 1 条待办，催小冯归还麦克风。 未通过");
+  assert.equal(await rowOf("lending"), "器材借还与催还 插件执行的操作不正确。正确结果：新增 1 条任务项，催小冯归还麦克风。 未通过");
   assert.equal(await rowOf("units"), "单位换算 通过");
   // The set is not among those the sentence above the page's own button offers: it has its own.
   await page.click('[data-ev-pick="scope"]');
@@ -394,8 +394,8 @@ test("114-3b why a question did not pass names what was wrong and the right resu
   assert.equal(await rowOf("medicine"), "药品有效期 插件未制作完成，仍有要求未通过或未验证。 快到期的排在最前面 能改到期日 未通过");
   assert.equal(await rowOf("weekly"), "每周周报草稿 由你判定。 通过");
   assert.equal(await rowOf("outing"), "周末出游排序 通过");
-  assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用该插件。 未通过");
-  assert.equal(await rowOf("travel"), "? 出差申请核对 评测过程出错，本题未完成。 重新评测此题 无法判定");
+  assert.equal(await rowOf("bills"), "合租水电费分摊 助理没有使用这个插件。 未通过");
+  assert.equal(await rowOf("travel"), "? 出差申请核对 评测过程出错，本题未完成。 重新评测这道题 无法判定");
   assert.match(await text(), /通过 2\/7 题\s*4 题未通过\s*1 题无法判定/u);
 });
 
@@ -420,7 +420,7 @@ test("114-3b a round that was stopped leaves the results as they were, and can b
   assert.equal(await rowOf("units"), "单位换算 插件返回的结果不正确。正确结果：5 公里约为 3.107 英里，3 斤约为 3.307 磅。 未通过");
   assert.equal(await rowOf("expenses"), "报销记录 通过", "what the stopped round did not get to keeps its earlier result");
   assert.match(await rowOf("weekly"), /安装插件 需要试用$/u);
-  assert.match(await rowOf("outing"), /重新评测此题/u);
+  assert.match(await rowOf("outing"), /重新评测这道题/u);
   await page.click("[data-ev-apart-start]:not([data-ev-only])");
   await page.wait("window.asked.length === 1 && document.querySelector('[data-ev-apart-start]:not([data-ev-only]):not([disabled])')");
   await page.click("[data-ev-resume]");
@@ -433,14 +433,14 @@ test("114-3b a plugin is the person's to decide only when a trial is all that is
   const rounds = [...redone.map((run, at) => studioRound(`redo-${at}`, [run], { scope: { kind: "set", set_id: "studio", sample_ids: [studioId("units")] }, started_at: `2026-12-30T${String(20 - at).padStart(2, "0")}:05:00.000Z` })), studioRound("r1", runs)];
   const { rowOf, text } = await studioPage(t, rounds, [...runs, ...redone]);
   const row = await rowOf("weekly");
-  assert.match(row, /重新评测此题 无法判定$/u);
+  assert.match(row, /重新评测这道题 无法判定$/u);
   assert.doesNotMatch(row, /试用|判为通过/u, "passing it here would pass an answer nobody judged");
   assert.match(await text(), /通过 5\/8 题/u);
 });
 
 test("114-3b before its first round the set says what it does, what one question takes and that a round of all questions leaves it out", { timeout: 120_000 }, async t => {
   const { page, asked, text } = await studioPage(t, [], []);
-  assert.match(await text(), /创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。\s*共 8 题，每题约需 10 至 90 分钟。选择「全部题目」时不含这一组。\s*开始评测/u);
+  assert.match(await text(), /插件创作台按一句需求制作插件并安装，再由助理用它完成指定任务。任务结果正确才算通过。\s*共 8 题，每题约需 10 至 90 分钟。选择「全部题目」时不含这一组。\s*开始评测/u);
   await page.click("[data-ev-apart-start]");
   await page.wait("window.asked.length === 1");
   assert.deepEqual(await asked(), [["rounds/start", { scope: { kind: "set", set_id: "studio" }, times: 1 }]]);

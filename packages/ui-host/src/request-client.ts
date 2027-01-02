@@ -96,7 +96,7 @@ export async function readRefusedResponse(
   return Object.assign(new Error(field(fields.error) ?? fallback), {
     code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
     status: response.status,
-    callId: field(fields.call_id),
+    callId: field(fields.call_id) ?? field(fields.diagnostic_id),
     body,
     recovery: field(fields.recovery) as UiRequestFailure["recovery"],
   });
@@ -135,7 +135,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     // A write may be accepted before the Host reports a subsequent failure. Without a code or step the reply cannot prove refusal.
     const code = text(fields.code), recovery = text(fields.recovery) ?? (write && !code ? "check_result" : null);
     const message = text(fields.error) ?? (recovery === "check_result" ? unknownMessage() : (fallback ?? defaultMessage()));
-    return failure(message, code ?? codes.uncoded, status, text(fields.call_id), body, recovery);
+    return failure(message, code ?? codes.uncoded, status, text(fields.call_id) ?? text(fields.diagnostic_id), body, recovery);
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
     "content-type": "application/json",
@@ -323,7 +323,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * a step that fails shows its own. `molisToast` says its words on the same node and tells it so (`molis:toast-taken`): from then on the
  * node is the later one's, and nothing of the earlier one (its time, a hold, its controls) touches it. (No comments inside: the body ships as page script.)
  */
-export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
+export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void; cancelToast(target: UiToastTarget): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
   const idOf = (error: unknown): string => (named(error) && typeof error.callId === "string" ? error.callId : "");
   const label = (id: string): string => ports.readText("common.request-client.diagnostic-id-id", { id: id.slice(0, 8) });
@@ -377,7 +377,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     return step ? [step, button] : [button];
   };
 
-  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void; hide(): void }
+  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; onHide?: () => void; arm(): void; hide(): void }
   const toasts = new WeakMap<UiToastTarget, ToastState>();
   const watch = (target: UiToastTarget): ToastState => {
     const hide = () => {
@@ -387,6 +387,9 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
       target.style.pointerEvents = "";
       for (const control of state.controls) control.remove();
       state.controls = [];
+      const done = state.onHide;
+      state.onHide = undefined;
+      done?.();
     };
     const state: ToastState = {
       timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false, hide,
@@ -407,9 +410,10 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     toasts.set(target, state);
     return state;
   };
-  const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
+  const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions & { readonly onHide?: () => void }): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
+    state.onHide = options?.onHide;
     state.controls = place(target, "toast", error, fallback, options?.steps);
     for (const control of state.controls) {
       const run = handlers.get(control);
@@ -423,6 +427,15 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     target.classList.add("is-visible");
     target.style.pointerEvents = state.pausable ? "auto" : "";
     state.arm();
+  };
+
+  const cancelToast = (target: UiToastTarget): void => {
+    const state = toasts.get(target);
+    if (!state) return;
+    if (state.timer !== null) ports.clearTimeout(state.timer);
+    state.timer = null; state.live = state.pointed = state.focused = false;
+    state.onHide = undefined;
+    state.controls = [];
   };
 
   const install = (doc: UiViewDocument): void => {
@@ -441,7 +454,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     }, true);
   };
 
-  return { text, show: (target, error, fallback, steps) => { place(target, "page", error, fallback, steps); }, toast, install };
+  return { text, show: (target, error, fallback, steps) => { place(target, "page", error, fallback, steps); }, toast, cancelToast, install };
 }
 
 /**
@@ -471,7 +484,7 @@ export const UI_REQUEST_CLIENT_SCRIPT = /* @__PURE__ */ (() => `
     setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: (id) => clearTimeout(id),
   });
   view.install(document);
-  globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: (target, error, fallback, options) => { view.toast(target, error, fallback, options); if (target instanceof Element) target.setAttribute("data-mw-state", "failed"); } });
+  globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, cancelToast: view.cancelToast, toast: (target, error, fallback, options) => { globalThis.__molisCancelHostToast?.(target); const hostOwned = target instanceof HTMLElement && target.hasAttribute("data-molis-host-toast"); const nextOptions = hostOwned ? { ...options, onHide: () => { target.hidden = true; target.classList.remove("is-error"); delete target.dataset.mwState; options?.onHide?.(); } } : options; if (hostOwned) target.hidden = false; view.toast(target, error, fallback, nextOptions); if (target instanceof Element) target.setAttribute("data-mw-state", "failed"); } });
   globalThis.molisWorkControlHeaders ??= call.headers;
 })();
 `)();

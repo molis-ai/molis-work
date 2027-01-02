@@ -67,7 +67,7 @@ test("a page whose object nobody can read, and one the person had kept from the 
   await doc.exclude();
   await say("And this?", beside(doc.subject.kind, doc.subject.id, "KEPT_TITLE"));
   assert.deepEqual(requests.map(one => [holds(one, "PAGE_TITLE"), holds(one, "KEPT_TITLE")]), Array(4).fill([true, false]), "of the one kept from the AI not even its title");
-  assert.ok(requests.slice(2).every(one => holds(one, "The person keeps this from AI") && !holds(one, "THE_TERMS")));
+  assert.ok(requests.slice(2).every(one => /\\*"kept_from_ai\\*":true/.test(JSON.stringify(one)) && !holds(one, "THE_TERMS")));
 });
 
 test("taken back while its owner no longer answers: the next request waits for it, a while at most, and is sent without", { timeout: 180_000 }, async t => {

@@ -100,9 +100,18 @@ export function accountRequests() {
   };
 }
 export function loginError(error: unknown) {
-  const failure = error as { code?: string; body?: { details?: { authCode?: string; reason?: string; retryAfterSeconds?: number } } };
+  const failure = error as { code?: string; text_key?: string; body?: { text_key?: string; details?: { authCode?: string; reason?: string; retryAfterSeconds?: number } } };
   const code = failure.body?.details?.authCode || failure.code;
   const wait = failure.body?.details?.retryAfterSeconds;
+  const textKey = typeof failure?.text_key === "string"
+    ? failure.text_key
+    : typeof failure?.body?.text_key === "string"
+      ? failure.body.text_key
+      : "";
+  const textKeys: Record<string, string> = {
+    "workbench.account.error.restart-verification": readText("workbench.account.error.restart-verification"),
+    "workbench.account.error.provider-url-missing": readText("workbench.account.error.provider-url-missing"),
+  };
   const texts: Record<string, string> = {
     INVALID_CREDENTIALS: readText("workbench.account.email-password-code-incorrect-please-try-again"),
     CHALLENGE_EXPIRED: readText("workbench.account.code-has-expired-request-new-code"),
@@ -128,6 +137,7 @@ export function loginError(error: unknown) {
     wait,
     text:
       texts[code || ""] ||
+      textKeys[textKey] ||
       // What only the Host can say: which part of the setup is missing, the port a sign-in needs, an operation still going on.
       ((code === "account.forbidden" || code === "account.unavailable" || code?.startsWith("actions.")) && failure instanceof Error && failure.message) ||
       readText("workbench.account.unable-complete-step-try-again-start-over"),

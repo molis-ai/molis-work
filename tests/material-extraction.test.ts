@@ -222,7 +222,7 @@ test("a native extraction writes its working copy from the handle, and a handle 
   const home = mkdtempSync(path.join(tmpdir(), "material-native-handle-"));
   const helper = path.join(home, "helper"), seen = path.join(home, "seen");
   const answer = { text: "line", extractor: "fixture", pages: [{ number: 1, text: "line", method: "vision-ocr", confidence: 0.9 }],
-    coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+    coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issue_codes: [] } };
   writeFileSync(helper, `#!${process.execPath}\nrequire('node:fs').copyFileSync(process.argv[3],${JSON.stringify(seen)});process.stdout.write(${JSON.stringify(JSON.stringify(answer))});\n`, { mode: 0o700 });
   const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper }), parts = [Buffer.from("first "), Buffer.from("second")];
   const copies = () => readdirSync(tmpdir()).filter(name => name.startsWith("molis-material-")).length, before = copies();
@@ -241,7 +241,7 @@ test("Host sends the selected OCR languages to its helper and rejects invalid li
   const helper = path.join(home, "helper"), args = path.join(home, "arguments.json");
   const source = { file_name: "fixture.png", blob: blobFromBytes(Buffer.from("authorized image bytes")) };
   const base = { text: "Known line", extractor: "fixture", pages: [{ number: 1, text: "Known line", method: "vision-ocr", confidence: 0.9,
-    lines: [{ text: "Known line", confidence: 0.9 }] }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+    lines: [{ text: "Known line", confidence: 0.9 }] }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issue_codes: [] } };
   const fixture = (value: unknown) => writeFileSync(helper,
     `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(args)},JSON.stringify(process.argv.slice(2)));process.stdout.write(${JSON.stringify(JSON.stringify(value))});\n`, { mode: 0o700 });
   const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper, locale: "ja" });
@@ -383,7 +383,6 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
         status: "partial",
         processed_pages: 2,
         total_pages: 105,
-        issues: [],
         issue_codes: [
           { code: "first_frame_only" },
           { code: "no_readable_text" },
@@ -392,6 +391,7 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
           { code: "pdf_page_ocr_failed", page: 4 },
           { code: "pdf_page_render_failed", page: 5 },
           { code: "pdf_page_empty", page: 6 },
+          { code: "unsupported_language", page: 7 },
           { code: "character_limit", limit: 2_000_000 },
         ],
       },
@@ -399,19 +399,22 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
     const zh = await extractIn("zh")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(zh.text, /\[第 1 页\]\nHello/);
     assert.match(zh.text, /\[第 2 页\]\nSecond/);
-    assert.equal(zh.coverage.issues.length, 8);
+    assert.equal(zh.coverage.issues.length, 9);
     assert.match(zh.coverage.issues[2]!, /100/);
     assert.match(zh.coverage.issues[3]!, /3/);
+    assert.match(zh.coverage.issues[7]!, /7/);
 
     const en = await extractIn("en")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(en.text, /\[Page 1\]\nHello/);
     assert.match(en.text, /\[Page 2\]\nSecond/);
-    assert.equal(en.coverage.issues.length, 8);
+    assert.equal(en.coverage.issues.length, 9);
+    assert.match(en.coverage.issues[7]!, /7/);
     for (const issue of en.coverage.issues) assert.doesNotMatch(issue, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, issue);
 
     const ja = await extractIn("ja")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(ja.text, /\[1 ページ\]\nHello/);
-    assert.equal(ja.coverage.issues.length, 8);
+    assert.equal(ja.coverage.issues.length, 9);
+    assert.match(ja.coverage.issues[7]!, /7/);
     for (const issue of ja.coverage.issues) assert.match(issue, /[\p{Script=Hiragana}\p{Script=Katakana}]/u, issue);
 
     writeHelper({ error: "locked_pdf", message: "PDF is password-protected; unlock it before uploading" }, 1);
@@ -433,7 +436,7 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
 test("a PDF whose pages hold no text is recognized without being asked to, keeps its own text where it says more, and says when nothing could be recognized", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "material-scan-")), helper = path.join(home, "helper"), calls = path.join(home, "calls");
   const answers = (words: string) => writeFileSync(helper, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x");process.stdout.write(${JSON.stringify(JSON.stringify({ text: words, extractor: "macos-pdfkit-vision",
-    pages: [{ number: 1, text: words, method: "vision-ocr", confidence: 0.8 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }))});\n`, { mode: 0o700 });
+    pages: [{ number: 1, text: words, method: "vision-ocr", confidence: 0.8 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issue_codes: [] } }))});\n`, { mode: 0o700 });
   const asked = () => existsSync(calls) ? readFileSync(calls, "utf8").length : 0;
   const read = (texts: string[], options = {}, helperPath = helper) => createMaterialExtractor({ platform: "darwin", helperPath, locale: "zh" })({ file_name: "scan.pdf", blob: blobFromBytes(pdf(texts)) }, options);
   try {

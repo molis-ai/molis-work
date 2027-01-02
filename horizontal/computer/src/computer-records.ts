@@ -17,11 +17,45 @@ export const COMPUTER_RECORD_KIND = "computer_record";
 
 type ComputerStepKind = "look" | "act" | "asked" | "allowed" | "declined" | "refused" | "failed" | "note";
 
+export type ComputerStepSummaryKey =
+  | "workbench.computer.risk.raw-reply-note"
+  | "workbench.computer.step.viewing"
+  | "workbench.computer.step.screenshot"
+  | "workbench.computer.step.window"
+  | "workbench.computer.step.switching-app"
+  | "workbench.computer.step.app-exited"
+  | "workbench.computer.step.paused-for-user"
+  | "workbench.computer.inject.pointer-label"
+  | "workbench.computer.inject.pointer-point"
+  | "workbench.computer.inject.hover"
+  | "workbench.computer.inject.scroll"
+  | "workbench.computer.inject.drag"
+  | "workbench.computer.inject.key"
+  | "workbench.computer.inject.type-field"
+  | "workbench.computer.inject.type"
+  | "workbench.computer.inject.menu"
+  | "workbench.computer.inject.wait"
+  | "workbench.computer.inject.upload"
+  | "workbench.computer.inject.download";
+
+export type ComputerStepSummaryArgKey =
+  | "workbench.computer.step.untitled-window"
+  | "workbench.computer.inject.click"
+  | "workbench.computer.inject.double-click"
+  | "workbench.computer.inject.right-click";
+
+export interface ComputerStepSummaryText {
+  readonly key: ComputerStepSummaryKey;
+  readonly args?: Readonly<Record<string, string | number>>;
+  readonly key_args?: Readonly<Record<string, ComputerStepSummaryArgKey>>;
+}
+
 interface ComputerStep {
   readonly at: string;
   readonly kind: ComputerStepKind;
   readonly app: { readonly bundle_id: string; readonly name: string } | null;
   readonly summary: string;
+  readonly summary_text?: ComputerStepSummaryText;
   readonly failure?: Pick<ActionError, "code" | "text_key" | "text_args">;
   readonly receipt?: { readonly state: string; readonly actions: number; readonly refusal?: string; readonly why?: string };
   readonly shot?: string;
@@ -60,12 +94,63 @@ export function computerStepFailure(error: unknown): ComputerStep["failure"] {
     : { code: "actions.execution_failed", text_key: "common.error.internal" };
 }
 
+function readSummaryArgKey(key: string, locale?: string): string | null {
+  switch (key) {
+    case "workbench.computer.step.untitled-window": return readWorkbenchText("workbench.computer.step.untitled-window", locale);
+    case "workbench.computer.inject.click": return readWorkbenchText("workbench.computer.inject.click", locale);
+    case "workbench.computer.inject.double-click": return readWorkbenchText("workbench.computer.inject.double-click", locale);
+    case "workbench.computer.inject.right-click": return readWorkbenchText("workbench.computer.inject.right-click", locale);
+    default: return null;
+  }
+}
+
+function readSummaryKey(key: string, locale: string | undefined, args?: ReturnType<typeof textArgs>): string | null {
+  switch (key) {
+    case "workbench.computer.risk.raw-reply-note": return readWorkbenchText("workbench.computer.risk.raw-reply-note", locale, args);
+    case "workbench.computer.step.viewing": return readWorkbenchText("workbench.computer.step.viewing", locale, args);
+    case "workbench.computer.step.screenshot": return readWorkbenchText("workbench.computer.step.screenshot", locale, args);
+    case "workbench.computer.step.window": return readWorkbenchText("workbench.computer.step.window", locale, args);
+    case "workbench.computer.step.switching-app": return readWorkbenchText("workbench.computer.step.switching-app", locale, args);
+    case "workbench.computer.step.app-exited": return readWorkbenchText("workbench.computer.step.app-exited", locale, args);
+    case "workbench.computer.step.paused-for-user": return readWorkbenchText("workbench.computer.step.paused-for-user", locale, args);
+    case "workbench.computer.inject.pointer-label": return readWorkbenchText("workbench.computer.inject.pointer-label", locale, args);
+    case "workbench.computer.inject.pointer-point": return readWorkbenchText("workbench.computer.inject.pointer-point", locale, args);
+    case "workbench.computer.inject.hover": return readWorkbenchText("workbench.computer.inject.hover", locale, args);
+    case "workbench.computer.inject.scroll": return readWorkbenchText("workbench.computer.inject.scroll", locale, args);
+    case "workbench.computer.inject.drag": return readWorkbenchText("workbench.computer.inject.drag", locale, args);
+    case "workbench.computer.inject.key": return readWorkbenchText("workbench.computer.inject.key", locale, args);
+    case "workbench.computer.inject.type-field": return readWorkbenchText("workbench.computer.inject.type-field", locale, args);
+    case "workbench.computer.inject.type": return readWorkbenchText("workbench.computer.inject.type", locale, args);
+    case "workbench.computer.inject.menu": return readWorkbenchText("workbench.computer.inject.menu", locale, args);
+    case "workbench.computer.inject.wait": return readWorkbenchText("workbench.computer.inject.wait", locale, args);
+    case "workbench.computer.inject.upload": return readWorkbenchText("workbench.computer.inject.upload", locale, args);
+    case "workbench.computer.inject.download": return readWorkbenchText("workbench.computer.inject.download", locale, args);
+    default: return null;
+  }
+}
+
+function resolveStepSummary(step: ComputerStep, locale?: string): string {
+  if (!step.summary_text) return step.summary;
+  const rawArgs: Record<string, string | number> = { ...(step.summary_text.args ?? {}) };
+  if (step.summary_text.key_args) {
+    for (const [name, key] of Object.entries(step.summary_text.key_args)) {
+      const value = readSummaryArgKey(key, locale);
+      if (value === null) return step.summary;
+      rawArgs[name] = value;
+    }
+  }
+  return readSummaryKey(step.summary_text.key, locale, Object.keys(rawArgs).length ? textArgs(rawArgs) : undefined) ?? step.summary;
+}
+
 /** Finish a step's summary in the reader's language, including the unfinished list that points to those same steps. */
-export function presentComputerRecord(record: ComputerRecord) {
+export function presentComputerRecord(record: ComputerRecord, locale?: string) {
   const steps = record.steps.map(step => {
-    if (!step.failure) return step;
-    const reason = resolveActionErrorText(step.failure) ?? readWorkbenchText("common.error.internal");
-    const summary = step.summary ? readWorkbenchText("workbench.computer-record.error.step-failure", undefined, textArgs({ step: step.summary, reason })) : reason;
+    const base = resolveStepSummary(step, locale);
+    if (!step.failure) return base === step.summary ? step : { ...step, summary: base };
+    const reason = resolveActionErrorText(step.failure, locale) ?? readWorkbenchText("common.error.internal", locale);
+    const summary = base
+      ? readWorkbenchText("workbench.computer-record.error.step-failure", locale, textArgs({ step: base, reason }))
+      : reason;
     return { ...step, summary };
   });
   return { ...record, steps, unfinished: record.unfinished.map(index => steps[index]!.summary) };

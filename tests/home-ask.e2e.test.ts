@@ -86,7 +86,7 @@ test("a suggestion stands on the page before it is saved, one change can be left
   await b.waitFor(`!document.querySelector('[data-home-control="ask:agree"]')`);
 
   await b.click('[data-home-control="add:page"]');
-  await sayBelow(b, "此自定义模块", "一个看板");
+  await sayBelow(b, "这个自定义模块", "一个看板");
   await sendBelow(b);
   await b.waitFor("document.querySelector('.home-custom-block__frame')", 15_000);
   await b.click('[data-home-control="layout:done"]');

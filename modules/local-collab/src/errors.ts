@@ -15,13 +15,16 @@ export class ImError extends Error {
   }
 }
 
-/** IM keeps its protocol statuses (including 401 and 415). The standalone page has no text provider and reads by code. */
-export function collaborationRefusal(error: ImError | ActionError) {
+/** IM keeps its protocol statuses (including 401 and 415). Resolves `text_key` via the active UI text context or the request's locale reader. */
+export function collaborationRefusal(
+  error: ImError | ActionError,
+  localize?: (key: string, args?: ActionErrorOptions["text_args"]) => string | undefined,
+) {
   const { body, status } = actionErrorResponse(error);
   const text_key = body.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)];
   return {
     status: error instanceof ImError ? error.status : status,
-    body: { ...body, text_key, error: tryUiText(text_key, body.text_args) ?? "" },
+    body: { ...body, text_key, error: tryUiText(text_key, body.text_args) ?? localize?.(text_key, body.text_args) ?? "" },
   };
 }
 

@@ -33,7 +33,7 @@
     "industry-watch.skill.write-observation.name": "写观察稿",
     "industry-watch.skill.write-observation.description": "按你的关注点写行业观察，列出出处，区分事实和不同说法。你要求时再给观点或排序。",
     "industry-watch.skill.write-observation.when-to-use": "已从多个信息源收集好材料，需要撰写每周行业观察或行业短评时。",
-    "industry-watch.skill.write-observation.when-not-to-use": "还没有收集材料（请先用「取材与比较」），或只需改写翻译段落、整理会议记录、撰写个人工作总结时。",
+    "industry-watch.skill.write-observation.when-not-to-use": "还没有收集材料（先用「取材与比较」），或只需改写、翻译段落，整理会议记录、撰写个人工作总结时。",
     "industry-watch.skill.write-observation.argument-hint": "主题、时间范围与目标读者"
   }
 }

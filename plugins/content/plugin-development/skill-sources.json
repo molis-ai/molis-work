@@ -3,7 +3,7 @@
     "source": "skills/molis-plugin-dev/SKILL.md",
     "name": "plugin-overview",
     "summary": "Choose how to build or change a Molis Work plugin.",
-    "description": "Start with what the person wants to do. Decide whether the plugin needs actions, views, settings or a service connection.",
+    "description": "Start with what the user wants to do. Decide whether the plugin needs actions, views, settings, or a service connection.",
     "when_to_use": "You are starting a plugin or deciding which parts of an existing plugin to change.",
     "when_not_to_use": "You already know which part to change and need instructions for that part alone.",
     "applies_to": "assistant"
@@ -30,7 +30,7 @@
     "summary": "Connect a plugin to an external service.",
     "description": "Choose how to register a service or use an existing account. Set up authorization, feeds, search or remote MCP tools.",
     "when_to_use": "A plugin needs data or actions from an external service.",
-    "when_not_to_use": "The plugin only reads local data or calls another plugin's actions.",
+    "when_not_to_use": "The plugin only reads local data or calls another plugin’s actions.",
     "applies_to": "assistant"
   },
   {
@@ -71,7 +71,7 @@
     "source": "skills/molis-design-ui/SKILL.md",
     "name": "interface-design",
     "summary": "Design and review Molis Work interfaces and interactions.",
-    "description": "Trace the person's task, choose a layout and controls, and check navigation, feedback and recovery at different widths.",
+    "description": "Trace the user’s task, choose a layout and controls, and check navigation, feedback, and recovery at different widths.",
     "when_to_use": "You are planning a screen, prototyping an interaction or reviewing an interface that is difficult to use.",
     "when_not_to_use": "The change only affects backend code or service connections.",
     "applies_to": "assistant"
@@ -80,7 +80,7 @@
     "source": "docs/design/DESIGN.md",
     "name": "design-system",
     "summary": "Apply the Molis Work design system to a plugin view.",
-    "description": "Start from the person's activity, then follow the shared rules for composition, components, appearance, interaction, surfaces and verification.",
+    "description": "Start from the user’s activity, then follow the shared rules for composition, components, appearance, interaction, surfaces, and verification.",
     "when_to_use": "You need the exact rule for a layout, component, appearance, copy or state decision in a view.",
     "when_not_to_use": "The change only affects backend code or service connections.",
     "applies_to": "assistant"

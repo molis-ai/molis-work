@@ -179,9 +179,9 @@ test("what can be written stands where it goes, one at a time, and not where the
   assert.ok(soon.includes(text("git.sends.soon")) && soon.includes(text("git.sends.check")));
   const refused = { ...talking, sends: [{ ...send, state: "waiting" as const, problem: "not-sent" as const }] };
   assert.deepEqual(offered(refused, "reply", "check-send"), [["reply", "t1", true]]);
-  assert.match(words(drawn(refused)), /未能发送，你的输入内容已保留/u);
+  assert.match(words(drawn(refused)), /发送失败，你的输入内容已保留/u);
   // Nothing was written to settle a thread, and a comment on a line is told of though its file is closed.
-  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 拒绝了此请求，未做任何更改/u);
+  assert.match(words(drawn({ ...talking, sends: [{ ...send, kind: "settle" as const, state: "waiting" as const, problem: "refused" as const }] })), /GitHub 拒绝了这次请求，未做任何更改/u);
   const uncertain = words(drawn({ ...talking, sends: [{ ...send, kind: "line" as const, target: "src/order.ts:after:8", state: "unknown" as const }] }));
   assert.ok(uncertain.includes("order.ts:8") && uncertain.includes(text("git.sends.unknown")));
   // While its card is open under the line, the discussion makes no second place for it.

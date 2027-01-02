@@ -71,7 +71,7 @@
     "github.oauth.note": "For device sign-in, enter the displayed code on GitHub. Enter a client ID here only if you use your own OAuth app.",
     "github.account.scope-repo": "GitHub notifications · Source sync uses GET only · classic repo scope (broad access)",
     "github.account.scope-notifications": "GitHub notifications · Source sync uses GET only · notifications scope",
-    "github.account.scope-unknown": "GitHub notifications · GET-only sync · Sync results show whether notifications are accessible",
+    "github.account.scope-unknown": "GitHub notifications · Source sync uses GET only · Sync results show whether notifications are accessible",
     "github.health.scopes": "Scopes: {scopes}",
     "github.health.scope-pending": "Scopes will be verified on the first notification sync",
     "github.research.finding-heading": "## Finding",

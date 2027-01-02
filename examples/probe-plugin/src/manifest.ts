@@ -48,7 +48,7 @@ export const probeManifest: PluginManifest = {
     description: "A note was shared", description_text: { key: "probe.notification.shared-about" }, recommended: "gentle" }] },
   ...service,
   actions: [readNotes.definition, ...localizeManifestActions(PROBE_ACTIONS, actionKeys)],
-  artifacts: { produces: [{ ...NOTE_TYPE, title: "探针笔记", preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
+  artifacts: { produces: [{ ...NOTE_TYPE, title: "Probe note", title_text: { key: "probe.artifact.note" }, preview: { capability_id: probeActions.preview.capability_id } }], consumes: [NOTE_TYPE] },
   ports: { outputs: [{ port: "shared", ...NOTE_TYPE }], inputs: [{ port: "received", ...NOTE_TYPE }] },
   events: { publishes: [CREATED], subscribes: [{ ...CREATED, from_plugin_ids: [PROBE_PLUGIN_ID] }] },
   routes: [
@@ -70,8 +70,8 @@ export const probeManifest: PluginManifest = {
     read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id },
   },
   ui: { contributions: [PAGE], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" }, views: [
-    { view_id: "directory", slot: "navigator", contribution_id: PAGE, title: "Probe", icon: "book" },
-    { view_id: "notes", slot: "stage", stage_data: { action: probeActions.list.capability_id }, contribution_id: PAGE, title: "Probe" },
-    { view_id: "aside", slot: "side", contribution_id: PAGE, title: "Probe" },
+    { view_id: "directory", slot: "navigator", contribution_id: PAGE, title: "Probe", title_text: { key: "probe.name" }, icon: "book" },
+    { view_id: "notes", slot: "stage", stage_data: { action: probeActions.list.capability_id }, contribution_id: PAGE, title: "Probe", title_text: { key: "probe.name" } },
+    { view_id: "aside", slot: "side", contribution_id: PAGE, title: "Probe", title_text: { key: "probe.name" } },
   ] },
 };

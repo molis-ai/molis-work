@@ -9,7 +9,7 @@ import { eachListener, readWorkbenchText, resolveActionErrorText } from "@molis-
 import type { DesktopActionRiskAssessor } from "./desktop-action-risk.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import { computerErrors, defaultSelfPids, isMolisApp, isSelfProcess, refused } from "./computer-policy.js";
-import type { ComputerRecords } from "./computer-records.js";
+import type { ComputerRecords, ComputerStepSummaryText } from "./computer-records.js";
 import type { HelperConnection, HelperEvent, HelperStatus } from "./helper-connection.js";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
@@ -122,6 +122,7 @@ export class ComputerDesk implements DeskContext {
   private monitorGeneration = 0;
   private targetApp: Target | null = null;
   private activityNow: ComputerActivity | null = null;
+  private activityTextNow: ComputerStepSummaryText | null = null;
   private takeoverCount = 0;
   private lastPersonMove = 0;
   private readonly produced: string[] = [];
@@ -161,6 +162,7 @@ export class ComputerDesk implements DeskContext {
     this.stopping = null;
     if (countTakeover) this.takeoverCount += 1;
     this.activityNow = null;
+    this.activityTextNow = null;
     this.abortAssessments(error);
     this.changed();
   }
@@ -311,15 +313,17 @@ export class ComputerDesk implements DeskContext {
   setTarget = (target: Target | null): void => { this.targetApp = target; };
   takeovers = (): number => this.takeoverCount;
   activity = (): ComputerActivity | null => this.activityNow;
+  activitySummaryText = (): ComputerStepSummaryText | null => this.activityTextNow;
   selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
   emitFrame = (png: Buffer): void => { eachListener("computer", "desk_frames", this.frameListeners, listener => listener(png)); };
   rememberProduced = (png: Buffer): void => { this.produced.push(sha256Hex(png)); if (this.produced.length > 32) this.produced.shift(); };
   masked = (bytes: Uint8Array): boolean => this.produced.includes(sha256Hex(bytes));
   pendingPersonMove = (): boolean => Date.now() - this.lastPersonMove < ComputerDriver.settleMs;
   recordStep = (step: Parameters<ComputerRecords["step"]>[1], png?: Uint8Array): void => { if (this.lease?.record_id) this.options.records.step(this.lease.record_id, step, png); };
-  mark = (summary: string, point: { x: number; y: number } | null): void => {
+  mark = (summary: string, point: { x: number; y: number } | null, summaryText?: ComputerStepSummaryText): void => {
     if (this.mode !== "assistant") return;
     this.activityNow = { summary, point, at: new Date().toISOString(), app: this.targetApp ? this.targetApp.name : null };
+    this.activityTextNow = summaryText ?? null;
     this.changed();
   };
   noteRepeats = (count: number): void => {
@@ -430,6 +434,7 @@ export class ComputerDesk implements DeskContext {
     this.at = "doing";
     this.targetApp = null;
     this.activityNow = null;
+    this.activityTextNow = null;
     this.produced.length = 0;
     const generation = ++this.monitorGeneration;
     stopHelperMonitor(this.options.helper, () => this.monitorGeneration === generation && !this.lease);
@@ -525,7 +530,12 @@ export class ComputerDesk implements DeskContext {
     const lease = this.lease;
     if (lease) { try { requireSynchronous(lease.control.assertCurrent()); } catch { return; } }
     if (event.event === "app_exit" && this.targetApp && event.pid === this.targetApp.pid) {
-      this.recordStep({ kind: "note", app: { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name }, summary: readWorkbenchText("workbench.computer.step.app-exited", undefined, textArgs({ app: this.targetApp.name })) });
+      this.recordStep({
+        kind: "note",
+        app: { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name },
+        summary: readWorkbenchText("workbench.computer.step.app-exited", undefined, textArgs({ app: this.targetApp.name })),
+        summary_text: { key: "workbench.computer.step.app-exited", args: { app: this.targetApp.name } },
+      });
       this.changed(); return;
     }
     if (event.event !== "input" || !this.lease || this.mode !== "assistant") return;
@@ -534,7 +544,12 @@ export class ComputerDesk implements DeskContext {
       if (molis || !lease || this.lease !== lease || this.mode !== "assistant") return;
       try { requireSynchronous(lease.control.assertCurrent()); } catch { return; }
       this.pauseForPerson();
-      this.recordStep({ kind: "note", app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null, summary: readWorkbenchText("workbench.computer.step.paused-for-user") });
+      this.recordStep({
+        kind: "note",
+        app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null,
+        summary: readWorkbenchText("workbench.computer.step.paused-for-user"),
+        summary_text: { key: "workbench.computer.step.paused-for-user" },
+      });
     });
   }
 

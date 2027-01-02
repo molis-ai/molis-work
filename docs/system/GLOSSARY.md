@@ -49,10 +49,10 @@ This glossary answers "what is the same thing called in this repository". It res
 | AI catalog | AI 能力目录 | The Host groups entries by source for lookup and export. Settings lists skills, roles, prompts, tools and MCP directly. See 2.3. | Skills (`技能` / `Skills` / `スキル`), All capabilities (`全部能力`) | 能力包 as a user-facing concept. Keep `kit` in the internal contract, route and keys. |
 | prompt override file | 提示词改写文件 | The file the person's prompt overrides export to (`format: "molis.prompt-overrides"`); when it is imported back, each entry is applied only after it is reviewed, and entries whose underlying default has changed are marked; it is the person's own data, not a package: it is never installed and never travels with a content package | "Prompt edits" (提示词改写) under "Import a file" (导入文件) in Settings › Skills | counting it as part of a content package; "提示词包" (prompt package) |
 | Skill catalog | Skill 目录 | All Skills visible right now, each with an exact reference `SkillRef`, its activation state (off, automatic, manual only) and whether it can be used. The personal space and ordinary projects use this partition's settings first and fall back to the person's settings when a row is missing; it is registered in the Host's Agent definition registry and read and written through `system.skills` actions such as `skills.catalog.list` (`packages/contracts/src/services/skills.ts`, `specs/archive/skill-packs/contract-design.md` section 8). The assistant and Coding read the same catalog and do not keep their own lists | the "Skills" (技能) section in Settings | 共同目录 (shared catalog; when meaning this; 共同目录 is the old name of the action catalog and does not mean Skills), 方法目录 (method catalog), 平台方法目录 (platform method catalog) |
-| planning method | 规划方法 | A skill pack built into the system, in the Skill catalog (`plugins/content/planning-methods`, 37 Skills); unrelated to Goals | Planning method (规划方法), Planning and breakdown (规划与拆解) | Goals 的方法库 (Goals' method library), 方法包 (method pack) |
+| planning method | 规划方法 | A skill pack built into the system, in the Skill catalog (`plugins/content/planning-methods`, 37 Skills); unrelated to Goals | Planning method (`规划方法`), Planning and breakdown (`规划与拆解` / `Planning and breakdown` / `計画と分解`) | Goals 的方法库 (Goals' method library), 方法包 (method pack) |
 | My Skills | 我的技能 | The content package the person creates or edits on the Settings › Skills page (no runtime signature or version number; one for each project and for the personal space, identified by a fixed UUID); the same kind as packages imported from this computer | "My Skills" (我的技能) in Settings › Skills | 个人方法库 (personal method library), 自建方法 (self-made methods) |
 | preinstalled | 预装 | A plugin that ships with the app and is installed by default; plugins that provide services are among them. Preinstalled describes how it is installed; using an account still needs the person's grant | Preinstalled plugins (预装插件) | treating preinstalled as a kind of plugin or as extra permission |
-| service connection | 服务连接 | The platform's single system for external service accounts, one per Home: sign-in authorization, keeping secrets, deciding which plugin may use which account, attaching secrets for a plugin and sending its requests, disconnecting and revoking (named by the user on 2026-12-12) | Service connections (服务连接) (Settings › External connections (设置 › 外部连接)) | 连接器 (connector; when meaning this platform system; for things like GitHub or Gmail write "plugin", with no separate 集成插件 (integration plugin) kind, user decision 2026-12-12); `Connector*` and `connectors/` in code mostly mean it |
+| service connection | 服务连接 | The platform's single system for external service accounts, one per Home: sign-in authorization, keeping secrets, deciding which plugin may use which account, attaching secrets for a plugin and sending its requests, disconnecting and revoking (named by the user on 2026-12-12) | Service connections (`服务连接` / `Service connections` / `サービス接続`) (`设置 › 外部连接` / `Settings › External connections` / `設定 › 外部接続`) | 连接器 (connector; when meaning this platform system; for things like GitHub or Gmail write "plugin", with no separate 集成插件 (integration plugin) kind, user decision 2026-12-12); `Connector*` and `connectors/` in code mostly mean it |
 | services and accounts | 服务与账号 | A plugin registers services with the platform through `connection_services`, saying how to connect and which addresses it may reach. Accounts belong to the person: a plugin declares with `connections.slots` which service's account it needs, and the binding exists only after the person picks an account. A plugin that brings its own service and also uses it through a slot writes both. After uninstall, Home keeps services that have account connections. When an address changes or is not yet confirmed, the person must confirm it on the account card before use can continue | Service (服务), Accounts (账号), connection slot (连接槽) | treating a registered service as permission to use an account |
 | connection method | 连接方式 | One authorization route for a service (OAuth, CLI, token, MCP) | Connection (连接方式) | method (`ConnectorMethod*` in code) |
 | Agent | Agent | An AI worker that runs over many turns, has tools, runs under a role and is reviewed; an external one is an external Agent, a worker that runs in an external Runtime | Everyday UI writes `AI` or `助理` (`Assistant` / `アシスタント`); when contrasted with external tools it writes `内置 AI` (`Built-in AI` / `組み込み AI`), never exposing `Prologue` (see U6, 4.1) | calling products like Claude Code or Codex an Agent (they are Runtimes); `Prologue` (internal SDK runtime name, banned in everyday consumer UI); `智能体`; `代理` (reserved for network proxy `网络代理`); stray `助手` for the AI assistant |
@@ -86,7 +86,7 @@ This glossary answers "what is the same thing called in this repository". It res
 | dual-instance plugin | 双实例插件 | Retired (batch `109-3`): a plugin runs one full instance in each partition and is no longer split into a Home half and a project half; see the [unified assembly design](../../specs/unified-partition-plugins/unified-assembly-design.md) | None | 双实例 (dual instance), Home 一半 (Home half), 项目一半 (project half) (all removed) |
 | kept job | 随激活作业 | A background job this activation of a plugin keeps and that Manifest `background.jobs` declares (`services.background.keep`): it runs under the install's own identity and grants (it does not borrow the original caller's audience), but strictly obeys C-09 (user ruling A2, 2026-12-08): cancellation or revocation of the single call that registered it, MCP grant revocation, the plugin stopping, the project closing or being deleted, or Home closing all stop it at once with zero writes; nothing is written to disk and nothing is replayed (`docs/system/SECURITY-INVARIANTS.md` S-52, `docs/platform/PLUGIN-DEVELOPMENT.md` "background jobs that live with the activation") | None | 后台作业 (background job; written bare, see 2.5), activations 表 (activations table; Coding's old wording) |
 | Host event | 宿主事件 | An event the Host emits itself that plugins subscribe to by Manifest declaration (X-6), with the `host.` prefix; the type table fixes how it is delivered: a targeted event goes only to the install named on the event, a broadcast goes to every subscribing install that holds the registration permission; delivery is immediate, nothing is stored or redelivered, and a subscription does not name a source plugin (S-54) | None (people do not see it) | 插件事件 (plugin event; when meaning this; plugin events are emitted by running plugins and stored in the project database), 领域事件 (domain event; the other source in X-6, with no subscription point yet) |
-| plugin names | 插件的名字 | `manifest.plugin_uuid` identifies a plugin uniquely; the UI uses the plugin name or the view title | Localized in zh (16 Chinese display names; 4 kept in English: Coding, Git, Cognia, Jelly); see section 3.3 | See section 3 |
+| plugin names | 插件的名字 | `manifest.plugin_uuid` identifies a plugin uniquely; the UI uses the plugin name or the view title | Localized across `zh`/`en`/`ja` via `name_text` (in `zh`, 16 Chinese display names and 4 kept in English: Coding, Git, Cognia, Jelly); see section 3.3 | See section 3 |
 | key | 翻译键 | The stable identifier of a piece of UI text in a language file; it identifies the concept and the place and contains no wording; the wording is the value for each language | None (people do not see it) | 中文原文当键 (Chinese source text used as the key; the practice before batch 16, see 2.7) |
 | text owner | 文字主人 | Who a piece of UI text belongs to: a plugin's `plugin_id`, or the name of a platform owner (currently registered as `workbench`, see `packages/design-system/resources/registry.json`; the old standalone `packages/im-ui` is removed); each owner has one dictionary, not merged into one | None (people do not see it) | 词典所有者 (dictionary owner); treating `common.*` as words anyone may write (they belong to `workbench`) |
 | language file | 语言文件 | One text owner's dictionary for one language, `locales/<lang>.json`: a plugin declares it in Manifest `ui.locales`, and a platform owner registers its language folder in the resource registry; the workbench, the Host, built-in and external plugins look up words by the same rules | None | `*_EN` dictionaries, `ui.messages` (the practice before batch 16), the merged master table `EN` |
@@ -446,30 +446,30 @@ This glossary answers "what is the same thing called in this repository". It res
 
 The table below lists the UI display names by source directory. The platform parts Shelf and Plugin Studio have their own Manifests and each use the `plugin_uuid` in it. Platform pages without a Manifest keep the ids declared in `PLATFORM_SURFACES`.
 
-| Source directory | `manifest.name` | UI display name | Irregularities |
-| --- | --- | --- | --- |
-| `goals` | Goals | 目标 | |
-| `inbox` | Inbox | 收件箱 | |
-| `feed` | Feed | 订阅 | |
-| `schedule` | Schedule | 自动 | |
-| `coding` | Coding | Coding | |
-| `git` | Git | Git | |
-| `diff` | Diff | 差异对比 | |
-| `cognia` | Cognia | Cognia | |
-| `images` | 图片 | 图片 | |
-| `jelly` | Jelly | Jelly | |
-| `lingguang` | 灵光 | 灵光 | |
-| `todo` | 待办 | 待办 | |
-| `pages` | Pages | 文档 | |
-| `form` | Forms | 问卷 | id singular, name plural |
-| `dataset` | Dataset | 数据表 | |
-| `ppt` | PPT | 演示稿 | |
-| `workflows` | 工作流 | 工作流 | |
-| `issues` | Issue | 问题记录 | |
-| `risk` | 风险 | 风险 | |
-| `work-brief` | Work Brief | 简报 | |
+| Source directory | `manifest.name` | ZH display name | EN display name | JA display name | Irregularities |
+| --- | --- | --- | --- | --- | --- |
+| `goals` | Goals | 目标 | Goals | Goals | |
+| `inbox` | Inbox | 收件箱 | Inbox | Inbox | |
+| `feed` | Feed | 订阅 | Feed | Feed | |
+| `schedule` | Schedule | 自动 | Schedule | Schedule | |
+| `coding` | Coding | Coding | Coding | Coding | |
+| `git` | Git | Git | Git | Git | |
+| `diff` | Diff | 差异对比 | Diff | Diff | |
+| `cognia` | Cognia | Cognia | Cognia | Cognia | |
+| `images` | 图片 | 图片 | Images | 画像 | `manifest.name` is Chinese |
+| `jelly` | Jelly | Jelly | Jelly | Jelly | |
+| `lingguang` | 灵光 | 灵光 | Lingguang | Lingguang | `manifest.name` is Chinese |
+| `todo` | 待办 | 待办 | Todo | ToDo | `manifest.name` is Chinese; EN `Todo`, JA `ToDo` |
+| `pages` | Pages | 文档 | Pages | Pages | |
+| `form` | Forms | 问卷 | Forms | フォーム | id singular, display name plural |
+| `dataset` | Dataset | 数据表 | Dataset | Dataset | |
+| `ppt` | PPT | 演示稿 | PPT | PPT | |
+| `workflows` | 工作流 | 工作流 | Workflows | ワークフロー | `manifest.name` is Chinese |
+| `issues` | Issue | 问题记录 | Issue | Issue | id plural, display name singular |
+| `risk` | 风险 | 风险 | Risk | リスク | `manifest.name` is Chinese |
+| `work-brief` | Work Brief | 简报 | Work Brief | Work Brief | |
 
-The zh UI shows these 20 built-in plugins by their Chinese names; only Coding, Git, Cognia, Jelly keep theirs. The en UI shows `manifest.name` or its English form. Characters (`modules/characters`, UI `角色` / `Roles` / `ロール`), Artifacts (`modules/artifacts`, UI `成果` / `成果库` / `Artifacts` / `成果物`), Shelf (`modules/shelf`, UI `置物架` / `Shelf` / `シェルフ`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
+The `zh` UI shows 16 of these 20 built-in plugins by their Chinese display names, keeping `Coding`, `Git`, `Cognia`, and `Jelly` in English. The `en` UI renders all 20 English display names via `name_text` (matching `*.directory.name` in `locales/en.json`). The `ja` UI renders 5 localized names (`フォーム`, `画像`, `リスク`, `ToDo`, `ワークフロー`) and keeps the remaining 15 in their English/brand forms via `name_text`. Characters (`modules/characters`, UI `角色` / `Roles` / `ロール`), Artifacts (`modules/artifacts`, UI `成果` / `成果库` / `Artifacts` / `成果物`), Shelf (`modules/shelf`, UI `置物架` / `Shelf` / `シェルフ`) and Plugin Studio (`horizontal/plugin-studio`) are parts of the platform, not built-in plugins. The experiments plugin (`experiments`), Files, Text Stats and Alchemist are retired and removed; none of them is on the list.
 
 A UI contribution's `contribution_id` identifies one contribution. The platform fills in `plugin_id` from the trusted Manifest or install context (`ownedContribution`) and refuses a plugin that names its own owner. Plugin identity must not be inferred from a contribution's namespace.
 
@@ -525,7 +525,7 @@ The user approved every item below (U8 on 2026-11-04; U1–U7 and §4.1 on 2026-
 - **Punctuation, capitalization, katakana and core terms in three languages**:
   - **ZH (`zh`)**: Full-width punctuation (`，。：；（）「」`), corner brackets `「…」` for buttons/menus/objects, ` › ` for hierarchical settings paths.
   - **EN (`en`)**: Curly quotes `“…”`, natural US contractions (`isn’t` / `hasn’t` / `couldn’t`), US spelling (`authorized` / `judgment` / `canceled`), ` › ` for paths, and sentence case across the UI — keeping proper product terms capitalized (`Personal Space`, `My Workbench`, `Shelf`, `Molis Work`, `Plugin Studio`, `Skill`/`Skills` per U3), unifying `Character(s)` → `Role`/`Roles`, and using `sub-task` / `turn` per U8.
-  - **JA (`ja`)**: Polite `です・ます` form for descriptions/notices/errors and concise noun or dictionary-verb form for buttons/labels; corner brackets `「…」`; ` › ` for paths; **katakana long vowels unified (長音付き)**: `フォルダー`, `ブラウザー`, `コンピューター`, `サーバー`, `ユーザー`, `フィルター`, `カテゴリー`; use `Web` (not `ウェブ`) and `サインイン` (not `ログイン`, except macOS Login Items / OS browser login state); keep `診断ID` (call Diagnostic ID) distinct from `診断番号` (`D-*` database diagnostic number), `時刻超過` (missed run) distinct from `未実行` (never run), `通過`/`失敗` for automated Checks (`合格条件` reserved for human acceptance criteria), and `端末` (compact side-panel Computer tab) distinct from `コンピューター` (body text, zero `パソコン`) and `ターミナル` (CLI terminal); **Acceptance vs Approval strictly separated**: Permission Approval = `承認`, Human Acceptance = `検収` / `受け入れる` / `受け入れ済み` (never bare `承認`); never carry ZH metaphor defects (such as `摆法` → `配置`) or raw `Shelf` into JA.
+  - **JA (`ja`)**: Polite `です・ます` form for descriptions/notices/errors and concise noun or dictionary-verb form for buttons/labels; corner brackets `「…」`; ` › ` for paths; **katakana long vowels unified (長音付き)**: `フォルダー`, `ブラウザー`, `コンピューター`, `サーバー`, `ユーザー`, `フィルター`, `カテゴリー`, `エディター`, `プロバイダー`, and `ウィンドウ` (never `ウインドウ`); use `Web` (not `ウェブ`) and `サインイン` (not `ログイン`, except macOS Login Items / OS browser login state); keep `診断ID` (call Diagnostic ID) distinct from `診断番号` (`D-*` database diagnostic number), `時刻超過` (missed run) distinct from `未実行` (never run), `通過`/`失敗` for automated Checks (`合格条件` reserved for human acceptance criteria), `外す`/`取り外す` (remove/detach) distinct from `削除` (delete), and `端末` (compact side-panel Computer tab) distinct from `コンピューター` (body text, zero `パソコン`) and `ターミナル` (CLI terminal); **Acceptance vs Approval strictly separated**: Permission Approval = `承認`, Human Acceptance = `検収` / `受け入れる` / `受け入れ済み` (never bare `承認`); never carry ZH metaphor defects (such as `摆法` → `配置`) or raw `Shelf` into JA.
   - The common core terms in three languages are below (for how to write language files, see the [localization guide](../../skills/molis-plugin-dev/text-and-appearance.md)):
 
 | Concept | Simplified Chinese (`zh`) | English (`en`) | Japanese (`ja`) |

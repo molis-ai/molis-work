@@ -40,14 +40,14 @@ test("the Assistant's line says how many memories were looked at, and opened it 
   await waitWork(page, first.work, view => view.work.state === "completed");
   await openWork(page, first.work);
   const line = `[data-round="${first.run}"] .mw-process`;
-  await waitFor(`${flat(line + " summary")}?.includes("已查看 2 条记忆")`);
+  await waitFor(`${flat(line + " summary")}?.includes("查看了 2 条记忆")`);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(line + " details")}).open`), false, "folded");
   await shot(take, "assistant-line");
   await click(line + " summary");
   const row = line + " [data-memory-looked-row]", words = `[...document.querySelectorAll(${JSON.stringify(row + " .memory-looked__words")})].map(one => one.textContent)`;
   await waitFor(`${words}.length === 2 && document.querySelector(${JSON.stringify(row)}).checkVisibility()`);
   assert.deepEqual((await evaluate<string[]>(words)).sort(), [...WORDS].sort());
-  assert.equal(await evaluate(`${flat(line)}.split("已查看").length - 1`), 2, "the line and its one step");
+  assert.deepEqual(await evaluate(`[${flat(line)}.split("查看了 2 条记忆").length - 1, ${flat(line)}.split("已查看 2 条记忆").length - 1]`), [1, 1], "the line and its one step");
   await shot(take, "assistant-open");
   // One opened where it stands: kept out of this conversation from the next message on, and given every time in any other.
   const press = async (act: string) => { await click(`${row}[open] [data-memory-looked-act="${act}"]`); await waitFor(`document.querySelector(${JSON.stringify(`${row}[open] [data-memory-looked-act="${act}"]`)})?.getAttribute("aria-pressed") === "true"`); };

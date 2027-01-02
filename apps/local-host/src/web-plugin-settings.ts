@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { manifestSettingsViews, type checksAddress, type DynamicPluginSettingsNavItem, type ManifestSettingsViewDescriptor, type MolisWorkSettingsView, type SettingsEditor, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, isPlatformTextKey, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -9,7 +10,8 @@ import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
-import { activeLocale, readText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, hostLog, readText, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { storeRefusal } from "./home-stores.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -90,11 +92,17 @@ async function projectPlatforms(store: LocalProjectDatabase, projectId: string) 
 
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
 export async function projectDirectory(host: HostProjects, project: WebSettingsProject | null, home?: string) {
-  if (!project) return [];
+  if (!project || !fs.existsSync(project.database_path)) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
     const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor, home));
     return [...new Map(entries.map(entry => [entry.plugin_id, entry] as const)).values()];
-  }).catch(() => []);
+  }).catch(error => {
+    if (storeRefusal(error)) {
+      hostLog.warn("settings", "project_directory_unavailable", error);
+      return [];
+    }
+    throw error;
+  });
 }
 
 export function settingsMcpConnections(homeDirectory: string) {

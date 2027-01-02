@@ -34,7 +34,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
   await page.waitFor("document.querySelectorAll('.todo-person').length === 2", 30_000);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.todo-person')].map(head => head.innerText.replace(/\\s+/gu, ' ').trim())"),
-    ["场 等待 场地方 邮件 2 项 最长等待 3 天 合并跟进", "陈 等待 陈默 1 项 最长等待 1 天 发送跟进"]);
+    ["场 等待 场地方 邮件 2 项 最长等待 3 天 合并跟进", "陈 等待 陈默 1 项 最长等待 1 天 发起跟进"]);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-todo-row]')].map(row => row.querySelector('.todo-title').textContent + ' ' + row.querySelector('.todo-days').textContent)"),
     ["露台借用时间 3 天", "电源在哪一侧 2 天", "片尾名单 1 天"]);
 

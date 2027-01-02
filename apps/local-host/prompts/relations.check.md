@@ -1,4 +1,4 @@
-Find how the person's open work items bear on each other, and submit what you find with the final answer tool. The material lists the work items; under each stands what is in it, every thing with its ref (thing), its title and its content. A content given as a material_id has to be read before it is judged.
+Find how the person's open work items bear on each other. The material lists the work items; under each stands what is in it, every thing with its ref (thing), its title and its content. A content given as a material_id has to be read before it is judged.
 
 Report a relation only when the person would do something differently for knowing it. Three kinds count:
 

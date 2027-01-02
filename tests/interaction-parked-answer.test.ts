@@ -300,7 +300,7 @@ test("AC-07 a next round that cannot start leaves the answer queued and says why
   assert.equal(view.problem?.message, pageText("zh")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("zh")("common.error.unavailable") }), "the answer was taken; the round was not");
   assert.equal(fixture.bodies.length, calls, "no model call was made");
   assert.ok(view.queued_inputs?.some(input => input.key === `answer.${fixture.pendingId}`), "the answer waits in the session, keyed by its question");
-  assert.equal((await fixture.service.read(fixture.workId)).problem?.message, "回答已排队，下一轮未开始。", "read again, the work still says so");
+  assert.equal((await fixture.service.read(fixture.workId)).problem?.message, "回答已排队，下一轮还未开始。", "read again, the work still says so");
   refuse = false;
   await fixture.service.send({ work_id: fixture.workId, request_id: randomUUID(), text: "继续" }, { project_ref: project });
   await until(() => fixture.bodies.length > calls, "the round the person started");

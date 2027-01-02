@@ -2,7 +2,7 @@ import { isThenable } from "@molis-ai/molis-work-contracts/platform/action-error
 import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, validActionResultView, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync, requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 import { freezeActionDeclaration, snapshotActionDeclaration } from "./action-schema.js";
 import { callerSees, reachesCaller } from "./action-execution-context.js";
@@ -35,6 +35,9 @@ function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabil
   }
   if (definition.operation !== "query" && definition.operation !== "command") {
     throw kernelErrors.capability_invalid("Capability operation must be query or command", { key: "common.error.invalid" });
+  }
+  if (definition.action?.result_view !== undefined && !validActionResultView(definition.action.result_view)) {
+    throw kernelErrors.capability_invalid(`Action ${capabilityId} result_view definition is invalid`, { key: "common.error.invalid" });
   }
   return {
     capability_id: capabilityId,

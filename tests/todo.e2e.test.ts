@@ -252,7 +252,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.deepEqual(faces, [28, 28, 28], "status, complete and more");
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
-  assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");
+  assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "未开始");
   await click('[data-todo-pop-open="status"]');
   await waitFor("!document.querySelector('[data-todo-pop=status]').hidden && document.querySelector('[data-todo-pop-open=status]').getAttribute('aria-expanded') === 'true'");
   assert.equal(await evaluate("document.querySelector('[data-todo-pop=status] [aria-checked=true]').dataset.todoStatus"), "open");

@@ -6,7 +6,7 @@ import { serviceWords } from "../../provider-words.js";
 
 const { saysIn: feishuSaysIn } = serviceWords("072ad8de-ad8e-47cc-aed1-c498d7817487", "feishu", feishuLocales);
 
-export default spec("feishu", "飞书", "chat", { key: "feishu.connection.summary" }, { key: "feishu.connection.inbound" }, {
+export default spec("feishu", "Feishu", "chat", { key: "feishu.connection.summary" }, { key: "feishu.connection.inbound" }, {
   display_title: (locale) => feishuSaysIn(locale, "feishu.connection.title"),
   token_label: { key: "feishu.connection.token-label" },
   token_placeholder: "cli_…:app_secret",

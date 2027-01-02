@@ -16,7 +16,7 @@
     "zoom.guide.mcp-link": "查看 Zoom 官方 MCP",
     "zoom.guide.oauth-link": "查看 Zoom OAuth 应用",
     "zoom.guide.token-note": "使用 Zoom OAuth 用户访问令牌；到期后需更新。",
-    "zoom.oauth.note": "在 Zoom 应用中开启用户、会议和录制读取权限。如需预约会议，请开启创建会议权限并重新连接。",
+    "zoom.oauth.note": "在 Zoom 应用中开启用户、会议和录制读取权限。要预约会议，还需开启创建会议权限并重新连接。",
     "zoom.setup.open-zoom-app-marketplace": "打开 Zoom App Marketplace",
     "zoom.permission.network.reason": "读取 Zoom 会议和录制信息，经你确认后预约会议",
     "zoom.permission.connections.reason": "使用你选择的账号读取来源更新，并执行你请求的操作",

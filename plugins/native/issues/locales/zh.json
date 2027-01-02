@@ -148,7 +148,7 @@
     "issues.actions.capture.title": "保存问题草稿",
     "issues.actions.capture.description": "将准备好的问题草稿保存为正式记录，完整保留你的原始描述与补充回复；新建后未编辑前支持撤销。",
     "issues.actions.discard.title": "撤销新建问题",
-    "issues.actions.discard.description": "撤销刚保存且未编辑过的问题记录；若已编辑，则保留记录并说明原因。",
+    "issues.actions.discard.description": "撤销刚保存且未编辑过的问题记录；如果已编辑，则保留记录并说明原因。",
     "issues.actions.list.title": "查看问题列表",
     "issues.actions.list.description": "列出当前空间中记录的问题。",
     "issues.actions.subject-read.title": "读取问题正文",

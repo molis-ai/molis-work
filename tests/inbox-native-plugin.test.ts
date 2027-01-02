@@ -231,7 +231,7 @@ test("Inbox separates preparation, verification and uncertain judgment without c
   assert.match(html, /data-inbox-compose-mode="verify"/);
   assert.match(html, /data-inbox-compose-mode="compose"/);
   assert.match(html, /data-inbox-action="dismissed"/);
-  assert.match(render("needs_review"), /未能完成自动判断，请手动查看或重试/);
+  assert.match(render("needs_review"), /自动判断未完成，请手动查看或重新判断/);
   const english = runWithLocale("en", () => runWithRegisteredText(owner, () => render("ok")));
   const verify = runWithLocale("en", () => runWithRegisteredText(owner, () => readText("inbox.ui.verify-first")));
   const choice = (mode: string) => english.split("</button>").find(button => button.includes(`data-inbox-compose-mode="${mode}"`));

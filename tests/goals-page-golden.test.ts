@@ -193,7 +193,7 @@ const reviewedChinese: Readonly<Record<string, string>> = {
   "goals.guidance-document.shared-standard-completed-work": "工作完成时应达到的共同质量标准",
   "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "项目说明供本项目的助理、插件 AI 和你连接的外部 AI 工具长期参考。只有生效的说明会发给 AI，可随时修改并查看版本记录。",
   "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "写明项目背景与要求，便于 AI 准确遵循而无需猜测",
-  "goals.guidance-document.how-runtime-uses": "AI 会怎么参考这份说明",
+  "goals.guidance-document.how-runtime-uses": "AI 如何参考这份说明",
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "每轮只把当前生效的说明放在任务前发给 AI。修改或停用从下一轮起生效。",
   "goals.frame-stage.put-what-goal-needs-here": "把当前目标需要的内容放在这里",
   "goals.frame-stage.drag-messages-sessions-files-directory-arrange-them-one": "从目录拖入消息、会话或资料，在同一画布上整理目标相关内容。",
@@ -205,7 +205,7 @@ const reviewedChinese: Readonly<Record<string, string>> = {
   "goals.inputs.version-archived": "这个版本已归档",
   "goals.inputs.version-can-t-be-found": "找不到这个版本",
   "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "「跟随原文」始终引用最新内容；「固定版本」保留加入时的内容，不受原件后续修改影响。",
-  "goals.workbench-stage.goal-workspace": "目标工作区",
+  "goals.workbench-stage.goal-workspace": "目标详情",
 };
 
 const reviewedEnglish: Readonly<Record<string, string>> = {
@@ -214,11 +214,13 @@ const reviewedEnglish: Readonly<Record<string, string>> = {
   "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "Write clear background and rules that AI can follow accurately without guessing",
   "goals.guidance-document.how-runtime-uses": "How AI uses this guidance",
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "Only active entries are sent to AI before each turn’s task. Edits and deactivations take effect on the next turn.",
+  "goals.guidance-document.there-no-revision-history-yet": "There’s no revision history yet.",
   "goals.frame-stage.put-what-goal-needs-here": "Gather what this goal needs here",
   "goals.inputs.couldn-t-remove": "Couldn’t remove",
   "goals.inputs.couldn-t-accept": "Couldn’t accept",
   "goals.inputs.version-can-t-be-found": "Version not found",
   "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow original” always reflects the latest content. “Fixed version” keeps the copy saved when added, unaffected by later edits.",
+  "goals.workbench-stage.goal-workspace": "Goal details",
 };
 
 const reviewedInterpolation: Readonly<Record<string, (vars: Record<string, string | number>, locale: "zh" | "en") => string>> = {

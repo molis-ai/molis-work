@@ -313,7 +313,7 @@ export function actionClientFailure(view: ActionView, error: unknown, dispatched
 
 /** Whose message stays with the developers. Review failures are local diagnostics even when they have no display key. */
 function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
-  return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || (!!error.text_key && !(TOOL_FEEDBACK in error));
+  return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || Boolean(error.text_key && !(TOOL_FEEDBACK in error));
 }
 
 /** The longest sentence the model is given: a value in it (a title) can be of any length. */

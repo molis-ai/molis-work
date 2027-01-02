@@ -28,7 +28,7 @@ export const todoPrompts: readonly PromptDeclaration[] = [
   { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
-  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none", person_words: false,
+  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "follow", person_words: false,
     title: { key: "todo.agent-prompt.todo-nudge-draft.title" }, purpose: { key: "todo.agent-prompt.todo-nudge-draft.purpose" },
     used_by: [{ key: "todo.agent-prompt.todo-nudge-draft.used-by-1" }] },
   { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",

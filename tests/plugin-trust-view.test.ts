@@ -59,7 +59,7 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
 test("UUID-10 other content for an uninstalled UUID says it takes over the kept data and agreements; the same bytes elsewhere join without asking", () => {
   installHostUiText();
   for (const [lang, data, joined] of [
-    ["zh", "将接管原有数据", "此插件已安装，可直接加入本项目"],
+    ["zh", "安装后会继续使用原有数据", "此插件已安装，可直接加入本项目"],
     ["en", "this package takes over that data", "Already installed, so it can be added to this project right away"],
     ["ja", "そのデータを引き継ぎます", "インストール済みのため、そのままこのプロジェクトに追加できます"],
   ] as const) {
@@ -102,7 +102,7 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   assert.deepEqual(say(zh, "issues:write"), { name: "插件自己的权限", meaning: null, own: true }, "a permission a plugin defines for itself has no platform meaning");
   // Batch 113 X-3 review item 3: a platform permission with no plain name of its own reads as the platform's, with its id; never as the plugin's.
   // (`sessions:` and `local:` are reserved prefixes no Manifest declares, so the table does not list them: security review 12-05 item 4.)
-  assert.deepEqual(say(zh, "workspace:read"), { name: "查看项目工作区文件夹", meaning: null, own: false }, "workspace:read");
+  assert.deepEqual(say(zh, "workspace:read"), { name: "查看项目文件夹", meaning: null, own: false }, "workspace:read");
   for (const platform of ["mcp:external", "memory:export", "acceptance:decide", "knowledge:manage"]) {
     assert.deepEqual(say(zh, platform), { name: "使用平台能力", meaning: `平台权限：${platform}`, own: false }, platform);
   }

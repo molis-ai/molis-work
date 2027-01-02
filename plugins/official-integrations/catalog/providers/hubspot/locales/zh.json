@@ -30,7 +30,7 @@
     "hubspot.connection.auth-help": "建议使用 HubSpot Service Key，也可使用已有的 Private App Token。读取联系人需 crm.objects.contacts.read，访问公司、商机或写入记录需另授相应权限。",
     "hubspot.connection.inbound": "订阅读取联系人",
     "hubspot.connection.summary": "联系人、公司和商机。",
-    "hubspot.connection.token-label": "HubSpot Service Key / 既有 Private App Token",
+    "hubspot.connection.token-label": "HubSpot Service Key / 已有 Private App Token",
     "hubspot.connection.token-placeholder": "Service Key 或 pat-na1-…",
     "hubspot.guide.cli-link": "查看 HubSpot CLI",
     "hubspot.guide.mcp-link": "查看 HubSpot 官方 MCP",

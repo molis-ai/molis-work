@@ -40,26 +40,26 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     frame?.contentWindow?.postMessage({type:"molis:shelf-desktop-event",name,detail:detail??null},location.origin);
   };
   const noticeKeys={
-    "original-not-registered":"workbench.desktop-shelf.original-not-registered",
-    "batch-partial-failed":"workbench.desktop-shelf.batch-partial-failed",
-    "folder-too-large":"workbench.desktop-shelf.folder-too-large",
-    "no-items-to-process":"workbench.desktop-shelf.no-items-to-process",
-    "action-failed":"workbench.desktop-shelf.action-failed",
-    "add-failed":"workbench.desktop-shelf.add-failed",
-    "service-unreachable":"workbench.desktop-shelf.service-unreachable",
-    "file-read-failed":"workbench.desktop-shelf.file-read-failed",
-    "folder-read-failed":"workbench.desktop-shelf.folder-read-failed",
-    "invalid-filename":"workbench.desktop-shelf.invalid-filename",
-    "busy":"workbench.desktop-shelf.busy",
-    "no-browser-hotkey":"workbench.desktop-shelf.no-browser-hotkey",
-    "need-browser-automation":"workbench.desktop-shelf.need-browser-automation",
-    "browser-no-url":"workbench.desktop-shelf.browser-no-url",
-    "browser-not-readable":"workbench.desktop-shelf.browser-not-readable",
-    "files-self":"workbench.desktop-shelf.files-self",
-    "files-browser":"workbench.desktop-shelf.files-browser",
-    "files-need-finder":"workbench.desktop-shelf.files-need-finder",
-    "files-empty-finder":"workbench.desktop-shelf.files-empty-finder",
-    "files-empty":"workbench.desktop-shelf.files-empty",
+    "original-not-registered":"workbench.native-shelf.copy-was-saved-but-original",
+    "batch-partial-failed":"workbench.native-shelf.batch-partial-failed",
+    "folder-too-large":"workbench.native-shelf.folder-over-32-mb-split",
+    "no-items-to-process":"workbench.native-shelf.no-items-process",
+    "action-failed":"workbench.native-shelf.couldnt-complete-action-right-now",
+    "add-failed":"workbench.native-shelf.couldnt-add-item-shelf-please",
+    "service-unreachable":"workbench.native-shelf.cant-reach-shelf-right-now",
+    "file-read-failed":"workbench.native-shelf.couldnt-read-file-check-still",
+    "folder-read-failed":"workbench.native-shelf.couldnt-read-folder-check-permissions",
+    "invalid-filename":"workbench.native-shelf.file-name-isnt-valid-couldnt",
+    "busy":"workbench.native-shelf.still-saving-previous-item-try",
+    "no-browser-hotkey":"workbench.native-shelf.no-browser-press-shortcut",
+    "need-browser-automation":"workbench.native-shelf.need-browser-automation",
+    "browser-no-url":"workbench.native-shelf.browser-no-url",
+    "browser-not-readable":"workbench.native-shelf.browser-not-readable",
+    "files-self":"workbench.native-shelf.select-file-in-finder-or",
+    "files-browser":"workbench.native-shelf.web-page-not-file",
+    "files-need-finder":"workbench.native-shelf.permission-control-finder-needed-add",
+    "files-empty-finder":"workbench.native-shelf.select-one-or-more-files",
+    "files-empty":"workbench.native-shelf.no-selected-files-found-select",
   };
   globalThis.molisWorkShelfNotice=(message,partial=false,originalWarning=null,notice=null)=>{
     if(typeof CustomEvent!=="function"||typeof window==="undefined"||typeof window.dispatchEvent!=="function")return;
@@ -104,22 +104,30 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     const word=(key,args)=>globalThis.t.text(key,args);
     // The Assistant cancels the event when it has taken what came with it; a page without one takes nothing.
     const given=detail=>!document.dispatchEvent(new CustomEvent("molis:assistant-open",{cancelable:true,detail}));
-    let reason;
+    let reason, failure;
     try{
       if(text){
         if(given({ask:true,materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
         await request(shelf+"/items",{method:"POST",body:{text}});
-        reason=word("workbench.desktop-shelf.no-message-box");
+        reason=word("workbench.carry.no-message-box");
       }else{
         const {materials,results}=await request(shelf+"/"),files=[],read=[];
         for(const id of item_ids){
           const entry=[...materials,...results].find(one=>one.item_id===id);
           // C-03: what the Shelf keeps from AI does not reach it by way of the message box either.
-          if(!entry||entry.sensitive){reason=word(entry?"workbench.shelf.error.sensitive-processing":"workbench.desktop-shelf.action-failed");continue;}
+          if(!entry||entry.sensitive){reason=word(entry?"workbench.shelf.error.sensitive-processing":"workbench.native-shelf.couldnt-complete-action-right-now");continue;}
           const response=await request(item(id)+"/file",{as:"response"});
           if(!response.ok){
             const refused=await response.json().catch(()=>null);
-            reason=typeof refused?.error==="string"&&refused.error||word("workbench.desktop-shelf.file-read-failed");
+            reason=typeof refused?.error==="string"&&refused.error||word("workbench.native-shelf.couldnt-read-file-check-still");
+            if(refused&&typeof refused==="object"){
+              failure=Object.assign(new Error(reason),{
+                status:response.status,
+                ...(typeof refused.code==="string"?{code:refused.code}:{}),
+                ...(typeof refused.call_id==="string"?{callId:refused.call_id}:{}),
+                ...(typeof refused.recovery==="string"?{recovery:refused.recovery}:{}),
+              });
+            }
             continue;
           }
           const name=/filename\\*=UTF-8''([^;]+)/iu.exec(response.headers.get("content-disposition")||"")?.[1];
@@ -128,12 +136,16 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
           files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?(entry.words?"text/plain":""):blob.type}));
           read.push(id);
         }
-        if(files.length&&!given({ask:true,files}))reason=word("workbench.desktop-shelf.no-message-box");
+        if(files.length&&!given({ask:true,files}))reason=word("workbench.carry.no-message-box");
         else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
       }
-    }catch(error){reason=request.text(error);}
+    }catch(error){failure=error;reason=request.text(error);}
     globalThis.molisWorkShelfRefresh?.({item_ids:[]});
-    if(reason)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,word("workbench.desktop-shelf.left-on-shelf",{reason}),{ms:8000});
+    if(reason){
+      const display=word("workbench.carry.left-on-shelf",{reason});
+      const toastError=failure?Object.assign(new Error(display),failure,{message:display}):null;
+      request.toast(document.querySelector("[data-settings-toast], [data-toast]"),toastError,display,{ms:8000});
+    }
   };
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{

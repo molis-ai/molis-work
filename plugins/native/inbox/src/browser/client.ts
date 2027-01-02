@@ -365,8 +365,12 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
         }
       } catch (failure) {
         signal.throwIfAborted();
-        const reason = molisWorkRequest.text(failure);
-        if (reason && failure instanceof Error) failure.message = uiText.text("inbox.client.list-refresh-failed-input-kept") + " " + reason;
+        const reason = molisWorkRequest.text(failure, "");
+        if (failure instanceof Error) {
+          failure.message = reason
+            ? uiText.text("inbox.client.list-refresh-failed-with-reason", { reason })
+            : uiText.text("inbox.client.list-refresh-failed-input-kept");
+        }
         throw failure;
       }
       signal.throwIfAborted(); host.scope.assertCurrent(signal);

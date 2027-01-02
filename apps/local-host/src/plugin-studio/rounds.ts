@@ -85,12 +85,37 @@ const memberOf = (part: Pick<DispatchConversation, "role">): StudioMember | unde
 const OVER: ReadonlySet<string> = new Set(["completed", "failed", "stopped", "cancelled"]);
 const SKILL_READS: ReadonlySet<string> = new Set([skillCatalogActions.readBodies, skillCatalogActions.readResource].map(action => action.capability_id));
 
-/** The development handbook comes with the platform as Skills: a chapter is found by its name in whichever of the platform's packs carries it. */
+const REQUIRED_STUDIO_HANDBOOK_SKILLS: readonly string[] = [...new Set([
+  ...STUDIO_LEAD.skills,
+  ...STUDIO_MEMBERS.flatMap(member => member.skills),
+])];
+
+/** The development handbook comes with the unique system skill pack that supplies every Studio role chapter. */
 let found: ReadonlyMap<string, SkillRef> | undefined;
 function chapters(names: readonly string[]): SkillRef[] {
-  found ??= new Map(systemSkillPacks().flatMap(({ manifest }) => (manifest.methods ?? []).map(({ skill_id }) => [skill_id, { source: { kind: "plugin" as const, plugin_id: manifest.plugin_uuid }, skill_id }] as const)));
-  return names.flatMap(name => found!.get(name) ?? []);
+  if (!found) {
+    const matches = systemSkillPacks().filter(({ manifest }) => {
+      const ids = new Set((manifest.methods ?? []).map(({ skill_id }) => skill_id));
+      return REQUIRED_STUDIO_HANDBOOK_SKILLS.every(skill => ids.has(skill));
+    });
+    if (matches.length !== 1) {
+      throw new Error(
+        matches.length === 0
+          ? "Missing Studio handbook system skill pack"
+          : `Ambiguous Studio handbook system skill packs (${matches.length} matched)`,
+      );
+    }
+    const pack = matches[0]!;
+    found = new Map((pack.manifest.methods ?? []).map(({ skill_id }) => [skill_id, { source: { kind: "plugin" as const, plugin_id: pack.manifest.plugin_uuid }, skill_id }] as const));
+  }
+  return names.map(name => {
+    const ref = found!.get(name);
+    if (!ref) throw new Error(`Missing Studio handbook chapter skill: ${name}`);
+    return ref;
+  });
 }
+
+export const studioHandbookChapters = chapters;
 
 /** A member's name as the person reads it: the Studio's own words. */
 function memberTitle({ role_id, name }: StudioMember, locale: string | null): string {

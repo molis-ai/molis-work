@@ -1329,6 +1329,6 @@ test("Studio preview says why a page could not open, in the person's language", 
   assert.match(mounting, /No rows for the chart/u);
   // A module that fails while it loads never reaches its mount function; the reason is still its own.
   const loading = await shown("throw new Error('Top level failure');\nexport default function mount() {}", "en");
-  assert.match(loading, /Could not open this page in the preview/u);
+  assert.match(loading, /Couldn’t open this page in the preview/u);
   assert.match(loading, /Top level failure/u);
 });

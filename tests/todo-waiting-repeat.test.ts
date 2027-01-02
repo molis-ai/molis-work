@@ -211,8 +211,10 @@ test("nudge: the letter is written from what each thing says, sends nothing, and
   const power = (await f.me.invoke(actions.create, { title: "电源在哪一侧", due_date: "2026-12-18", sources: [source], waiting: { who: "场地方", what: "电源位置", follow_up_on: null, since: "2026-12-15" } })).item;
   const draft = await f.me.invoke(todoNudgeActions.draft, { ids: [hours.id, power.id] });
   assert.deepEqual(draft, { subject: "露台 的两件事", letter: "您好，想再确认两件事。" });
-  const told = asked[0]!.materials as unknown as { to: string; waiting_on: Record<string, unknown>[] };
+  const told = asked[0]!.materials as unknown as { to: string; waiting_on: Record<string, unknown>[]; app_language?: unknown };
   assert.equal(asked[0]!.prompt_id, "todo.nudge.draft");
+  assert.equal(todoManifest.prompts!.find(prompt => prompt.prompt_id === "todo.nudge.draft")?.reply_language, "follow");
+  assert.equal("app_language" in told, false, "PS-14: reply language flows through platform reply_language: follow rather than untrusted materials");
   assert.deepEqual([told.to, told.waiting_on.map(entry => [entry.title, entry.asked_on, entry.days_waited, entry.needed_by, entry.passages])],
     ["场地方", [["露台借用时间", "2026-12-14", 3, null, []], ["电源在哪一侧", "2026-12-15", 2, "2026-12-18", [{ from: source.title, text: source.excerpt }]]]]);
   assert.equal((await f.me.invoke(actions.get, { id: hours.id })).item.waiting!.nudged_at, null, "a draft is not a nudge");

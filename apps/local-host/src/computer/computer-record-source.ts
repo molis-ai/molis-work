@@ -17,7 +17,7 @@ import {
 import { bindFileEntriesHandler, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { sendLocalWebRefusal } from "../web-http.js";
+import { sendLocalWebRefusal, sendMethodNotAllowed } from "../web-http.js";
 import { COMPUTER_RECORD_KIND, ComputerRecords, computerErrors, presentComputerRecord, type ComputerRecord } from "@molis-ai/molis-work-service-computer";
 
 /** Kept as a literal so this file does not import the Assistant (that file already imports this one). */
@@ -116,7 +116,7 @@ export async function handleUnscopedComputerFiles(request: IncomingMessage, resp
   const route = /^\/api\/side\/files\/(sources|entries|content)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (request.method !== "GET") { json(405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return true; }
   const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...recordKinds[0], title: uiText.text("workbench.computer-record.title") }] };
   try {
     if (route === "sources") { json(200, { sources: [described] }); return true; }

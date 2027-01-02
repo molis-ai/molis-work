@@ -413,7 +413,7 @@ function studioPage(host: StudioHost): void {
       if (parked) await control({ kind: "take-up", pending_id });
       await refresh();
       return null;
-    } catch (error) { return error instanceof Error && error.message ? error.message : t("plugin-builder.page.failed.send"); }
+    } catch (error) { return molisWorkRequest.text(error, t("plugin-builder.page.failed.send")); }
   }
 
   // ── moving between drafts ──

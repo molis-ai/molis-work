@@ -15,7 +15,7 @@ const LEAST = 48;
 
 interface Entry {
   readonly id: number; readonly target: UiSurfaceCardTarget; readonly heights: { narrow: number; wide: number };
-  area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver; need: AgentSurfaceNeed; closed?: ClosedPermissionHere; busy: boolean; refused?: string;
+  area?: FramedArea; box: FrameBox | null; sizes?: ResizeObserver; need: AgentSurfaceNeed; closed?: ClosedPermissionHere; busy: boolean; refused?: string; refusedError?: unknown;
   /** It has just come and is brought into view once it has its height; false: it has been. */
   arrives?: boolean;
 }
@@ -66,7 +66,15 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
     sizes.disconnect(); sizes.observe(card);
     fit(own);
   };
-  const draw = (own: Entry) => { if (entry !== own) return; own.area?.redraw(renderSurfaceCard(own.need, own)); watch(own); };
+  const draw = (own: Entry) => {
+    if (entry !== own) return;
+    own.area?.redraw(renderSurfaceCard(own.need, own));
+    if (own.refusedError) {
+      const alert = own.area?.surface?.querySelector<HTMLElement>('[role="alert"]');
+      if (alert) molisWorkRequest.show(alert, own.refusedError);
+    }
+    watch(own);
+  };
   const close = (error?: string) => {
     if (!entry) return;
     const own = entry;
@@ -80,11 +88,12 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
   const press = async (own: Entry, event: MouseEvent) => {
     const name = gateFramedAreaPress(event, own.area!, () => entry === own && !own.busy, () => send("reveal", own.id), reason => {
       own.refused = uiText.text(reason === "moved" ? "common.connection-need.just-moved-press-again" : "common.connection-need.show-whole-area-first");
+      own.refusedError = undefined;
       draw(own);
     });
     if (!name) return;
     const { hand_back, blocked } = own.need;
-    own.busy = true; own.refused = undefined; draw(own);
+    own.busy = true; own.refused = undefined; own.refusedError = undefined; draw(own);
     try {
       if (hand_back) { await ask(own, { hand_back }); settle(own, "back"); return; }
       if (blocked?.length) {
@@ -98,12 +107,11 @@ export function pageSurfaceCard(port: MessagePort, scope: FrameScope, areas: Pag
       settle(own, "on");
     } catch (error) {
       if (entry !== own || isAbortError(error)) return;
-      const refused = molisWorkRequest.text(error);
       // It may stand otherwise by now; when that cannot be read either, it says what it said.
       await read(own).catch(() => undefined);
       if (entry !== own) return;
       if (!surfaceCardSays(own.need)) { settle(own, "none"); return; }
-      Object.assign(own, { busy: false, refused });
+      Object.assign(own, { busy: false, refused: " ", refusedError: error });
       draw(own); own.area!.unread();
     }
   };

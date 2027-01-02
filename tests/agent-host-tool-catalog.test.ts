@@ -119,3 +119,10 @@ test("62-4B-1d: every tool in the set declares what sort of step it makes, and a
   call("own", "act__notes_write");
   assert.equal(state.activity.at(-1)!.activity_kind, undefined, "a tool the set does not list carries no kind and is read by its name");
 });
+
+test("PS-08: context-remaining tool description states that it estimates packaged context without proving compaction", () => {
+  const contextTool = AGENT_TOOLS.find(tool => tool.name === "context-remaining");
+  assert.ok(contextTool);
+  assert.match(contextTool.description, /Estimates current packaged context/i);
+  assert.match(contextTool.description, /does not prove compaction or saving/i);
+});

@@ -12,7 +12,22 @@ import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { actionErrorKind, actionReferenceOf, assertJsonMatches, createKeyedQueue, type Passage, passageOf, plainText, readPassage, readSubjectContext, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
-import { GLANCE, GLANCE_CANNOT_TELL, GLANCE_NOT_WORTH, GLANCE_WORTH } from "./assistant-agent.js";
+import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
+import {
+  GLANCE,
+  GLANCE_CANNOT_TELL,
+  GLANCE_NOT_WORTH,
+  GLANCE_WORTH,
+  PROACTIVE_HAND_IN_ALREADY,
+  PROACTIVE_HAND_IN_DESCRIPTION,
+  PROACTIVE_HAND_IN_FEW_OCCASIONS,
+  PROACTIVE_HAND_IN_INVALID_OCCASION_MANY,
+  PROACTIVE_HAND_IN_INVALID_OCCASION_ONE,
+  PROACTIVE_HAND_IN_NO_SOURCE,
+  PROACTIVE_HAND_IN_QUOTE_MISMATCH,
+  PROACTIVE_HAND_IN_REJECTED,
+  PROACTIVE_HAND_IN_UNREADABLE,
+} from "./assistant-agent.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { type HoldFolder, hostedOutcome, type HostedPorts, onlyRead, openHostedWork } from "./assistant-hosted.js";
 import type { CameOf, LookEvent } from "./assistant-inputs.js";
@@ -154,19 +169,19 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
   const records = await readOccasions(reads, project, ids);
   const kept: KeptSuggestion[] = [];
   for (const [at, one] of input.suggestions.entries()) {
-    const said = `Suggestion ${at + 1}`, occasions = [...new Set(one.occasions ?? [])], sources = new Map<string, KeptSuggestion["sources"][number]>();
+    const index = at + 1, said = `Suggestion ${index}`, occasions = [...new Set(one.occasions ?? [])], sources = new Map<string, KeptSuggestion["sources"][number]>();
     const earlier = one.unfinished === undefined ? undefined : await unfinished(one.unfinished);
     if (one.unfinished !== undefined && !earlier) wrong.push(`${said}: ${one.unfinished} is not something the person started that is still unfinished. Use an id from said_before, or leave unfinished out.`);
-    if (!one.sources.length && !occasions.length && one.unfinished === undefined) wrong.push(`${said} names no source.`);
+    if (!one.sources.length && !occasions.length && one.unfinished === undefined) wrong.push(fillPrompt(PROACTIVE_HAND_IN_NO_SOURCE.body, { index }));
     for (const { kind, id, quote } of one.sources) {
       // In the personal space it may also be a row of an overview, its own or a joined project's. Which project is not the model's to say: the row is looked for.
       // What stands here itself goes by its own words first: a row has only its title.
       const listed = overviewThing(elsewhere, { kind, id }), here = listed && listed.row.partition_id !== PERSONAL_SPACE_PROJECT_ID ? undefined : await thing({ kind, id });
       const own = here && here !== "gone" && (!listed || passageOf(here.content, { quote, mark: quote })) ? here : undefined, row = own ? undefined : listed, space = row?.row.partition_id;
       const found = row ? { title: row.title, content: overviewContent(row) } : own;
-      if (!found) { wrong.push(`${said}: ${kind} ${id} cannot be read here.`); continue; }
+      if (!found) { wrong.push(fillPrompt(PROACTIVE_HAND_IN_UNREADABLE.body, { index, kind, id })); continue; }
       const passage = row && !passageOf(row.title, { quote, mark: quote }) ? undefined : passageOf(found.content, row ? { quote: found.content, mark: found.content } : { quote, mark: quote });
-      if (!passage) wrong.push(`${said}: ${kind} ${id} does not say "${plainText(quote).slice(0, 80)}". Copy the passage word for word.`);
+      if (!passage) wrong.push(fillPrompt(PROACTIVE_HAND_IN_QUOTE_MISMATCH.body, { index, kind, id, quote: plainText(quote).slice(0, 80) }));
       else {
         const source = { subject: { kind, id }, title: found.title, passage, ...(space === undefined ? {} : { space }) };
         sources.set(passageKey(source), source);
@@ -176,14 +191,19 @@ async function checked(input: ProactiveHandIn, kinds: ReadonlyMap<string, SkillC
       }
     }
     const habit = kinds.get(one.kind)!.proactive === "habit";
-    if ((habit || occasions.length) && occasions.length < PROACTIVE_OCCASIONS) wrong.push(`${said} names ${occasions.length} occasions. What it says of how the person works needs at least ${PROACTIVE_OCCASIONS}: record ids of what they did themselves, as by_hand in the event lists them.`);
+    if ((habit || occasions.length) && occasions.length < PROACTIVE_OCCASIONS) {
+      wrong.push(fillPrompt(PROACTIVE_HAND_IN_FEW_OCCASIONS.body, { index, count: occasions.length, minimum: PROACTIVE_OCCASIONS }));
+    }
     const unfit = occasions.filter(id => { const record = records.get(id); return !record || !didByHand(record); });
-    if (unfit.length) wrong.push(`${said}: ${unfit.join(", ")} ${unfit.length === 1 ? "is not a record" : "are not records"} of something the person did themselves.`);
+    if (unfit.length) {
+      const template = unfit.length === 1 ? PROACTIVE_HAND_IN_INVALID_OCCASION_ONE.body : PROACTIVE_HAND_IN_INVALID_OCCASION_MANY.body;
+      wrong.push(fillPrompt(template, { index, ids: unfit.join(", ") }));
+    }
     const skill = kinds.get(one.kind)!, inferred = one.inferred?.trim();
     kept.push({ kind: { skill: skill.ref, name: skill.name }, words: one.words.trim(), ...(inferred ? { inferred } : {}), ...(earlier ? { unfinished: earlier } : {}), first_step: one.first_step.trim(), sources: [...sources.values()],
       occasions: occasions.flatMap(id => { const record = records.get(id); return record ? [{ record_id: id, at: record.occurred_at }] : []; }) });
   }
-  if (wrong.length) throw refused(`${wrong.join(" ")} Nothing was kept.`);
+  if (wrong.length) throw refused(fillPrompt(PROACTIVE_HAND_IN_REJECTED.body, { problems: wrong.join(" ") }));
   return kept;
 }
 
@@ -435,10 +455,10 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     const schema = proactiveHandInSchema([...kinds.keys()], room, project.project_id === PERSONAL_SPACE_PROJECT_ID);
     let handed = false;
     const view = { capability_id: "assistant.proactive.hand-in", operation: "command", availability: { available: true }, provider: { provider_id: "system.assistant", kind: "system", title: "Assistant" },
-      action: { title: "Hand in suggestions", description: "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list with `quiet` is a complete answer.",
+      action: { title: "Hand in suggestions", description: PROACTIVE_HAND_IN_DESCRIPTION.body,
         effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } } as unknown as ActionView;
     return async () => ({ view, submit: async (input: unknown, signal: AbortSignal) => {
-      if (handed) throw refused("This look has handed in already.");
+      if (handed) throw refused(PROACTIVE_HAND_IN_ALREADY.body);
       // Taken before anything is waited for, and given back when it is refused: two at once are not both the one.
       handed = true;
       try { return await take(input, signal); } catch (error) { handed = false; throw error; }

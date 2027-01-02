@@ -33,6 +33,8 @@ export interface MwComposerStatus {
   /** Default: the state's own (sending and running in progress, failed blocked, unknown attention, unavailable on hold). */
   tone?: MwStatusTone;
   ring?: StateRingState;
+  /** Copyable Host diagnostic ID when a send failed with a recorded call or diagnostic ID. */
+  callId?: string | null;
 }
 
 /**
@@ -174,8 +176,15 @@ function receiverTag(labels: MwComposerAiLabels, receiver: MwComposerReceiver): 
 /** As the shared failure view draws it: the page's copy handler knows it by `data-molis-call-id`. */
 function callIdButton(callId: string): string {
   const id = callId.slice(0, 8);
-  return renderButton({ label: uiText.text("common.request-client.diagnostic-id-id", { id }), variant: "link", size: "sm",
-    attrs: { "data-molis-call-id": callId, "aria-label": uiText.text("common.request-client.copy-diagnostic-id-id", { id }) } });
+  return renderButton({
+    label: uiTextOrFallback(id, () => uiText.text("common.request-client.diagnostic-id-id", { id })),
+    variant: "link",
+    size: "sm",
+    attrs: {
+      "data-molis-call-id": callId,
+      "aria-label": uiTextOrFallback(id, () => uiText.text("common.request-client.copy-diagnostic-id-id", { id })),
+    },
+  });
 }
 
 function statusRow(status: MwComposerStatus | undefined, state: ShellState | undefined): string {

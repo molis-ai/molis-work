@@ -1242,8 +1242,8 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   const connected = EXTERNAL_TOOLS.filter(tool => tool.session_adapter).length;
   assert.deepEqual([groups.connected, groups.gaps, groups.silent], [connected, EXTERNAL_TOOLS.length - connected, 0]);
   assert.match(groups.opencode, /测过 2\.7\.0 · 1\.19\.6/u);
-  assert.match(groups.qoder, /没在电脑上测过/u);
-  assert.match(groups.droid, /只能列出/u);
+  assert.match(groups.qoder, /未经过本机实测/u);
+  assert.match(groups.droid, /仅可列出标题/u);
   assert.match(groups.grok, /grok export/u);
 
   await evaluate(`(() => {
@@ -1459,7 +1459,7 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   await waitFor("(document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || '').includes('切回原账号')");
   const actions = await evaluate<string>("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent || ''");
   assert.match(actions, /我已在终端切回原账号，重新核对/u);
-  assert.match(actions, /前往读取范围切换为新账号的连接/u);
+  assert.match(actions, /前往「读取范围」切换为新账号的连接/u);
   assert.ok(scope.scope_revision >= 0);
 });
 

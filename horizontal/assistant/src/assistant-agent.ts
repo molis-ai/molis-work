@@ -152,4 +152,31 @@ export const GLANCE_NOT_WORTH = internalPrompt("system:assistant", "look.glance.
 export const GLANCE_CANNOT_TELL = internalPrompt("system:assistant", "look.glance.cannot-tell",
   "It cannot be judged from the material: it was deleted, or what it says is missing or goes on where it would matter.");
 
-export const ASSISTANT_ROUND_PROMPTS = [GLANCE, GLANCE_WORTH, GLANCE_NOT_WORTH, GLANCE_CANNOT_TELL, YOU_AND_THE_PERSON, ARRIVED, ARRIVED_NONE, ARRIVED_CANNOT_TELL, REFRESH_OFFER, SUGGESTION_STARTED, FOLDER_ANSWER, SCHEDULED_REQUEST, SCHEDULED_CONVERSATION, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_UNAVAILABLE, SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, PROACTIVE_LOOK, REPORT_ONLY, HAND_BACK_TRIGGER];
+export const PROACTIVE_HAND_IN_DESCRIPTION = internalPrompt("system:assistant", "proactive.hand-in.description",
+  "Hand in what is worth telling the person, once. It goes into their list of suggestions and nowhere else. An empty list with `quiet` is a complete answer.");
+export const PROACTIVE_HAND_IN_ALREADY = internalPrompt("system:assistant", "proactive.hand-in.already",
+  "This look has handed in already.");
+export const PROACTIVE_HAND_IN_NO_SOURCE = internalPrompt("system:assistant", "proactive.hand-in.no-source",
+  "Suggestion {{index}} names no source.");
+export const PROACTIVE_HAND_IN_UNREADABLE = internalPrompt("system:assistant", "proactive.hand-in.unreadable",
+  "Suggestion {{index}}: {{kind}} {{id}} cannot be read here.");
+export const PROACTIVE_HAND_IN_QUOTE_MISMATCH = internalPrompt("system:assistant", "proactive.hand-in.quote-mismatch",
+  "Suggestion {{index}}: {{kind}} {{id}} does not say \"{{quote}}\". Copy the passage word for word.");
+export const PROACTIVE_HAND_IN_FEW_OCCASIONS = internalPrompt("system:assistant", "proactive.hand-in.few-occasions",
+  "Suggestion {{index}} names {{count}} occasions. What it says of how the person works needs at least {{minimum}}: record ids of what they did themselves, as by_hand in the event lists them.");
+export const PROACTIVE_HAND_IN_INVALID_OCCASION_ONE = internalPrompt("system:assistant", "proactive.hand-in.invalid-occasion-one",
+  "Suggestion {{index}}: {{ids}} is not a record of something the person did themselves.");
+export const PROACTIVE_HAND_IN_INVALID_OCCASION_MANY = internalPrompt("system:assistant", "proactive.hand-in.invalid-occasion-many",
+  "Suggestion {{index}}: {{ids}} are not records of something the person did themselves.");
+export const PROACTIVE_HAND_IN_REJECTED = internalPrompt("system:assistant", "proactive.hand-in.rejected",
+  "{{problems}} Nothing was kept.");
+
+export const ASSISTANT_ROUND_PROMPTS = [
+  GLANCE, GLANCE_WORTH, GLANCE_NOT_WORTH, GLANCE_CANNOT_TELL, YOU_AND_THE_PERSON,
+  ARRIVED, ARRIVED_NONE, ARRIVED_CANNOT_TELL, REFRESH_OFFER, SUGGESTION_STARTED, FOLDER_ANSWER,
+  SCHEDULED_REQUEST, SCHEDULED_CONVERSATION, SCHEDULED_HANDS, SCHEDULED_NOT_LET, SCHEDULED_UNAVAILABLE,
+  SCHEDULED_GOES_ON, SCHEDULED_HAND_IN, PROACTIVE_LOOK, REPORT_ONLY, HAND_BACK_TRIGGER,
+  PROACTIVE_HAND_IN_DESCRIPTION, PROACTIVE_HAND_IN_ALREADY, PROACTIVE_HAND_IN_NO_SOURCE,
+  PROACTIVE_HAND_IN_UNREADABLE, PROACTIVE_HAND_IN_QUOTE_MISMATCH, PROACTIVE_HAND_IN_FEW_OCCASIONS,
+  PROACTIVE_HAND_IN_INVALID_OCCASION_ONE, PROACTIVE_HAND_IN_INVALID_OCCASION_MANY, PROACTIVE_HAND_IN_REJECTED,
+];

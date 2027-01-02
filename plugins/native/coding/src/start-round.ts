@@ -327,6 +327,12 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (receipt.replay?.read_check) text_materials.push({
     material_id: "rerun-check", title: "Read-only check", instruction_prompt_id: "coding.rerun-check", text: "", this_round_only: true,
   });
+  if (receipt.replay?.board_go_on === "board") text_materials.push({
+    material_id: "board-go-on", title: "Task board continuation", instruction_prompt_id: "coding.board-go-on", text: "", this_round_only: true,
+  });
+  if (receipt.replay?.board_go_on === "answered") text_materials.push({
+    material_id: "answered-go-on", title: "Outcome answer continuation", instruction_prompt_id: "coding.answered-go-on", text: "", this_round_only: true,
+  });
   if (plan) text_materials.push(planMaterial(plan));
   if (goal) text_materials.push(goal.material);
   if (typeof body.done_when === "string") text_materials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: body.done_when }));

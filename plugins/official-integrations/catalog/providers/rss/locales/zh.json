@@ -5,7 +5,7 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "读取你订阅的公开 RSS 与 Atom 源更新。",
-    "rss.error.address-invalid": "请输入带公开域名的 HTTPS 订阅地址。请勿使用 IP 地址，也不要包含账号、密码或自定义端口。",
+    "rss.error.address-invalid": "请输入带公开域名的 HTTPS 订阅地址，不要使用 IP 地址，也不要包含账号、密码或自定义端口。",
     "rss.error.address-too-long": "订阅地址超过了 {limit} 个字符，请换用短一些的地址。",
     "rss.error.use-channel": "请在「YouTube 公开频道」里添加这个频道。",
     "rss.error.channel-invalid": "请输入以 UC 开头的 24 位频道 ID、含 /channel/UC… 的 YouTube 频道 HTTPS 链接或官方订阅链接。暂不支持 @用户名链接。",
@@ -82,7 +82,7 @@
     "rss.material.error.page-unreadable": "无法读取这个公开网页的正文，已保留原链接。你可以直接粘贴原文或上传文件。",
     "rss.material.error.note-mismatch": "页面和链接指向的笔记不一致，未读取其他笔记。请核对链接。",
     "rss.material.extract-failed": "无法读取这张图片",
-    "rss.material.error.note-empty": "未能从笔记中读取到正文，已保留原链接。你可以直接粘贴正文继续。",
+    "rss.material.error.note-empty": "没有从笔记中读取到正文，已保留原链接。你可以直接粘贴正文继续。",
     "rss.material.error.video-unreadable": "无法读取这个视频的公开内容，已保留原链接。你可以直接粘贴字幕继续。",
     "rss.material.error.video-redirect": "链接未打开视频页，请直接粘贴视频页面的完整地址。",
     "rss.material.image-file": "来源素材.{ext}",

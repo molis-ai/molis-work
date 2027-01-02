@@ -877,11 +877,11 @@ test("an action takes what the platform can read: Word shows its text and runs h
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-shelf-preview] tr')].map(line => [...line.children].map(cell => cell.textContent))"), [["价格|元", "A&B"], ["8", "2 * 3 * 4"]]);
   await back();
   await evaluate(`${row("长文.docx")}.click()`);
-  await waitFor(`${shown}.includes('此处仅显示开头部分内容')`);
+  await waitFor(`${shown}.includes('这里仅显示开头部分内容')`);
   // A refresh of the shelf draws it again from what was read: no second read, and nothing blinks.
   const reads = () => page.requests.filter(request => request.endsWith("/text")).length, before = reads();
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
-  await waitFor(`${shown}.includes('此处仅显示开头部分内容')`);
+  await waitFor(`${shown}.includes('这里仅显示开头部分内容')`);
   assert.equal(reads(), before);
   await back();
 
@@ -902,7 +902,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await evaluate(`${row("资料")}.querySelector('.shelf-glyph').click()`);
   await waitFor("document.querySelector('[data-shelf-child=\"录音.m4a\"]')");
   await evaluate("document.querySelector('[data-shelf-child=\"录音.m4a\"]').click()");
-  await waitFor(`${shown}.includes('暂不支持在此预览此类型文件')`);
+  await waitFor(`${shown}.includes('暂不支持在这里预览这种文件')`);
   await back();
 
   await evaluate(`${row("报价.docx")}.click()`);

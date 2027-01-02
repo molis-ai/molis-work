@@ -104,7 +104,9 @@ function localizeNativeIssue(issue: NativeMaterialIssue, locale?: string): strin
     case "no_readable_text": return readWorkbenchText("workbench.material-native.issue.no-readable-text", locale);
     case "pdf_page_limit": return readWorkbenchText("workbench.material-native.issue.pdf-page-limit", locale, textArgs({ limit: issue.limit ?? 100 }));
     case "pdf_page_unreadable": return readWorkbenchText("workbench.material-native.issue.pdf-page-unreadable", locale, textArgs({ page: issue.page ?? 1 }));
-    case "unsupported_language": return readWorkbenchText("workbench.material-native.error.unsupported-language", locale);
+    case "unsupported_language": return issue.page != null
+      ? readWorkbenchText("workbench.material-native.issue.pdf-page-unsupported-language", locale, textArgs({ page: issue.page }))
+      : readWorkbenchText("workbench.material-native.error.unsupported-language", locale);
     case "pdf_page_ocr_failed": return readWorkbenchText("workbench.material-native.issue.pdf-page-ocr-failed", locale, textArgs({ page: issue.page ?? 1 }));
     case "pdf_page_render_failed": return readWorkbenchText("workbench.material-native.issue.pdf-page-render-failed", locale, textArgs({ page: issue.page ?? 1 }));
     case "pdf_page_empty": return readWorkbenchText("workbench.material-native.issue.pdf-page-empty", locale, textArgs({ page: issue.page ?? 1 }));
@@ -138,17 +140,13 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
   requireResult(raw && typeof raw === "object" && !Array.isArray(raw), "Expected a native result object");
   const value = raw as MaterialExtraction & { coverage?: MaterialExtraction["coverage"] & { issue_codes?: unknown } };
   const issueCodes = value.coverage?.issue_codes;
-  const hasIssueCodes = issueCodes !== undefined;
-  const validIssues = Array.isArray(value.coverage?.issues)
-    ? value.coverage.issues.every(issue => typeof issue === "string")
-    : hasIssueCodes && value.coverage?.issues === undefined;
   requireResult(
     typeof value.text === "string" && value.text.length <= 4_100_000 && typeof value.extractor === "string"
     && Array.isArray(value.pages) && value.pages.length <= 100 && value.coverage
     && ["sufficient", "partial", "insufficient"].includes(value.coverage.status)
     && Number.isSafeInteger(value.coverage.processed_pages) && Number.isSafeInteger(value.coverage.total_pages)
     && value.coverage.processed_pages >= 0 && value.coverage.total_pages >= value.coverage.processed_pages
-    && validIssues && (!hasIssueCodes || (Array.isArray(issueCodes) && issueCodes.every(isNativeIssueEntry))),
+    && Array.isArray(issueCodes) && issueCodes.every(isNativeIssueEntry),
     "Invalid native extraction coverage",
   );
   for (const page of value.pages) {
@@ -166,9 +164,7 @@ function validateNativeResult(raw: unknown, locale?: string): MaterialExtraction
       );
     }
   }
-  const localizedIssues = Array.isArray(issueCodes) && issueCodes.length > 0
-    ? (issueCodes as NativeMaterialIssue[]).map(issue => localizeNativeIssue(issue, locale))
-    : (value.coverage.issues ?? []);
+  const localizedIssues = (issueCodes as NativeMaterialIssue[]).map(issue => localizeNativeIssue(issue, locale));
   const text = value.extractor === "macos-pdfkit-vision"
     ? value.pages
       .filter(page => page.text.length > 0)

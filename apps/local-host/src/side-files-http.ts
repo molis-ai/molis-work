@@ -146,7 +146,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
   const route = /^\/api\/side\/files\/(sources|entries|content|raw)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (request.method !== "GET") { json(405, { error: "Method not allowed" }); return true; }
+  if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return true; }
   const unknownSource = () => new ActionError("actions.subject_unavailable", "File source missing", { text_key: "workbench.side-files.error.source-missing" });
   const missingPreview = () => new ActionError("actions.input_invalid", "Invalid preview subject", { text_key: "common.error.invalid" });
   const noRaw = () => new ActionError("actions.subject_unavailable", "File has no raw preview", { text_key: "workbench.side-files.error.preview-missing" });

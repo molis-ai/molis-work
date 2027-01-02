@@ -462,12 +462,16 @@ fn stage_on_host(
     let request_target = format!("{}?{}", target.path(), target.query().unwrap_or(""));
     // Use chunked transfer so the terminating zero-length chunk is sent only after `after.metadata()`
     // confirms the file did not change mid-read; dropping early makes the Host discard the staging file.
+    let accept_language = crate::native_language::active_tag();
     let call = loopback_http::ShellCall {
         method: "POST",
         target: &request_target,
         content_type: Some("application/octet-stream"),
         content_length: None,
-        headers: &[("transfer-encoding", "chunked")],
+        headers: &[
+            ("transfer-encoding", "chunked"),
+            ("accept-language", accept_language.as_str()),
+        ],
     };
     let mut stream = loopback_http::shell_call(&call, |control, head| {
         let mut stream = loopback_http::open(

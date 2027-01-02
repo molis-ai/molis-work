@@ -17,6 +17,7 @@ import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
@@ -245,6 +246,17 @@ test("SLIM-15 all 16 plugin/module browser bundles satisfy typed esbuild, factor
       assert.doesNotMatch(html, /[一-鿿]/u, `${spec.owner}: server-drawn English contains no CJK`);
     }
   }
+});
+
+test("RAC-130 every word the Todo page says has a stable key with both languages, and none is a Chinese key", () => {
+  const calls = SHARED_SCAN.calls.filter(call => call.file === "plugins/native/todo/src/ui.ts" || call.file.startsWith("plugins/native/todo/src/browser/"));
+  assert.deepEqual(calls.filter(call => /\p{Script=Han}/u.test(call.key)), [], "the gate sees no Chinese translator keys, including aliases and embedded programs");
+  const used = new Set<string>(calls.map(call => call.key));
+  assert.ok(used.size > 200, "the page's keys were found");
+  assertPageWords("todo", [...used, ...promptPlaceKeys(todoManifest.prompts!)]);
+  const rawNames = ["取消选择", "周日", "周一", "周二", "周三", "周四", "周五", "周六", "昨天", "：", "查看", "明天", "提醒", "在等", "你", "稍后", "、", "，", "；"];
+  assert.deepEqual(rawNames.filter(key => key in pagePack("todo", "en").messages), [], "raw text cannot become a Todo message key");
+  assert.deepEqual(SHARED_SCAN.problems.filter(problem => problem.includes("plugins/native/todo/")), []);
 });
 
 test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translation keys with both languages", () => {

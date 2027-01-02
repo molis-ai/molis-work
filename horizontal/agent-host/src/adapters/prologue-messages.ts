@@ -159,17 +159,27 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
   });
   const view = (envelope: Envelope, project: string) => messageView(sessions, envelope, project);
   return {
-    /** Messages kept for a session's next round: given with its task, and marked delivered. */
-    async inbox(sessionId: string, project: string): Promise<string> {
+    /**
+     * Messages kept for a session's next round, given with its task. `delivered` marks them so once that round has started: a round
+     * that never starts leaves them for the next one. One that cannot be marked stays queued and is given again, and is reported.
+     */
+    async inbox(sessionId: string, project: string): Promise<{ text: string; delivered(): Promise<void> } | undefined> {
       // A request given to a round that was cut off (a restart, a failure) is still open: the sender may be waiting on it.
       const open = unanswered(sessionId).filter(envelope => envelope.awaitReply);
       const waiting = runtime.delivery.list({ to: { kind: "session", id: sessionId, revision: 1 } as ExactRef<"session"> }).filter(envelope => envelope.state === "queued");
-      if (!waiting.length && !open.length) return "";
-      const parts = [];
-      for (const envelope of waiting) { parts.push(await words(envelope, project)); await ack(envelope, "deliver"); }
-      if (waiting.length) await runtime.delivery.flush();
-      const reminders = await Promise.all(open.map(envelope => words(envelope, project)));
-      return hostNote(SESSION_HANDOFF, { incoming: parts, unanswered: reminders });
+      if (!waiting.length && !open.length) return undefined;
+      const [incoming, reminders] = await Promise.all([waiting, open].map(letters => Promise.all(letters.map(envelope => words(envelope, project)))));
+      return {
+        text: hostNote(SESSION_HANDOFF, { incoming, unanswered: reminders }),
+        async delivered() {
+          if (!waiting.length) return;
+          try {
+            // One withdrawn or answered since it was read has moved on already.
+            for (const { ref } of waiting) { const now = runtime.delivery.get(ref); if (now.state === "queued") await ack(now, "deliver"); }
+            await runtime.delivery.flush();
+          } catch (error) { unwoken?.("letter", sessionId, error); }
+        },
+      };
     },
     /** A round of this session finished normally: requests it was given and did not answer are done with. */
     async settle(sessionId: string) {

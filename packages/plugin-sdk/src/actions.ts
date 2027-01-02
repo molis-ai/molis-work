@@ -136,7 +136,9 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
     input: S; output: ActionSchema;
   } & ({ effect: "read"; finds?: true; result_items?: NonNullable<ActionMetadata["result_items"]>; account: ActionAccount & { send?: never } }
     | { effect: "external_send"; account: ActionAccount & { post?: never; send: NonNullable<ActionAccount["send"]> } }),
-  run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall) => Promise<O>
+  run: (input: Omit<InferActionInput<ServiceSchema<S>>, "account">, call: ServiceCall, caller: ActionCallContext) => Promise<O>,
+  /** What it reads, where it is no plain read of the service but the subject reader of one kind (`serviceSubject`). */
+  reads?: Pick<ActionMetadata, "subject_kinds" | "input_type" | "output_type">,
 ): { definition: ActionDefinition<InferActionInput<ServiceSchema<S>>, O>; handler: ActionHandlerBinding } {
   const { input, output, effect, ...metadata } = options;
   const write = effect === "external_send";
@@ -146,7 +148,7 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
     ...(write ? { result_subject: false, external: true, audiences: ["user", "agent", "workflow"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
     input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
-    output_schema: output,
+    output_schema: output, ...reads,
   });
   const handler = bindActionHandler(definition, (fields, caller) => {
     const account = caller.account;
@@ -177,7 +179,7 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
         assertJsonMatches(response, data, invalid);
         return { data: data as InferActionInput<S>, hasNext: reply.hasNext, nextCursor: reply.nextCursor, header: reply.header };
       },
-    });
+    }, caller);
   });
   return { definition, handler };
 }

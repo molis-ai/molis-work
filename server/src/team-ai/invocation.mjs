@@ -1,3 +1,4 @@
+import {proofRevoked} from '../ai-gateway/admission.mjs';
 import {sha256Text} from '../team-content.mjs';
 import { teamChatTask } from '../ai-gateway/task-context.mjs';
 import {
@@ -8,12 +9,20 @@ import {
   executeHoldRequest,
   renewHold,
 } from '../ai-gateway/billing-client.mjs';
-import {DEFAULT_MANAGED_MODEL, effectiveMaxOutput, validateTaskMetadata} from '../ai-gateway/budget.mjs';
+import {
+  ABUSE_POLICY_FORCE_NON_STREAM,
+  DEFAULT_MANAGED_MODEL,
+  effectiveMaxOutput,
+  limitedPolicyInputExceeded,
+  planBalanceDowngrade,
+  validateTaskMetadata,
+} from '../ai-gateway/budget.mjs';
 import {deriveAttemptId, isValidGatewayId} from '../ai-gateway/identity.mjs';
 import {LedgerConflictError, gatewayEnvName, readLedgerRow, writeLedger, ZERO_LEDGER_AMOUNTS} from '../ai-gateway/ledger.mjs';
-import {measureInputBytes, measureMessageBytes, meterUsage, parseOfficialUsage} from '../ai-gateway/metering.mjs';
+import {messageParts} from '../ai-gateway/tokenizer.mjs';
+import {errorUsage, measureReceived, measureInputBytes, measureMessageBytes, meterUsage, parseOfficialUsage} from '../ai-gateway/metering.mjs';
 import {PRICING_MODELS, PRICING_VERSION, estimateInputTokens} from '../ai-gateway/pricing.mjs';
-import {readBillingReceipt, readBillingReceiptByRequest} from '../ai-gateway/receipts.mjs';
+import {platformCommitFailure, readBillingReceipt, readBillingReceiptByRequest} from '../ai-gateway/receipts.mjs';
 import {stateIdentity} from '../ai-gateway/recovery.mjs';
 import {
   MAX_RENEWALS,
@@ -42,6 +51,92 @@ const fail = error => ({status:error instanceof GatewayError ? error.status : 50
   code:error instanceof GatewayError ? error.code : 'TEAM_AI_SERVICE_UNAVAILABLE'});
 const attribution = actor => ({teamId:actor.teamId, actorUserId:actor.userId,
   label:`AI（${actor.displayName || actor.userId}发起）`});
+
+// Observe the original promises before inference normalizes the response. A later
+// abort during disposal cannot change an already observed non-200 status.
+function managedRunBinding(binding, stopped, observeUsage, evidence) {
+  return {
+    async fetch(request) {
+      const response = await Promise.race([stopped, binding.fetch(request)]);
+      if (response.status !== 200) {
+        evidence.managed = true;
+        evidence.usage = await errorUsage(response, request.signal, evidence);
+        if (evidence.usage) evidence.usageAt = Date.now();
+        try {
+          await Promise.race([response.body?.cancel(), stopped]);
+        } catch { /* Disposal cannot change the HTTP failure. */ }
+        return response;
+      }
+      return {status:response.status, json:() => Promise.race([stopped, response.json()]).then(observeUsage)};
+    },
+  };
+}
+
+class RunCancelled extends GatewayError {
+  constructor() { super(409, 'TEAM_AI_CANCELLED'); }
+}
+
+async function runUntilCancelled(env, input, referenceId, signal, evidence) {
+  // Capture the response before the adapter rejects a blank or error result.
+  // Content stays request-local. Only counters may enter recovery state.
+  function observeUsage(value) {
+    evidence.reportedModel = value?.configuredModel ?? value?.model;
+    evidence.parts = messageParts(value?.choices?.[0]?.message ?? (env.ManagedInference ? {
+      content:value?.text, reasoning_content:value?.reasoning_content, tool_calls:value?.tool_calls,
+    } : null));
+    const parsed = parseOfficialUsage(value?.usage);
+    if (parsed.status === 'COMPLETE' || parsed.status === 'PARTIAL') {
+      evidence.usage = parsed;
+      evidence.usageAt = Date.now();
+    }
+    return value;
+  }
+  if (signal.aborted) throw new RunCancelled();
+  let onAbort;
+  const stopped = new Promise((_, reject) => {
+    onAbort = () => reject(new RunCancelled());
+    signal.addEventListener('abort', onAbort, {once:true});
+  });
+  try {
+    if (env.ManagedInference) {
+      const scoped = {ManagedInference:managedRunBinding(env.ManagedInference, stopped, observeUsage, evidence)};
+      return await inference(scoped, 'run', input, referenceId, signal);
+    }
+    // localRun normalizes transport errors. Capture the winner before that
+    // normalization, on the original fetch and text promises separately.
+    let stopError;
+    async function observe(pending) {
+      try {
+        return await Promise.race([stopped, pending]);
+      } catch (error) {
+        if (error instanceof RunCancelled) stopError = error;
+        throw error;
+      }
+    }
+    const transport = {
+      async fetchImpl(url, init) {
+        const response = await observe((env.fetchImpl ?? fetch)(url, init));
+        if (response.ok) return response;
+        evidence.usage = await errorUsage(response, init.signal, evidence);
+        if (evidence.usage) evidence.usageAt = Date.now();
+        // The status has already won. Stop waiting for cleanup on cancellation
+        // without changing the outcome callDeepSeek will report to localRun.
+        return {
+          ok:false, status:response.status,
+          body:{cancel:() => Promise.race([response.body?.cancel(), stopped])},
+        };
+      },
+      readJson:async response => observeUsage(JSON.parse(await observe(response.text()))),
+    };
+    try {
+      return await inference(env, 'run', input, referenceId, signal, transport);
+    } catch (error) {
+      throw stopError ?? error;
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
 
 function inputBytesOf(prompt, system) {
   return measureInputBytes({prompt, ...(system !== undefined ? {system} : {})});
@@ -83,10 +178,19 @@ export class TeamAIInvocation {
     const cancel = new URL(request.url).pathname === '/cancel';
     if (cancel) this.controller?.abort();
     const op = this.enqueue(async () => {
+      if (new URL(request.url).pathname === '/discard') {
+        const state = await this.store.get('op');
+        if (state?.phase === 'done' && sameAccess(state.proof, body.proof)) await this.discard(state);
+        return reply({});
+      }
       if (cancel) {
         const old = await this.store.get('op');
         if (!old) await this.saveCompleted({failure:fail(cancelled())});
-        else if (old.phase !== 'done' && old.phase !== 'expired') await this.finish(old, {failure:cancelled()});
+        else if (old.phase !== 'done' && old.phase !== 'expired') {
+          // A queued cancel may be replaying a failed run whose settlement
+          // reply was lost. Keep its original failure and ledger status.
+          await this.finish(old, {failure:old.failure ? null : cancelled()});
+        }
         return reply({requestId:body.requestId, ...attribution(body.actor)});
       }
       const controller = this.controller = new AbortController();
@@ -114,7 +218,15 @@ export class TeamAIInvocation {
   applyFailure(state, error) {
     const failure = fail(error);
     state.failure = failure;
-    if (failure.code === 'TEAM_AI_CANCELLED') {
+    if (!state.terminationReason) {
+      if (failure.code === 'TEAM_AI_CANCELLED') state.terminationReason = 'USER_ABORT';
+      else if (failure.code === 'TEAM_AI_INTERRUPTED' || failure.status < 500) state.terminationReason = 'UNKNOWN';
+      else state.terminationReason = 'PLATFORM_FAULT';
+    }
+    if (failure.code === 'INPUT_LIMIT_EXCEEDED') {
+      state.statusHint = 'forbidden';
+      state.errorCodeHint = failure.code;
+    } else if (failure.code === 'TEAM_AI_CANCELLED') {
       state.statusHint = 'cancelled';
       state.errorCodeHint = null;
     } else if (failure.status === 403) {
@@ -137,6 +249,7 @@ export class TeamAIInvocation {
     const state = await this.store.get('op');
     if (!state || state.phase === 'expired') return;
     if (state.phase === 'done') {
+      if (state.cleanupPending) await this.discard(state);
       if (state.expiresAt === undefined) return;
       if (state.expiresAt > Date.now()) await this.store.setAlarm(state.expiresAt);
       else await this.expire(state);
@@ -152,11 +265,12 @@ export class TeamAIInvocation {
     }
   }
 
-  async reserve(state) {
+  async reserve(state, rawByteLength) {
     try {
       const holdResult = await executeHoldRequest(this.env, state.holdRequest);
       const hold = holdResult?.hold;
       if (typeof hold?.id !== 'string' || !hold.id) throw unavailable();
+      state.abusePolicy = holdResult.abusePolicy;
       state.holdId = hold.id;
       state.holdReserved = hold.reserved === undefined || hold.reserved === null
         ? state.holdAmount
@@ -168,6 +282,25 @@ export class TeamAIInvocation {
       await this.save(state);
     } catch (error) {
       if (error instanceof BillingInsufficientError) {
+        // Alarm recovery has no prompt. A reduced request is replayed verbatim.
+        if (error.available != null && rawByteLength !== undefined && !state.downgraded) {
+          const plan = planBalanceDowngrade({
+            availableUnits:error.available, rawByteLength, maxOutputTokens:state.effectiveMaxOutput,
+            pricing:teamPricing(state.logicalModel), promptId:state.promptId, thinking:false,
+          });
+          if (plan.ok && plan.allowedOut < state.effectiveMaxOutput) {
+            state.downgraded = true;
+            state.effectiveMaxOutput = plan.allowedOut;
+            state.estimatedOutputTokens = String(plan.allowedOut);
+            state.holdAmount = plan.quote.holdCredits;
+            state.holdRequest = {
+              key:state.referenceId + '.reduced',
+              body:{...state.holdRequest.body, amount:state.holdAmount},
+            };
+            await this.save(state);
+            return this.reserve(state);
+          }
+        }
         const failure = new GatewayError(402, 'TEAM_AI_CREDITS_INSUFFICIENT');
         this.applyFailure(state, failure);
         await this.complete(state);
@@ -260,20 +393,7 @@ export class TeamAIInvocation {
   }
 
   async proofRevoked(proof) {
-    if (!proof || typeof proof !== 'object' || typeof proof.space !== 'string'
-        || typeof proof.userId !== 'string' || !proof.versions || typeof proof.versions !== 'object') {
-      return true;
-    }
-    const rows = await this.env.DB.prepare(
-      'SELECT scope, version FROM team_revocations WHERE space=? AND user_id=?',
-    ).bind(proof.space, proof.userId).all();
-    const current = new Map((rows?.results ?? []).map(row => [row.scope, row.version]));
-    for (const [scope, expected] of Object.entries(proof.versions)) {
-      if (!Number.isSafeInteger(expected)) return true;
-      const actual = current.get(scope);
-      if (actual !== undefined && actual !== expected) return true;
-    }
-    return false;
+    return proofRevoked(this.env.DB, proof);
   }
 
   /**
@@ -365,7 +485,7 @@ export class TeamAIInvocation {
       await writeTerminalLedger(this.env, receipt, null, {
         status: 'settle_failed',
         errorCode: failure.code,
-        startedAt: receipt.occurredAt,
+        startedAt: state.startedAt ?? receipt.occurredAt,
         endedAt: Date.now(),
         ttftMs: receipt.ttftMs,
       });
@@ -383,7 +503,10 @@ export class TeamAIInvocation {
     let status = state.statusHint;
     let errorCode = state.errorCodeHint ?? null;
     if (!status) {
-      if (receipt.attribution === 'PLATFORM_FAULT') {
+      if (receipt.terminationReason === 'USER_ABORT') {
+        status = 'cancelled';
+        errorCode = null;
+      } else if (receipt.terminationReason === 'UPSTREAM_ERROR' || receipt.attribution === 'PLATFORM_FAULT') {
         status = 'upstream_error';
         errorCode = receipt.faultReason ?? 'TEAM_AI_INTERRUPTED';
       } else {
@@ -391,10 +514,11 @@ export class TeamAIInvocation {
         errorCode = null;
       }
     }
-    return {status, errorCode, startedAt:receipt.occurredAt, endedAt:Date.now(), ttftMs:receipt.ttftMs};
+    return {status, errorCode, startedAt:state.startedAt ?? receipt.occurredAt, endedAt:Date.now(), ttftMs:receipt.ttftMs};
   }
 
   async persistZeroReceipt(state) {
+    const userAbort = state.terminationReason === 'USER_ABORT';
     const now = Date.now();
     const amount = state.holdReserved ?? state.holdAmount;
     const input = {
@@ -414,8 +538,9 @@ export class TeamAIInvocation {
       upstreamModel:state.upstreamModel,
       upstreamRequestId:null,
       pricingVersion:state.pricingVersion,
+      terminationReason:state.terminationReason ?? 'UNKNOWN',
       usageSource:'ZERO',
-      attribution:'PLATFORM_FAULT',
+      attribution:userAbort || state.terminationReason === 'UPSTREAM_ERROR' ? 'ZERO_COST' : 'PLATFORM_FAULT',
       estimatedInputTokens:state.estimatedInputTokens ?? '0',
       estimatedOutputTokens:state.estimatedOutputTokens ?? '0',
       inputHitTokens:'0',
@@ -428,9 +553,9 @@ export class TeamAIInvocation {
       costMicroCny:'0',
       holdOverrunMicroCny:'0',
       abortRiskMicroCny:'0',
-      faultReason:state.failure?.code ?? 'TEAM_AI_INTERRUPTED',
+      faultReason:userAbort ? null : (state.failure?.code ?? 'TEAM_AI_INTERRUPTED'),
       ttftMs:null,
-      occurredAt:state.occurredAt ?? state.startedAt,
+      occurredAt:state.usageAt ?? state.occurredAt ?? state.startedAt,
       now,
     };
     return persistReceipt(this.env, input);
@@ -438,32 +563,40 @@ export class TeamAIInvocation {
 
   async saveReceiptForResult(state, result, payload) {
     const pricing = teamPricing(state.logicalModel);
+    const failed = Boolean(state.failedUsage);
     const summary = {
       officialUsage:null,
       upstreamRequestId:typeof result?.upstreamRequestId === 'string' && result.upstreamRequestId
         ? result.upstreamRequestId
         : null,
-      ttftMs:Number.isSafeInteger(result?.ttftMs) && result.ttftMs >= 0
+      ttftMs:failed ? null : Number.isSafeInteger(result?.ttftMs) && result.ttftMs >= 0
         ? result.ttftMs
         : Math.max(0, Date.now() - state.startedAt),
       emittedBytes:Number.isSafeInteger(result?.outputUtf8Bytes) && result.outputUtf8Bytes >= 0
         ? result.outputUtf8Bytes
         : measureMessageBytes({content:result?.text ?? ''}),
-      upstreamError:false,
+      terminationReason:failed ? 'UPSTREAM_ERROR' : 'NORMAL_COMPLETE',
+      upstreamError:failed,
       cancelled:false,
       errorCode:null,
-      endedAt:Date.now(),
+      endedAt:state.usageAt,
     };
-    const parsed = parseOfficialUsage(result?.usage ?? null);
+    const parsed = state.failedUsage ?? parseOfficialUsage(result?.usage ?? null);
     summary.officialUsage = parsed.status === 'MISSING' ? null : parsed;
+    if (!failed) {
+      summary.reportedModel = payload.reportedModel ?? result.configuredModel;
+      summary.parts = payload.parts?.length ? payload.parts : messageParts({content:result.text});
+    }
     const metering = meterUsage({
+      received:failed ? state.failedTokens : await measureReceived(pricing, summary, null, summary.terminationReason),
+      terminationReason:summary.terminationReason,
       pricing,
       officialUsage:summary.officialUsage,
       ttftMs:summary.ttftMs,
-      inputUtf8Bytes:inputBytesOf(payload.prompt, payload.system),
+      inputUtf8Bytes:failed ? 0 : inputBytesOf(payload.prompt, payload.system),
       outputUtf8Bytes:summary.emittedBytes,
       platformFault:false,
-      faultReason:null,
+      faultReason:failed ? state.failure.code : null,
       cancelledByUser:false,
       reservedUnits:state.holdReserved ?? state.holdAmount,
       estimatedInputTokens:state.estimatedInputTokens,
@@ -577,7 +710,7 @@ export class TeamAIInvocation {
       };
       await this.save(state);
     }
-    if (state.phase === 'reserve') await this.reserve(state);
+    if (state.phase === 'reserve') await this.reserve(state, inputBytesOf(prompt, system));
     let failure = null;
     const deferred = {error:null};
     if (state.phase === 'held') {
@@ -590,29 +723,49 @@ export class TeamAIInvocation {
         const principal = await permit.json();
         if (principal.userId !== actor.userId || principal.teamId !== actor.teamId
             || !sameAccess(state.proof,principal.proof)) throw new GatewayError(403, 'TEAM_ACCESS_DENIED');
+        if (state.abusePolicy === ABUSE_POLICY_FORCE_NON_STREAM
+            && limitedPolicyInputExceeded({rawByteLength:inputBytesOf(prompt, system)})) {
+          throw new GatewayError(413, 'INPUT_LIMIT_EXCEEDED');
+        }
         state.phase = 'running';
         state.lastActivityAt = Date.now();
         await this.save(state);
         keepAlive = this.startKeepAlive(state);
         let result;
+        const evidence = {};
         try {
-          result = await inference(this.env, 'run', modelInput, state.referenceId, signal);
-          if (signal.aborted) throw cancelled();
+          const input = state.downgraded ? {...modelInput, maxOutputTokens:state.effectiveMaxOutput} : modelInput;
+          result = await runUntilCancelled(this.env, input, state.referenceId, signal, evidence);
+          state.usageAt = evidence.usageAt ?? Date.now();
         } catch (error) {
-          failure = signal.aborted ? cancelled() : error;
+          state.usageAt = evidence.usageAt ?? Date.now();
+          state.terminationReason = error instanceof RunCancelled ? 'USER_ABORT' : 'UPSTREAM_ERROR';
+          if (state.terminationReason === 'UPSTREAM_ERROR') {
+            const pricing = teamPricing(state.logicalModel);
+            const received = await measureReceived(pricing, {
+              officialUsage:evidence.usage, parts:evidence.parts, reportedModel:evidence.reportedModel,
+            }, null, state.terminationReason);
+            if (evidence.usage || received) {
+              state.failedUsage = evidence.usage ?? parseOfficialUsage(null);
+              state.failedTokens = received;
+            }
+          }
+          failure = error;
         } finally {
           await keepAlive.stop();
         }
         if (!failure) {
           let receipt;
           try {
-            receipt = await this.saveReceiptForResult(state, result, {prompt, system});
+            receipt = await this.saveReceiptForResult(state, result, {prompt, system, parts:evidence.parts, reportedModel:evidence.reportedModel});
+            state.terminationReason = receipt.terminationReason;
             state.statusHint = 'succeeded';
             state.errorCodeHint = null;
           } catch (error) {
             failure = error;
           }
           if (receipt && !failure) {
+            let committed = false;
             try {
               if (signal.aborted) throw cancelled();
               await saveResult(this.env.DB, state, {
@@ -620,6 +773,7 @@ export class TeamAIInvocation {
                 configuredModel:result.configuredModel,
                 truncated:result.truncated,
               }, signal);
+              committed = true;
               // Re-check cancellation and access after the content commit and before any
               // financial closure. A withdrawn member must never keep committed answer rows.
               if (signal.aborted) throw cancelled();
@@ -627,6 +781,7 @@ export class TeamAIInvocation {
               if (access.failure) throw access.failure;
               if (access.deferred) deferred.error = access.deferred;
             } catch (error) {
+              if (!committed && !(error instanceof GatewayError)) state.contentCommitFailed = true;
               failure = error instanceof GatewayError
                 ? error
                 : new GatewayError(503, 'TEAM_AI_SERVICE_UNAVAILABLE');
@@ -671,6 +826,9 @@ export class TeamAIInvocation {
         const receipt = row && !row.cancelled
           ? await readBillingReceiptByRequest(this.env.DB, stateIdentity(state))
           : null;
+        // A restart between issuing the voucher and committing the content
+        // leaves no deliverable result. No settlement was sent in running.
+        if (!row) state.contentCommitFailed = true;
         if (row && !row.cancelled && receipt) {
           if (await this.proofRevoked(state.proof)) {
             // A revocation may land after content commit and before postCommitAccess; the
@@ -696,11 +854,21 @@ export class TeamAIInvocation {
         if (!receipt) receipt = await readBillingReceipt(this.env.DB, state.attemptId);
         if (!receipt) {
           if (!state.holdId) throw unavailable();
-          receipt = await this.persistZeroReceipt(state);
+          receipt = state.failedUsage && Number.isSafeInteger(state.usageAt)
+            ? await this.saveReceiptForResult(state, null, null)
+            : await this.persistZeroReceipt(state);
+        }
+        if (state.contentCommitFailed && receipt.terminationReason === 'NORMAL_COMPLETE') {
+          receipt = await platformCommitFailure(this.env.DB, receipt);
         }
         let settlement;
         try {
+          state.terminationReason = receipt.terminationReason;
           settlement = await settleReceipt(this.env, receipt);
+          if (state.failure && receipt.terminationReason === 'UPSTREAM_ERROR'
+              && !settlement.reconciled && receipt.billedUnits !== '0') {
+            state.failure.code = 'UPSTREAM_CHARGED';
+          }
         } catch (error) {
           if (error instanceof GatewayError && [400, 402, 403, 409].includes(error.status)) {
             // Deterministic Billing refusals cannot converge by replaying every alarm.
@@ -738,7 +906,7 @@ export class TeamAIInvocation {
     state.reference = state.referenceId;
     if (state.failure) await deleteResult(this.env.DB, state.reference);
     const {digest, proof, reference} = state;
-    await this.saveCompleted({digest, proof, reference, failure:state.failure ?? null});
+    await this.saveCompleted({digest, proof, reference, terminationReason:state.terminationReason ?? 'UNKNOWN', failure:state.failure ?? null});
   }
 
   async saveCompleted(result) {
@@ -748,6 +916,18 @@ export class TeamAIInvocation {
       this.store.put('op', {...result, phase:'done', expiresAt}),
       this.store.setAlarm(expiresAt),
     ]);
+  }
+
+  async discard(state) {
+    if (!state.reference) return;
+    // Persist the replay veto before D1 cleanup so an interrupted delete can be retried by alarm.
+    state.failure = fail(new GatewayError(403,'TEAM_ACCESS_CHANGED'));
+    state.cleanupPending = true;
+    await this.save(state);
+    await deleteResult(this.env.DB,state.reference);
+    delete state.cleanupPending;
+    delete state.reference;
+    await this.store.put('op',state);
   }
 
   async expire(state) {

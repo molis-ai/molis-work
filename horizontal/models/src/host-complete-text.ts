@@ -11,7 +11,7 @@ import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, errorCode } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, modelSendBinding, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_PROVIDER_ID, managedAccountLease, readManagedPreferences } from "./managed-models.js";
+import { MANAGED_PROVIDER_ID, managedSpaceOf, managedAccountLease, readManagedPreferences } from "./managed-models.js";
 import { modelHost } from "./model-host.js";
 import { savedModelFallback } from "./model-settings.js";
 import type { ModelFallbackSelection, ModelProviderRecord } from "@molis-ai/molis-work-contracts/services/models";
@@ -176,7 +176,7 @@ function resolveTextSelection(home: string, options: HostTextOptions): ResolvedT
       // A managed track that cannot run or a disabled/invalid saved provider never silently activates an environment credential.
       if (readManagedPreferences(home, opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
     }
-    if (options.selection || options.savedOnly) return undefined;
+    if (options.selection || options.savedOnly || managedSpaceOf(home).spaceKind === "team") return undefined;
     const env = options.env ?? process.env, initial = environmentModel(env);
     if (!initial) return undefined;
     keepOpen = true;
@@ -236,7 +236,9 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
       validatePrompt(prompt); request?.signal?.throwIfAborted();
       // A key from the environment has no model settings to mark: it stays a text-only model.
       assertVisionInput(request, false);
-      const now = () => catalog.read(store => store?.list().length) ? undefined : environmentModel(env), before = now();
+      const now = () => managedSpaceOf(home).spaceKind === "team" || catalog.read(store => store?.list().length)
+        ? undefined : environmentModel(env);
+      const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before), record = recordsUsage(home, request);
       const observed = record ? { ...request, onReceipt: record } : request;
@@ -368,12 +370,13 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
 }
 
 /** Maps a managed gateway refusal (402/403/400/401) to the person's structured model_provider error with locale text_key. */
-function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTokens?: number } = {}): ActionError | null {
+function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTokens?: number; team: boolean }): ActionError | null {
   if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) return null;
   const record = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
   const details = typeof record.details === "object" && record.details !== null ? record.details as Record<string, unknown> : {};
   const status = typeof record.status === "number" ? record.status : undefined;
   const gateway = typeof record.gateway === "object" && record.gateway !== null ? record.gateway as Record<string, unknown> : {};
+  if (gateway.code === "UPSTREAM_CHARGED") return interruptedAfterSpendError(error);
   const text = [
     typeof record.message === "string" ? record.message : "",
     typeof record.code === "string" ? record.code : "",
@@ -381,6 +384,11 @@ function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTok
     typeof record.providerReason === "string" ? record.providerReason : "",
   ].join(" ");
   if (status === 402 || /INSUFFICIENT_CREDITS|insufficient_quota|quota-exceeded/i.test(text)) {
+    if (context.team) {
+      return new ActionError("model_provider.credits_insufficient", "Team AI credits insufficient", {
+        kind: "invalid", text_key: "workbench.settings-models.managed-low-credits", details: { status: 402 },
+      });
+    }
     const available = typeof record.available === "string" ? record.available : typeof details.available === "string" ? details.available : undefined;
     return new ActionError("model_provider.credits_insufficient", "Molis platform credits are insufficient for this space", {
       kind: "invalid", text_key: "workbench.model-provider.credits-insufficient", details: { status: 402, ...(available ? { available } : {}) },
@@ -596,9 +604,11 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
         } catch (error) {
           if (keychainStopped) throw new ActionError("actions.configuration_unavailable", "The macOS Keychain is unavailable",
             { text_key: "workbench.model-provider-setup.error.keychain-stopped" });
-          if (!managedLease) throw error;
+          if (!managedLease || modelContextOverflow(error)) throw error;
           try { managedLease.assertCurrent(); } catch { throw error; }
-          const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });
+          const mapped = mapManagedGatewayError(error, {
+            requestedMaxOutputTokens: maxOutputTokens, team: managedSpaceOf(home).spaceKind === "team",
+          });
           if (mapped) throw mapped;
           if ((!(error instanceof ActionError) || error instanceof PrologueInferenceError) && answered && !signal?.aborted) throw interruptedAfterSpendError(error);
           throw error;
@@ -615,7 +625,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       let completed: PrologueTextResult;
       try { completed = await infer(initial); }
       catch (error) {
-        if (answered || readStarted || !modelContextOverflow(error)) throw error;
+        if (managedLease || answered || readStarted || !modelContextOverflow(error)) throw error;
         // A provider may have a smaller window than it advertised. Retry once only if delivery changes.
         await checkAuthority();
         // The provider only reports that the assembled request is too large.

@@ -1,5 +1,5 @@
 export {
-  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, prepareWebSearch,
+  accountSources, assertProviderEvents, connectorReadyChecker, type ConnectorSourcePortOptions, listConnectorConnectionViews, prepareWebSearch, pullMessages,
   readModelApiConnectorData, setWebSearchDefault, supportsAccountSource, webSearchSettings,
 } from "./access-sources.js";
 export { accountQuestion, isAccountQuestionId, type CategoryAccount, type CategoryAccounts } from "./account-questions.js";
@@ -8,7 +8,7 @@ export {
   type CandidateCheck, checkCandidateKey, createPluginConnectionsPort, forgetProjectConnectionBindings, inspectApiConnection,
   rememberCandidateCheck, verifyEnabledConnection, withAccount,
 } from "./access.js";
-export { chosenActionAccount, listActionAccounts, resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
+export { accountToHear, chosenActionAccount, listActionAccounts, resolveActionAccount, type SavedFileRequest, type SavedFiles } from "./action-account.js";
 export {
   connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages, connectorUsagesAction, connectorUsagesSwitchAction,
 } from "./actions-slots.js";

@@ -71,7 +71,8 @@ pub(super) fn classify(namespace: &str, key: &str, team: bool) -> Policy {
             if serde_json::from_str::<[String; 2]>(key).is_ok_and(|[partition, plugin]| {
                 (partition == "personal" || super::team_assets::project(&partition))
                     && super::team_assets::plugin_uuid(&plugin)
-                    && serde_json::json!([partition, plugin]).to_string() == key
+                    && serde_json::to_string(&[partition, plugin])
+                        .is_ok_and(|canonical| canonical == key)
             }) =>
         {
             Policy::Latest

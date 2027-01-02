@@ -1,7 +1,9 @@
 import type { MemoryPage, MemoryRecord, MemoryMeta, MemorySourceIdentity, MemorySourceSnapshot, MemoryExtractor, MemoryFormationInput, MemoryFormationResult, MemoryCallerContext, MemoryPromotionIdentity, MemoryPromotionPolicy } from "@prologue/sdk";
 import { createConservativeCounter } from "@prologue/sdk";
-import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDirectory, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryPage, AgentMemoryEntry as Entry, AgentMemoryMeta as Meta, AgentMemoryCandidateEntry as Candidate, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryDirectory, AgentRecalledMemory, AgentTextMaterial, AgentMemoryDraftNote, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryFormationResult, AgentMemoryFormationSlot, AgentMemoryPromotion, AgentMemoryPromotionIdentity, AgentMemoryUseReceipt, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
+import { HOST_MATERIALS } from "../rounds/going-on.js";
+import { memoryTokens } from "./prologue-frozen.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import type { RunRecord } from "./prologue-run-store.js";
 
@@ -208,6 +210,31 @@ export function memoryDirectoryText({ cards, unfiled }: AgentMemoryDirectory): s
   const said = (of: (cards: Card[]) => object) => JSON.stringify({ source: "memory-cards", categories: [...categories].map(([category, own]) => ({ category, ...of(own) })), unfiled });
   const whole = said(own => ({ cards: own }));
   return counter.count(whole).tokens > DIRECTORY_TOKENS ? said(own => ({ cards_not_listed: own.length })) : whole;
+}
+
+/** What goes round a memory's words as the runtime tells it, at the most, in bytes: where it is from, its id, and that it may be told anew. */
+const TOLD_WITH_BYTES = 520;
+/**
+ * The memories a round has room for, and a directory that says so. What comes with a card that is always given stays out where it has no room: the
+ * runtime would leave it out as well, but the directory would still say that all of the card is here. Such a card is as any other, for the AI to open.
+ * Left to the runtime, a round over its room would also be told all of them anew each time.
+ */
+export function withRoomForMemories<Role extends { memory?: AgentRecalledMemory | null }>(role: Role, materials: readonly AgentTextMaterial[], window: number | undefined): { role: Role; materials: readonly AgentTextMaterial[] } {
+  const { memory } = role, told = materials.find(one => one.material_id === HOST_MATERIALS.memory);
+  if (!memory?.directory || !told) return { role, materials };
+  const short = new Set<string>();
+  let room = memoryTokens(window, told.text);
+  const pinned = memory.pinned.filter(({ bytes = 0, cards = [], with_card }) => {
+    const takes = counter.count(" ".repeat(bytes + TOLD_WITH_BYTES)).tokens;
+    if (takes > room) for (const card of cards) short.add(card);
+    if (takes > room && with_card) return false;
+    room = Math.max(0, room - takes);
+    return true;
+  });
+  if (!short.size) return { role, materials };
+  const directory: AgentMemoryDirectory = { ...memory.directory, cards: memory.directory.cards.map(({ given, ...card }) => given && !short.has(card.card_id) ? { ...card, given } : card) };
+  const text = told.text.replace(memoryDirectoryText(memory.directory), () => memoryDirectoryText(directory));
+  return { role: { ...role, memory: { ...memory, pinned, directory } }, materials: materials.map(one => one === told ? { ...one, text } : one) };
 }
 
 /** Deliver body-free Run observations; a failed projection never replays model execution. */

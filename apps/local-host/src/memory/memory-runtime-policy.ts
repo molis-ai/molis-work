@@ -14,6 +14,7 @@ import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-ag
 import { formationAllowed, MEMORY_ALWAYS, MEMORY_LAYER, MEMORY_MAY_CHANGE, memoryErrors, pluginReadsKind, reachesPlugin, spaceOf, type MemoryForgettingPhase, type MemoryInputIdentity, type MemoryReaderIdentity, readMemoryInputSource, type AssistantMemorySourceWork } from "@molis-ai/molis-work-service-memory";
 import { onPluginChanged } from "../effective-plugin-manifests.js";
 import { PROLOGUE_APP_ID } from "@molis-ai/molis-work-service-agent-host";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { memorySceneTaxonomy, pluginMemoryScene } from "./memory-plugin-scene.js";
 
 type Options = NonNullable<PrologueNodeAdapterOptions["memory"]>;
@@ -63,7 +64,10 @@ const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
  */
 const UNBOUNDED = { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER, maxItems: Number.MAX_SAFE_INTEGER, maxChars: Number.MAX_SAFE_INTEGER, budgetTokens: Number.MAX_SAFE_INTEGER };
 
-/** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); who reads what is asked at each operation below. */
+/**
+ * The App's declared classification over the Home's scene list (`memorySceneTaxonomy`). A scene says where a memory was noted, never who may read it:
+ * that is asked at each operation below, by its spaces, its kind, its card and 谁能用.
+ */
 function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtractor): Options["policy"] {
   return {
     preset: "manual",
@@ -79,7 +83,7 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
         actions: ACTIONS, formation: extractor ? ["run-end" as const, "app-scheduled" as const] : [],
-        read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
+        read: { modes: ["explicit", "task", "resident"] as const, visible: { scenes } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
         budgets: UNBOUNDED,
       })),
@@ -251,7 +255,9 @@ export function memoryRuntimePolicy(ownerFor: () => MemoryRuntimePolicyOwner | u
         previous = next;
       };
       refresh();
-      return onPluginChanged(refresh);
+      const own = home && resolveHomeDirectory(home);
+      // Another Home of this process (a team's space) changes nothing here.
+      return onPluginChanged(changedHome => { if (!own || changedHome === undefined || changedHome === own) refresh(); });
     },
     ...(extractor ? { extractor } : {}),
     async authorize(caller, request, session, target) {

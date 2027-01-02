@@ -1,3 +1,4 @@
+import { renderButton, renderSelect, renderSettingRow, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SyncRecoveryRecord } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {
@@ -59,29 +60,25 @@ const syncMegabytes = (bytes: number, places: number) =>
 
 function buildConflictRow(ctx: SyncCtx, collection: Collection, item: Conflict) {
   const readText = globalThis.t.text;
-  const row = node("section", "settings-section");
-  row.append(
-    node("h2", "", collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: String(item.key).slice(-24) }))),
-    node("p", "", item.reason),
-  );
+  const row = node("div");
+  row.innerHTML = renderSettingRow({
+    name: collection.title + " · " + (item.title || readText("workbench.settings-sync.object-id", { id: String(item.key).slice(-24) })),
+    hint: item.reason, control: '<span data-conflict-action></span>',
+  });
+  const action = row.querySelector<HTMLElement>("[data-conflict-action]")!;
   const details = node("details", "settings-data-disclosure");
   details.append(node("summary", "", readText("workbench.settings-sync.asset-identity")), node("code", "", item.key));
   row.append(details);
-  if (item.waiting) {
-    const b = node("button", "mw-btn mw-btn--secondary", readText("workbench.settings-sync.retry-sync"));
-    b.type = "button";
-    b.addEventListener("click", () => ctx.page.act(() => ctx.request("/run", {}, "POST")));
-    row.append(b);
-    return row;
-  }
-  row.append(ctx.dialogViews.button("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item)));
+  action.append(item.waiting
+    ? ctx.dialogViews.settingButton("workbench.settings-sync.retry-sync", () => ctx.page.act(() => ctx.request("/run", {}, "POST")))
+    : ctx.dialogViews.settingButton("workbench.settings-sync.compare-versions", () => ctx.compare(collection, item)));
   return row;
 }
 
 function renderCollectionFields(ctx: SyncCtx, data: Available, draft: Map<string, boolean> | null, rebuild: boolean) {
   const readText = globalThis.t.text;
   const selected = new Set(data.policy.selections.map(namespace));
-  if (rebuild) ctx.fields.replaceChildren(node("legend", "", readText("workbench.settings-sync.content-sync")));
+  if (rebuild) ctx.fields.replaceChildren();
   const groups: [string, (item: Collection) => boolean][] = [
     [readText("workbench.settings-sync.group-platform"), (item) => item.group === "platform"],
     [readText("workbench.settings-sync.group-plugins"), (item) => item.group !== "platform"],
@@ -89,32 +86,29 @@ function renderCollectionFields(ctx: SyncCtx, data: Available, draft: Map<string
   for (const [groupLabel, match] of groups) {
     const items = data.collections.map((item, index) => [index, item] as const).filter(([, item]) => !item.follows && match(item));
     if (!items.length) continue;
-    if (rebuild) ctx.fields.append(node("p", "settings-muted", groupLabel));
+    if (rebuild) ctx.fields.append(node("h3", "mw-settings-subhead", groupLabel));
     for (const [index, item] of items) {
       if (rebuild) {
-        const row = node("div", "sync-row"), label = node("label", "mw-check-row");
-        const input = node("input", "mw-check");
-        input.type = "checkbox";
-        input.dataset.slot = "checkbox";
-        input.dataset.collection = String(index);
-        const count = node("span", "settings-muted");
-        label.append(input, node("span", "", item.title));
-        row.append(label, count);
+        const row = node("div");
+        row.innerHTML = renderSettingRow({
+          name: item.title, label: true,
+          control: '<span data-sync-count></span>' + renderSwitch({ attrs: { "data-collection": String(index), "aria-label": item.title } }),
+        });
         ctx.fields.append(row);
-        ctx.collectionInputs[index] = input;
-        ctx.collectionCounts[index] = count;
+        ctx.collectionInputs[index] = row.querySelector<HTMLInputElement>("[data-collection]")!;
+        ctx.collectionCounts[index] = row.querySelector<HTMLElement>("[data-sync-count]")!;
       }
       const ns = namespace(item.selection);
       const checked = draft?.get(ns) ?? selected.has(ns);
       if (ctx.collectionInputs[index].checked !== checked) ctx.collectionInputs[index].checked = checked;
       const counted = [item, ...data.collections.filter((row) => row.follows && namespace(row.follows) === ns)];
       const total = (key: "pending" | "waitingCount" | "decisionCount") => counted.reduce((sum, row) => sum + row[key], 0);
-      const waiting = total("waitingCount");
-      const countText =
-        countWords("workbench.settings-sync.pending-upload", total("pending")) +
-        " · " +
-        countWords("workbench.settings-sync.conflict", total("decisionCount")) +
-        (waiting ? " · " + countWords("workbench.settings-sync.waiting-linked-assets", waiting) : "");
+      const pending = total("pending"), decisions = total("decisionCount"), waiting = total("waitingCount");
+      const countText = [
+        pending && countWords("workbench.settings-sync.pending-upload", pending),
+        decisions && countWords("workbench.settings-sync.conflict", decisions),
+        waiting && countWords("workbench.settings-sync.waiting-linked-assets", waiting),
+      ].filter(Boolean).join(" · ");
       if (ctx.collectionCounts[index].textContent !== countText) ctx.collectionCounts[index].textContent = countText;
     }
   }
@@ -137,9 +131,9 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     return ctx.request<ConflictPage | Unavailable>("/conflicts?" + query);
   };
   const pageNodes = (page: ConflictPage): HTMLElement[] => {
-    const nodes = page.conflicts.map((item) => buildConflictRow(ctx, collection, item));
+    const nodes: HTMLElement[] = page.conflicts.map((item) => buildConflictRow(ctx, collection, item));
     if (!page.nextConflict) return nodes;
-    const more = ctx.dialogViews.button("workbench.settings-sync.load-more", async () => {
+    const more = ctx.dialogViews.settingButton("workbench.settings-sync.load-more", async () => {
       if (more.disabled || ctx.busy) return;
       more.disabled = true;
       const token = ++pageRead, generation = ctx.readGeneration;
@@ -165,9 +159,11 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     nodes.push(more);
     return nodes;
   };
-  if (partitions.length > 1) {
+  if (partitions.length > 1 && (collection.conflicts.length || collection.nextConflict)) {
     const label = node("label", "mw-check-row", collection.title + " · " + readText("workbench.sessions.filter-projects"));
-    const filter = node("select", "");
+    const picker = node("span");
+    picker.innerHTML = renderSelect();
+    const filter = picker.querySelector("select")!;
     for (const option of [{ id: "", title: readText("workbench.authorization.all-projects") }, ...partitions]) {
       const entry = node("option", "", option.title);
       entry.value = option.id;
@@ -203,32 +199,27 @@ function buildConflictGroup(ctx: SyncCtx, data: Available, collection: Collectio
     });
   } else rows.push(...pageNodes(collection));
   for (const item of collection.failures || []) {
-    const row = node("section", "settings-section");
-    row.append(
-      node("h2", "", readText("workbench.settings-sync.items-needing-attention")),
-      node("p", "", item.reason),
-      node("code", "", item.key),
-      ctx.dialogViews.button("workbench.settings-sync.retry-item", () =>
-        ctx.page.act(() => ctx.request("/retry-item", { namespace: ns, key: item.key, direction: item.direction }, "POST")),
-      ),
-    );
+    const row = node("div");
+    row.innerHTML = renderSettingRow({ name: readText("workbench.settings-sync.items-needing-attention"),
+      hint: item.reason, control: '<span data-conflict-action></span>' });
+    row.append(node("code", "", item.key));
+    row.querySelector("[data-conflict-action]")!.append(ctx.dialogViews.settingButton("workbench.settings-sync.retry-item", () =>
+      ctx.page.act(() => ctx.request("/retry-item", { namespace: ns, key: item.key, direction: item.direction }, "POST")),
+    ));
     rows.push(row);
   }
 }
 
 function renderRetainedHistory(ctx: SyncCtx, data: Available) {
   const readText = globalThis.t.text;
-  const history = ctx.root.querySelector<HTMLElement>("[data-sync-history]")!;
+  const history = ctx.root.querySelector<HTMLElement>("[data-sync-versions]")!;
   history.replaceChildren();
-  const retained = node("details", "settings-data-disclosure");
-  retained.append(node("summary", "", readText("workbench.settings-sync.retained-versions")));
-  history.append(retained);
   for (const collection of data.collections) {
-    const entry = node("div", "sync-row");
-    entry.append(
-      node("span", "", collection.title),
-      ctx.dialogViews.button("workbench.settings-sync.cloud-history", () => ctx.cloudHistory(collection)),
-      ctx.dialogViews.button("workbench.settings-sync.local-history", async () => {
+    const entry = node("div");
+    entry.innerHTML = renderSettingRow({ name: collection.title, control: '<span data-version-actions></span>' });
+    entry.querySelector("[data-version-actions]")!.append(
+      ctx.dialogViews.settingButton("workbench.settings-sync.cloud-history", () => ctx.cloudHistory(collection)),
+      ctx.dialogViews.settingButton("workbench.settings-sync.local-history", async () => {
         try {
           const response = await ctx.request<{ items: SyncRecoveryRecord[] }>(
             "/recoveries?namespace=" + encodeURIComponent(namespace(collection.selection)),
@@ -245,7 +236,7 @@ function renderRetainedHistory(ctx: SyncCtx, data: Available) {
         }
       }),
     );
-    retained.append(entry);
+    history.append(entry);
   }
 }
 
@@ -297,8 +288,11 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     document.querySelectorAll<HTMLDialogElement>("[data-sync-dialog]").forEach((dialog) => dialog.close());
     ctx.resetQuota();
   }
+  ctx.dirty = draft !== null;
+  ctx.root.querySelector<HTMLElement>("[data-sync-draft]")!.hidden = !ctx.dirty;
+  ctx.root.querySelector<HTMLElement>("[data-sync-actions]")!.hidden = !data.available;
+  ctx.root.querySelector<HTMLElement>("[data-sync-copy-row]")!.hidden = data.copyAvailable !== true;
   const identity = ctx.root.querySelector<HTMLElement>("[data-sync-identity]")!;
-  identity.style.overflowWrap = "anywhere";
   identity.textContent = data.available
     ? readText("workbench.settings-sync.space-space-device-device", {
         space: [document.querySelector<HTMLElement>("[data-personal-name]")?.textContent?.trim(), data.policy.spaceId].filter(Boolean).join(" · "),
@@ -320,37 +314,37 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ctx.fields.replaceChildren();
     ctx.error.hidden = true;
     ctx.status.dataset.syncComplete = "false";
+    ctx.status.dataset.attention = "false";
     ctx.status.textContent = data.reason;
     if (data.localAction || data.expired) {
-      const action = document.createElement("button");
-      action.type = "button";
-      action.className = "mw-btn mw-btn--secondary mw-btn--sm";
-      if (data.expired) {
-        action.dataset.personalAction = "login";
-        action.textContent = readText("workbench.account.sign-in-again");
-      } else if (data.localAction === "switch-space") {
-        action.dataset.personalAction = "spaces";
-        action.textContent = readText("workbench.spaces.switch");
-      } else {
-        action.setAttribute("data-unified-account-link", "");
-        action.textContent = readText("workbench.account.sign-in-register");
-      }
-      ctx.account.append(" ", action);
+      const switchSpace = data.localAction === "switch-space";
+      ctx.account.innerHTML = renderButton({
+        label: data.expired ? readText("workbench.account.sign-in-again") : switchSpace
+          ? readText("workbench.spaces.switch") : readText("workbench.account.sign-in-register"),
+        variant: "secondary",
+        attrs: data.expired || switchSpace ? { "data-personal-action": data.expired ? "login" : "spaces" } : { "data-unified-account-link": true },
+      });
     } else {
       // A service outage can follow a write. Retry only the status read.
       ctx.retryAction = () => void ctx.load();
       ctx.retry.hidden = false;
     }
     ctx.root.querySelector<HTMLElement>("[data-sync-conflicts]")!.replaceChildren();
-    ctx.root.querySelector<HTMLElement>("[data-sync-history]")!.replaceChildren();
+    ctx.root.querySelector<HTMLElement>("[data-sync-versions]")!.replaceChildren();
+    ctx.root.querySelector<HTMLDetailsElement>("[data-sync-history]")!.open = false;
     return;
   }
-  ctx.root.querySelector<HTMLElement>("[data-sync-quota]")!.textContent = data.quota
+  const quota = ctx.root.querySelector<HTMLElement>("[data-sync-quota]")!;
+  quota.textContent = data.quota
     ? readText("workbench.settings-sync.cloud-storage", { used: syncMegabytes(data.quota.usedBytes, 2), limit: syncMegabytes(data.quota.limitBytes, 0) })
-    : "";
+    : readText("workbench.settings-sync.quota-details");
+  const fraction = data.quota && data.quota.limitBytes > 0 ? Math.min(1, data.quota.usedBytes / data.quota.limitBytes) : null;
+  if (fraction === null) quota.style.removeProperty("--sync-used");
+  else quota.style.setProperty("--sync-used", fraction * 100 + "%");
   ctx.root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
   const progress = data.progress, tx = data.transfer;
   ctx.status.dataset.syncComplete = String(progress.complete);
+  ctx.status.dataset.attention = String(Boolean(data.error || progress.conflicts || progress.waiting || progress.failures || progress.unavailable));
   ctx.status.textContent = data.running
     ? tx && tx.total > 0
       ? readText("workbench.settings-sync.syncing-progress", { done: syncMegabytes(tx.done, 1), total: syncMegabytes(tx.total, 1) })
@@ -410,6 +404,7 @@ export function mount(root: HTMLElement) {
   const showUnavailable = () => {
     account.replaceChildren();
     status.dataset.syncComplete = "false";
+    status.dataset.attention = "false";
     status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable");
     status.classList.remove("mw-loading");
   };
@@ -433,7 +428,7 @@ export function mount(root: HTMLElement) {
       if (deviceOnly && ctx.state?.available && data.available) {
         ctx.state.device = data.device;
         root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.checked = data.device.automatic === true;
-      } else { if (ctx.dirty) ctx.listSnapshot = null; ctx.dirty = false; ctx.render(data); }
+      } else ctx.render(data);
     } catch (failure) {
       if (root.isConnected) {
         molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
@@ -471,7 +466,14 @@ export function mount(root: HTMLElement) {
   bindProjects(page, dialogViews);
   ctx.resetQuota = bindStorage(page, dialogViews, historyKey, syncMegabytes, () => ctx.load());
   mounted.set(root, () => ctx.load());
-  form.addEventListener("change", (event) => { if (!(event.target as Element).matches("[data-sync-automatic]")) { ctx.dirty = true; ctx.readGeneration++; } });
+  fields.addEventListener("change", () => {
+    const current = ctx.state;
+    if (!current?.available) return;
+    const selected = new Set(current.policy.selections.map(namespace));
+    ctx.dirty = ctx.collectionInputs.some((input, index) => input.checked !== selected.has(namespace(current.collections[index].selection)));
+    root.querySelector<HTMLElement>("[data-sync-draft]")!.hidden = !ctx.dirty;
+    ctx.readGeneration++;
+  });
   root.querySelector<HTMLInputElement>("[data-sync-automatic]")!.addEventListener("change", (event) => {
     const input = event.target as HTMLInputElement, automatic = input.checked, previous = (ctx.state as Available).device.automatic === true;
     void act(async () => { try { return await request("/device", { automatic }, "PUT"); } catch (err) { input.checked = previous; throw err; } }, true);
@@ -481,11 +483,16 @@ export function mount(root: HTMLElement) {
     if (!ctx.state?.available) return;
     const current = ctx.state;
     const selections = [...current.unavailable, ...[...fields.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => current.collections[Number(input.dataset.collection)].selection)];
-    void act(() => request("/policy", { ...current.policy, selections }, "PUT"), false, false, () => form.requestSubmit());
+    void act(async () => {
+      const saved = await request("/policy", { ...current.policy, selections }, "PUT");
+      ctx.dirty = false;
+      ctx.listSnapshot = null;
+      return saved;
+    }, false, false, () => form.requestSubmit());
   });
   const runNow = () => {
     if (ctx.dirty) { error.textContent = readText("workbench.settings-sync.save-before-syncing"); error.hidden = false; return; }
-    if (!ctx.busy) { status.dataset.syncComplete = "false"; status.textContent = readText("workbench.settings-sync.syncing"); }
+    if (!ctx.busy) { status.dataset.syncComplete = "false"; status.dataset.attention = "false"; status.textContent = readText("workbench.settings-sync.syncing"); }
     void act(() => request("/run", {}, "POST"), false, false, runNow);
   };
   root.querySelector<HTMLElement>("[data-sync-run]")!.addEventListener("click", runNow);

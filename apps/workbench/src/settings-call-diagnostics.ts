@@ -1,4 +1,4 @@
-import { format, t as uiText, renderObjectRow, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText, renderButton, renderInput, renderObjectRow, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shortCallId } from "@molis-ai/molis-work-ui-host";
 import type { SettingsRenderPrimitives } from "./settings-renderer.js";
 import type { MolisWorkSettingsView, WebPeriodicTask } from "./settings-view.js";
@@ -49,8 +49,13 @@ function renderCallIdButton(id: string, { escapeHtml: e }: CallText): string {
 }
 
 /** One call: what was called, for whom, how it ended and its 诊断编号; `where` adds the project it was made in and the way to its call history. */
-export function renderCallRow(row: CallRowView, p: CallText, where?: { label: string; href?: string }): string {
+export function renderCallRow(row: CallRowView, p: CallText, where?: { label: string; href?: string }, projectId?: string): string {
   const { readText, escapeHtml: e } = p;
+  const id = row.matched_call_id ?? row.call_id;
+  const lookup = new URLSearchParams({ call: shortCallId(id) });
+  if (projectId) lookup.set("project", projectId);
+  const link = where ? "" : renderButton({ label: uiText.text("workbench.call-row.view-in-diagnostics"),
+    href: "/settings/diagnostics?" + lookup, variant: "link" });
   const at = row.last_at ?? row.at;
   const localTime = (value: string) => Number.isNaN(Date.parse(value)) ? value : format.date(value, "datetime-with-seconds");
   const title = row.operation === "unknown" ? uiText.text("workbench.call-row.unknown-operation") : row.title;
@@ -60,7 +65,7 @@ export function renderCallRow(row: CallRowView, p: CallText, where?: { label: st
     + `<p>${source}${e(callerLabel(row, readText))} · <time datetime="${e(at)}">${e(localTime(at))}</time></p>`
     + (row.count && row.count > 1 ? `<p>${uiText("workbench.call-row.same-result-count-count-row-first", { count: row.count, at: localTime(row.at) })}</p>` : "")
     + (!row.ok && !row.refused && row.message ? `<p>${uiText("workbench.call-row.reason-failure", { message: row.message })}</p>` : "")
-    + `<p>${renderCallIdButton(row.matched_call_id ?? row.call_id, p)}</p>`
+    + `<p>${renderCallIdButton(id, p)} ${link}</p>`
     + (where ? `<p>${e(where.label)}${where.href ? ` · <a href="${e(where.href)}">${uiText("workbench.call-row.view-call-history")}</a>` : ""}</p>` : "")
     + `<details class="capability-contract"><summary>${uiText("workbench.call-row.technical-details")}</summary><p><code>${e(row.capability_id)}</code>${actor}</p>`
     + (!row.ok && row.code ? `<p>${uiText("workbench.call-row.error-code", { code: row.code })}</p>` : "") + "</details></article>";
@@ -117,8 +122,14 @@ function renderCallLookup(view: MolisWorkSettingsView, p: DiagnosticsPrimitives)
   }
   return renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.find-diagnostic-id"), id: "call-lookup-title", className: "settings-section", attrs: { "data-call-lookup-section": true }, body: result,
     lead: `<form class="mw-list-toolbar" data-call-lookup action="/settings/diagnostics" method="get"><div class="mw-list-toolbar__main">${context ? `<input type="hidden" name="project" value="${e(context.project_id)}">` : ""}
-        <span class="mw-list-toolbar__search"><input class="mw-input" type="search" name="call" value="${e(query.text)}" autocomplete="off" spellcheck="false" aria-label="${uiText("workbench.settings-call-diagnostics.diagnostic-id")}" placeholder="${uiText("workbench.settings-call-diagnostics.e-g-a1b2c3d4")}"></span>
-        <span class="mw-list-toolbar__end"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.settings-call-diagnostics.find")}</button></span>
+        <span class="mw-list-toolbar__search">${renderInput({ type: "search", name: "call", value: query.text,
+          placeholder: uiText.text("workbench.settings-call-diagnostics.e-g-a1b2c3d4"),
+          attrs: { autocomplete: "off", spellcheck: "false", "aria-label": uiText.text("workbench.settings-call-diagnostics.diagnostic-id") },
+        })}</span>
+        <span class="mw-list-toolbar__end">${query.text ? renderButton({
+          href: "/settings/diagnostics" + (context ? "?project=" + encodeURIComponent(context.project_id) : ""),
+          label: uiText.text("workbench.settings-call-diagnostics.clear"), variant: "link",
+        }) : ""}${renderButton({ label: uiText.text("workbench.settings-call-diagnostics.find"), variant: "secondary", type: "submit" })}</span>
       </div></form>` });
 }
 

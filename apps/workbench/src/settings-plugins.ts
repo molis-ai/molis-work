@@ -1,9 +1,8 @@
-import { t as uiText, escapeHtml, renderSkeleton, renderButton, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderSkeleton, renderInput, renderButton, renderObjectRow, renderSelect, renderSettingRow, renderSettingsSection, renderSwitch, t, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { scriptJson } from "./plugin-directory.js";
 import { renderPriceFields } from "./settings-models.js";
-import { settingsPageTitle, settingsSectionPath, UPDATE_SETTINGS_PAGES } from "./platform-settings-registry.js";
 import { retainedWords } from "./browser/settings/plugins/retained.js";
 import type { PluginRetainedKind } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 
@@ -68,30 +67,51 @@ export function renderDeletedSettings(): string {
   return `<section class="settings-document" data-deleted-settings aria-labelledby="settings-title">
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.recent-deletions.title")}</h1><p>${uiText("workbench.recent-deletions.lead")}</p></header>
     <p class="settings-form-error" role="alert" data-deleted-error hidden></p>
-    <ul class="up-perm-card deleted-rows" data-deleted-rows aria-busy="true"></ul>
+    <div data-deleted-filter hidden>
+      <div class="mw-list-toolbar"><div class="mw-list-toolbar__main"><span class="mw-list-toolbar__search">${renderInput({
+        type: "search", placeholder: uiText.text("workbench.recent-deletions.search"),
+        attrs: { "data-deleted-search": true, "aria-label": uiText.text("workbench.recent-deletions.search") },
+      })}</span></div></div>
+      <div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${uiText("workbench.recent-deletions.kind")}" data-deleted-kinds></div>
+    </div>
+    ${renderSettingsSection({ attrs: { "data-deleted-list": true }, body: '<div data-deleted-rows aria-busy="true"></div>' })}
+    <div class="settings-empty" data-deleted-no-match hidden><p role="status">${uiText("workbench.recent-deletions.no-match")}</p>
+      ${renderButton({ label: uiText.text("workbench.recent-deletions.clear"), variant: "secondary", attrs: { "data-deleted-clear": true } })}</div>
     <div class="mw-empty up-empty-dashed" data-deleted-empty hidden><strong class="mw-empty__title">${uiText("workbench.recent-deletions.empty")}</strong><p class="mw-empty__body">${uiText("workbench.recent-deletions.empty-body")}</p></div>
   </section>`;
 }
 
 /**
- * 设置 › 存储占用 (batch 111-3a). Nothing is measured to draw it: its program (`browser/settings/storage/entry.ts`), loaded with the page, asks for
+ * 设置 › 存储空间 (batch 111-3a). Nothing is measured to draw it: its program (`browser/settings/storage/entry.ts`), loaded with the page, asks for
  * the sizes when the page is on screen. It frees nothing itself and only says where that is done.
  */
 export function renderStorageSettings(projectId: string | null): string {
   const pluginsHref = `/projects/${encodeURIComponent(projectId ?? PERSONAL_SPACE_PROJECT_ID)}/settings/plugins`;
-  const by = (view: "space" | "plugin", label: string) => `<button type="button" aria-pressed="${view === "space"}" data-storage-by="${view}">${label}</button>`;
+  const destination = (name: string, hint: string, href: string) => renderSettingRow({
+    name, hint, control: renderButton({ label: uiText.text("common.control.open"), variant: "secondary", href, attrs: { "aria-label": name } }),
+  });
+  const by = (view: "space" | "plugin", label: string) => renderButton({
+    label, variant: "ghost", attrs: { "aria-pressed": String(view === "space"), "data-storage-by": view },
+  });
   return `<section class="settings-document storage-page" data-storage-settings aria-labelledby="settings-title">
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-storage.title")}</h1></header>
     <div class="storage-head">
       <p role="status"><strong data-storage-total></strong><span class="settings-muted mw-loading" data-storage-measuring>${uiText("workbench.settings-storage.measuring")}</span></p>
-      <div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${uiText("workbench.settings-storage.view")}" data-storage-views hidden>${
-        by("space", uiText("workbench.settings-storage.by-space"))}${by("plugin", uiText("workbench.settings-storage.by-plugin"))}</div>
+      ${renderButton({ label: uiText.text("workbench.settings-storage.again"), variant: "ghost", attrs: { "data-storage-measure": true, "aria-busy": "true" } })}
     </div>
+    <div data-storage-distribution></div>
+    <div class="mw-toggle-group settings-segmented" data-view-switch role="group" aria-label="${uiText("workbench.settings-storage.view")}" data-storage-views hidden>${
+        by("space", uiText.text("workbench.settings-storage.by-space"))}${by("plugin", uiText.text("workbench.settings-storage.by-plugin"))}</div>
     <p class="settings-form-error" role="alert" data-storage-error hidden></p>
-    <button type="button" class="mw-btn mw-btn--secondary" data-storage-measure data-storage-retry hidden>${uiText("common.control.retry")}</button>
+    ${renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-storage-measure": true, "data-storage-retry": true, hidden: true } })}
     <ul class="storage-rows" data-storage-rows aria-busy="true">${["100%", "62%", "40%"].map(width => `<li class="storage-waiting" style="width:${width}">${renderSkeleton()}</li>`).join("")}</ul>
     <p class="storage-note">${uiText("workbench.settings-storage.what-counts")}</p>
-    <p class="storage-note">${uiText("workbench.settings-storage.free-up")} <a href="${escapeHtml(pluginsHref)}">${uiText("workbench.settings-storage.uninstall-plugins")}</a> <a href="/settings/projects">${uiText("workbench.settings-storage.delete-projects")}</a></p>
+    ${renderSettingsSection({ title: uiText.text("workbench.settings-storage.free-up"),
+      lead: `<p class="storage-note">${uiText("workbench.settings-storage.read-only")}</p>`,
+      body: destination(uiText.text("workbench.settings-storage.uninstall-plugins"), uiText.text("workbench.settings-storage.plugins-hint"), pluginsHref)
+        + destination(uiText.text("workbench.settings-storage.delete-projects"), uiText.text("workbench.settings-storage.projects-hint"), "/settings/projects")
+        + destination(uiText.text("workbench.recent-deletions.title"), uiText.text("workbench.settings-storage.deleted-hint"), "/settings/deleted"),
+    })}
   </section>`;
 }
 
@@ -118,23 +138,21 @@ function runningSection(): string {
  * 设置 › 运行与更新 (运行 folded in by batch 113): the desktop's two running switches and the version in use. There is no way back to an
  * earlier version: the Home has no upgrade or rollback engine (zero migration, decision 70).
  */
-export function renderUpdateSettings(view: MolisWorkSettingsView, href: (path: string) => string): string {
+export function renderUpdateSettings(view: MolisWorkSettingsView): string {
   const current = view.diagnostics.version ?? uiText.text("workbench.settings-update.unknown-version");
-  const version = renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-update.version") },
-    body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: "Molis Work", control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
-  const open = uiText.text("common.control.open");
-  const hints = { sync: uiText.text("workbench.settings-pages.sync"), storage: uiText.text("workbench.settings-pages.storage") };
-  const links = UPDATE_SETTINGS_PAGES.map(({ id }) => {
-    const name = settingsPageTitle(id);
-    return renderSettingRow({ name, hint: hints[id], control: renderButton({
-      label: open, variant: "secondary", size: "sm", href: href(settingsSectionPath(id)),
-      attrs: { "aria-label": uiText.text("workbench.settings-update.open-page", { name }) },
-    }) });
+  const version = renderSettingsSection({ className: "settings-section", title: uiText.text("workbench.settings-update.version"),
+    body: renderSettingRow({ name: uiText.text("workbench.settings-update.current-version"), hint: uiText.text("workbench.settings-update.version-hint"), control: `<span class="setting-number">${escapeHtml(current)}</span>` }) });
+  const open = renderSettingsSection({
+    title: uiText.text("workbench.settings-running.title"), attrs: { "data-running-open": true, hidden: true },
+    body: renderSettingRow({
+      name: uiText.text("workbench.settings-running.settings"), hint: uiText.text("workbench.settings-running.open-hint"),
+      control: renderButton({ label: uiText.text("common.control.open"), variant: "secondary",
+        attrs: { "aria-label": uiText.text("workbench.settings-running.open") } }),
+    }) + '<p class="settings-form-error" role="alert" hidden></p>',
   });
   return `<section class="settings-document" aria-labelledby="settings-title" data-update-settings>
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title" tabindex="-1">${uiText("workbench.settings-sections.running-and-updates")}</h1></div></header>
-    <div hidden data-running-open>${renderButton({ label: uiText.text("workbench.settings-running.open"), variant: "secondary", size: "sm" })}<p class="settings-form-error" role="alert" hidden></p></div>
-    ${runningSection()}${version}${renderSettingsSection({ body: links.join("") })}
+    ${open}${runningSection()}${version}
   </section>`;
 }
 

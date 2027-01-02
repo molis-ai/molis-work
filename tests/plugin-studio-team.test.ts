@@ -20,7 +20,7 @@ const versionIn = (body: StudioBody): string => [...saidIn(body).matchAll(/lates
 
 test("114-1 B1 from one message to verified with the one model there is: nobody chooses it, only the members the task needs are at work, what fails goes back and is checked again, and nobody is asked to approve", { timeout: 120_000 }, async t => {
   let draft = "";
-  const requirements = [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }, { via: "action", statement: "Books can be marked read", expected: "The book shows as read" }];
+  const requirements = [{ via: "action", where: "Its page", keeps: "plugin", statement: "Books can be added", expected: "A new book is in the list" }, { via: "action", where: "Its page", keeps: "plugin", statement: "Books can be marked read", expected: "The book shows as read" }];
   const record = (second: "passed" | "failed"): StudioTurn => body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [
     { requirement_id: "r1", result: "passed", run: add, evidence: "Added a book and listed it." }, { requirement_id: "r2", result: second, ...(second === "passed" ? { run: read } : {}), evidence: "Marked one read and listed it." }] });
   const world = await studioWorld(t, {
@@ -53,7 +53,7 @@ test("114-1 B1 from one message to verified with the one model there is: nobody 
 test("114-1 what QA did not record is not done, a new build needs a new check, and only unchanged backend checks with prior execution can be reused", { timeout: 90_000 }, async t => {
   let draft = "", first = "";
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "A", expected: "a" }, { via: "action", statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement: "A", expected: "a" }, { via: "action", where: "Its page", keeps: "plugin", statement: "B", expected: "b" }] }), () => act("plugin_builder.build", { build_uuid: draft }),
       () => openStep("check"), () => handTo("qa", "Verify"), () => "Handed out.", () => ({ name: "read", input: { path: "src/client.ts" } }), () => file("src/client.ts", "export default function mount() {}"), () => act("plugin_builder.build", { build_uuid: draft }), () => openStep("again"), () => handTo("qa", "Verify what changed"), () => "Handed out."],
     qa: [() => act("plugin_builder.sandbox.test", { build_uuid: draft }), body => act("plugin_builder.qa.record", { build_uuid: draft, version: first = versionIn(body), findings: [{ requirement_id: "r1", result: "passed", run: add, evidence: "Saw a." }] }), () => "r1 passes.",
       body => act("plugin_builder.qa.record", { build_uuid: draft, version: versionIn(body), findings: [{ requirement_id: "r1", result: "passed", evidence: "Unchanged since.", carried_from: first }, { requirement_id: "r2", result: "unverifiable", evidence: "Needs a real account." }] }), () => "r2 cannot be checked here."],
@@ -70,7 +70,7 @@ test("114-1 what QA did not record is not done, a new build needs a new check, a
 });
 
 test("114-3 a lead that would stop before QA looked is told what is still wanted: in its own words, and once when it reports the step blocked, which stands when it says so again", { timeout: 90_000 }, async t => {
-  const save = (draft: () => string) => () => act("plugin_builder.requirements.save", { build_uuid: draft(), requirements: [{ via: "action", statement: "Books can be added", expected: "A new book is in the list" }] });
+  const save = (draft: () => string) => () => act("plugin_builder.requirements.save", { build_uuid: draft(), requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement: "Books can be added", expected: "A new book is in the list" }] });
   const blocked: StudioTurn = body => finishSteps(body.messages as never, "blocked", "Waiting for QA") ?? "Waiting for QA.";
   const wants = /QA itself recorded on the latest build[^]*delegate-work/u;
   // Told, it hands the check over, and QA's word ends the work.
@@ -115,7 +115,7 @@ test("114-3 a part of the lead's goes to a member by its id or to nobody, and th
 test("114-3 a call that does not fit is told where and by which rule, before all that the action takes", { timeout: 60_000 }, async t => {
   let draft = "", told = "";
   const world = await studioWorld(t, {
-    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "page", statement: "It counts" }] }), body => { told = JSON.stringify(body.messages.at(-1)!.content); return "Later."; }, finish],
+    lead: [() => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "page", where: "Its page", keeps: "plugin", statement: "It counts" }] }), body => { told = JSON.stringify(body.messages.at(-1)!.content); return "Later."; }, finish],
   });
   draft = (await world.draft("Counter")).build_uuid;
   await world.send(draft, "Make a counter");
@@ -172,7 +172,7 @@ test("114-3 a turn that ended because a file was too long for one call: the next
 test("114-3 a draft that was built without a requirement list is not done either", { timeout: 60_000 }, async t => {
   let draft = "";
   const world = await studioWorld(t, { lead: [() => act("plugin_builder.build", { build_uuid: draft }), () => "It is ready.", body => saidIn(body).includes("the requirement list saved with")
-    ? act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more" }] }) : "It is ready."] });
+    ? act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement: "It counts", expected: "One more" }] }) : "It is ready."] });
   draft = (await world.draft("Counter")).build_uuid;
   await world.send(draft, "Make a counter");
   await world.until(async () => (await world.qa(draft)).requirements.length === 1, 30_000);
@@ -399,7 +399,7 @@ test("114-2 a question that was open when Molis Work closed is still there after
   }, 30_000);
   const { pending_id, pending_revision } = question!;
   // Their answer is their word as a message is: what failed before it is counted no more.
-  const qa = new StudioQa(world.home), [need] = qa.save(build_uuid, [{ via: "page", statement: "It counts", expected: "One more" }]), stuck = () => qa.state(build_uuid, "3").requirements[0]!.stuck;
+  const qa = new StudioQa(world.home), [need] = qa.save(build_uuid, [{ via: "page", where: "Its page", keeps: "plugin", statement: "It counts", expected: "One more" }]), stuck = () => qa.state(build_uuid, "3").requirements[0]!.stuck;
   for (const version of ["1", "2", "3"]) qa.record(build_uuid, version, "qa", [{ requirement_id: need!.requirement_id, result: "failed", evidence: "It did not." }]);
   assert.equal(stuck(), 3);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "answer", pending_id, pending_revision, text: "The first" } });

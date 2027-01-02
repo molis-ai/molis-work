@@ -2,9 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionClient, ActionError, actionReachesAudience, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { MAINLINE_PROVIDER_ID, mainlineActions, type ObjectOpenResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { type HostCompleteText, hostTextGeneration, textModelRequired } from "@molis-ai/molis-work-service-models";
 import { copyHomes } from "../copy-homes.js";
@@ -15,6 +16,7 @@ import { PluginPackageStore } from "../plugin-package-store.js";
 import { preinstalledPackageOf } from "../preinstalled-packages.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import type { RoomHost } from "../room-host.js";
+import { untriedInRoom } from "../room-reach.js";
 import { installHostUiText } from "../ui-text-provider.js";
 import type { LocalWebCatalogRunner } from "../web-project-settings.js";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -29,6 +31,15 @@ export interface RoomPlugin {
   readonly manifest: PluginManifest;
   readonly problem?: unknown;
   call(capability_id: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  /** The entry of its own that goes by this id, as the workbench names it where it opens; null where there is none. */
+  entry(id: string, signal?: AbortSignal): Promise<{ readonly title: string } | null>;
+}
+
+/** A part of the platform (`system.*`), as the platform of the room does it. `wanted`: the draft calls it; the others are reads, for whoever tests it to see what came of that. */
+export interface RoomPlatform {
+  readonly provider_id: string;
+  readonly title: string;
+  readonly actions: readonly (Pick<ActionView, "capability_id" | "operation" | "action"> & { readonly wanted: boolean; call(input: unknown, signal?: AbortSignal): Promise<unknown> })[];
 }
 
 /**
@@ -68,8 +79,11 @@ export class SandboxRoom {
   /** What is done on a copy is told nobody, and takes the room for the Home it is in, in whosever call it is done. */
   #in<T>(home: string, work: () => T): T { return this.copy ? quietly(() => runWithMolisWorkHome(home, work)) : work(); }
 
-  /** A new project with these plugins in it. One that cannot be there says why; the others are. */
-  async project(packages: readonly InstalledPackageRef[], signal?: AbortSignal): Promise<{ readonly plugins: readonly RoomPlugin[]; close(): void }> {
+  /**
+   * A new project with these plugins in it. One that cannot be there says why; the others are. `wanted`: what the draft calls besides, which the room's
+   * own platform does where it offers it to a plugin: on what is in the room, and never where it would reach out of it or look at this computer.
+   */
+  async project(packages: readonly InstalledPackageRef[], signal?: AbortSignal, wanted: ReadonlySet<string> = new Set()): Promise<{ readonly plugins: readonly RoomPlugin[]; readonly platform: readonly RoomPlatform[]; close(): void }> {
     clearTimeout(this.#empty);
     this.#using += 1;
     let left = false, leave = () => {};
@@ -96,17 +110,32 @@ export class SandboxRoom {
         await host.withProject(reference, () => undefined);
         signal?.throwIfAborted();
         const plugins: RoomPlugin[] = [];
+        const invoke = (provider_id: string, capability_id: string, input: unknown, asked?: AbortSignal) => this.#in(home, async () =>
+          (host.actionClient(reference) as ActionClient).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id }, input));
         for (const { manifest, package_digest } of packages) {
-          const call: RoomPlugin["call"] = (capability_id, input, asked) => this.#in(home, async () =>
-            host.actionClient(reference).invoke(await host.localPersonContext(reference, asked), { capability_id, provider_id: manifest.plugin_uuid }, input));
+          const at: Pick<RoomPlugin, "call" | "entry"> = {
+            call: (capability_id, input, asked) => invoke(manifest.plugin_uuid, capability_id, input, asked),
+            entry: async (id, asked) => {
+              for (const { kind } of manifest.presentation?.objects ?? []) {
+                const found = await invoke(MAINLINE_PROVIDER_ID, mainlineActions.open.capability_id, { subject: { kind, id } }, asked).catch(() => null) as ObjectOpenResult | null;
+                if (found?.target) return { title: found.title };
+              }
+              return null;
+            },
+          };
           try {
             await this.#add(opened, reference, manifest, package_digest);
             await this.#answers(opened, reference, manifest);
-            plugins.push({ manifest, call });
-          } catch (error) { plugins.push({ manifest, call, problem: error }); }
+            plugins.push({ manifest, ...at });
+          } catch (error) { plugins.push({ manifest, ...at, problem: error }); }
           signal?.throwIfAborted();
         }
-        return { plugins, close };
+        const offered = wanted.size && !this.copy ? (await host.actionClient(reference).discover(await host.localPersonContext(reference, signal))).filter(view => view.provider.kind === "system" && !untriedInRoom(view)) : [];
+        const calls = new Set(offered.filter(({ capability_id, action }) => wanted.has(capability_id) && actionReachesAudience(action, "plugin")));
+        const platform = [...new Map([...calls].map(({ provider: { provider_id, title } }) => [provider_id, title]))].map(([provider_id, title]): RoomPlatform => ({ provider_id, title,
+          actions: offered.filter(view => view.provider.provider_id === provider_id && (calls.has(view) || view.operation === "query")).map(view => ({
+            capability_id: view.capability_id, operation: view.operation, action: view.action, wanted: calls.has(view), call: (input, asked) => invoke(provider_id, view.capability_id, input, asked) })) }));
+        return { plugins, platform, close };
       });
     } catch (error) { close(); throw error; }
   }

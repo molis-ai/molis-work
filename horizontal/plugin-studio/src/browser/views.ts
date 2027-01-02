@@ -179,7 +179,7 @@ function requirementLine(given: StudioRequirementState, { qa: { version }, build
 
 /** What is being made, as it was agreed: said while it is made, each with its mark once it was seen to hold. */
 const willView = ({ qa }: StudioFacts): string => !qa.requirements.length ? "" : row("will", t("plugin-builder.page.will"), `<ul class="as-lines">${qa.requirements.map(one =>
-  line(`will:${one.requirement_id}`, one.result === "passed" ? `<span class="as-pop">${glyph("check")}</span>` : glyph("circle"), esc(one.statement), "", one.result === "passed")).join("")}</ul>`);
+  line(`will:${one.requirement_id}`, one.result === "passed" ? `<span class="as-pop">${glyph("check")}</span>` : glyph("circle"), esc(one.statement), one.via === "person" ? esc(t("plugin-builder.page.checks.unverifiable")) : "", one.result === "passed")).join("")}</ul>`);
 
 const NAMED = 6;
 /**

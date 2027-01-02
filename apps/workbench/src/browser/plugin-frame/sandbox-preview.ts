@@ -17,6 +17,7 @@ export interface SandboxPreviewPage {
   /** The preview's own addresses: signed for this sandbox instance, and nothing outside the sandbox answers them. */
   readonly invoke: string;
   readonly stage: string;
+  readonly open: string;
   readonly events: string;
   readonly token: string;
   readonly actions: readonly string[];
@@ -28,6 +29,15 @@ export interface SandboxPreviewPage {
 }
 
 type SandboxAnswer = { ok: boolean; output?: unknown; error?: { code: string; text: string } };
+
+/** What opens where the page goes to another plugin, in the reader's words. */
+type Opened = { readonly opens: boolean; readonly text: string };
+
+/** Where a link of the workbench's own goes: a plugin, or an object by its kind, and which one. */
+function goesTo(url: string): { readonly at: string; readonly id?: string } | undefined {
+  const { origin, searchParams } = URL.parse(url, location.origin) ?? {}, at = searchParams?.get("openPlugin") ?? searchParams?.get("openObject"), id = searchParams?.get("openItem");
+  return origin === location.origin && at ? { at, ...(id ? { id } : {}) } : undefined;
+}
 
 /** What a page reports without expecting anything: the preview has no shell to tell. */
 const REPORTS: ReadonlySet<FrameUp["type"]> = new Set<FrameUp["type"]>(["interaction", "interaction-claim", "context", "modal", "announce", "storage", "invalidate",
@@ -48,9 +58,10 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
   frameLanguage(config.text);
 
   const send = window.fetch.bind(window), route = (path: string) => path;
+  const ask = (address: string, body: unknown, signal?: AbortSignal | null) => send(address, { method: "POST", credentials: "same-origin", signal, body: JSON.stringify(body),
+    headers: { "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID(), "x-molis-work-page-session": page.token } });
   const post = async (address: string, body: unknown, signal?: AbortSignal | null): Promise<Response> => {
-    const response = await send(address, { method: "POST", credentials: "same-origin", signal, body: JSON.stringify(body),
-      headers: { "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID(), "x-molis-work-page-session": page.token } });
+    const response = await ask(address, body, signal);
     const { ok, output, error }: SandboxAnswer = await response.json();
     return ok ? reply(output, 200, response.headers) : reply({ code: error?.code, error: error?.text }, response.ok ? 400 : response.status);
   };
@@ -74,6 +85,17 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
     createUiRequest({ fetch, origin: location.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES),
     { text: failures.text, show: failures.show, toast: failures.toast });
 
+  const unavailable = () => { window.molisToast?.(page.unavailable, { tone: "warning" }); };
+  /** Another plugin, or one entry of it. There is no other page here, so what would open is looked up where that plugin runs beside the draft, and said. */
+  const open = async (surface: unknown, id?: unknown) => {
+    if (typeof surface !== "string" || id !== undefined && typeof id !== "string") return;
+    try {
+      const response = await ask(page.open, { surface, id });
+      if (!response.ok) return unavailable();
+      const { opens, text }: Opened = await response.json();
+      window.molisToast?.(text, { tone: opens ? "default" : "warning" });
+    } catch { unavailable(); }
+  };
   const fail = (reason: string) => {
     const notice = document.querySelector<HTMLElement>("[data-studio-sandbox-error]")!;
     notice.querySelector("p")!.textContent = reason;
@@ -120,7 +142,13 @@ export function startSandboxPreview(mountClient: (root: HTMLElement) => FrameSco
         if (typeof text !== "string") return;
         const shown = sanitizeFrameToastOptions(options);
         window.molisToast?.(text, typeof undo === "string" && shown && typeof shown === "object" ? { ...shown, undo: () => post({ type: "toast-undo", token: undo }) } : shown ?? undefined);
-      } else if (!(message.type === "ui" ? SHELL_NOTES.has(message.name) : REPORTS.has(message.type))) window.molisToast?.(page.unavailable, { tone: "warning" });
+      } else if (message.type === "ui" && (message.name === "openItem" || message.name === "openBeside" || message.name === "openPlugin")) {
+        // An entry of the draft's own opens in a tab, which the preview has not.
+        void open(message.args[0], message.name === "openPlugin" ? undefined : message.args[1]);
+      } else if (message.type === "link" && goesTo(message.url)) {
+        const { at, id } = goesTo(message.url)!;
+        void open(at, id);
+      } else if (!(message.type === "ui" ? SHELL_NOTES.has(message.name) : REPORTS.has(message.type))) unavailable();
     };
     frame.contentWindow!.postMessage({ type: "studio-sandbox-init", challenge: page.challenge, config: { ...config, initial } satisfies FrameConfig }, "*", [port2]);
   };

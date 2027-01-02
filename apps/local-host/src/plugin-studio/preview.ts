@@ -12,7 +12,7 @@ import { escapeHtml, frameUiLanguage, NO_FAVICON_LINK, safeJsonScriptLiteral } f
 import { renderStudioSandboxPreviewSrcdoc, type StudioSandboxCall, studioSandboxPreviewSources } from "@molis-ai/molis-work-plugin-studio";
 import { checkedReference } from "../plugin-action-query.js";
 import { pageReadActions, resolveOpenView } from "../plugin-page-authority.js";
-import { isCopyInstance, previewContribution, type SandboxPageFile, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
+import { isCopyInstance, previewContribution, type SandboxPageFile, type StudioSandboxOpened, type StudioSandboxPreviewMeta, studioSandboxPreviewHandle } from "./sandbox.js";
 import { STUDIO_SANDBOX_PARTITION } from "./sandbox-space.js";
 import { codeClientRequest, codeStyleRequest } from "../project-plugin-http.js";
 import { projectHomeStageLocation } from "../project-plugin-stages.js";
@@ -49,7 +49,7 @@ const PAGE_FILES = {
 } as const satisfies Record<SandboxPageFile, unknown>;
 const PAGE_ROUTE = /^\/studio-sandbox\/([^/]+)$/u;
 const EVENTS_ROUTE = /^\/studio-sandbox\/([^/]+)\/events$/u;
-const DATA_ROUTE = /^\/api\/plugin-studio\/sandbox-preview\/([^/]+)\/(?:invoke|stage)$/u;
+const DATA_ROUTE = /^\/api\/plugin-studio\/sandbox-preview\/([^/]+)\/(?:invoke|stage|open)$/u;
 /** A route of one draft: its build's UUID in the path, or not this route at all. */
 const draftRoute = (route: RegExp, pathname: string): RegExpExecArray | null => {
   const match = route.exec(pathname);
@@ -86,7 +86,7 @@ function previewPage(meta: StudioSandboxPreviewMeta, query: URLSearchParams, ori
   const address = (path: string) => `${path}?${signed}`, api = `/api/plugin-studio/sandbox-preview/${meta.build_uuid}`;
   const view = resolveOpenView(manifest, undefined, undefined);
   return {
-    challenge, token, invoke: address(api + "/invoke"), stage: address(api + "/stage"), events: address(`/studio-sandbox/${meta.build_uuid}/events`),
+    challenge, token, invoke: address(api + "/invoke"), stage: address(api + "/stage"), open: address(api + "/open"), events: address(`/studio-sandbox/${meta.build_uuid}/events`),
     actions: (manifest.actions ?? []).map(action => action.capability_id), unavailable: readWorkbenchText("workbench.plugin-studio.preview.unavailable", locale),
     refresh: { origin_page: page, activation: meta.instance_id, partition_id: STUDIO_SANDBOX_PARTITION, ...(view ? { view } : {}) },
     config: {
@@ -208,8 +208,12 @@ export async function handlePluginStudioSandboxPreviewHttp(
     const signed = [dataMatch[1]!, url.searchParams.get("i"), url.searchParams.get("k")] as const, locale = currentLocale();
     try {
       const body = await readLocalWebBody(request);
-      let result: StudioSandboxCall | null;
-      if (url.pathname.endsWith("/stage")) {
+      let result: StudioSandboxCall | StudioSandboxOpened | null;
+      if (url.pathname.endsWith("/open")) {
+        const { surface, id } = body;
+        if (typeof surface !== "string" || id !== undefined && typeof id !== "string") throw new ActionError("actions.input_invalid", "Preview opening requires a plugin", { text_key: "common.error.invalid" });
+        result = await handle.openPreview(...signed, locale, { surface, ...(id === undefined ? {} : { id }) }, abort.signal);
+      } else if (url.pathname.endsWith("/stage")) {
         const address = typeof body.path === "string" ? URL.parse(body.path, origin) : null;
         if (!address) throw new ActionError("actions.input_invalid", "Preview read requires a stage address", { text_key: "common.error.invalid" });
         result = await handle.readPreviewStage(...signed, locale, address, abort.signal);

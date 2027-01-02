@@ -1,20 +1,21 @@
+import { isDeepStrictEqual } from "node:util";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { Verification, VerificationRoute } from "./verification.js";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
 import type { MovedProblem } from "./moved.js";
 import type { StudioRemoved } from "./removed.js";
+import type { StudioShare, StudioWay } from "./ways.js";
 
 // What a draft is to do and what QA found (114-1). They stand beside the draft and are deleted with it: the platform's own acceptance record
 // is append-only and synced, so it could not go with a draft the person deletes. Whether the work is done is read from these rows alone,
 // never from what anybody wrote in a reply (decision 90). It decides when the team may stop, never whether the person may install.
 
-export interface StudioRequirement {
+export interface StudioRequirement extends StudioWay {
   readonly requirement_id: string;
   readonly statement: string;
   /** What is seen when it holds. */
   readonly expected: string;
   readonly via: VerificationRoute;
-  readonly capability_id?: string;
 }
 
 export const STUDIO_QA_RESULTS = ["passed", "failed", "unverifiable"] as const;
@@ -57,6 +58,8 @@ export interface StudioQaState {
   readonly previous?: true;
   /** The look the person asked for, in their words; null while its pages are made of the workbench's component board, as they are unless asked. */
   readonly look: string | null;
+  /** Who writes which files, where more than the creation assistant does. */
+  readonly parts?: readonly StudioShare[];
   /** What the pages draw themselves though nobody asked for that. The work is not done while there is any. */
   readonly drawn: readonly string[];
   /** What this version gets wrong with the tables the installed one keeps the person's data in, where there is any (`moved.ts`). The work is not done while there is. */
@@ -66,7 +69,16 @@ export interface StudioQaState {
   readonly requirements: readonly StudioRequirementState[];
 }
 
-type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; capability_id: string | null };
+/** `way` is `StudioWay` as JSON. What QA recorded up to `since` was of another way, and counts no more. */
+type Row = { requirement_id: string; statement: string; expected: string; via: VerificationRoute; way: string; since: number };
+/** A record of the way the requirement is met now. */
+const COUNTS = "record_id > COALESCE((SELECT since FROM plugin_studio_requirements q WHERE q.build_uuid = r.build_uuid AND q.requirement_id = r.requirement_id), 0)";
+const ROWS = "SELECT requirement_id, statement, expected, via, way, since FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position";
+const wayOf = ({ where, keeps, uses, start, capability_id }: StudioWay): StudioWay =>
+  ({ where, keeps, ...(uses?.length ? { uses } : {}), ...(start ? { start } : {}), ...(capability_id ? { capability_id } : {}) });
+/** The requirement itself, which only the person moves. */
+export const sameRequirement = (one: Pick<StudioRequirement, "statement" | "expected" | "via">, other: Pick<StudioRequirement, "statement" | "expected" | "via">): boolean =>
+  one.statement === other.statement && one.expected === other.expected && one.via === other.via;
 type RecordRow = { requirement_id: string; result: StudioQaResult | "checking"; evidence: string; carried_from: string | null; verification: string | null };
 
 /** The requirement list and QA records of the person's drafts, in the Studio's own `home.db` tables. A draft that is gone takes no more of either. */
@@ -78,30 +90,34 @@ export class StudioQa {
   }
 
   requirements(buildUuid: string): StudioRequirement[] {
-    return this.db(({ reader }) => reader.prepare("SELECT requirement_id, statement, expected, via, capability_id FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[])
-      .map(({ requirement_id, statement, expected, via, capability_id }) => ({ requirement_id, statement, expected, via, ...(capability_id ? { capability_id } : {}) }));
+    return this.db(({ reader }) => reader.prepare(ROWS).all(buildUuid) as Row[]).map(({ requirement_id, statement, expected, via, way }) => ({ requirement_id, statement, expected, via, ...JSON.parse(way) as StudioWay }));
   }
 
   /**
-   * Replaces the whole list. An entry left as it was keeps its id, and with it what QA found; one that was reworded is another requirement
-   * with an id nothing had before, so no earlier pass counts for it. `look` is what the person asked of its looks; left out, that stays as it was.
+   * Replaces the whole list. An entry whose words, expectation and route are as they were keeps its id. Met in the same way as well, it keeps what QA
+   * found; in another way it has to be checked again, and how often it failed stands. One that was reworded is another requirement, with an id
+   * nothing had before. `look` is what the person asked of its looks and `parts` who writes what; left out, each stays as it was.
    */
-  save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}, look?: string | null): StudioRequirement[] {
+  save(buildUuid: string, given: readonly Omit<StudioRequirement, "requirement_id">[], assertCurrent: () => void = () => {}, { look, parts }: { look?: string | null; parts?: readonly StudioShare[] } = {}): StudioRequirement[] {
     this.db(({ writer }) => {
       assertCurrent();
       if (!writer.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) return;
       if (look === null) writer.prepare("DELETE FROM plugin_studio_looks WHERE build_uuid = ?").run(buildUuid);
       else if (look !== undefined) writer.prepare("INSERT INTO plugin_studio_looks (build_uuid, asked) VALUES (?, ?) ON CONFLICT(build_uuid) DO UPDATE SET asked = excluded.asked").run(buildUuid, look);
-      const before = writer.prepare("SELECT requirement_id, statement, expected, via, capability_id FROM plugin_studio_requirements WHERE build_uuid = ? ORDER BY position").all(buildUuid) as Row[];
+      if (parts) writer.prepare("INSERT INTO plugin_studio_parts (build_uuid, parts) VALUES (?, ?) ON CONFLICT(build_uuid) DO UPDATE SET parts = excluded.parts").run(buildUuid, JSON.stringify(parts));
       const used = writer.prepare(`SELECT requirement_id FROM plugin_studio_requirements WHERE build_uuid = ?1
         UNION SELECT requirement_id FROM plugin_studio_qa_records WHERE build_uuid = ?1`).all(buildUuid) as { requirement_id: string }[];
+      const { now } = writer.prepare("SELECT COALESCE(MAX(record_id), 0) AS now FROM plugin_studio_qa_records WHERE build_uuid = ?").get(buildUuid) as { now: number };
       let last = Math.max(0, ...used.map(({ requirement_id }) => Number(requirement_id.slice(1))));
-      const kept = [...before];
+      const left = writer.prepare(ROWS).all(buildUuid) as Row[], ways = given.map(wayOf);
+      const take = (fits: (row: Row) => boolean) => { const at = left.findIndex(fits); return at < 0 ? undefined : left.splice(at, 1)[0]!; };
+      // Of two that say the same, each keeps its own: those that stand as they were are found first.
+      const stood = given.map((one, at) => take(row => sameRequirement(row, one) && isDeepStrictEqual(JSON.parse(row.way), ways[at])));
       writer.prepare("DELETE FROM plugin_studio_requirements WHERE build_uuid = ?").run(buildUuid);
-      given.forEach(({ statement, expected, via, capability_id }, position) => {
-        const at = kept.findIndex(row => row.statement === statement && row.expected === expected && row.via === via && row.capability_id === (capability_id ?? null));
-        const id = at < 0 ? `r${++last}` : kept.splice(at, 1)[0]!.requirement_id;
-        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected, via, capability_id) VALUES (?, ?, ?, ?, ?, ?, ?)").run(buildUuid, id, position, statement, expected, via, capability_id ?? null);
+      given.forEach((one, position) => {
+        const before = stood[position] ?? take(row => sameRequirement(row, one));
+        writer.prepare("INSERT INTO plugin_studio_requirements (build_uuid, requirement_id, position, statement, expected, via, way, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(buildUuid, before?.requirement_id ?? `r${++last}`, position, one.statement, one.expected, one.via, JSON.stringify(ways[position]), stood[position]?.since ?? now);
       });
     });
     return this.requirements(buildUuid);
@@ -109,7 +125,7 @@ export class StudioQa {
 
   /** Whether QA itself saw this requirement pass on that build. A pass that was carried over is no ground to carry on from. */
   passedOn(buildUuid: string, requirementId: string, version: string): boolean {
-    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from, verification FROM plugin_studio_qa_records WHERE build_uuid = ? AND requirement_id = ? AND version = ?
+    const last = this.db(({ reader }) => reader.prepare(`SELECT result, carried_from, verification FROM plugin_studio_qa_records r WHERE build_uuid = ? AND requirement_id = ? AND version = ? AND ${COUNTS}
       ORDER BY record_id DESC LIMIT 1`).get(buildUuid, requirementId, version)) as Pick<RecordRow, "result" | "carried_from" | "verification"> | undefined;
     if (last?.result !== "passed" || last.carried_from !== null || !last.verification) return false;
     const { steps } = JSON.parse(last.verification) as Verification;
@@ -193,13 +209,14 @@ export class StudioQa {
   /** `drawn`: what the latest build's pages draw themselves; it counts only while the person asked for no look. */
   state(buildUuid: string, version: string | null, drawn: readonly string[] = []): StudioQaState {
     const look = (this.db(({ reader }) => reader.prepare("SELECT asked FROM plugin_studio_looks WHERE build_uuid = ?").get(buildUuid)) as { asked: string } | undefined)?.asked ?? null;
-    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from, verification FROM plugin_studio_qa_records
-      WHERE build_uuid = ? AND version = ? ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
+    const found = version === null ? [] : this.db(({ reader }) => reader.prepare(`SELECT requirement_id, result, evidence, carried_from, verification FROM plugin_studio_qa_records r
+      WHERE build_uuid = ? AND version = ? AND ${COUNTS} ORDER BY record_id`).all(buildUuid, version)) as RecordRow[];
     const last = new Map(found.map(row => [row.requirement_id, row]));
     const said = new Map((this.db(({ reader }) => reader.prepare("SELECT requirement_id, version, result, note FROM plugin_studio_person_records WHERE build_uuid = ?").all(buildUuid)) as
       { requirement_id: string; version: string; result: StudioPersonFinding["result"]; note: string | null }[]).map(row => [row.requirement_id, row]));
     const unpassed = this.unpassed(buildUuid);
-    return { version, look, drawn: look === null ? drawn : [], requirements: this.requirements(buildUuid).map(requirement => {
+    const parts = (this.db(({ reader }) => reader.prepare("SELECT parts FROM plugin_studio_parts WHERE build_uuid = ?").get(buildUuid)) as { parts: string } | undefined)?.parts;
+    return { version, look, ...(parts === undefined ? {} : { parts: JSON.parse(parts) as StudioShare[] }), drawn: look === null ? drawn : [], requirements: this.requirements(buildUuid).map(requirement => {
       const tried = unpassed.get(requirement.requirement_id), stuck = tried && tried.checks.size >= STUDIO_TRIES ? tried.checks.size : undefined;
       const row = last.get(requirement.requirement_id) ?? (stuck === undefined ? undefined : { ...tried!.last, result: "checking" as const }), person = said.get(requirement.requirement_id);
       return { ...requirement, result: row?.result === "checking" ? null : row?.result ?? null, ...(stuck === undefined ? {} : { stuck }), ...(row?.evidence ? { evidence: row.evidence } : {}),

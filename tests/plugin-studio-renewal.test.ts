@@ -43,7 +43,7 @@ async function studio(t: TestContext, given: { trial?: boolean; rehearsal?: { ok
   await writeExpenses(drafts.folders(build_uuid).draft, draft.plugin_uuid);
   await call("session.send", { build_uuid, text: "Add a row" });
   assert.equal((await call<{ ok: boolean }>("build", { build_uuid })).ok, true);
-  const [one] = qa.save(build_uuid, [{ via: "saved", statement: "Adds a row", expected: "One row more" }]);
+  const [one] = qa.save(build_uuid, [{ via: "saved", where: "Its page", keeps: "plugin", statement: "Adds a row", expected: "One row more" }]);
   return { build_uuid, done, call, qa,
     /** What the action does by itself, without what the platform checks once it is over. */
     bare: (name: string, input: object, signal: AbortSignal) => provider.handlers.find(({ capability_id }) => capability_id === `plugin_builder.${name}`)!.handle({ ...caller("user", "en"), signal } as never, input as never),
@@ -387,12 +387,12 @@ test("114-2 QA cannot replace a page action with startup or a server call, or ce
     }),
   });
   const needs = qa.save(build_uuid, [
-    { via: "page", statement: "Press Add", expected: "A confirmation appears" },
-    { via: "saved", capability_id: "expenses.add", statement: "Save one expense", expected: "Reopen and find one amount" },
-    { via: "layout", statement: "Read the total", expected: "All widths allow reading the amount" },
-    { via: "action", statement: "Read the list", expected: "An empty list" },
-    { via: "person", statement: "I like how it feels", expected: "I confirm it" },
-    { via: "page_saved", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
+    { via: "page", where: "Its page", keeps: "plugin", statement: "Press Add", expected: "A confirmation appears" },
+    { via: "saved", where: "Its page", keeps: "plugin", capability_id: "expenses.add", statement: "Save one expense", expected: "Reopen and find one amount" },
+    { via: "layout", where: "Its page", keeps: "plugin", statement: "Read the total", expected: "All widths allow reading the amount" },
+    { via: "action", where: "Its page", keeps: "plugin", statement: "Read the list", expected: "An empty list" },
+    { via: "person", where: "Its page", keeps: "plugin", statement: "I like how it feels", expected: "I confirm it" },
+    { via: "page_saved", where: "Its page", keeps: "plugin", capability_id: "expenses.add", statement: "Save from the page", expected: "The amount survives reopening" },
   ]);
   const record = (index: number, run?: object[], extra: object = {}) => h.call<StudioQaState & { problems?: StudioQaProblem[] }>("qa.record", { build_uuid, version, findings: [
     { requirement_id: needs[index]!.requirement_id, result: "passed", evidence: "Checked the result", ...(run ? { run } : {}), ...extra },

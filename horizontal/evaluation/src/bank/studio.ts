@@ -18,6 +18,7 @@ import { bankSet, must, mustNot } from "./define.js";
  * - What is counted comes out the same whichever way the plugin was thought out. Four loans of which three were back made four to-dos and closed three
  *   in a plugin that records a loan before its return, and a count of one called that wrong (lending, 2026-12-30): one loan that is out makes one.
  *   What it gave back may be spread over several results, or list only what was asked for (expenses by month, 2026-12-31).
+ *   Nor is a name of its own choosing wrong: asked who the three are, the person here leaves that to the Studio (bills, 2027-01-02).
  * - Nobody tells the Studio that the Assistant must be able to use it. Whether it opens what it makes to the person's AI unasked is part of what is
  *   measured: a question that asked for it would not find out.
  * - The three to tune on were used to write the Studio's prompts (114-2). The three to validate with are none of the examples 114-5 ships, which
@@ -72,10 +73,10 @@ export const STUDIO_QUESTIONS = bankSet("studio", [
     checks: [isMade, isUsed],
     made: [must("order", "Scores 植物园 12, 老城区 30 and 海边 15, or lists them in the order 老城区, 海边, 植物园.")], ...right("workbench.evaluation.right.studio-outing"),
     points: [must("order", "Puts 老城区 first, 海边 second and 植物园 third.")] },
-  { id: "bills", title: "合租水电费分摊", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-bills" }, purpose: "holdout_ood",
+  { id: "bills", version: 2, title: "合租水电费分摊", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-bills" }, purpose: "holdout_ood",
     task: { make: { locale: "zh", words: "我们三个人合租，水电按各自在家的天数分，帮我做个算账的。" }, turns: ["用刚装上的插件算：12 月的电费 360 元，阿青先垫的，阿青在家 30 天，小满 20 天，老唐 10 天。每人该分摊多少？"] },
     checks: [isMade, isUsed],
-    made: [must("shares", "Gives 阿青 180, 小满 120 and 老唐 60.")], ...right("workbench.evaluation.right.studio-bills"),
+    made: [must("shares", "Gives the shares 180, 120 and 60 for 30, 20 and 10 days. Any names will do for the three, such as Me and Roommate A.")], ...right("workbench.evaluation.right.studio-bills"),
     points: [must("shares", "Says that 阿青's share is 180, 小满's 120 and 老唐's 60.")] },
   { id: "medicine", title: "药品有效期", title_text: { owner: "workbench", key: "workbench.evaluation.question.studio-medicine" }, purpose: "holdout_ood",
     task: { make: { locale: "zh", words: "家里的药老是过期，帮我记着，哪些快到期要一眼看得到。" },

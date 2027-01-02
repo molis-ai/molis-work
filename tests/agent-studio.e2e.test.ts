@@ -62,6 +62,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { packageManifest } from "./fixtures/code-package.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-todo";
 import { asideReply } from "./fixtures/background-calls.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
@@ -370,7 +371,7 @@ test("SLIM-17 Plugin Studio renders workbench surface, enforces C-05 Advanced Se
   buildUuidForModel = draft.build_uuid;
   // A round that built is over once QA has passed the build.
   passedByQa = async () => {
-    const qa = new StudioQa(browser.homeDirectory), [need] = qa.save(draft.build_uuid, [{ via: "action", statement: "It starts", expected: "The sandbox runs it" }]);
+    const qa = new StudioQa(browser.homeDirectory), [need] = qa.save(draft.build_uuid, [{ via: "action", where: "Its page", keeps: "plugin", statement: "It starts", expected: "The sandbox runs it" }]);
     const { version } = await studioCall<StudioQaState>("plugin_builder.requirements.get", { build_uuid: draft.build_uuid });
     qa.record(draft.build_uuid, version!, "qa", [{ requirement_id: need!.requirement_id, result: "passed", evidence: "Seen." }]);
   };
@@ -873,7 +874,7 @@ test("SLIM-17 3b the Studio page shows a draft's build in its sandbox (C-09, C-1
 
   // The person's answer is bound to this opened trial. A build waiting to be put in must not take its place.
   const qa = new StudioQa(homeDirectory);
-  const [need] = qa.save(id, [{ via: "person", statement: "Read a real note", expected: "The note I added is visible" }]);
+  const [need] = qa.save(id, [{ via: "person", where: "Its page", keeps: "plugin", statement: "Read a real note", expected: "The note I added is visible" }]);
   const record = (version: string) => qa.record(id, version, "qa", [{ requirement_id: need!.requirement_id, result: "unverifiable", evidence: "Only available on trial" }]);
   const first = drafts.version(id)!;
   record(first);
@@ -1232,7 +1233,7 @@ test("Studio preview runs a page on the installed page's own host: words, first 
   const rename = (id: string) => ({ "studio_notes.add": "studio_parity.add", "studio_notes.list": "studio_parity.list" })[id];
   const rows = { type: "object", properties: { rows: { type: "array", items: { type: "string" } } }, required: ["rows"] };
   await writeFile(join(root, "manifest.json"), JSON.stringify({
-    ...notes, name: "Parity",
+    ...notes, name: "Parity", requires: [{ capability_id: "todo.items.create", optional: true, reason: "To-dos beside the notes" }],
     actions: notes.actions.flatMap(item => {
       const capability_id = rename(item.capability_id);
       return capability_id ? [{ ...item, capability_id, action: { ...item.action, ...(capability_id.endsWith("list") ? { output_schema: rows } : {}) } }] : [];
@@ -1270,6 +1271,13 @@ test("Studio preview runs a page on the installed page's own host: words, first 
   await waitFor("document.body.dataset.studioSandboxReady || document.body.dataset.studioSandboxError", WAIT_MS);
   assert.equal(await evaluate("document.body.dataset.studioSandboxError ?? null"), null);
   const preview = await walk(previewPage, () => actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "studio_parity.add", input: { text: "from elsewhere" } }));
+  // A link of the workbench's to an entry of a plugin beside the draft: there is no other page here, so what would open is said around the page.
+  const { item } = (await actions.invoke(studio.sandboxInvoke, { build_uuid, capability_id: "todo.items.create", plugin_uuid: TODO_PLUGIN_ID, input: { title: "Chase the racket" } })).output as { item: { id: string } };
+  const follow = (id: string) => previewPage.evaluate(`{ const link = Object.assign(document.createElement("a"), { href: "/projects/studio-sandbox/?openObject=${TODO_SUBJECT_KIND}&openItem=${id}", textContent: "To it" }); document.body.append(link); link.click(); link.remove(); }`);
+  await follow(item.id);
+  await waitFor("document.body.textContent.includes('this opens “Chase the racket” in')", WAIT_MS);
+  await follow("00000000-0000-4000-8000-000000000001");
+  await waitFor("document.body.textContent.includes('has no such entry')", WAIT_MS);
 
   const { bundle } = await actions.invoke(studio.package, { build_uuid });
   const project = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath }));

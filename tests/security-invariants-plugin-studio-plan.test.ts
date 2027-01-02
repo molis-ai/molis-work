@@ -81,7 +81,7 @@ test("S-studio-sandbox-contained: going back to an earlier build stops the team 
   // The first round is over once QA has passed what it built.
   const checked = () => { const qa = new StudioQa(world.home); qa.record(draft, world.drafts.version(draft)!, "s", [{ requirement_id: qa.requirements(draft)[0]!.requirement_id, result: "passed", evidence: "Seen." }]); };
   const world: Awaited<ReturnType<typeof studioWorld>> = await studioWorld(t, {
-    lead: [look, () => file("src/index.ts", STUDIO_SERVER), () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", statement: "It counts", expected: "One more" }] }),
+    lead: [look, () => file("src/index.ts", STUDIO_SERVER), () => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ via: "action", where: "Its page", keeps: "plugin", statement: "It counts", expected: "One more" }] }),
       () => act("plugin_builder.build", { build_uuid: draft }), () => { checked(); return "First one."; },
       look, () => file("src/index.ts", STUDIO_SERVER.replace("Not found", "Second")), () => act("plugin_builder.build", { build_uuid: draft }), async () => { reached(); await held; return file("src/index.ts", "too late"); }, () => "Never said."],
   });

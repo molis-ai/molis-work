@@ -144,7 +144,7 @@ test("a page that draws its own controls is not done until the person asked for 
   const written = (body: string) => writeFileSync(join(drafts.folders(build_uuid).draft, "src", "client.ts"), `import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";\nexport default (host: { root: { innerHTML: string } }) => { host.root.innerHTML = ${body}; };\n`);
   const state = () => qa.state(build_uuid, drafts.version(build_uuid), drafts.drawn(build_uuid));
   const passed = () => { const { version, requirements } = state(); qa.record(build_uuid, version!, "qa", requirements.map(({ requirement_id }) => ({ requirement_id, result: "passed", evidence: "seen" }))); return studioQaVerdict(state()); };
-  qa.save(build_uuid, [{ via: "page", statement: "Add an entry", expected: "It is listed" }]);
+  qa.save(build_uuid, [{ via: "page", where: "Its page", keeps: "plugin", statement: "Add an entry", expected: "It is listed" }]);
 
   written('"<button>Add</button>"');
   assert.equal((await drafts.build(build_uuid)).ok, true, "it can still be built and tried");
@@ -180,11 +180,11 @@ test("a page that draws its own controls is not done until the person asked for 
 
   written('"<button>Add</button>"');
   await drafts.build(build_uuid);
-  qa.save(build_uuid, state().requirements, undefined, "Like the paper form, in green");
+  qa.save(build_uuid, state().requirements, undefined, { look: "Like the paper form, in green" });
   assert.deepEqual([passed(), state().drawn, state().look], ["met", [], "Like the paper form, in green"]);
   qa.save(build_uuid, state().requirements);
   assert.equal(state().look, "Like the paper form, in green", "a list saved again leaves it as it was");
-  qa.save(build_uuid, state().requirements, undefined, null);
+  qa.save(build_uuid, state().requirements, undefined, { look: null });
   assert.equal(studioQaVerdict(state()), "continue");
   await drafts.remove(build_uuid);
   assert.equal(state().look, null);
@@ -240,7 +240,7 @@ test("114-3b: how often QA sent a draft back is counted by build, and a check th
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-checks-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const { build_uuid } = await new StudioDrafts(home, () => join(home, "projects", "personal")).create("Expenses"), qa = new StudioQa(home);
-  const [add, list] = qa.save(build_uuid, [{ via: "action", statement: "Add an entry", expected: "It is kept" }, { via: "action", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const [add, list] = qa.save(build_uuid, [{ via: "action", where: "Its page", keeps: "plugin", statement: "Add an entry", expected: "It is kept" }, { via: "action", where: "Its page", keeps: "plugin", statement: "List them", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
   const found = (version: string, result: "passed" | "failed") => qa.record(build_uuid, version, "qa", [add, list].map(requirement_id => ({ requirement_id, result, evidence: "seen" })));
   found("first", "failed");
   found("second", "passed");
@@ -252,7 +252,7 @@ test("114-3: a requirement that failed in three checks since the person last wro
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-stuck-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), { build_uuid } = await drafts.create("Reading"), qa = new StudioQa(home);
-  const [kept, listed] = qa.save(build_uuid, [{ via: "page_saved", statement: "The place is kept", expected: "It opens there" }, { via: "page", statement: "Books are listed", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
+  const [kept, listed] = qa.save(build_uuid, [{ via: "page_saved", where: "Its page", keeps: "plugin", statement: "The place is kept", expected: "It opens there" }, { via: "page", where: "Its page", keeps: "plugin", statement: "Books are listed", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
   const check = (version: string, session: string, result: "passed" | "failed" | "unverifiable", requirement_id = kept) => qa.record(build_uuid, version, session, [{ requirement_id, result, evidence: `${version} ${result}` }]);
   const at = (version: string) => { const state = qa.state(build_uuid, version); return [state.requirements[0]!.stuck, studioTeamCheck(state), studioQaVerdict(state)]; };
   check("a", "qa1", "failed"); check("a", "qa1", "failed");
@@ -275,6 +275,6 @@ test("114-3: a requirement that failed in three checks since the person last wro
   assert.deepEqual(at("h"), [undefined, "continue", "continue"], "it passed in between");
   for (const version of ["i", "j"]) check(version, "qa4", "failed");
   assert.equal(at("j")[0], 3);
-  qa.save(build_uuid, [{ via: "page_saved", statement: "The place is kept", expected: "It opens at the line" }]);
+  qa.save(build_uuid, [{ via: "page_saved", where: "Its page", keeps: "plugin", statement: "The place is kept", expected: "It opens at the line" }]);
   assert.equal(at("j")[0], undefined, "asked otherwise, it is another requirement");
 });

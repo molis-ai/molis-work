@@ -73,6 +73,10 @@ export const helpersIn = (folder: string | undefined, children: readonly (Partia
       : [{ session_id, run: { ...childWork({ ...child, activity: activity as WorkRound["run"]["activity"] }), frozen }, ...(state === "running" ? { going: true as const } : {}) }];
   });
 
+/** The files only its sub-tasks wrote, each with whose it is. */
+export const helperFiles = (edited: readonly string[], helpers: WorkRound["children"] = []): readonly (readonly [path: string, session: string])[] =>
+  [...new Map(helpers.flatMap(({ session_id, run }) => editedPaths(run).flatMap(path => edited.includes(path) ? [] : [[path, session_id] as const])))];
+
 /** What is known of a command left in the background of which nothing has come. */
 export const pendingWords = ({ cut_off }: NonNullable<RoundChecks["pending"]>): string => uiText.text(cut_off ? "coding.timeline.end.unknown" : "coding.outcome.in-background");
 

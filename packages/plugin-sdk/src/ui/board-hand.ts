@@ -377,13 +377,14 @@ export function stepWorkRead<Work extends AgentBoardStepWork>(previous: StepWork
 
 /**
  * The record of a step (115-7): its words, who did it, then in one column what it changed, what it ran with how each ended, and what whoever did it says
- * of it. Receipts and words stand apart: where it is called done and a command of it did not pass, that is said first. `acceptance`: what it was to
- * come to, where that was written down. `file` gives a changed file its way to the page's own comparison, where the page has one. `verdict`: trusted
+ * of it. Receipts and words stand apart: where it is called done and a command of it did not pass, that is said first, and so is that it failed or was taken back. `acceptance`: what it was to
+ * come to, where that was written down. `file` gives a changed file its way to the page's own comparison, where the page has one and the file is in it: by
+ * the round that wrote it last. `verdict`: trusted
  * markup of the page's own, in which the person says what they make of it. What could not be read (`failure`) can be read again: the page listens for
  * `[data-step-work-again]`, and opens what a command printed (`bindReadingChanges`). `there`: the plugin that did it, by the name on the way to its
  * page, which is drawn here where the page has it nowhere else (`open`). Without it, what was done elsewhere is only said to be there.
  */
-export function renderStepWork(options: { readonly title: string; readonly who: string; readonly acceptance?: string; readonly work?: AgentBoardStepWork; readonly failure?: string; readonly file?: (path: string) => Record<string, AttrValue>; readonly verdict?: string;
+export function renderStepWork(options: { readonly title: string; readonly who: string; readonly acceptance?: string; readonly work?: AgentBoardStepWork; readonly failure?: string; readonly file?: (file: AgentBoardStepWork["files"][number]) => Record<string, AttrValue> | undefined; readonly verdict?: string;
   readonly there?: { readonly plugin: string; readonly open?: { readonly label: string; readonly attrs: Record<string, AttrValue> } } }): string {
   const { title, who, acceptance, work, failure, verdict } = options;
   const end = ({ end: value, cut_off }: AgentBoardStepWork["commands"][number]) => cut_off ? t.text("common.board.work.broken-off") : value === undefined ? t.text("common.board.work.running") : value === 0 ? t.text("common.board.work.ok")
@@ -392,7 +393,7 @@ export function renderStepWork(options: { readonly title: string; readonly who: 
   // Whose each is, is said only where it was not all one's.
   const mixed = new Set([...files, ...commands].map(one => Boolean(one.helper))).size > 1, by = (one: { readonly helper?: true }, words: string) => mixed && one.helper ? { note: words } : {};
   const row = (label: string, html: string) => html ? `<div><dt>${escapeHtml(label)}</dt><dd>${html}</dd></div>` : "";
-  const changed = files.length ? renderEndList(files.map(one => ({ name: one.path, counts: { added: one.added_lines, removed: one.removed_lines }, ...by(one, t.text("common.board.work.helper-wrote")), ...(options.file ? { open: { title: one.path, ...options.file(one.path) } } : {}) }))) : "";
+  const changed = files.length ? renderEndList(files.map(one => { const open = options.file?.(one); return { name: one.path, counts: { added: one.added_lines, removed: one.removed_lines }, ...by(one, t.text("common.board.work.helper-wrote")), ...(open ? { open: { title: one.path, ...open } } : {}) }; })) : "";
   const ran = commands.length ? renderEndList(commands.map((one, at) => ({ name: one.command, code: true, value: end(one), ...(one.unpassed ? { failed: true } : {}), ...by(one, t.text("common.board.work.helper-ran")),
     ...(one.output ? { behind: { id: `step-output:${work!.run_id ?? ""}:${work!.generation}:${at}`, html: `<pre class="mw-process__tail" translate="no" tabindex="0">${escapeHtml(one.output)}</pre>`, ...(one.unpassed && left.length === 1 ? { along: true as const } : {}) } } : {}) }))) : "";
   const { plugin, open } = work?.elsewhere && options.there || {};
@@ -400,7 +401,8 @@ export function renderStepWork(options: { readonly title: string; readonly who: 
   const rest = failure ? `<p role="status">${escapeHtml(failure)} ${renderButton({ label: t.text("common.board.work.again"), variant: "link", size: "sm", attrs: { "data-step-work-again": "" } })}</p>`
     : work?.unreadable ? `<p role="status">${escapeHtml(t.text("common.board.work.unreadable", { count: work.unreadable }))}</p>` : "";
   const none = work && !work.elsewhere && !work.unreadable && !changed && !ran ? `<p>${escapeHtml(t.text("common.board.work.none"))}</p>` : "";
-  const warn = work?.ended === "succeeded" && left.length ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.done-but", { commands: format.list.text(left.map(one => briefCommand(one.command))) }))}</p>` : "";
+  const warn = work?.ended === "succeeded" && left.length ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.done-but", { commands: format.list.text(left.map(one => briefCommand(one.command))) }))}</p>`
+    : work?.ended === "failed" ? `<p class="mw-step-work__warn">${escapeHtml(t.text("common.board.work.ended-failed"))}</p>` : work?.ended === "cancelled" ? `<p class="mw-step-work__goal">${escapeHtml(t.text("common.board.work.ended-cancelled"))}</p>` : "";
   return `<section class="mw-step-work" aria-label="${escapeHtml(t.text("common.board.work.label"))}"><header><h2>${escapeHtml(title)}</h2><span>${escapeHtml(who)}</span></header>${acceptance ? `<p class="mw-step-work__goal">${escapeHtml(acceptance)}</p>` : ""}${warn}`
     + `<dl>${row(t.text("common.board.work.files"), changed)}${row(t.text("common.board.work.commands"), ran)}${row(t.text("common.board.work.did"), none + there + rest)}${row(t.text("common.board.work.said"), work?.said ? `<p class="mw-step-work__said">${escapeHtml(work.said)}</p>` : "")}${row(t.text("common.board.work.yours"), verdict ?? "")}</dl></section>`;
 }

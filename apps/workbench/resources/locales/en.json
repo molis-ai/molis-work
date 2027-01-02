@@ -4115,6 +4115,8 @@
     "common.board.work.helper-wrote": "Written by a sub-task",
     "common.board.work.helper-ran": "Run by a sub-task",
     "common.board.work.done-but": "It says this is done, but {commands} failed.",
+    "common.board.work.ended-failed": "This step was not finished.",
+    "common.board.work.ended-cancelled": "This step was canceled.",
     "common.board.work.none": "No files were changed and no commands were run.",
     "common.board.work.elsewhere": "This step ran in {plugin}. View the details in {plugin}.",
     "common.board.work.elsewhere-unseen": "Part of this step ran in another plugin and can’t be displayed here.",

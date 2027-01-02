@@ -3761,6 +3761,8 @@
     "common.board.work.helper-wrote": "子任务写的",
     "common.board.work.helper-ran": "子任务跑的",
     "common.board.work.done-but": "它说做完了，但 {commands} 未通过。",
+    "common.board.work.ended-failed": "这一步没做成。",
+    "common.board.work.ended-cancelled": "这一步已取消。",
     "common.board.work.none": "未修改文件，也未运行命令。",
     "common.board.work.elsewhere": "这一步在 {plugin} 中完成，详情请到 {plugin} 查看。",
     "common.board.work.elsewhere-unseen": "此步骤的部分操作在其他插件中完成，此处无法显示。",

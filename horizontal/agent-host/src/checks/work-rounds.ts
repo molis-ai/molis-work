@@ -16,7 +16,7 @@ export interface WorkPorts {
   /** The commands a session's rounds left in the background. `going`: it still runs; gone without an `end`, how it ended is not known. */
   background(session: string): readonly { readonly id: string; readonly run_id?: string | undefined; readonly going: boolean; readonly end?: CommandEnd | undefined }[];
 }
-export type ReadRound = WorkRound & { readonly run: AgentRunView; /** The person stopped a sub-task of it. */ readonly stopped?: true };
+export type ReadRound = Omit<WorkRound, "run"> & { readonly run: AgentRunView; /** The person stopped a sub-task of it. */ readonly stopped?: true };
 
 /** One round with what its sub-tasks did in its folder. What was done in another one, a worktree or another plugin says nothing of this folder's work. */
 export async function readWorkRound(ports: Omit<WorkPorts, "rounds">, ref: AgentRunRef): Promise<ReadRound> {

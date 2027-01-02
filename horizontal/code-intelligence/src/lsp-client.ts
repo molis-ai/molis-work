@@ -14,7 +14,7 @@ import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/lo
 import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { WorkspaceDocumentSymbol } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { AgentWriteCheckCause, AgentWriteChecks, AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_CHECK_LIMITS, type AgentWriteCheckCause, type AgentWriteChecks, type AgentWriteCheckError } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * Why code intelligence cannot check a write, said where it is known: no server is configured for the file type (`no-server`),
@@ -524,7 +524,7 @@ async function format(client: LspClient, uri: string, languageId: string, input:
 const isError = (one: DiagnosticLike) => one.severity === undefined || one.severity === 1;
 const keyOf = (one: DiagnosticLike) => `${one.code ?? ""}\u0000${one.message ?? ""}`;
 
-const toldOf = (one: DiagnosticLike): Omit<AgentWriteCheckError, "line"> => ({ code: String(one.code ?? ""), text: String(one.message ?? "").split("\n")[0]!.slice(0, 300) });
+const toldOf = (one: DiagnosticLike): Omit<AgentWriteCheckError, "line"> => ({ code: String(one.code ?? ""), text: String(one.message ?? "").split("\n")[0]!.slice(0, AGENT_CHECK_LIMITS.error) });
 /** How many of each error there are, by a mark of what it says: all of them, however many of them are ever told of. */
 export type ErrorTally = ReadonlyMap<string, number>;
 const markOf = (one: DiagnosticLike) => createHash("sha256").update(keyOf(one)).digest("base64url").slice(0, 16);

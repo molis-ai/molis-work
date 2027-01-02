@@ -207,7 +207,7 @@ const checksNow = (page: Page, run: RunView) => run === page.s.allRuns.at(-1) ? 
 /** What is left of the round goes back to the AI with the person's word to put it right, and what a check found that ran after the round had ended. */
 function fixLeft(page: Page, target: HTMLButtonElement) {
   const run = page.s.allRuns.find(one => one.ref.run_id === target.dataset.codingFixRun), said = run && !run.light ? roundFixWords(checksNow(page, run), lookOf(page, run)) : undefined;
-  if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
+  if (said) void sendBeside(page, page.s.current, said, () => undefined, true).catch(error => status(page, { error }));
 }
 
 /** The round whose work was looked over, and the finding pressed in it. */
@@ -259,7 +259,7 @@ async function lookDeeper(page: Page, target: HTMLButtonElement) {
 /** One thing that was found goes back to the AI by itself. */
 function fixFinding(page: Page, target: HTMLButtonElement) {
   const { run, finding } = lookedAt(page, target), said = run && !run.light ? roundFixWords(checksNow(page, run), lookOf(page, run), finding) : undefined;
-  if (said) void sendBeside(page, page.s.current, said, () => undefined).catch(error => status(page, { error }));
+  if (said) void sendBeside(page, page.s.current, said, () => undefined, true).catch(error => status(page, { error }));
 }
 /** The switch beside what was found is the one in the settings. */
 async function setLooks(page: Page, target: HTMLElement) {

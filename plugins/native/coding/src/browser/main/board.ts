@@ -180,7 +180,8 @@ export async function openTask(page: Page, id: string, asks?: string): Promise<v
   // What waits for the person is decided on its own card in the conversation.
   if (asks && await reachCard(page, asks, gone)) return;
   const task = tasksOf(page).find(one => one.id === id);
-  if (!task || !boardVerified(page)) return;
+  if (!boardVerified(page)) { status(page, uiText.text("coding.records.offline"), true); return; }
+  if (!task) return;
   // A session of another tool is on the platform's page for those; the board only says where it stands.
   // Neither is a plugin's background work: it opens in its own plugin.
   const elsewhere = task.holder?.kind === "external" || task.holder?.kind === "job" ? task.holder.open : undefined;

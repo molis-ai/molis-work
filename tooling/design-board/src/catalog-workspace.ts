@@ -174,7 +174,7 @@ export function taskBoardSection(say: CatalogSay): string {
       ${specimen(caption(say("workbench.catalog-board.ws.spec-evening")), pane(eveningBoard(say)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-host")), pane(hostBoard(say)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-change")), pane(hostBoard(say, { at: "send", said: { text: say("common.board.saved") } })))}
-      ${specimen(caption(say("workbench.catalog-board.ws.spec-step-work")), pane(renderStepWork({ title: say("workbench.catalog-board.ws.task-reminder"), who: say("workbench.catalog-board.ws.role-editor"), file: path => ({ "data-ws-file": path }),
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-step-work")), pane(renderStepWork({ title: say("workbench.catalog-board.ws.task-reminder"), who: say("workbench.catalog-board.ws.role-editor"), file: ({ path }) => ({ "data-ws-file": path }),
         work: { generation: 1, ended: "succeeded", files: [{ path: "notices/reminder.md", added_lines: 18, removed_lines: 4 }], commands: [{ command: "npm run check-links", end: 1, unpassed: true }, { command: "npm run check-links -- --fix", end: 0 }] } }), true))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-long")), pane(long({}, false) + long({ "build+": true }, true)))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-marks")), pane(marks))}

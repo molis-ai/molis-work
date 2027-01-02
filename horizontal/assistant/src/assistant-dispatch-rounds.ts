@@ -330,7 +330,8 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const waiting = intent?.byHost && !intent.only_after ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
   if (intent?.only_after && waiting.length)
     throw assistantErrors.stale("The conversation is waiting for a reply", { key: "workbench.assistant-send.run-changed" });
-  const over = intent?.byHost ? [] : await link.continuations.heard(work, inputEffect);
+  // The person has it go on now: that wait is over with the round that begins, which is told of it.
+  const now_given_up = intent?.gives_up_wait, over = now_given_up !== undefined ? await link.continuations.withdraw(work, "The user had it go on now", inputEffect, ({ wait }) => wait.wait_id === now_given_up, true) : intent?.byHost ? [] : await link.continuations.heard(work, inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;

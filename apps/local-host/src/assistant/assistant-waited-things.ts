@@ -14,7 +14,7 @@ const pathIn = (said: string): string[] => { try { return parseFilePath(said.spl
 /** What of this computer and of other AI tools the Assistant can wait for though no plugin lists it (120-4), and how each stands now. */
 export function assistantWaitedThings(localHost: Pick<MolisWorkLocalHost, "assistantFileAccess" | "permissions" | "sessions">): readonly WaitedThing[] {
   return [{
-    kind: WORKSPACE_FILE_SUBJECT_KIND,
+    kind: WORKSPACE_FILE_SUBJECT_KIND, opens: "file",
     async stands(work, id, { asked, to_read } = {}): Promise<Standing | undefined> {
       const project = workPartition(work), { folders, authorizePath: authorized } = localHost.assistantFileAccess(project), listed = parseWorkspaceFileSubjectId(id), named = listed && folders.find(one => one.workspace_id === listed.workspace_id);
       // By the id a listing gave it, or by its path in the folder the round works in.
@@ -42,7 +42,7 @@ export function assistantWaitedThings(localHost: Pick<MolisWorkLocalHost, "assis
         digest: async () => { const read = await checkWorkspaceFile(query, folders, true, { authorizePath }); return read.outcome === "file" ? read.fingerprint ?? undefined : undefined; } };
     },
   }, {
-    kind: EXTERNAL_SESSION_SUBJECT_KIND, ends: ["stopped"], again: "working",
+    kind: EXTERNAL_SESSION_SUBJECT_KIND, opens: "session", ends: ["stopped"], again: "working",
     async stands(work, id) {
       const stands = await localHost.sessions?.service.follows.stands(id, workPartition(work));
       // How much was said is its version: that it stopped is no news while nothing more was, unless it was at work.

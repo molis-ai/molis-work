@@ -141,6 +141,13 @@
     "github.press.rerun": "重跑",
     "github.press.resolve": "标为已解决",
     "github.press.unresolve": "重新打开",
-    "github.press.create": "新建 PR"
+    "github.press.create": "新建 PR",
+    "github.state.open": "还开着",
+    "github.state.merged": "已合并",
+    "github.state.closed": "已关闭",
+    "github.state.no-checks": "还没有检查",
+    "github.state.running": "还在跑",
+    "github.state.passed": "都通过了",
+    "github.state.failed": "有没通过的"
   }
 }

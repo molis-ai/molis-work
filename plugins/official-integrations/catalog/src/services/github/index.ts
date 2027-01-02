@@ -76,7 +76,7 @@ export const githubIntegrationManifest = {
     capabilities: [{ label: { key: "github.repository.library" }, fulfillment: "live" }],
   }],
   integrations: [
-    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" }, messages: [{ kind: "github_notification" }] },
+    { integration_id: "github", kind: "source", service_id: "github", title: { key: "github.source.endpoint" }, messages: [{ kind: "github_notification", icon: "bell" }] },
     { integration_id: "github-things", kind: "source", service_id: "github", only_messages: true, messages: THINGS, read_methods: ["GET", "HEAD", "POST"], read_posts: thingReads },
     { integration_id: "research-library", kind: "source", service_id: "github-repositories", setup: {
       fields: [

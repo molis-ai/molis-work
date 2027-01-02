@@ -7,6 +7,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { calledBy, personsOwn, WAITS_FOR_PARTS } from "../dispatch/parts.js";
 import { agentErrors } from "../errors.js";
 import { ENDED, type Node } from "./prologue-board-nodes.js";
+import { CHANGE_ARRIVED_CHECKER } from "./prologue-checkers.js";
 import type { ContinuationStarts, DueContinuation } from "./prologue-collaboration.js";
 import { projectQuestion } from "./prologue-questions.js";
 import { projectPeerNotice } from "./prologue-recovery.js";
@@ -41,8 +42,14 @@ export function subagentReturn(child: SubagentHandle): AgentSubagentReturn {
 /** A wait for helpers of the runtime's, heard as soon as one asks: the runtime's own, or the Host's in its place. Nothing else is registered so. */
 export const forHelpers = (wait: HeldWait) => wait.on.length > 0 && wait.on.every(one => one.kind === "node" && one.asks !== undefined);
 
-/** Whose wait it is: one for helpers is the conversation's own, whoever registered it, and is gone on from under the grants they were sent off with. */
-export const waiterOf = (wait: HeldWait): HeldWait["by"] => forHelpers(wait) ? "agent" : wait.by;
+/** A wait for what is to appear or change, and for nothing else. */
+export const forChange = (wait: HeldWait) => wait.on.length > 0 && wait.on.every(one => one.kind === "external" && one.check.checker.id === CHANGE_ARRIVED_CHECKER.id);
+
+/**
+ * Whose wait it is. One for helpers is the conversation's own, whoever registered it, and is gone on from under the grants they were sent off with; so is one for what is to appear
+ * or change, which the Host registers only to have the conversation's own stand again (`waitAgain`).
+ */
+export const waiterOf = (wait: HeldWait): HeldWait["by"] => forHelpers(wait) || forChange(wait) ? "agent" : wait.by;
 
 /** The steps a wait is for that have settled, as it was last looked at. */
 export const settledOf = (wait: StepWait, as: readonly string[] = ["satisfied", "failed"]) =>

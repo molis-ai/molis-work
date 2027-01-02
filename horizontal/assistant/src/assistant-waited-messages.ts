@@ -18,6 +18,9 @@ export interface ServiceKind {
   readonly settings?: Readonly<Record<string, string>>;
   /** The words for where one can stand. */
   readonly states?: readonly string[];
+  /** What the person reads for one of them, in the service's own word and their language. */
+  state_word?(state: string): string | undefined;
+  readonly icon?: string;
   /** What it is read with, and what the account must have granted for it to be heard of. */
   readonly use: Pick<ActionAccount, "service_id" | "methods" | "scopes">;
   /** What it must have granted besides for one that is not open to everybody. */

@@ -11,6 +11,7 @@ import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
 import { boardDoneWhenHtml } from "./board-done-when.js";
 import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
+import { waitNeedsPerson, waitOnBoard } from "./wait-words.js";
 
 function tail<T>(old: T[], next: { from: number; entries: readonly T[] }) {
   if (!Number.isSafeInteger(next.from) || next.from < 0 || next.from > old.length) throw new Error("Missing Assistant entries");
@@ -280,9 +281,10 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const notice = failure ? [failure, ...(last ? [say("workbench.assistant-board.pending", { time: last })] : [])].join(" ")
     : offline ? say("workbench.assistant-board.offline", { time: last }) : "";
   const retry = failure ? renderButton({ label: say("workbench.assistant-board.retry"), size: "sm", variant: "link", attrs: { "data-board-retry": true } }) : "";
-  const tasks = state.view?.tasks ?? [];
+  // A step that waits for something nobody has to bring about is under way for the board; one whose wait cannot go on by itself is the person's.
+  const waits = new Map(offline ? [] : view.waits?.map(wait => [wait.node_id, wait] as const)), tasks = (state.view?.tasks ?? []).map(task => { const wait = waits.get(task.id); return wait && waitNeedsPerson(wait) ? { ...task, state: "waiting" as const } : task; });
   const words = boardWords(say), now = offline ? state.at ?? 0 : Date.now();
-  const raw = state.view ? conversationTaskLines(state.view, { words, worker, now, current, ...(offline || !hand ? {} : { hand }), ...(source ? { source } : {}) }) : [];
+  const raw = state.view ? conversationTaskLines({ ...state.view, tasks }, { words, worker, now, current, ...(offline || !hand ? {} : { hand }), ...(source ? { source } : {}) }) : [];
   const models = new Map(tasks.map(task => [task.id, task]));
   const expansion = new Map(opened);
   for (const line of walk(raw)) {
@@ -294,6 +296,9 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     // Given to somebody already, it does say so: a step nobody has begun is only quiet words, one that waits for its turn is under way for the person.
     if (child && !child[2] && line.state === "queued" && view.delegated?.some(one => one.work_id === child[0] && one.state === "queued")) line.note = line.stateLabel = runStateText("queued");
     if (name) line.attrs = { ...line.attrs, title: [say("workbench.assistant-board.owner", { task: line.name, who: name }), source?.(task)].filter(Boolean).join("\n") };
+    const wait = line.phase ? undefined : waits.get(task.id);
+    // It says what for, and a press goes to its line in the conversation, where the ways out are.
+    if (wait) { const needs = waitNeedsPerson(wait); delete line.by; line.note = line.stateLabel = waitOnBoard(wait); line.opens = true; if (needs) line.attrs = { ...line.attrs, "data-alert": "waiting" }; else line.awaits = true; }
     if (line.children?.length && (line.phase || !line.opens)) {
       line.opens = true;
       line.attrs = { ...line.attrs, "data-board-group": "", "aria-expanded": "true" };
@@ -323,8 +328,10 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const standing = tasks.filter(task => task.state === "held" && !leaves.includes(task) && !tasks.some(one => one.parent === task.id && !["done", "failed", "skipped"].includes(one.state)));
   counts.held += standing.length;
   const primary = states.map(flag => [...leaves, ...standing].find(row => row.state === flag)).find(Boolean);
-  const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: words.states[flag], n: counts[flag] })));
-  const mark = offline ? "checking" : primary?.state ?? "queued";
+  // Nothing is being done while all that is under way only waits.
+  const awaits = counts.running > 0 && leaves.every(({ state, id }) => state !== "running" || waits.has(id)), worded = { ...words.states, ...(awaits ? { running: say("workbench.assistant-wait.state") } : {}) };
+  const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: worded[flag], n: counts[flag] })));
+  const mark = offline ? "checking" : primary?.state ?? "queued", still = awaits && mark === "running";
   const title = notice || summary || label;
   // The leading dot alone cannot tell a person they are needed.
   const issues = alerts.filter(flag => counts[flag]);
@@ -335,8 +342,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
     body, retry, title, mark,
     /** The conversation's own line in what the circle opens: the step it is at, and how many of its leaf steps are done. */
     own: { now: primary?.title || label, count: `${counts.done} / ${leaves.length}` },
-    ring: renderTaskMark({ state: mark, label: title, plain: true }),
-    glance: renderTaskGlance({ name: notice || primary?.title || label, state: mark, stateLabel: words.states[mark],
+    ring: renderTaskMark({ state: mark, label: title, plain: true, awaits: still }),
+    glance: renderTaskGlance({ name: notice || primary?.title || label, state: mark, stateLabel: worded[mark], awaits: still,
       worker: primary?.holder ? worker(primary.holder) : undefined, more: offline ? undefined : more,
       attrs: { "data-board-open": "", title, "aria-label": title } }),
   };

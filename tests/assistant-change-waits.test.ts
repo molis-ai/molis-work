@@ -189,6 +189,7 @@ test("120-4 without a model, when the call fails or while a plugin does not run,
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], [undefined, 1], "whether it still waits could not be told");
   r.s.unknown = false; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length, r.asked.length], ["no_model", 1, 0]);
+  assert.deepEqual(r.waits.shown(id)?.came.map(({ kind, title }) => [kind, title]), [["note", "QUOTE"]], "the person has it by name");
   r.s.model = true; r.s.fails = true; await r.pass(10);
   assert.deepEqual([r.records.get(id)!.problem, r.records.get(id)!.pending.length], ["failed", 1]);
   r.s.fails = false; r.s.off.add("note"); await r.pass(10);

@@ -225,7 +225,7 @@ export function checkText(value: unknown, field: "message" | "title"): string {
 
 /** What a round is given as marked data, and what in it is told only once (marked told after the round has started). */
 export interface RoundMaterials {
-  receipts?: Pick<StoredRound, "delivered_jobs" | "delivered_cards" | "delivered_takebacks">;
+  receipts?: Pick<StoredRound, "delivered_jobs" | "delivered_cards" | "delivered_takebacks" | "arrived">;
   /** What its sub-tasks handed back, by receipt: kept once the round has started. */
   handedBack?: import("@molis-ai/molis-work-service-agent-host").HandedBackNow;
   assertResults?: () => void;

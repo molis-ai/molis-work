@@ -1,5 +1,5 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { AutomaticReadResult, AutomaticRow } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { AutomaticReadResult, AutomaticRow, AutomaticStopResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
@@ -182,9 +182,8 @@ function bindScheduleEvents(
     "stop-other": async () => {
       const row = otherOf(state.open);
       if (!row?.stop) return;
-      const words = "awaits" in row.when ? [uiText.text("schedule.stop.wait-title", { title: row.title }), uiText.text("schedule.stop.wait-body")] as const
-        : [uiText.text("schedule.stop.title", { title: row.title }), uiText.text("schedule.stop.body", { name: row.origin.title })] as const;
-      if (await ask(...words, uiText.text("schedule.other.stop"))) await stopOther(row);
+      // One that can be taken back on the spot is not asked about first.
+      if ("awaits" in row.when || await ask(uiText.text("schedule.stop.title", { title: row.title }), uiText.text("schedule.stop.body", { name: row.origin.title }), uiText.text("schedule.other.stop"))) await stopOther(row);
     },
     run: button => {
       const item = state.detail!;
@@ -448,8 +447,9 @@ export function scheduleClient(host: ScheduleHost): void {
     else host.openBeside(surface, id ?? "", title);
   }
   const stopOther = (row: AutomaticRow) => onOpen(async () => {
-    await call("schedule.others.stop", { source: row.source, id: row.id });
-    host.showToast("awaits" in row.when ? uiText.text("schedule.stop.wait-stopped") : uiText.text("schedule.other.stopped", { name: row.origin.title }));
+    const { back } = await call<AutomaticStopResult>("schedule.others.stop", { source: row.source, id: row.id });
+    const words = "awaits" in row.when ? uiText.text("schedule.stop.wait-stopped") : uiText.text("schedule.other.stopped", { name: row.origin.title });
+    host.showToast(words, back ? { undo: () => { void onOpen(async () => { await call("schedule.others.resume", { source: row.source, back }); await loadOthers(); }); } } : {});
     await loadOthers();
   });
   async function holdAll(until: string | null): Promise<void> {

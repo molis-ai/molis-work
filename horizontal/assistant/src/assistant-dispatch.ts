@@ -27,7 +27,7 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 
 export { reportTurn } from "./assistant-dispatch-rounds.js";
 
-export type AssistantDispatchLinks = Pick<AssistantHostParts, "replyLanguage"> & Pick<AssistantWorkReads, "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering"> & Pick<AssistantNotices, "notice"> & { continuations: Pick<AssistantContinuations, "waiting" | "heard" | "waits" | "watch">; delegations: Pick<AssistantDelegations, "dispatches" | "slots" | "parentOf"> };
+export type AssistantDispatchLinks = Pick<AssistantHostParts, "replyLanguage"> & Pick<AssistantWorkReads, "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound" | "keepRemembering"> & Pick<AssistantNotices, "notice"> & { continuations: Pick<AssistantContinuations, "waiting" | "heard" | "waits" | "watch" | "withdraw">; delegations: Pick<AssistantDelegations, "dispatches" | "slots" | "parentOf"> };
 
 /**
  * Who runs a work's rounds and how one starts: the Assistant's own round, or, for a part another plugin took, one in that

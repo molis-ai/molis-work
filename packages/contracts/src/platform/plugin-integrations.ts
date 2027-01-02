@@ -470,6 +470,10 @@ export interface PluginMessageDeclaration {
   readonly settings?: Readonly<Record<string, string>>;
   /** The plain words for where one can stand, when it has any. */
   readonly states?: readonly string[];
+  /** The same for the person: what each of `states` is called where they read of it. */
+  readonly state_words?: Readonly<Record<string, PluginConnectionWord>>;
+  /** The SDK icon it is shown with. */
+  readonly icon?: string;
   /** What the account must have granted for it. */
   readonly scopes?: readonly string[];
   /** What it must have granted besides for one that is not open to everybody: without it the service only says that there is none. Asked for once one is not found. */

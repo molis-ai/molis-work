@@ -462,6 +462,8 @@ export interface ActionSubjectContext {
   attached_unread?: true;
   /** Where the person opens it: the workbench surface and item. Absent when the object has no page of its own. */
   open?: { surface: string; id: string };
+  /** Its own page at the outside service it is of, for the person. */
+  url?: string;
   /**
    * Only for objects kept in the person's Home that belong to a project (a todo of that project): which project.
    * Objects stored in a project partition leave it out — the partition says where they are (specs/archive/work-placement §7.2).
@@ -482,8 +484,8 @@ const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: 
   truncated: { type: "boolean" }, next_cursor: NEXT_CURSOR_SCHEMA };
 const properties = { ...required, attached_to: { type: "array", items: ACTION_SUBJECT_SCHEMA }, attached_unread: { const: true }, omitted: OMITTED_SCHEMA };
 const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
-const belongsTo = { type: ["string", "null"], maxLength: 120 };
-export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo }, required: Object.keys(required) };
+const belongsTo = { type: ["string", "null"], maxLength: 120 }, url = { type: "string", pattern: "^https://", maxLength: 2_000 };
+export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, url, project_id: belongsTo }, required: Object.keys(required) };
 /**
  * A reader of one object kind's context. `scope` is where its objects live: a project's (the default), or the
  * person's own Home (a calendar, personal notes), so personal work can read them back too. An object attached to nothing can omit `attached_to`.

@@ -17,7 +17,7 @@ import {
   completeItem, completeObject, convertItem, createItem, decideBackgroundTask, decideRelation, detachItem, editGroups, findRelations,
   holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, openObject, placeTask,
   readAutomatic, readBackgroundTasks, readContents, readItemSubject, readItemTasks, readMainline, readWaiting, readWorkLine,
-  removeItem, renameItem, restoreItem, revertMainline, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, suggestRelation, undoRelation, withdrawRelation, workLineContains,
+  removeItem, renameItem, restoreItem, resumeAutomatic, revertMainline, runBackgroundTaskCommand, setFirst, stopAutomatic, switchItem, suggestRelation, undoRelation, withdrawRelation, workLineContains,
   type ItemDeclaration, type MainlineItemPorts, type RelationPorts, type TaskReviewPorts, type WorkEventSliceReader,
 } from "@molis-ai/molis-work-service-mainline";
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
@@ -128,6 +128,7 @@ export function mainlineProvider(clientFor: (caller: ActionCallContext) => Actio
     bindActionHandler(automaticActions.read, (_input, caller) => readAutomatic(caller, clientFor(caller), partitionHeldUntil(host.homeDirectory, caller.project_id!),
       views => resolveActionLibraryWords(views, { homeDirectory: host.homeDirectory }).providers)),
     bindActionHandler(automaticActions.stop, (input, caller) => stopAutomatic(caller, clientFor(caller), input)),
+    bindActionHandler(automaticActions.resume, (input, caller) => resumeAutomatic(caller, clientFor(caller), input)),
     bindActionHandler(automaticActions.hold, async (input, caller) => {
       // What the person paused, nobody else lets go: only the person acting directly, or a plugin delegating the person's own call (`actions:delegate`, e.g. Schedule's page); a judgment, bare workflow, agent or plugin by itself is refused (C-11).
       const directPerson = isDirectPerson(caller);

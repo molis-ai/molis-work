@@ -381,7 +381,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const workLineActions = assistantWorkLineRegistration(() => ({ store, actorId: WEB_ACTOR, now: () => new Date(), person: async (work, signal) => personClient(work.project_ref, undefined, work.work_id, signal), putOffs,
     putOff: (projectId, { also, asks, ...one }) => putOffWaiting(ports.homeDirectory, projectId, one, [...also, ...asks.flatMap(id => { const asked = ports.agentHost.reviews.get(id); return asked ? [waitingPlace(asked)] : []; })]) }));
   const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), searchedActions = assistantSearchRegistration(projectId => store.searched.entries(WEB_ACTOR, projectId)),
-    runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }), () => service.continuations, id => store.changeWaits.get(id));
+    runningActions = assistantRunningRegistration(() => service.followUps, () => ({ gate: service.gate, looks: service.looks, enabled: () => store.preferences.proactive(WEB_ACTOR).enabled }), () => ({ standingIn: project => service.continuations.standingIn(project), stop: (...of) => service.waits.stop(...of), again: (...of) => service.waits.again(...of), work: id => whenThere(() => store.get(WEB_ACTOR, id)) }), () => ({ get: id => store.changeWaits.get(id), shown: id => service.changeWaits.shown(id) }));
   // The per-round computer operation records are a home file source for the 文件 tab (specs/computer-use §5), folded into
   // the Assistant's own provider rather than hand-registering a new one (a new built-in provider goes through the Plugin Runtime).
   const records = computerRecordFileSource(ports.homeDirectory);
@@ -492,6 +492,8 @@ const reviewDecision = { decision: { enum: ["approve", "reject"] }, version: { t
 
 const ofSubtaskReview = { ...ofSubtask, properties: { ...ofSubtask.properties, item: pageId, body: { type: "object", properties: { ...reviewDecision, ...seenSubtask, child_run: body }, required: ["decision", "version", "child_run"] } }, required: [...ofSubtask.required, "item"] } as const;
 
+const ofWait = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: { change: { enum: ["stop", "again", "pick"] },
+  picked: { type: "object", properties: { change_id: pageId, kind: pageId, id: { type: "string", minLength: 1 }, at: { type: "string", minLength: 1 } }, required: ["change_id", "kind", "id", "at"] } }, required: ["change"] } } } as const;
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: reviewDecision, required: ["decision", "version"] } } } as const;
 
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
@@ -654,6 +656,14 @@ export const assistantPanelActions = {
     await service.delegations.stopTool(store.get(WEB_ACTOR, input.work_id), input.item, assistantPermissionCaller(caller, entry.page));
     return service.read(input.work_id);
   }),
+  wait: panel("works.waits.change", "local_write", "Change what a conversation waits for", ofWait, async (entry, { work_id, item, body }, caller) => {
+    const { service, store } = of(entry), work = store.get(WEB_ACTOR, work_id), control = assistantPermissionCaller(caller, entry.page);
+    if (body.change === "stop") await service.waits.stop(work, item, control);
+    else if (body.change === "again") await service.waits.again(work, item, control);
+    else if (body.picked) await service.waits.pick(work, item, body.picked, control);
+    else throw assistantErrors.invalid("Nothing was picked", { key: "common.error.invalid" });
+    return service.read(work_id);
+  }),
   answer: panel("works.answer", "local_write", "Answer a pending question", ofWork, (entry, input, caller) => answerQuestion(entry, input.work_id, input.body, assistantPermissionCaller(caller, entry.page)), true),
   questionDraft: panel("works.question_draft", "local_write", "Save the draft of an answer", ofWork, async (entry, { work_id, body }, caller) => {
     const { store, service } = of(entry);
@@ -759,6 +769,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
     return undefined;
   }
   const item = parts[3]!;
+  if (parts.length === 4 && parts[2] === "waits") return run(a.wait.definition, { work_id, item, body } as InferActionInput<typeof ofWait>);
   if (parts.length === 4) { const one = named<Panel<typeof ofItem>>({ undo: a.undo, reviews: a.review }, parts[2]); return one && run(one.definition, { work_id, item, body }); }
   if (parts.length === 5 && parts[2] === "tools" && parts[4] === "stop") return run(a.stopTool.definition, { work_id, item, body });
   if (parts.length === 5 && parts[2] === "cards") {

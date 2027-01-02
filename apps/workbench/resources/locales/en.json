@@ -806,6 +806,7 @@
     "workbench.assistant.error.undo-unavailable": "Undo isn’t available right now. Edit the item where it was changed.",
     "workbench.assistant.error.undone": "This change has already been undone.",
     "workbench.assistant.error.unread-words": "Some of what you wrote hasn’t been read yet. Send a message to go on.",
+    "workbench.assistant.error.waited-unread": "It cannot be read right now. It may have been deleted, or the account needs to be connected again.",
     "workbench.assistant.error.wait-gone": "This wait has already ended or been withdrawn.",
     "workbench.assistant.error.watch-kind": "“{kind}” can’t be waited for here. These can: {kinds}.",
     "workbench.assistant.error.watch-state": "The only state “{title}” can be waited for is {state}. To wait for what is in it, name no state.",
@@ -1011,6 +1012,8 @@
     "workbench.capability-library.system-knowledge--knowledge-receipts.description": "See who read the source material and in which turn, newest first. Filter by material if needed. Records are deleted with the project.",
     "workbench.capability-library.system-mainline--automatic-read.title": "View automatic tasks",
     "workbench.capability-library.system-mainline--automatic-read.description": "Lists everything running automatically in this project (scheduled tasks, workflows, conversation follow-ups, and automatic fetches) with next run time, last outcome, and whether it needs your attention.",
+    "workbench.capability-library.system-mainline--automatic-resume.title": "Undo stopping an automatic task",
+    "workbench.capability-library.system-mainline--automatic-resume.description": "Puts back an automatic task that was stopped just now, where its source says it can be.",
     "workbench.capability-library.system-mainline--automatic-stop.title": "Stop an automatic task",
     "workbench.capability-library.system-mainline--automatic-stop.description": "Stops one automatic task from running. Existing records and results stay intact; turn it back on in its own plugin.",
     "workbench.capability-library.system-mainline--automatic-hold.title": "Pause all automatic tasks",
@@ -1358,6 +1361,8 @@
     "workbench.capability-library.system-assistant-rules--assistant-followups-remove.description": "Cancel one scheduled turn for this work.",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.title": "Restore a canceled scheduled turn",
     "workbench.capability-library.system-assistant-rules--assistant-followups-restore.description": "Put back a scheduled turn that was canceled. A one-time turn whose time has passed can’t be restored.",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-again.title": "Wait for something again",
+    "workbench.capability-library.system-assistant-rules--assistant-waits-again.description": "A conversation in this project waits again for what it just stopped waiting for, or for what did not come in time. Anything that came meanwhile counts.",
     "workbench.capability-library.system-assistant-rules--assistant-waits-stop.title": "Stop waiting for something",
     "workbench.capability-library.system-assistant-rules--assistant-waits-stop.description": "A conversation in this project stops waiting for one thing and won’t go on when it’s here. The conversation and the thing itself stay as they are.",
     "workbench.capability-library.system-assistant-rules--assistant-waits-watch.title": "Wait for something to appear or change",
@@ -6244,6 +6249,79 @@
     "workbench.assistant-name.unread": "Couldn’t load available recipients",
     "workbench.assistant-name.role": "Role",
     "workbench.assistant-name.not-handed": "Not handed to {who}",
+    "workbench.assistant-wait.list": "Waiting for",
+    "workbench.assistant-wait.state": "waiting",
+    "workbench.assistant-wait.waiting": "Waiting for: {what}",
+    "workbench.assistant-wait.since": "since {since}",
+    "workbench.assistant-wait.since-until": "since {since}, until {until}",
+    "workbench.assistant-wait.looked": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "1 thing looked at, and it does not fit",
+        "other": "{count} things looked at, none fits"
+      }
+    },
+    "workbench.assistant-wait.looked-at": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "1 thing looked at",
+        "other": "{count} things looked at"
+      }
+    },
+    "workbench.assistant-wait.failed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "1 thing came in. It could not be judged just now and will be tried again",
+        "other": "{count} things came in. They could not be judged just now and will be tried again"
+      }
+    },
+    "workbench.assistant-wait.unreadable": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "1 thing came in. It cannot be read right now and will be tried again",
+        "other": "{count} things came in. They cannot be read right now and will be tried again"
+      }
+    },
+    "workbench.assistant-wait.cant-tell": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "1 thing came in. Can’t tell yet whether it is what this waits for: {what}",
+        "other": "{count} things came in. Can’t tell yet whether one is what this waits for: {what}"
+      }
+    },
+    "workbench.assistant-wait.no-model": "No model is set up",
+    "workbench.assistant-wait.account": "Nothing new is coming in from {service}",
+    "workbench.assistant-wait.account-why": "Waiting for: {what}. The account needs to sign in again, and is then caught up from where it broke off",
+    "workbench.assistant-wait.thing": "This account can’t see what is waited for in {service}",
+    "workbench.assistant-wait.thing-why": "Waiting for: {what}. It goes on once the account has the permission or can see it again",
+    "workbench.assistant-wait.see-account": "See the account",
+    "workbench.assistant-wait.here": "It’s here: {what}",
+    "workbench.assistant-wait.paused": "What runs by itself is paused. It goes on after that",
+    "workbench.assistant-wait.unread": "You said something {assistant} has not read. It may change things, so it stops here",
+    "workbench.assistant-wait.with-words": "Go on with that in mind",
+    "workbench.assistant-wait.not-now": "Not now",
+    "workbench.assistant-wait.blocked": "Could not go on: {what}",
+    "workbench.assistant-wait.expired": "{until} came, and this did not: {what}",
+    "workbench.assistant-wait.expired-why": "It stopped then, and has not done the rest",
+    "workbench.assistant-wait.now": "Go on now",
+    "workbench.assistant-wait.now-words": "Go on now, without waiting for: {what}",
+    "workbench.assistant-wait.stop": "Stop waiting",
+    "workbench.assistant-wait.stopped": "Stopped waiting for: {what}",
+    "workbench.assistant-wait.again": "Keep waiting",
+    "workbench.assistant-wait.waits-again": "Waiting on, until you say stop",
+    "workbench.assistant-wait.unsure": "Hard to read, not sure",
+    "workbench.assistant-wait.this-one": "This is it",
+    "workbench.assistant-wait.this-one-named": "This is it: {name}",
+    "workbench.assistant-wait.nameless": "What was waited for",
+    "workbench.assistant-wait.came": "It’s here: {name}, {time}",
+    "workbench.assistant-wait.changed": "It changed: {name}, {time}",
+    "workbench.assistant-wait.stands": "{name}: {stands}, {time}",
+    "workbench.assistant-wait.gone": "It is gone: {name}, {time}",
+    "workbench.assistant-wait.picked": "You picked this one: {name}",
+    "workbench.assistant-wait.board": "waiting for {what}",
+    "workbench.assistant-wait.board-cant-tell": "can’t tell",
+    "workbench.assistant-wait.board-cut-off": "not receiving",
+    "workbench.assistant-wait.board-expired": "time’s up",
     "workbench.assistant-tool.queued": "Queued; not handed to {tool} yet",
     "workbench.assistant-tool.behind": "{who} is modifying the same folder. Work will be handed to {tool} once that finishes.",
     "workbench.assistant-tool.running": "{tool} is working on it",
@@ -17355,6 +17433,7 @@
     "workbench.agent-host.recovery.unverified-records": "Execution or operation records aren’t verified yet. Check again later.",
     "workbench.agent-host.screening.instruction": "Text resembling instructions ({rule}) was treated as untrusted data",
     "workbench.agent-host.screening.redacted": "Removed content resembling secrets, credentials, or local paths",
+    "workbench.agent-host.wait.again": "User chose to keep waiting",
     "workbench.agent-host.wait.action-missing-state": "The action response does not contain this status",
     "workbench.agent-host.wait.action-network-off": "Network access is off. Checking will resume when it’s turned on.",
     "workbench.agent-host.wait.action-state": "Returned {state}",

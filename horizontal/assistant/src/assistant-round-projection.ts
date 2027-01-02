@@ -352,7 +352,7 @@ function unreadStill(rounds: readonly AssistantRound[], views: ReadonlyMap<strin
 }
 
 function projectRoundView(
-  link: Pick<AssistantWorkReadsLinks, "holdsImage" | "citedMaterials">,
+  link: Pick<AssistantWorkReadsLinks, "holdsImage" | "citedMaterials" | "arrivals">,
   round: StoredRound,
   view: AgentRunView | undefined,
   stepWords: CapabilityStepReader | undefined,
@@ -364,6 +364,7 @@ function projectRoundView(
   const turns = spokenTurns(view?.turns ?? [], text), activity = view?.activity ?? [];
   const useOf = materialUses(link, round, view);
   return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" || round.written_by === "assistant" ? { written_by: "host" as const } : {}),
+    ...(round.arrived?.length ? { arrived: link.arrivals(round.arrived) } : {}),
     ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : round.opening?.kind === "delegation" ? { person_said: round.opening.person_said } : {}),
     materials: round.materials.map((material: ReadMaterial, index) => {
       const { text: _text, reading: _reading, ...rest } = material;

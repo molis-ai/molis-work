@@ -18,6 +18,7 @@ import { asksForMore, mountReviewGroup } from "./review-group.js";
 import { answerSources, materialKindLabel } from "./side-context.js";
 import { surfaceWaitWords } from "./process.js";
 import { inTool, toolParts } from "./tool-parts.js";
+import { createWaits } from "./waits.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText, workApiPath } from "./stage.js";
 import type { TerminalPane } from "./terminal.js";
@@ -223,7 +224,8 @@ interface Options {
 type RoundEntry = { key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity });
 
 function collectRoundEntries(node: HTMLElement, round: Round, view: View | null) {
-  const update = round.trigger === "subtask-update", opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
+  // What a round that went on by itself began with is said by the line of what came of its sub-task, or of what arrived.
+  const update = round.trigger === "subtask-update" || round.written_by === "host" && !!round.arrived?.length, opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
   const entries: RoundEntry[] = [], current = new Set<string>(), reports = new Map<string, string[]>();
   const children = new Set(round.activity.filter(item => item.verb === "child").map(item => item.call_id));
   round.turns.forEach((turn, index) => {
@@ -601,6 +603,7 @@ export function createConversation(options: Options) {
   /** What the person has to say to what works below this conversation, at its end: it stays where it is whatever this conversation goes on with. */
   const putTools = toolParts({ session, api, host, readText, adoptView, showWorkError, removed: removeReview });
   const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => { putTools(parent, work, put); putAsked(parent, work, put); };
+  const waits = createWaits({ session, api, host, thread, glyph: kit.objectGlyph, reload: options.reload, adoptView, showWorkError, showObject, preview: sidePreview });
   const putAsked = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
   const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
     const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };
@@ -683,7 +686,7 @@ export function createConversation(options: Options) {
       const box = keyed(node, "data-entry", "terminal" + (input ? ":" + input : ""), () => el("div", "assistant-terminal-notes")); options.terminal.notes(box, holder, round.run_id === session.view?.rounds.at(-1)?.run_id, input); put(box);
     };
     for (const entry of entries) {
-      if (!terminalPut && (!entry.turn || entry.turn.kind !== "user")) { terminalPut = true; putTerminal(); }
+      if (!terminalPut && (!entry.turn || entry.turn.kind !== "user")) { terminalPut = true; putTerminal(); waits.arrived(node, work, round.arrived, put); }
       if (entry.turn && (entry.turn.kind === "assistant" || entry.turn.steer)) putProcess();
       if (!entry.turn) continue;
       const turn = entry.turn, kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
@@ -722,7 +725,7 @@ export function createConversation(options: Options) {
       }
       if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
     }
-    if (carried) put(carried); if (!terminalPut) putTerminal(); putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled, async () => {
+    if (carried) put(carried); if (!terminalPut) { putTerminal(); waits.arrived(node, work, round.arrived, put); } putProcess(); updateRoundStatus(node, round, run, entries, kit, put, parts.unsettled, async () => {
       const project = work.scope.project_id, wait = round.surface_wait?.surface;
       try { await api("", "POST", { hand_back: wait }, "/projects/" + encodeURIComponent(project) + "/api/agent/surface?" + new URLSearchParams({ session: work.session_id!, run: round.run_id })); }
       catch (error) { showWorkError(work.work_id, error); }
@@ -744,5 +747,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); relations.dispose(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); workCards.dispose(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, refreshWorkCards: workCards.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, waits, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

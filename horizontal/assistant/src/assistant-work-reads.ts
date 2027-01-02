@@ -1,3 +1,5 @@
+import type { ChangeWaits } from "./assistant-change-waits.js";
+import type { AssistantWaits } from "./assistant-waits.js";
 import type { WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -69,7 +71,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & Pick<AssistantHostParts, "citedMaterials"> & { continuations: Pick<AssistantContinuations, "state" | "onlyWaits">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
+export type AssistantWorkReadsLinks = Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & Pick<AssistantHostParts, "citedMaterials"> & Pick<ChangeWaits, "arrivals"> & { continuations: Pick<AssistantContinuations, "state" | "onlyWaits">; delegations: Pick<AssistantDelegations, "dispatches" | "shown" | "waitsForTurn"> };
 
 /**
  * Reading a work: its rounds in the Assistant's session and the executor's, its state, the objects it relates to as
@@ -382,6 +384,7 @@ type WorkViewLinks = {
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<UsageStats, "forWork">;
   offers: Pick<AssistantOffers, "sweep">;
+  waits: Pick<AssistantWaits, "view">;
 };
 
 export async function listWorkViews(works: readonly StoredWork[], ports: AssistantServicePorts, reads: Pick<AssistantWorkReads, "stateFor" | "stateShown" | "publicWork" | "named">, notices: Pick<AssistantNotices, "notice">): Promise<AssistantWork[]> {
@@ -445,6 +448,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
   }
   const scheduled = link.followUps.shown(work.work_id);
+  // What cannot be read now hides nothing else: its state says that it waits.
+  const waited = work.session_id && work.executor.kind === "assistant" && !work.reply_target ? await link.waits.view(work).catch((error: unknown) => { hostLog.warn("assistant", "waits_unread", error, { work_id: workId }); return []; }) : [];
   const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
     failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
   const jobs = await link.jobs.views(work);
@@ -468,7 +473,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
       ...(work.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: work.handoff.source } : {}) } : {}), work: link.reads.publicWork(work, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
     ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}), ...(not_handed.length ? { not_handed } : {}),
     cards: store.cards(work.work_id).map(card => cardView(card)), ...(work_cards.length ? { work_cards } : {}), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
-    ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
+    ...(scheduled.length ? { scheduled } : {}), ...(waited.length ? { waits: waited } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
     ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),
     ...(queue ? { queued_inputs: queue } : {}) };
 }

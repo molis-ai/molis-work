@@ -494,8 +494,11 @@ export interface AutomaticReadResult {
   held_until: string | null;
 }
 export interface AutomaticStopRequest { source: Required<ActionReference>; id: string }
+/** `back`: what takes the stop back, where its owner says so (`undo` of the action that stopped it). */
+export interface AutomaticStopResult { stopped: true; back?: { capability_id: string; input: Record<string, unknown> } }
+export interface AutomaticResumeRequest { source: Required<ActionReference>; back: NonNullable<AutomaticStopResult["back"]> }
 export interface AutomaticHoldRequest { until: string | null }
-const instant = { type: "string", format: "date-time" } as const;
+const instant = { type: "string", format: "date-time" } as const, back = { type: "object", properties: { capability_id: { type: "string", minLength: 1, maxLength: 200 }, input: { type: "object" } }, required: ["capability_id", "input"] } as const;
 /**
  * What the project does by itself, from everyone who says so (`defineSelfRunningAction`). The platform only lists it, asks the owner to stop one, and
  * holds the times themselves back: whether something may run at all stays its owner's and the permissions' to say.
@@ -509,10 +512,16 @@ export const automaticActions = {
       issues: { type: "array", items: ISSUE_SCHEMA }, held_until: { anyOf: [{ type: "null" }, instant] } }, required: ["items", "issues", "held_until"] } } } as ActionDefinition<Record<string, never>, AutomaticReadResult>,
   /** The owner is asked again, and only what it still offers for this one is run, as the caller. */
   stop: { capability_id: "automatic.stop", operation: "command", action: { ...metadata,
-    title: "Stop something from running by itself", description: "Stop one row of automatic.read from running by itself. Pass its source and id. Nothing it did or keeps is deleted; its owner turns it on again.",
+    title: "Stop something from running by itself", description: "Stop one row of automatic.read from running by itself. Pass its source and id. Nothing it did or keeps is deleted. With back in the answer, automatic.resume takes the stop back; otherwise its owner turns it on again.",
     kind: "operation", effect: "local_write", audiences: ["user", "agent", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<AutomaticStopRequest>()({ type: "object", properties: { source, id: { type: "string", minLength: 1, maxLength: 400 } }, required: ["source", "id"] } as const),
-    output_schema: { type: "object", properties: { stopped: { const: true } }, required: ["stopped"] } } } as ActionDefinition<AutomaticStopRequest, { stopped: true }>,
+    output_schema: { type: "object", properties: { stopped: { const: true }, back }, required: ["stopped"] } } } as ActionDefinition<AutomaticStopRequest, AutomaticStopResult>,
+  /** Only an undo that an action of that very owner declares is run, as the caller; whether it can still be taken back is the owner's to say. */
+  resume: { capability_id: "automatic.resume", operation: "command", action: { ...metadata,
+    title: "Take back that something was stopped", description: "Have something run by itself again right after automatic.stop stopped it. Pass the source it was stopped by and the back that automatic.stop answered with. Refused once its owner no longer has it.",
+    kind: "operation", effect: "local_write", audiences: ["user", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],
+    input_schema: inputSchemaFor<AutomaticResumeRequest>()({ type: "object", properties: { source, back }, required: ["source", "back"] } as const),
+    output_schema: { type: "object", properties: { resumed: { const: true } }, required: ["resumed"] } } } as ActionDefinition<AutomaticResumeRequest, { resumed: true }>,
   hold: { capability_id: "automatic.hold", operation: "command", action: { ...metadata,
     title: "Pause everything that runs by itself", description: "Hold back all this project does by itself until a time, or let it go on now with until null. Times of a repeat rule in between are skipped, one-time work and changes wait until then. What is under way goes on, and reminders still come. Only the person holds and lets go.",
     kind: "operation", effect: "local_write", audiences: ["user", "workflow"], permissions: [MAINLINE_CONTROL_PERMISSION],

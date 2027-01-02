@@ -127,7 +127,7 @@ async function against(before: Cursor, rows: readonly CalendarRow[], asking_for:
 }
 
 export const calendarThings: CatalogThings = {
-  messages: [{ kind: CALENDAR_EVENT, target: true, states: ["planned", CALLED_OFF] }, { kind: CALENDAR_CHANGE, settings: { kind: CALENDAR_CHANGE } }],
+  messages: [{ kind: CALENDAR_EVENT, icon: "calendar", target: true, states: ["planned", CALLED_OFF], state_words: { planned: { key: "google-calendar.state.planned" }, [CALLED_OFF]: { key: "google-calendar.state.called-off" } } }, { kind: CALENDAR_CHANGE, icon: "calendar", settings: { kind: CALENDAR_CHANGE } }],
   async read(ctx, http, { cursor, since, settings, now }) {
     const ask = asking(ctx, http), untitled = catalogFallback("catalog.fallback.untitled-event", undefined, ctx.locale);
     /** `known`: it was not so then, whatever date Google gives it. */

@@ -1,5 +1,5 @@
-import { SELF_RUNNING_OUTPUT_TYPE, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type SelfRunning, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
-import { mainlineErrors, type AutomaticReadResult, type AutomaticRow, type AutomaticStopRequest, type MainlineIssue } from "@molis-ai/molis-work-contracts/services/mainline";
+import { declaredUndo, SELF_RUNNING_OUTPUT_TYPE, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type SelfRunning, type SelfRunningCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineErrors, type AutomaticReadResult, type AutomaticResumeRequest, type AutomaticRow, type AutomaticStopRequest, type AutomaticStopResult, type MainlineIssue } from "@molis-ai/molis-work-contracts/services/mainline";
 import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, nextRecurrenceTimes, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, untilCancelled } from "./sources.js";
 
@@ -38,15 +38,29 @@ export async function readAutomatic(caller: ActionCallContext, client: ActionCli
   return { items, issues: answers.flatMap(answer => answer.issues), held_until: heldUntil };
 }
 
-/** The owner is asked again: only the stop it still offers for this one is run, and only one of its own actions. */
-export async function stopAutomatic(caller: ActionCallContext, client: ActionClient, request: AutomaticStopRequest): Promise<{ stopped: true }> {
-  const view = (await client.discover(caller)).find(candidate => isSource(candidate) && sameActionReference(request.source, actionReferenceOf(candidate)));
+/** Who keeps the work, as it is there now, among all that is. */
+async function sourceOf(caller: ActionCallContext, client: ActionClient, asked: Required<ActionReference>): Promise<{ views: readonly ActionView[]; source: Required<ActionReference> }> {
+  const views = await client.discover(caller), view = views.find(candidate => isSource(candidate) && sameActionReference(asked, actionReferenceOf(candidate)));
   if (!view?.availability.available) throw mainlineErrors.source_changed("The source of this work is unavailable", { key: "workbench.mainline.error.source-changed" });
-  const source = actionReferenceOf(view), stop = (await itemsOf(caller, client, source)).find(item => item.id === request.id)?.stop;
+  return { views, source: actionReferenceOf(view) };
+}
+const run = (caller: ActionCallContext, client: ActionClient, source: Required<ActionReference>, capability_id: string, input: unknown): Promise<unknown> => client.invoke({ ...caller, validate_authority: async reference => {
+  await caller.validate_authority?.(reference);
+  await caller.validate_authority?.(source);
+} }, { capability_id, provider_id: source.provider_id }, input);
+
+/** The owner is asked again: only the stop it still offers for this one is run, and only one of its own actions. */
+export async function stopAutomatic(caller: ActionCallContext, client: ActionClient, request: AutomaticStopRequest): Promise<AutomaticStopResult> {
+  const { views, source } = await sourceOf(caller, client, request.source), stop = (await itemsOf(caller, client, source)).find(item => item.id === request.id)?.stop;
   if (!stop || (stop.action.provider_id ?? source.provider_id) !== source.provider_id) throw mainlineErrors.task_changed("This no longer runs by itself, or its owner stops it", { key: "workbench.mainline.error.task-changed" });
-  await client.invoke({ ...caller, validate_authority: async reference => {
-    await caller.validate_authority?.(reference);
-    await caller.validate_authority?.(source);
-  } }, { capability_id: stop.action.capability_id, provider_id: source.provider_id }, stop.input);
-  return { stopped: true };
+  const output = await run(caller, client, source, stop.action.capability_id, stop.input), view = views.find(({ capability_id, provider }) => capability_id === stop.action.capability_id && provider.provider_id === source.provider_id), undo = view && declaredUndo(view, output);
+  return { stopped: true, ...(undo ? { back: { capability_id: undo.reference.capability_id, input: undo.input } } : {}) };
+}
+
+/** Takes such a stop back. Nothing but what an action of that owner declares as its undo is run so. */
+export async function resumeAutomatic(caller: ActionCallContext, client: ActionClient, { source: asked, back }: AutomaticResumeRequest): Promise<{ resumed: true }> {
+  const { views, source } = await sourceOf(caller, client, asked);
+  if (!views.some(({ provider, action }) => provider.provider_id === source.provider_id && action.undo?.capability_id === back.capability_id)) throw mainlineErrors.task_changed("Nothing there is taken back that way", { key: "workbench.mainline.error.task-changed" });
+  await run(caller, client, source, back.capability_id, back.input);
+  return { resumed: true };
 }

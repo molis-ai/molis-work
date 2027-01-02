@@ -87,7 +87,7 @@ export function chatThings(service: Service): CatalogThings {
   const { chat, message } = kindsOf(service), api = `${originOf(service)}/open-apis/`;
   const own = async (ctx: CatalogAuthContext, http: CatalogHttp) => ctx.extra.auth_method === "oauth" ? nestedText(asRecord((await http.json(get(`${api}authen/v1/user_info`, bearer(ctx)))).json), ["data", "open_id"]) : "";
   return {
-    messages: [{ kind: chat, target: true }, { kind: message, settings: { kind: message } }],
+    messages: [{ kind: chat, icon: "message", target: true }, { kind: message, icon: "message", settings: { kind: message } }],
     read_posts: [readPost(SEARCH(service), {}, { filter: { anyOf: [closed({ chat_type: { type: "string", const: "p2p" }, time_range }), closed({ is_at_me: { type: "boolean", const: true }, time_range })] } })],
     async read(ctx, http, { cursor, since, settings, now }) {
       const before = readCursor(cursor), me = before?.me ?? await own(ctx, http), from = before?.at ?? Date.parse(since);

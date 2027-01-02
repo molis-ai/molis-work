@@ -279,6 +279,8 @@ export const TASK_BOARD_STYLES = DONE_LIST_STYLES + `
     &:is([data-state="checking"], [data-state="unknown"])::before { border-style: dashed; border-color: var(--muted); }
     &[data-state="waiting"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-state="failed"] { color: var(--red); }
+    /* Nobody is at work on it: no ring, and nothing turns. */
+    &[data-awaits] { color: var(--muted); &::before { content: none; } svg { width: 12px; height: 12px; } }
   }
   @keyframes mw-task-spin { to { transform: rotate(1turn); } }
 

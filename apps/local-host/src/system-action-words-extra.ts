@@ -76,6 +76,8 @@ export const SYSTEM_LIBRARY_WORDS_EXTRA: Readonly<Record<string, { readonly titl
     description: { key: "workbench.capability-library.system-mainline--automatic-read.description" } },
   "system.mainline/automatic.stop": { title: { key: "workbench.capability-library.system-mainline--automatic-stop.title" },
     description: { key: "workbench.capability-library.system-mainline--automatic-stop.description" } },
+  "system.mainline/automatic.resume": { title: { key: "workbench.capability-library.system-mainline--automatic-resume.title" },
+    description: { key: "workbench.capability-library.system-mainline--automatic-resume.description" } },
   "system.mainline/automatic.hold": { title: { key: "workbench.capability-library.system-mainline--automatic-hold.title" },
     description: { key: "workbench.capability-library.system-mainline--automatic-hold.description" } },
   "system.mainline/background.tasks.command": { title: { key: "workbench.capability-library.system-mainline--background-tasks-command.title" },

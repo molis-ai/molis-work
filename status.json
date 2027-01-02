@@ -1,6 +1,6 @@
 {
-  "revision": "0b97864024cd6806b67f4a6c02b3c95a6f861dd7",
-  "generatedAt": "2027-01-02T17:57:42Z",
+  "revision": "fc53624ebdda8d3aa0d741720e9ca5b9602b8661",
+  "generatedAt": "2027-01-02T18:08:09Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -9247,7 +9247,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0b97864024cd6806b67f4a6c02b3c95a6f861dd7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fc53624ebdda8d3aa0d741720e9ca5b9602b8661/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10201,14 +10201,6 @@
     {
       "number": 5190,
       "title": "全仓文案架构单一方案收口、三语审校修复、治理门禁升级与视觉溢出修复"
-    },
-    {
-      "number": 5191,
-      "title": "任务板、原文预览和输入框的失败带诊断号，读不到时能在原处再读"
-    },
-    {
-      "number": 5195,
-      "title": "114-5 · 点开样例就是本人自己的一份，分享和样例的做法与先后（决定 165）"
     },
     {
       "number": 5196,

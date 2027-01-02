@@ -90,7 +90,7 @@
     "github.research.open-report": "打开研究包报告",
     "github.does.things": "仓库文件、议题和拉取请求",
     "github.does.writes": "管理议题和拉取请求、评论、评审、合并、重跑检查",
-    "github.does.watches": "未读通知",
+    "github.does.watches": "未读通知，以及助理在等的拉取请求、检查、议题和发布",
     "github.pull.reply": "GitHub · 回复讨论",
     "github.pull.reply.help": "回复拉取请求代码行上的一条讨论。",
     "github.pull.comment": "GitHub · 评论代码行",

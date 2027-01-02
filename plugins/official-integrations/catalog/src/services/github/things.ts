@@ -1,4 +1,4 @@
-import type { ActionAccount } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAccount, ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IntegrationProviderItem, IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMessageDeclaration, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -118,8 +118,8 @@ type Said = { readonly title: string; readonly content: string; readonly revisio
 const parts = (...of: readonly (string | readonly string[] | null)[]): string => of.flat().filter((one): one is string => !!one).join("\n\n");
 
 /** The reader of one of these kinds: one fixed query, and its answer as text. */
-const reader = (kind: Kind, id: string, title: string, description: string, key: string, query: string, tell: (repository: Json, name: string) => Said | undefined) => serviceSubject(id, kind, {
-  title, description, title_text: { key }, description_text: { key: `${key}.help` }, account: graphql(query, Object.keys(VARIABLES[kind])) as ActionAccount & { send?: never },
+const reader = (kind: Kind, id: string, words: Pick<ActionMetadata, "title" | "description" | "title_text" | "description_text">, query: string, tell: (repository: Json, name: string) => Said | undefined) => serviceSubject(id, kind, {
+  ...words, account: graphql(query, Object.keys(VARIABLES[kind])) as ActionAccount & { send?: never },
 }, async (name, { request, refuse }: ServiceCall) => {
   const variables = asked(kind, name);
   if (!variables) return refuse("not_found");
@@ -127,7 +127,10 @@ const reader = (kind: Kind, id: string, title: string, description: string, key:
   return isRecord(repository) && tell(repository, name) || refuse(why(data));
 });
 
-const pullReader = reader("github_pull", "github.pull.context", "GitHub · Read a pull request as text", "Read what one pull request says now: its state, reviews and comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.", "github.pull.context",
+const pullReader = reader("github_pull", "github.pull.context", {
+  title: "GitHub · Read a pull request as text", description: "Read what one pull request says now: its state, reviews and comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.",
+  title_text: { key: "github.pull.context" }, description_text: { key: "github.pull.context.help" },
+},
   `query PullText(${OF},$number:Int!){repository(owner:$owner,name:$repository){pullRequest(number:$number){${PULL} body ${PEOPLE} reviewDecision reviews(last:${LAST}){totalCount nodes{state body submittedAt ${PEOPLE}}}
  comments(last:${LAST}){totalCount nodes{${SAID}}} reviewThreads(last:${LAST}){totalCount nodes{isResolved path comments(last:10){totalCount nodes{${SAID}}}}}}}}`, (repository, name) => {
     const pull = at(repository, "pullRequest"), now = standsNow("github_pull", name, repository);
@@ -135,12 +138,18 @@ const pullReader = reader("github_pull", "github.pull.context", "GitHub · Read 
       listed("Reviews", pull, "reviews", row => line(row, ` (${lower(row, "state").replaceAll("_", " ")})`)), listed("Comments", pull, "comments"),
       listed("Comments on the code", pull, "reviewThreads", thread => `${said(thread, "path") ?? "?"}${yes(thread, "isResolved") ? " (resolved)" : ""}\n${rows(thread, "comments").map(row => line(row)).join("\n")}`)) };
   });
-const issueReader = reader("github_issue", "github.issue.context", "GitHub · Read an issue as text", "Read what one issue says now: its state, who it is assigned to and its comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.", "github.issue.context",
+const issueReader = reader("github_issue", "github.issue.context", {
+  title: "GitHub · Read an issue as text", description: "Read what one issue says now: its state, who it is assigned to and its comments. Its subject id is <account>:<owner>/<repository>#<number>, with the connection id of the GitHub account.",
+  title_text: { key: "github.issue.context" }, description_text: { key: "github.issue.context.help" },
+},
   `query IssueText(${OF},$number:Int!){repository(owner:$owner,name:$repository){issue(number:$number){number title url state updatedAt body ${PEOPLE} assignees(first:20){nodes{login}} comments(last:${LAST}){totalCount nodes{${SAID}}}}}}`, (repository, name) => {
     const issue = at(repository, "issue"), now = standsNow("github_issue", name, repository), assigned = rows(issue, "assignees").flatMap(one => said(one, "login") ?? []);
     return now && { title: now.title, revision: now.revision, content: parts(`Issue ${name}: ${now.title}`, `State: ${now.state}. Assigned to ${assigned.join(", ") || "nobody"}. By ${said(issue, "author", "login") ?? "somebody"}.`, said(issue, "body"), listed("Comments", issue, "comments")) };
   });
-const checksReader = reader("github_checks", "github.checks.context", "GitHub · Read the checks of a commit as text", "Read where the checks stand as one: none, running, passed or failed, and each of them. The subject id is <account>:<owner>/<repository>#<number> for the latest commit of a pull request, or <account>:<owner>/<repository>@<branch or commit>, with the connection id of the GitHub account.", "github.checks.context",
+const checksReader = reader("github_checks", "github.checks.context", {
+  title: "GitHub · Read the checks of a commit as text", description: "Read where the checks stand as one: none, running, passed or failed, and each of them. The subject id is <account>:<owner>/<repository>#<number> for the latest commit of a pull request, or <account>:<owner>/<repository>@<branch or commit>, with the connection id of the GitHub account.",
+  title_text: { key: "github.checks.context" }, description_text: { key: "github.checks.context.help" },
+},
   `query ChecksText(${OF_CHECKS}){${CHECKS(" totalCount nodes{__typename ...on CheckRun{name status conclusion title} ...on StatusContext{context state description}}")}`, (repository, name) => {
     const now = checksNow(repository);
     if (!now) return undefined;
@@ -148,7 +157,10 @@ const checksReader = reader("github_checks", "github.checks.context", "GitHub ·
     return { title: now.title, revision: now.revision, content: parts(`Checks of ${name}: ${now.state}`, `Commit ${said(now.commit, "oid")}. ${total} checks: ${passed} passed, ${failed} failed, ${running} running, ${skipped} skipped.`,
       listed("Checks", at(now.commit, "statusCheckRollup"), "contexts", row => `- ${said(row, "name") ?? said(row, "context") ?? "?"}: ${(said(row, "conclusion") ?? said(row, "state") ?? said(row, "status") ?? "?").toLowerCase()}${said(row, "title") ?? said(row, "description") ? ` (${said(row, "title") ?? said(row, "description")})` : ""}`)) };
   });
-const releaseReader = reader("github_release", "github.release.context", "GitHub · Read the latest release as text", "Read the latest release of a repository: its version and its notes. Its subject id is <account>:<owner>/<repository>, with the connection id of the GitHub account.", "github.release.context",
+const releaseReader = reader("github_release", "github.release.context", {
+  title: "GitHub · Read the latest release as text", description: "Read the latest release of a repository: its version and its notes. Its subject id is <account>:<owner>/<repository>, with the connection id of the GitHub account.",
+  title_text: { key: "github.release.context" }, description_text: { key: "github.release.context.help" },
+},
   `query ReleaseText(${OF}){repository(owner:$owner,name:$repository){${RELEASES} description}}}}`, (repository, name) => {
     const now = standsNow("github_release", name, repository)!, release = latestRelease(repository);
     return { title: release ? now.title : name, revision: now.revision, content: release ? parts(`The latest release of ${name}: ${said(release, "tagName")}${yes(release, "isPrerelease") ? " (a pre-release)" : ""}, published ${now.at}`, said(release, "description")) : `${name} has released nothing yet.` };

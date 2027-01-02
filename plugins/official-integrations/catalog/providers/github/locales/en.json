@@ -90,7 +90,7 @@
     "github.research.open-report": "Open package report",
     "github.does.things": "issues, PRs, and repository files",
     "github.does.writes": "managing issues and pull requests, commenting, reviewing, merging, and rerunning checks",
-    "github.does.watches": "unread notifications",
+    "github.does.watches": "Unread notifications, and the pull requests, checks, issues and releases the Assistant waits for",
     "github.pull.reply": "GitHub · Reply in a thread",
     "github.pull.reply.help": "Reply to a thread on a pull request’s code.",
     "github.pull.comment": "GitHub · Comment on a line",

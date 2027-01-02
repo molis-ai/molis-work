@@ -72,8 +72,9 @@ export async function hearForPlugins(home: string, permissions: Parameters<typeo
       // That it is not there may be all a service says of what it does not show to the account: the plugin sees for itself which.
       const message = result.events.flatMap(one => one.message?.kind === of.kind && one.message.id === name ? [{ ...one.message, revision: one.message.revision ?? one.raw_event_id }] : []).at(-1);
       if (message) tell({ revision: message.revision, ...(message.state === undefined ? {} : { state: message.state }) });
-      places.set(key, { cursor: result.cursor_after, account, at });
-      if (Date.parse(at) - Date.parse(since) >= KEPT_EVERY_MS) services!.due.askedUntil({ install_id, partition_id }, entry_key, at);
+      // With more to read, only what its place says is heard.
+      places.set(key, { cursor: result.cursor_after, account, at: result.more ? heard_at : at });
+      if (!result.more && Date.parse(at) - Date.parse(since) >= KEPT_EVERY_MS) services!.due.askedUntil({ install_id, partition_id }, entry_key, at);
       failures.worked(key);
     } catch (error) {
       if (asking.aborted || (error as { kind?: unknown }).kind === "forbidden" || (error as { code?: unknown }).code === "connector.source_pull.connection_changed") return;

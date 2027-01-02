@@ -250,6 +250,8 @@ test("117-7 one back from yesterday and one that reminds of what was started say
   await evaluate(`(() => { const one = ${first}; if (!one.closest('.work-stack-card').hasAttribute('data-open')) one.click(); })()`);
   await waitFor(`${first}.closest('.work-stack-card').hasAttribute('data-open') && !!document.querySelector('${GROUP} [data-suggestion="skip"]')`);
   await press(`${GROUP} [data-suggestion="skip"]`); await here("[data-suggestion-later]", "已忽略，有变化时再提醒");
+  await evaluate("(() => { const own = window.fetch; window.fetch = (...of) => { if (!String(of[0]?.url ?? of[0]).includes('/proactive/change')) return own(...of); window.fetch = own; window.changeCut = true; return Promise.reject(new TypeError('offline')); }; })()");
+  await press(`${GROUP} [data-suggestion-later]`); await waitFor(`window.changeCut && document.activeElement.matches('${GROUP} [data-suggestion-later]:not([aria-disabled])')`); // It did not go through, and may be pressed again.
   await press(`${GROUP} [data-suggestion-later]`); await here("[data-suggestion-undo]", "明天重新核对后再提醒");
   await press(`${GROUP} [data-suggestion-undo]`); await waitFor(`document.activeElement === ${first} && document.activeElement.innerText.includes('提醒里还写着南门')`);
   await evaluate(`document.querySelectorAll('${GROUP} .work-stack-head')[1].click()`); await waitFor(`!!document.querySelector('${GROUP} .work-stack-card[data-open] .suggestion-note')`);
@@ -258,6 +260,7 @@ test("117-7 one back from yesterday and one that reminds of what was started say
   await evaluate(`[...document.querySelectorAll('${GROUP} footer button')].find(one => one.innerText.trim() === '回到原对话').click()`);
   await waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work_id}' && document.querySelector('[data-assistant-panel]').checkVisibility()`);
   assert.deepEqual([gate.suggestion(projectId, reminder!.suggestion_id)!.answer, store.list(actor).map(one => one.work_id)], ["started", [work_id]], "no second conversation is opened");
+  assert.deepEqual(await evaluate(`molisWorkRequest('/projects/${projectId}/api/assistant/proactive/start', { method: 'POST', body: { suggestion_id: '${reminder!.suggestion_id}' } })`), { state: "started", work_id }, "pressed in another window as well, it leads to the same one");
   // The settings say what came of the look, project by project.
   for (const [language, width] of [["en", 390], ["zh", 1280]] as const) {
     await f.setViewport(width, 860);

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { AssistantProactive, LookOutcome, ProactiveHold, ProactiveQuiet } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
-import { localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { GLANCE_USE } from "./assistant-usage-ledger.js";
 import { homeTransaction, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -13,6 +13,8 @@ type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 const SETTLED_MS = 10 * 60_000, SETTLES_AT_MOST_MS = 30 * 60_000, AGAIN_AFTER_MS = 3_600_000;
 /** Another project is being looked over: the page asks again this much later. */
 const LOOKING_MS = 2 * 60_000;
+/** What changed could not be read or judged just now: the page asks again this much later. */
+const UNREAD_MS = 10 * 60_000;
 /** How long one waits to be answered. What was worth saying then says less each day, and the next look may say it again. */
 const STANDS_DAYS = 3, DAY_MS = 86_400_000, STANDS_MS = STANDS_DAYS * DAY_MS;
 
@@ -35,7 +37,7 @@ export interface ProactiveGlance { readonly answer: "worth" | "not_worth" | "can
 /** What the looks of one day used. `tokens`: read at full price and written; none when a round did not say. */
 export interface ProactiveUse { readonly tokens: number | null; readonly looks: number; readonly projects: number }
 
-/** What the gate is asked with, besides what it keeps itself. */
+/** What the gate is asked with, besides what it keeps itself. What the person may change meanwhile (`preference`, `held_until`) is read from it again each time it is asked. */
 export interface ProactiveAsk<Changes extends SettlingChanges = SettlingChanges> {
   readonly project_id: string;
   /** The person opened the project or came back to it. Otherwise it stands open and something changed. */
@@ -49,8 +51,8 @@ export interface ProactiveAsk<Changes extends SettlingChanges = SettlingChanges>
   readonly held_until: string | null;
   /** What changed in the project since then, leaving out what the Assistant did itself. Null: nothing, or the records cannot tell. */
   changes(since: string): Promise<Changes | null>;
-  /** Whether that is worth a look, by one short judgment; null where none can be had, and it is looked at then. */
-  glance(changes: Changes): Promise<ProactiveGlance | null>;
+  /** Whether that is worth a look, by one short judgment; null where none can be had, and it is looked at then. `unread`: it could not be read or judged just now. `asked`: the model has it, under that run. */
+  glance(changes: Changes, asked: (run_id: string) => void): Promise<ProactiveGlance | "unread" | null>;
 }
 export type ProactiveAnswer<Changes = SettlingChanges> = { readonly look: ProactiveLook; readonly previous: string | null; /** What set it off, where a change did. */ readonly changes?: Changes } | { readonly hold: ProactiveHold; /** It may look then, if nothing changes until then. */ readonly again_at?: string };
 
@@ -68,6 +70,8 @@ const pauseKey = "proactive/paused-until", leftOutKey = (project: string) => `pr
 /** Which card of the project's own suggestions has spoken up. */
 export const offerSaidKey = (project: string): string => `proactive/offer-said/${project}`;
 type Settings = { get(actor: string, key: string): string | null; set(actor: string, key: string, value: string): void };
+/** Whether the person said that the Assistant is not to look at this project by itself, from there or from anywhere else. */
+export const isLeftOut = (settings: Pick<Settings, "get">, actor: string, project: string): boolean => settings.get(actor, leftOutKey(project)) === "1";
 
 /** A deleted project takes along when it was looked over, what was said there and the person's choice about it. */
 export function forgetProactiveProject(db: DatabaseSync, project: string): void {
@@ -84,17 +88,18 @@ export class ProactiveGate {
 
   private today(): string { return localDate(this.now(), this.zone()); }
   /** The person's day so many days from now. */
-  private day(from_now: number): string { return localDate(new Date(this.now().getTime() + from_now * DAY_MS), this.zone()); }
+  private day(from_now: number): string { return addLocalDays(this.today(), from_now); }
 
   /** Holds everything back until then; an instant that has passed holds nothing. */
   pause(until: string | null): void { this.settings.set(this.actorId, pauseKey, until ?? ""); }
   pausedUntil(): string | null { const until = this.settings.get(this.actorId, pauseKey); return until && until > this.now().toISOString() ? until : null; }
   /** Whether the person said this project is not to be looked over. */
   leaveOut(project: string, out: boolean): void { this.settings.set(this.actorId, leftOutKey(project), out ? "1" : ""); }
-  leftOut(project: string): boolean { return this.settings.get(this.actorId, leftOutKey(project)) === "1"; }
+  leftOut(project: string): boolean { return isLeftOut(this.settings, this.actorId, project); }
 
-  private looksOf(project: string, day: string): ProactiveLook[] {
-    return this.db.prepare(`SELECT ${COLUMNS} FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth`).all(this.actorId, project, day) as unknown as ProactiveLook[];
+  /** Today's looks of a project in their order: whether each came to its hand-in, also an empty one. One that failed or was stopped before saw nothing. */
+  private sawToday(project: string): boolean[] {
+    return this.db.prepare("SELECT handed_in FROM assistant_looks WHERE actor_id=? AND project_id=? AND day=? ORDER BY nth").all(this.actorId, project, this.today()).map(row => !!row.handed_in);
   }
   /** The last time each project was looked over, the latest first. */
   latest(): ProactiveLook[] {
@@ -104,6 +109,15 @@ export class ProactiveGate {
   /** Only a look that reached a round counts. The one just reserved has no work yet. */
   lastRun(project: string): string | null {
     return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND work_id IS NOT NULL").get(this.actorId, project)!.at as string | null;
+  }
+  /**
+   * Up to when the project has been looked over. What changed before a look that saw nothing is still to be told, and is looked at once more: after two of
+   * those in a row today it is not, or a look that cannot succeed would be paid for every hour.
+   */
+  private seenUpTo(project: string): string | null {
+    const latest = this.sawToday(project).slice(-2);
+    if (latest.length === 2 && !latest.includes(true)) return this.lastRun(project);
+    return this.db.prepare("SELECT MAX(started_at) AS at FROM assistant_looks WHERE actor_id=? AND project_id=? AND handed_in=1").get(this.actorId, project)!.at as string | null;
   }
   said(day = this.today()): number {
     return Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_suggestions WHERE actor_id=? AND day=?").get(this.actorId, day)!.n);
@@ -120,18 +134,21 @@ export class ProactiveGate {
     const looks = this.db.prepare(`SELECT project_id, started_at AS at, outcome, quiet, (SELECT COUNT(*) FROM assistant_suggestions s WHERE s.look_id=l.look_id) AS said FROM assistant_looks l
       WHERE actor_id=? AND day=? AND nth=(SELECT MAX(nth) FROM assistant_looks m WHERE m.actor_id=l.actor_id AND m.project_id=l.project_id AND m.day=l.day)`).all(this.actorId, day) as { project_id: string; at: string; outcome: LookOutcome | null; quiet: ProactiveQuiet | null; said: number }[];
     const last = new Map<string, ReturnType<ProactiveGate["lastToday"]>[number]>(looks.map(look => [look.project_id, { ...look, said: Number(look.said), outcome: look.outcome ?? "running" }]));
-    for (const { project_id, at } of glances) { const look = last.get(project_id); if (!look || look.at < at) last.set(project_id, { project_id, at, said: look?.said ?? 0, quiet: "not_worth", outcome: "done" }); }
+    // What a look said today is what came of the day there, whatever was glanced at since.
+    for (const { project_id, at } of glances) { const look = last.get(project_id); if (!look || look.at < at && !look.said) last.set(project_id, { project_id, at, said: 0, quiet: "not_worth", outcome: "done" }); }
     return [...last.values()].sort((a, b) => a.at < b.at ? 1 : -1);
   }
   /** Rounds that ended are settled into the usage table first by whoever asks (`UsageStats`). */
   used(day = this.today()): ProactiveUse {
-    const row = this.db.prepare(`SELECT COUNT(*) AS looks, COUNT(DISTINCT l.project_id) AS projects, COALESCE(SUM(${LOOK_TOKENS}), 0) AS tokens,
+    const row = this.db.prepare(`SELECT COUNT(*) AS looks, COALESCE(SUM(${LOOK_TOKENS}), 0) AS tokens,
       COUNT(*) FILTER (WHERE l.ended_at IS NOT NULL AND l.work_id IS NOT NULL AND (${LOOK_TOKENS}) IS NULL) AS untold
       FROM ${LOOK_USAGE} WHERE l.actor_id=? AND l.day=?`).get(this.actorId, day)!;
     // A glance is no look, but what it used counts against the same limit.
     const glances = this.db.prepare(`SELECT COALESCE(SUM(u.fresh + u.output), 0) AS tokens, COUNT(*) FILTER (WHERE g.run_id IS NOT NULL AND (u.fresh IS NULL OR u.output IS NULL)) AS untold
       FROM assistant_glances g LEFT JOIN assistant_usage u ON u.actor_id=g.actor_id AND u.run_id='${GLANCE_USE}' || g.run_id WHERE g.actor_id=? AND g.day=?`).get(this.actorId, day)!;
-    return { looks: Number(row.looks), projects: Number(row.projects), tokens: Number(row.untold) || Number(glances.untold) ? null : Number(row.tokens) + Number(glances.tokens) };
+    // Glanced at only, as where it stood open overnight, a project was still seen to.
+    const { projects } = this.db.prepare(`SELECT COUNT(*) AS projects FROM (SELECT project_id FROM assistant_looks WHERE actor_id=? AND day=? UNION SELECT project_id FROM assistant_glances WHERE actor_id=? AND day=? AND answer='not_worth')`).get(this.actorId, day, this.actorId, day)!;
+    return { looks: Number(row.looks), projects: Number(projects), tokens: Number(row.untold) || Number(glances.untold) ? null : Number(row.tokens) + Number(glances.tokens) };
   }
   /** What one of the latest looks used on average; none before any said. */
   perLook(): number | null {
@@ -160,16 +177,19 @@ export class ProactiveGate {
     if (held_until !== null && Date.parse(held_until) > now.getTime()) return { hold: "held" };
     if (this.leftOut(project_id)) return { hold: "left_out" };
     if (this.db.prepare("SELECT 1 FROM assistant_looks WHERE actor_id=? AND ended_at IS NULL LIMIT 1").get(this.actorId)) return { hold: "looking", again_at: new Date(now.getTime() + LOOKING_MS).toISOString() };
-    const looks = this.looksOf(project_id, this.today());
+    const saw = this.sawToday(project_id);
     if (this.said() >= preference.daily_suggestions) return { hold: "said_enough" };
     const spent = this.spent(preference);
     if (spent) return { hold: spent };
-    return { since: opened && !looks.length ? null : [from, this.lastRun(project_id) ?? "", this.glancedUpTo(project_id) ?? ""].sort().at(-1)!, nth: looks.length + 1 };
+    // The day's first look needs no change. One that failed is made up for once the person is there again, no sooner than any other.
+    const first = opened && saw.length < 2 && !saw.includes(true) && now.getTime() >= this.again(project_id);
+    return { since: first ? null : [from, this.seenUpTo(project_id) ?? "", this.glancedUpTo(project_id) ?? ""].sort().at(-1)!, nth: saw.length + 1 };
   }
+  /** An hour after the look before, however that ended. */
+  private again(project: string): number { const last = this.lastRun(project); return last === null ? 0 : Date.parse(last) + AGAIN_AFTER_MS; }
   /** When what changed has settled and an hour has passed since the look before. */
   private ready(project: string, { first_at, last_at }: SettlingChanges): number {
-    const last = this.lastRun(project);
-    return Math.max(Math.min(Date.parse(last_at) + SETTLED_MS, Date.parse(first_at) + SETTLES_AT_MOST_MS), last === null ? 0 : Date.parse(last) + AGAIN_AFTER_MS);
+    return Math.max(Math.min(Date.parse(last_at) + SETTLED_MS, Date.parse(first_at) + SETTLES_AT_MOST_MS), this.again(project));
   }
 
   /** Begins a look, or says why not. */
@@ -182,17 +202,23 @@ export class ProactiveGate {
       if (!changes) return { hold: "unchanged" };
       const ready = this.ready(ask.project_id, changes);
       if (this.now().getTime() < ready) return { hold: "settling", again_at: new Date(ready).toISOString() };
-      const glance = await ask.glance(changes);
-      if (glance) this.db.prepare("INSERT INTO assistant_glances(glance_id,actor_id,project_id,day,at,upto,run_id,answer) VALUES (?,?,?,?,?,?,?,?)")
-        .run(randomUUID(), this.actorId, ask.project_id, this.today(), this.now().toISOString(), changes.last_at, glance.run_id, glance.answer);
+      const glance_id = randomUUID(), { last_at } = changes;
+      const keep = ({ answer, run_id }: ProactiveGlance) => { this.db.prepare("INSERT INTO assistant_glances(glance_id,actor_id,project_id,day,at,upto,run_id,answer) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(glance_id) DO UPDATE SET answer=excluded.answer")
+        .run(glance_id, this.actorId, ask.project_id, this.today(), this.now().toISOString(), last_at, run_id, answer); };
+      // Kept as the model is asked: what it used counts also where no answer comes back.
+      const glance = await ask.glance(changes, run_id => keep({ answer: "cannot_tell", run_id }));
+      if (glance === "unread") return { hold: "unread", again_at: new Date(this.now().getTime() + UNREAD_MS).toISOString() };
+      if (glance) keep(glance);
       if (glance?.answer === "not_worth") return { hold: "not_worth" };
     }
+    // What the person chose is read as the write begins, and not inside it: it is in the same library.
+    const { project_id, opened, from, preference, skills, held_until } = ask;
     return homeTransaction(this.db, () => {
-      const now = this.standing(ask);
+      const now = this.standing({ project_id, opened, from, preference, skills, held_until });
       if ("hold" in now) return now;
       // Another window began the first one meanwhile: this was asked about that one, not about a change since.
       if (now.nth !== first.nth) return { hold: "looked" as const };
-      const previous = this.lastRun(ask.project_id);
+      const previous = this.seenUpTo(ask.project_id);
       const look: ProactiveLook = { outcome: null, quiet: null, look_id: randomUUID(), project_id: ask.project_id, day: this.today(), nth: now.nth, started_at: this.now().toISOString(), ended_at: null, work_id: null };
       this.db.prepare("INSERT INTO assistant_looks(look_id,actor_id,project_id,day,nth,started_at) VALUES (?,?,?,?,?,?)").run(look.look_id, this.actorId, look.project_id, look.day, look.nth, look.started_at);
       return { look, previous, ...(changes ? { changes } : {}) };
@@ -235,8 +261,8 @@ export class ProactiveGate {
   lapsed({ answer, said_at, put_off }: Pick<StoredSuggestion, "answer" | "said_at" | "put_off">): boolean { return answer === null && (put_off === undefined ? said_at <= this.standsSince() : put_off <= this.day(-STANDS_DAYS)); }
   /** What was said in a project, the oldest first; `open`: only what still stands there for the person to answer. */
   suggestions<Body>(project: string, open = true): StoredSuggestion<Body>[] {
-    const today = this.today(), rows = this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? ORDER BY said_at, rowid`).all(this.actorId, project).map(row => stored<Body>(row, today));
-    return open ? rows.filter(one => one.answer === null && !this.lapsed(one)) : rows;
+    const today = this.today(), rows = this.db.prepare(`SELECT ${SAID} FROM assistant_suggestions WHERE actor_id=? AND project_id=? AND (? OR ${UNANSWERED}) ORDER BY said_at, rowid`).all(this.actorId, project, open ? 0 : 1, today).map(row => stored<Body>(row, today));
+    return open ? rows.filter(one => !this.lapsed(one)) : rows;
   }
   /** One of them, answered or not; none when it was not said in this project. */
   suggestion<Body>(project: string, id: string): StoredSuggestion<Body> | undefined {
@@ -253,17 +279,20 @@ export class ProactiveGate {
       return true;
     });
   }
-  /** False when it was answered before. */
+  /** False when it was answered before. The day it was back stays with it: taken back, it stands from then as before. */
   answer(id: string, answer: SuggestionAnswer): boolean {
-    return Number(this.db.prepare(`UPDATE assistant_suggestions SET answer=?, answered_at=?, back_on=NULL WHERE actor_id=? AND suggestion_id=? AND ${UNANSWERED}`).run(answer, this.now().toISOString(), this.actorId, id, this.today()).changes) > 0;
+    return Number(this.db.prepare(`UPDATE assistant_suggestions SET answer=?, answered_at=? WHERE actor_id=? AND suggestion_id=? AND ${UNANSWERED}`).run(answer, this.now().toISOString(), this.actorId, id, this.today()).changes) > 0;
   }
   /** Puts one off until tomorrow, also one just dismissed: then it stands again, and may speak up once more. */
   putOff(id: string): boolean {
     return Number(this.db.prepare(`UPDATE assistant_suggestions SET answer='later', answered_at=?, back_on=?, spoken_at=NULL WHERE actor_id=? AND suggestion_id=? AND (answer='declined' OR ${UNANSWERED})`)
       .run(this.now().toISOString(), this.day(1), this.actorId, id, this.today()).changes) > 0;
   }
-  /** Takes back an answer the person gave, as their undo. */
+  /** Takes back an answer the person gave, as their undo: it stands as it did. One that had been put off before and was again stands from today, as its first day back is not kept. */
   reopen(id: string): boolean {
-    return Number(this.db.prepare("UPDATE assistant_suggestions SET answer=NULL, answered_at=NULL, back_on=NULL, spoken_at=COALESCE(spoken_at, ?) WHERE actor_id=? AND suggestion_id=? AND answer IN ('declined','later')").run(this.now().toISOString(), this.actorId, id).changes) > 0;
+    return Number(this.db.prepare(`UPDATE assistant_suggestions SET answered_at=NULL, spoken_at=COALESCE(spoken_at, ?),
+      answer=CASE WHEN answer='declined' AND back_on IS NOT NULL OR answer='later' AND said_at <= ? THEN 'later' END,
+      back_on=CASE WHEN answer='declined' THEN back_on WHEN said_at <= ? THEN ? END WHERE actor_id=? AND suggestion_id=? AND answer IN ('declined','later')`)
+      .run(this.now().toISOString(), this.standsSince(), this.standsSince(), this.today(), this.actorId, id).changes) > 0;
   }
 }

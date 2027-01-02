@@ -2,6 +2,7 @@ import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
 import { hostLog, outsideCaller } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { askingNobody, BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_PROVIDER_ID, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentActionClient, AgentChosenTaker, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -333,6 +334,9 @@ export class AssistantReportRounds {
   }
 }
 
+const withoutProjects = (read: OverviewReadResult, left_out: (projectId: string) => boolean): OverviewReadResult =>
+  ({ ...read, items: read.items.filter(({ partition_id }) => !left_out(partition_id)), ...(read.spaces ? { spaces: read.spaces.filter(({ partition_id }) => !left_out(partition_id)) } : {}) });
+
 /** Display origin only. The Host record, never a surface passed in by a page, identifies a report. */
 export const REPORT_SURFACE = "assistant-report";
 
@@ -344,8 +348,9 @@ export const REPORT_SURFACE = "assistant-report";
  * has to be changed: the round may hand work on to that one, and to nobody else (S-agent-handover). A round has one of the two at most.
  * `inside`: a look the Assistant takes by itself. It reads what is here and asks nobody outside (decision 141): a search of the web, of a connected mailbox or of an
  * outside MCP server only reads as well, and what it is asked with goes out all the same. `also`: what of outside it may read all the same, unless that costs extra.
+ * `left_out`: the projects it is not to look at by itself: what the overviews have of them is not given to it.
  */
-export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside, also }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined; readonly also?: ((view: ActionView) => boolean) | undefined } = {}): AgentStartAuthority {
+export function reportOnlyAuthority(authority: AgentStartAuthority, { report, chosen, inside, also, left_out }: { readonly report?: BindRoundReport | undefined; readonly chosen?: AgentChosenTaker | undefined; readonly inside?: boolean | undefined; readonly also?: ((view: ActionView) => boolean) | undefined; readonly left_out?: ((projectId: string) => boolean) | undefined } = {}): AgentStartAuthority {
   const actions = authority.actions;
   if (!actions) return authority;
   // What goes from here to the plugin they chose asks nobody either, and neither does what comes of it there.
@@ -366,7 +371,11 @@ export function reportOnlyAuthority(authority: AgentStartAuthority, { report, ch
       ...(all.reader ? { reader: all.reader } : {}),
       direct: () => false,
       check: async (action, input) => { await readable(action); await all.check?.(action, input); },
-      invoke: async (action, ...args) => { await readable(action); return all.invoke(action, ...args); },
+      invoke: async (action, ...args) => {
+        await readable(action);
+        const answer = await all.invoke(action, ...args);
+        return left_out && action.capability_id === overviewReadAction.capability_id && action.provider_id === OVERVIEW_PROVIDER_ID ? withoutProjects(answer as OverviewReadResult, left_out) : answer;
+      },
       ...(all.budgetSkills ? { budgetSkills: all.budgetSkills.bind(all) } : {}),
       ...(chosen && !report && all.delegate?.chosen ? { delegate: all.delegate.chosen(chosen) } : {}),
       ...(report && session ? { bindRoundReport: () => report(session) } : {}),

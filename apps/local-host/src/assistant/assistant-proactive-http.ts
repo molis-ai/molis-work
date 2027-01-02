@@ -126,13 +126,15 @@ export async function startSuggestion(ports: AssistantHttpPorts, { service, stor
     if (result.state === "unconfirmed" || result.state === "started" && one.answer === null && service.gate.answer(id, "started")) attentionChanged(project.project_id);
     return result;
   };
-  const previous = service.looks.previousStart(one);
+  // A reminder leads back to the conversation it reminds of, from every window it is pressed in.
+  const before = (): ProactiveStart | undefined => one.body.unfinished ? service.gate.suggestion(project.project_id, id)?.answer === "started" ? { state: "started", work_id: one.body.unfinished.work_id } : undefined : service.looks.previousStart(one);
+  const previous = before();
   if (previous) return finish(previous);
   if (one.answer !== null || service.gate.lapsed(one)) return { state: "gone" };
   const supported = await service.looks.holds(one, personReads(ports, project, control));
   control.assertCurrent();
   // A second window can have started or dismissed it while the sources were being read.
-  const concurrent = service.looks.previousStart(one);
+  const concurrent = before();
   if (concurrent) return finish(concurrent);
   if (!supported || service.gate.suggestion(project.project_id, id)?.answer !== null || service.gate.lapsed(one)) {
     attentionChanged(project.project_id);
@@ -174,6 +176,8 @@ export function changedSince(home: string, project: string, since: string): Chan
   const found = platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).since(project, within(since, 7));
   return found && { changed: found.changes, first_at: found.first_at, last_at: found.last_at };
 }
+/** What changed in another project since by the Assistant alone: an overview does not say whose a change is. */
+export const ownChangesSince = (home: string, project: string, since: string) => platformDueEntries(home, CHANGE_WAITS_DUE_OWNER).ownSince(project, within(since, 7));
 
 export function repeatedByHand(layer: HostObservation["layer"] | undefined, person: ActionCallContext, since: string) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

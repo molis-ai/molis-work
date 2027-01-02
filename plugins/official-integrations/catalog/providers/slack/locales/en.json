@@ -32,6 +32,6 @@
     "slack.message.context.help": "Read a Slack message written to you, either a direct message or one that mentions you: who wrote it, when, and what.",
     "slack.does.things": "channels and messages",
     "slack.does.writes": "sending messages",
-    "slack.does.watches": "the channel list"
+    "slack.does.watches": "the channel list, and the messages and replies {assistant} waits for"
   }
 }

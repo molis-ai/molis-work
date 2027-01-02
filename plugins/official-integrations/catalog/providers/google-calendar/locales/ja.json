@@ -31,6 +31,6 @@
     "google-calendar.permission.secret.reason": "安全に保存された Google カレンダーの接続認証情報を使用します",
     "google-calendar.does.things": "予定",
     "google-calendar.does.writes": "予定の作成と変更",
-    "google-calendar.does.watches": "メインカレンダーの直近の予定"
+    "google-calendar.does.watches": "メインカレンダーの直近の予定と、{assistant}が待っている招待や変更"
   }
 }

@@ -22,5 +22,7 @@ export function latestThatFit(lines: readonly string[]): { readonly shown: strin
   for (let size = 0; from > 0 && (from === lines.length || size + lines[from - 1]!.length <= SAID_MOST); from -= 1) size += lines[from - 1]!.length;
   return { shown: lines.slice(from).join("\n"), earlier: from };
 }
+/** Where what somebody else said last did not fit, as so much came after it, it is there by itself. */
+export const BEFORE_THESE = "The latest that somebody else wrote came before all of these:";
 /** Who wrote it, by the name they gave themselves: set in quotes, for anybody can call themselves what the service would say. */
 export const called = (name: string | undefined): string => name?.trim() ? JSON.stringify(inLine(name)) : "somebody";

@@ -1,6 +1,6 @@
 {
-  "revision": "37cd7d527c2f541092f7b3e325d287fbbde6af25",
-  "generatedAt": "2027-01-02T19:11:41Z",
+  "revision": "357991201d764a20d5029e8b7efb745c1e099858",
+  "generatedAt": "2027-01-02T19:13:45Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 4,
@@ -7133,12 +7133,10 @@
         "5154",
         "5185"
       ],
-      "openPrs": [
-        "5185"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "最终审阅的整改合入后，一骏定为通过；没有单独试用，桌面版没看。 另有对应的开放 PR。",
+      "note": "最终审阅的整改合入后，一骏定为通过；没有单独试用，桌面版没看。；#5185 插件里说的话和改排版都由平台学；撤掉 LoCoMo；补 20 道「纠正一次，下次照做」。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -9248,7 +9246,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/37cd7d527c2f541092f7b3e325d287fbbde6af25/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/357991201d764a20d5029e8b7efb745c1e099858/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },

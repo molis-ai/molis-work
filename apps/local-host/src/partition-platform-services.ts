@@ -28,7 +28,7 @@ import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope
 import { openPersonSettings, PERSON_SETTINGS_STORE, type PersonSettingsCaller, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { platformChanged } from "./platform-sync-catalog.js";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-callers.js";
-import { serviceWatchSubject } from "./service-kinds.js";
+import { askingForPlugins, serviceKinds, serviceWatchSubject } from "./service-kinds.js";
 
 /**
  * The platform services the unified partitions add in the Home (specs/unified-partition-plugins §4.1, §5, §6.1, batch 106), put together
@@ -407,9 +407,13 @@ export class PartitionPlatformServices {
     this.timer.arm();
   }
 
+  /** What a service is being asked for a plugin that does not wait for it any more is broken off (C-09). */
+  private leftWaiting(): void { for (const check of [...askingForPlugins(this.home)]) check(); }
+
   cancelDue(owner: DueEntryOwner, entryKey: string): boolean {
     const removed = this.due.cancel(owner, entryKey);
     this.timer.arm();
+    this.leftWaiting();
     return removed;
   }
 
@@ -488,6 +492,7 @@ export class PartitionPlatformServices {
       this.overview.removeInstall(installId, partitionId);
     }
     this.timer.arm();
+    this.leftWaiting();
   }
 
   close(): void {
@@ -797,6 +802,8 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const { quiet_ms = WATCH_QUIET_MS, most_ms = Math.max(WATCH_MOST_MS, quiet_ms) } = watch;
       if ("thing" in watch) for (const permission of [PLUGIN_CONNECTIONS_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION]) instance.requireGrant(permission);
       const { subject, under_way } = "thing" in watch ? { subject: serviceWatchSubject(home, manifest, watch.thing), under_way: undefined } : watch;
+      // What a service tells of is heard only as a `thing`, with an account of the plugin's own: by another name it would be somebody else's.
+      if (!("thing" in watch) && subject.plugin_uuid !== manifest.plugin_uuid && serviceKinds(home).some(one => one.plugin_uuid === subject.plugin_uuid && one.kind === subject.kind)) throw new ActionError("actions.input_invalid", "A thing of an outside service is watched as a thing", { text_key: "common.error.invalid" });
       // Asked again before what changed is handed over (`deliverDue`).
       if (subject.plugin_uuid !== manifest.plugin_uuid) instance.requireGrant(ACTIONS_DELEGATE_PERMISSION);
       watchPartitionDue(home, owner, entryKey, { subject: { plugin_uuid: subject.plugin_uuid, kind: subject.kind, id: subject.id }, quiet_ms, most_ms, ...(under_way === true ? { under_way } : {}) });

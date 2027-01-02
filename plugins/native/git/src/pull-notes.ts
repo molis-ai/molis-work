@@ -20,7 +20,7 @@ export const NOTES_WORK = "git-pull-notes";
  * Git is woken once something happens to the repository's pull requests on GitHub, which the platform asks about for all who wait for it (S-97). Beside that it looks now and then:
  * for what it could not read as it was woken, and for a folder that is another repository's by now.
  */
-const CHANGED = "notes-changed", ENTRY = "notes", LOOKS_EVERY_MINUTES = 15, ASKED_MS = 60_000;
+const CHANGED = "notes-changed", ENTRY = "notes", LOOKS_EVERY_MINUTES = 15, BUSY_MINUTES = 2, ASKED_MS = 60_000;
 
 /** What the person agreed to, and whether it is on. `since`: only what is written after it is gone by. */
 interface Watch { readonly on: boolean; readonly since: string; readonly version: string; readonly account: string; readonly executor: string; readonly executor_role: string; readonly executor_title: string; /** The plugin that reads GitHub for Git. */ readonly reader: string; /** Whose pull requests it hears of: `owner/name`. */ readonly repository: string; readonly round: number; readonly stopped: "account" | null; /** The pull requests the person was told are too long to be heard on. */ readonly long: readonly string[] }
@@ -51,7 +51,13 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
   }), { label: "a note on a pull request" });
   const rowOf = (row: Record<string, unknown>): Row => ({ comment_id: String(row.comment_id), repository: String(row.repository), number: Number(row.number), refused: row.refused === null ? null : JSON.parse(String(row.refused)) as GitReadText, told: Number(row.told) === 1 });
   const watched = () => stores().read(store => store.watch());
-  const listen = ({ repository }: Watch): void => { services.due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); };
+  /** While the person keeps an account from Git there is nothing to hear: it asks again the next time it looks. */
+  const listen = ({ repository }: Watch): void => {
+    try { services.due?.watch(CHANGED, { thing: { slot_id: GITHUB_SLOT, kind: "github_pulls", name: repository }, quiet_ms: 1_000, most_ms: 60_000 }); }
+    catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
+  };
+  /** When it looks next by itself; every so often from then on. */
+  const lookIn = (minutes: number): void => { services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + minutes * 60_000).toISOString() }); };
   /** On as the person agreed to it: their own record here, and the platform's grant for that very version. */
   const stands = (watch: Watch | null): boolean => watch?.on === true && services.unattended?.standing(NOTES_WORK)?.version === watch.version;
 
@@ -172,7 +178,8 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
     // One after another, in one folder: the next waits until this one has ended.
     if (going) return;
     for (const note of notes) {
-      if (await fixes.busy(repository, note.number)) return;
+      // The person has something done there themself, and nobody tells Git when that is over.
+      if (await fixes.busy(repository, note.number)) { lookIn(BUSY_MINUTES); return; }
       if (await take(watch, workspace_id, repository, note.number, note, beforeWrite)) return;
     }
   };
@@ -220,8 +227,8 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       await beforeWrite();
       const since = new Date(Date.now() + now.ahead).toISOString();
       await stores().write(store => { store.settle(); store.keep({ on: true, since, repository: now.repository, version: input.version, account: input.account, executor: input.executor, executor_role: input.executor_role, executor_title: input.executor_title, reader: now.reader, round: (store.watch()?.round ?? 0) + 1, stopped: null, long: [] }); });
+      lookIn(1);
       listen(watched()!);
-      services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + 60_000).toISOString() });
       return { on: true };
     },
     close: () => close(),
@@ -235,7 +242,7 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
       if (!watch?.on || !stands(watch)) return true;
       const waits = stores().read(store => store.untold()).length > 0;
       const found = await find(watch).catch(offline);
-      return !!found && (found.account !== watch.account || !waits && found.notes.length > 0 || untoldLong(watch, found).length > 0);
+      return !!found && (found.account !== watch.account || found.repository !== watch.repository || !waits && found.notes.length > 0 || untoldLong(watch, found).length > 0);
     },
     /** Its time came, or Git was `started` again and its times were let go meanwhile: a look, as the work the person let run, for as long as they do. */
     async wake(started: boolean): Promise<void> {
@@ -247,14 +254,13 @@ export function gitPullNotes(platform: GitPlatform, pulls: ReturnType<typeof git
         if (!started) letGo();
         return;
       }
-      if (started) services.due?.repeat(ENTRY, { every_minutes: LOOKS_EVERY_MINUTES, from: new Date(Date.now() + LOOKS_EVERY_MINUTES * 60_000).toISOString() });
+      if (started) lookIn(LOOKS_EVERY_MINUTES);
       // One look after another: what a fix came to while the last one looked is not left for later.
       const before = looking, next = (async () => { await before?.catch(() => undefined); await services.unattended!.run(NOTES_WORK, watch.version, gitActions.notesLook, {}).catch(offline); })();
       looking = next;
       try { await next; } finally { if (looking === next) looking = undefined; }
       const now = watched();
-      // While the person keeps an account from Git there is nothing to hear: it asks again the next time it looks.
-      try { if (now?.on) listen(now); } catch (error) { if (!(error instanceof ActionError && error.kind === "forbidden")) throw error; }
+      if (now?.on) listen(now);
     },
     /** What it reads, and what it does about it: each only as the work itself, as the platform's grant names it. */
     async find(caller: ActionExecutionContext): Promise<{ found: NotesFound | null }> { return { found: await find(itself(caller)) }; },

@@ -451,7 +451,7 @@ export class DueRegistry {
       if (!isPlatformPart(plugin_uuid)) behind.add(seq);
       if (plugin_uuid === own) { mine.add(seq); (only ? led : works).add(work); }
     }
-    return { of: watch.subject_plugin ?? own, works: [...works], led: [...led], others: rows.some(row => !mine.has(row.seq)), ...(one && last?.what === "gone" ? { gone: true as const } : {}), watch: watch.id, upto,
+    return { of: watch.subject_plugin ?? own, ...(watch.subject_id === null ? {} : { of_id: watch.subject_id }), works: [...works], led: [...led], others: rows.some(row => !mine.has(row.seq)), ...(one && last?.what === "gone" ? { gone: true as const } : {}), watch: watch.id, upto,
       behind: rows.every(row => behind.has(row.seq)) ? [...known.values()] : [], ...(isPlatformPart(own) ? { changes: eachOnce(rows), ...(watch.missing ? { missing: true as const } : {}) } : {}) };
   }
   /** A watching entry with all that changed until now. */

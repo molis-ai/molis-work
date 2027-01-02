@@ -436,6 +436,9 @@ function accountOf(home: string, target: PluginConnectionTarget): ConnectorConne
   }, true) ?? null;
 }
 
+/** The connection the person bound to that slot, where it can be used. */
+export const slotAccount = (home: string, target: Pick<PluginConnectionTarget, "plugin_id" | "install_id" | "slot_id" | "service_id">): string | undefined => accountOf(home, target)?.connection_id;
+
 /** What makes an account the same account: any of these changing is the person changing it. */
 const markerOf = (account: ConnectorConnectionRecord): string => [account.connection_id, account.updated_at, account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
 

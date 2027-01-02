@@ -29,7 +29,7 @@ export interface DueEntryRecord extends DueEntryOwner {
    * the changes came from, whoever's they are, for the Host to go on with; none when one of the changes had no work behind it, for then it would
    * have been handed over without them too. The plugin is not told whose they are. `changes` and `missing` only for what the platform waits for.
    */
-  readonly change?: PluginDueChange & { readonly of: string; readonly watch: number; readonly upto: number; readonly behind: readonly PieceOfWork[] } & Partial<DueSubscribedChange>;
+  readonly change?: PluginDueChange & { readonly of: string; /** The one object it waited for, by its id. */ readonly of_id?: string; readonly watch: number; readonly upto: number; readonly behind: readonly PieceOfWork[] } & Partial<DueSubscribedChange>;
 }
 /** `PluginDueWatch` with its times said. */
 export interface DueWatch extends Required<Omit<PluginDueWatch, "under_way">>, Pick<PluginDueWatch, "under_way"> {}

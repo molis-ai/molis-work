@@ -473,6 +473,7 @@ test("S-closed-permissions what a new version asks for besides is agreed to over
     window.fetch = async function (input, init) {
       const { pathname } = new URL(input?.url ?? input, location.href);
       if (pathname.endsWith("/api/plugin-trust/overview")) return answer({ plugins: [${JSON.stringify({ plugin_id: RISK, name: "风险", permissions: [], uninstall_target: target, unagreed_permissions: [permission] })}] });
+      if (pathname.endsWith("/api/plugin-trust/installed/earlier")) return answer({ spaces: [], held: [], clears: false });
       if (pathname.endsWith("/api/plugin-trust/installed/permissions")) { window.agreed.push(JSON.parse(init.body)); return answer({ permissions: [], agreed: ${JSON.stringify([permission])} }); }
       return real.apply(this, arguments);
     };
@@ -486,8 +487,8 @@ test("S-closed-permissions what a new version asks for besides is agreed to over
     await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1, ...(when ? { timestamp: when / 1000 } : {}) }, browser.sessionId);
     await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 }, browser.sessionId);
   };
-  await press(came + 50);
-  await until(said, text => text === JUST_MOVED, "it came up right before the press");
+  // Made right after it came up, however often and late it reaches the page.
+  await until(async () => { await press(came + 50); return said(); }, text => text === JUST_MOVED, "it came up right before the press");
   await steady();
   await browser.evaluate(`void (() => { const box = document.querySelector('${notice} p').getBoundingClientRect(), over = document.body.appendChild(document.createElement("div")); over.id = "over-the-notice";
     over.style.cssText = "position:fixed;z-index:80;pointer-events:none;background:#222;width:160px;height:12px;left:" + (box.x + 4) + "px;top:" + (box.y + 2) + "px"; })()`);

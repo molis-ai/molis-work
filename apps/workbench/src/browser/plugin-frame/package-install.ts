@@ -178,11 +178,14 @@ function createInstallFlow(
     }
   };
   const following = async (entry: Entry) => {
-    while (isLive(entry) && (entry.stage === "working" || entry.stage === "waiting")) {
-      await new Promise(done => setTimeout(done, COPIED_MS));
+    for (let pause = COPIED_MS; isLive(entry) && (entry.stage === "working" || entry.stage === "waiting");) {
+      await new Promise(done => setTimeout(done, pause));
       if (!isLive(entry) || entry.stage !== "working") continue;
+      const began = performance.now();
       // Between the one version and the other there is nothing to read.
       const before = await readBefore(entry.sheet!.plugin_id).catch(() => undefined), tables = before?.kept.spaces.find(({ project_id }) => project_id === entry.sheet!.project_id)?.tables ?? [];
+      // Large tables take their time to count: that is not to be what the computer is busy with.
+      pause = Math.max(COPIED_MS, 10 * (performance.now() - began));
       const count = tables.reduce((sum, { rows }) => sum + rows, 0), done = count - tables.reduce((sum, { left }) => sum + left, 0);
       if (!isLive(entry) || entry.stage !== "working" || !count) continue;
       entry.sheet = { ...entry.sheet!, copied: { done, count } };

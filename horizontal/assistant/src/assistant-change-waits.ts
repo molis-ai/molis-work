@@ -423,7 +423,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
         if (!batch.length) continue;
         const { reads, views, unreadable, readsOf } = await access(work), things: Thing[] = [], gone: ObjectChange[] = [], nobodys: ObjectChange[] = [];
         for (const [index, { change, context }] of (await Promise.all(batch.map(async change => ({ change, context: change.what === "gone" || ports.keptFromAi(work, change.subject) ? "gone" as const
-          : reads && left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await inTurn(change.subject, () => lookAtThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid)) })))).entries()) {
+          : reads && await inTurn(change.subject, async () => left().some(wait => wait.pending.some(same(change)) && readsOf(change.subject, wait).length) && await lookAtThing(reads, views, partition, change.subject, stopped.signal, change.subject.plugin_uuid)) })))).entries()) {
           if (context === "gone" && change.what !== "gone" && await hides(work, change.subject)) hidden.push(change);
           else if (context === "gone") gone.push(change);
           else if (context === "no-text") things.push({ key: `t${from + index + 1}`, change, context: { title: left().find(wait => wait.pending.some(same(change)))?.title ?? "", content: "", no_text: true } });

@@ -100,6 +100,8 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     closeMove(page);
     closeCreate(page);
     toggleMore(page);
+    // The goal is chosen in this menu: goals that could not be read are read again as it opens.
+    if (page.goalsUnread && !page.moreMenu?.hidden) void loadGoals(page, () => reportFocus(page));
     return true;
   }
   if (hit("[data-pages-create-more]")) {

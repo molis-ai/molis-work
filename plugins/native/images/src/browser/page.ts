@@ -66,6 +66,9 @@ export interface ImagesState {
   jobId: string;
   /** The history row that opened the workspace, even if a draft or a new result replaces the selection. */
   openerJobId?: string;
+  /** A reused description leads back to this record until the new request is accepted. */
+  returnTo?: { jobId: string; imageId?: string };
+  imageId?: string;
   pending: Pending | null;
   submitting: boolean;
   cancelling: boolean;
@@ -114,10 +117,13 @@ export function button(label: string, attr: string, value: string, variant = "gh
   return node;
 }
 
-export function dateLabel(value: string): string {
+export function dateLabel(value: string, style: "date" | "time" | "datetime" = "datetime"): string {
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? "" : uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), "datetime") });
+  return Number.isNaN(date.valueOf()) ? "" : uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), style) });
 }
+
+export const imageUrl = (page: ImagesPage, job: ImageJob, image: GeneratedImage): string =>
+  page.host.pluginRoute(`/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(image.id)}`);
 
 export const sameModel = (one: PluginImageModelSelection, other: PluginImageModelSelection | undefined): boolean =>
   one.provider_id === other?.provider_id && one.model_id === other.model_id;
@@ -217,7 +223,8 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     syncGenerate() {
       if (!life.alive) return;
       el.generate.disabled = s.submitting || !s.context || !page.pickedModel()?.available || !el.prompt.value.trim();
-      el.generate.textContent = s.submitting ? uiText.text("images.compose.submitting") : uiText.text("images.compose.generate");
+      const label = el.generate.querySelector('[data-slot="button-label"]');
+      if (label) label.textContent = s.submitting ? uiText.text("images.compose.submitting") : uiText.text("images.compose.generate");
       field("project-note").hidden = Boolean(s.context);
     },
   };

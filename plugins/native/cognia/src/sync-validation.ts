@@ -158,5 +158,7 @@ export const cogniaSync: PluginSyncDeclaration = {
     // R8 owner catalog. These keys, projections and conflict rules describe this collection.
     adapter: { projection: "owner", conflict: "keep-both", location: { surface: COGNIA_PLUGIN_ID, project: false } },
     tracking: cogniaTracking,
+    // One record is the whole library.
+    subjects: [{ kind: "cognia_material", table: "cognia_materials", id: "id", record: "all" }],
   }],
 };

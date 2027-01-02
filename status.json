@@ -1,6 +1,6 @@
 {
-  "revision": "d6fd8af4d279df522648886d0266709936db9daf",
-  "generatedAt": "2027-01-02T12:56:22Z",
+  "revision": "34ce2ce1c3cec54192086e5d12fce50df724c26a",
+  "generatedAt": "2027-01-02T13:10:22Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9271,7 +9271,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d6fd8af4d279df522648886d0266709936db9daf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/34ce2ce1c3cec54192086e5d12fce50df724c26a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10189,10 +10189,6 @@
     {
       "number": 5166,
       "title": "115-7 · 页面、报告和步骤记录说得和实际一样；给 AI 的提示原文不再随副本同步"
-    },
-    {
-      "number": 5167,
-      "title": "修好 #5148 合入后主线上红着的两份用例"
     },
     {
       "number": 5170,

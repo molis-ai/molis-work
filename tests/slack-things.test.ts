@@ -36,7 +36,7 @@ test("S-97 120-4 a channel and a thread tell of what others wrote since, and of 
   assert.deepEqual(await channel(), [["slack_channel", "C1", "gone", "gone"]]);
   assert.deepEqual(await (await waiting("slack_channel", "C404"))(), [["slack_channel", "C404", "gone", "gone"]]);
   const before = world.asked.length;
-  await assert.rejects((await waiting("slack_channel", "../C1"))());
+  await assert.rejects((await waiting("slack_channel", "../C1"))(), { code: "ERR_ASSERTION", message: /"failure":"configuration"/u });
   assert.equal(world.asked.slice(before).includes("conversations.history"), false, "no such name leads anywhere");
 });
 

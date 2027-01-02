@@ -9,6 +9,8 @@
     "google-calendar.event.read.description": "Read an event by ID in the primary Google calendar.",
     "google-calendar.event.context": "Google Calendar · Read an event as text",
     "google-calendar.event.context.help": "Read what an event on the primary Google calendar says now: whether it was canceled, when and where it is, who invited you, your answer, and the guests.",
+    "google-calendar.change.context": "Google Calendar · Read a calendar change as text",
+    "google-calendar.change.context.help": "Read an event on the primary Google calendar that just changed: an invitation, a new time or place, or a cancellation.",
     "google-calendar.event.create": "Create a Google Calendar event",
     "google-calendar.event.create.description": "Add an event to the primary Google calendar. Include a UTC offset in each time.",
     "google-calendar.event.update": "Update a Google Calendar event",

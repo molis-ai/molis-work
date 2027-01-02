@@ -10,7 +10,7 @@ test("S-97 120-4 an event is waited for until it is moved, whatever else is done
   let account = "";
   const c = await serviceWaits(t, servicePluginOf("google-calendar"), answer, [
     () => watchFor({ waits_for: "看场地改到别的时间", kind: "google_calendar_event", id: `${account}:venue` }), waitsOn("改期"), "等看场地改期。",
-    watchFor({ waits_for: "签约的邀请", kind: "google_calendar_event" }), waitsOn("邀请"), "看场地改到了后天，再等签约的邀请。", "签约的邀请到了。",
+    watchFor({ waits_for: "签约的邀请", kind: "google_calendar_change" }), waitsOn("邀请"), "看场地改到了后天，再等签约的邀请。", "签约的邀请到了。",
   ], said => { judged.push(said); const words = said.includes("签约的邀请") ? "Calendar event: 签约" : "Calendar event: 看场地"; return { w1: said.includes(words) ? keyOf(said, words) ?? "none" : "none" }; });
   account = c.sign("google-calendar");
   world.put(-600, { id: "venue", summary: "看场地", ...meets(DAY), ...theirs });
@@ -21,7 +21,8 @@ test("S-97 120-4 an event is waited for until it is moved, whatever else is done
   await c.hear(); await c.quiet();
   assert.equal(judged.length, 0);
   world.put(now(), { id: "venue", ...meets(2 * DAY) });
-  await c.hear(); await c.quiet();
+  // Where it stands counts once Google says so twice.
+  await c.hear(); await c.hear(); await c.quiet();
   await c.stands(2, "waiting");
   assert.equal(judged.length, 1);
   world.put(now(), { id: "lunch", summary: "午饭", ...meets(DAY), ...theirs }); world.put(now(), { id: "sign", summary: "签约", ...meets(5 * DAY), ...theirs });

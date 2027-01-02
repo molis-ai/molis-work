@@ -9,6 +9,8 @@
     "google-calendar.event.read.description": "予定 ID を指定して Google のメインカレンダーで詳細を確認します。",
     "google-calendar.event.context": "Google カレンダー · 予定を文章で読む",
     "google-calendar.event.context.help": "Google のメインカレンダーの予定が今どうなっているかを読みます。取り消されたか、日時と場所、招待した人、あなたの返答、参加者です。",
+    "google-calendar.change.context": "Google カレンダー · 予定の変更を文章で読む",
+    "google-calendar.change.context.help": "Google のメインカレンダーで変わったばかりの予定を読みます。届いた招待、日時や場所の変更、取り消しです。",
     "google-calendar.event.create": "Google カレンダーの予定を作成",
     "google-calendar.event.create.description": "Google のメインカレンダーに予定を追加します。開始と終了の日時には UTC オフセットを含めてください。",
     "google-calendar.event.update": "Google カレンダーの予定を変更",

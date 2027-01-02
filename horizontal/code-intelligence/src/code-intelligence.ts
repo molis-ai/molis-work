@@ -451,6 +451,8 @@ export function createCodeIntelligence(input: {
   const written = new Map<string, Written>();
   /** The same of the files of the work before it that it has looked at again, as they were when it first did. */
   const revisited = new Map<string, Written>();
+  /** Of files this round wrote by another way to them, the name the work before it had them by: what was left in one is under that. */
+  const renamed = new Map<string, string>();
   /** The look under way and when it has let go of its files; how many looks and writes there have been, for one before the newest says nothing any more. */
   let landing: AbortController | undefined, landed: Promise<unknown> = Promise.resolve(), looks = 0, writes = 0;
   const lookups = new Set<Promise<unknown>>();
@@ -513,12 +515,12 @@ export function createCodeIntelligence(input: {
   const textOf = (file: string): Promise<string | null | undefined> => readFile(file, "utf8").then(text => text.length > MAX_TEXT_CHARS ? null : text, (error: NodeJS.ErrnoException) => error.code === "ENOENT" || error.code === "ENOTDIR" ? undefined : null);
   /** One look at the files this round has written, all of them held meanwhile. */
   const lookAtWritten = async (signal: AbortSignal, before?: LeftErrors, again: readonly string[] = []): Promise<readonly LandedFile[]> => {
-    const unread: string[] = [], earlier: Written[] = [], renamed = new Map<string, string>();
+    const unread: string[] = [], earlier: Written[] = [];
     for (const name of again) {
       const absolute = await insideRootForWrite(input.rootPath, name, input.protectedPath).catch(() => undefined);
       if (!absolute) continue;
-      // Written by another way to the same file: what was left in it is under the name it had.
-      if (written.has(absolute)) { renamed.set(absolute, name); continue; }
+      const mine = written.get(absolute);
+      if (mine) { if (mine.path !== name) renamed.set(absolute, name); continue; }
       // By a server the round's own files already have: a look starts none.
       const spec = serverFor(input.servers, absolute), beside = spec && [...written.values()].find(one => serverFor(input.servers, one.absolute)?.spec === spec.spec);
       let one = revisited.get(absolute);
@@ -599,6 +601,7 @@ export function createCodeIntelligence(input: {
       openWith.clear();
       written.clear();
       revisited.clear();
+      renamed.clear();
     },
   };
 }

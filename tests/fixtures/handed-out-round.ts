@@ -13,12 +13,17 @@ import { sameProjectBoards } from "./board-permission.js";
 import { codingPrompts } from "./shipped-prompts.js";
 import { testPermissionService } from "./test-permissions.js";
 
-const answer = (said: string, tool?: { readonly name: string; readonly input: unknown }, nth = 1) => {
+type Call = { readonly name: string; readonly input: unknown };
+const answer = (said: string, tool?: Call | readonly Call[], nth = 1) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
   emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, output_tokens: 0 } } });
-  if (tool) { emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: `call-${tool.name}${nth > 1 ? `-${nth}` : ""}`, name: tool.name, input: {} } }); emit("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } }); }
-  else { emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } }); emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: said } }); }
-  emit("content_block_stop", { index: 0 });
+  const calls = tool ? [tool].flat() : [];
+  calls.forEach((one, index) => {
+    emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${one.name}${nth > 1 ? `-${nth}` : ""}`, name: one.name, input: {} } });
+    emit("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(one.input) } });
+    emit("content_block_stop", { index });
+  });
+  if (!calls.length) { emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } }); emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: said } }); emit("content_block_stop", { index: 0 }); }
   emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } });
   emit("message_stop", {});
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
@@ -32,8 +37,8 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
   readonly background?: true; readonly mainDone?: Promise<void>;
   /** What the round does itself before it hands the sub-task out. */
   readonly first?: { readonly name: string; readonly input: unknown };
-  /** What the sub-task does instead of writing its file, one step or several. */
-  readonly step?: { readonly name: string; readonly input: unknown } | readonly { readonly name: string; readonly input: unknown }[];
+  /** What the sub-task does instead of writing its file, one step or several; those in a list of their own are one reply. */
+  readonly step?: Call | readonly (Call | readonly Call[])[];
   /** Waited for whenever the folder is gone through. */
   readonly listing?: () => Promise<void>;
   /** The longest the round may go on, in milliseconds. */
@@ -50,7 +55,7 @@ export async function handedOut(t: TestContext, setup: { readonly checks?: reado
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array), { tools = [] } = JSON.parse(raw) as { tools?: { name: string }[] };
     if (tools.some(tool => tool.name === "dispatch-subagent")) { heard.push(raw); if (setup.first && heard.length === 1) return answer("", setup.first); if (heard.length === (setup.first ? 2 : 1)) return answer("", { name: "dispatch-subagent", input: { instruction: "Write the notes.", idempotencyKey: "notes", ...(setup.background ? { background: true } : {}) } }); await setup.mainDone; return answer("Handed out."); }
     steps += 1;
-    const step = [setup.step ?? { name: "write", input: { path: "a.txt", text: "1\n" } }].flat()[steps - 1];
+    const step = (Array.isArray(setup.step) ? setup.step as readonly (Call | readonly Call[])[] : [setup.step as Call ?? { name: "write", input: { path: "a.txt", text: "1\n" } }])[steps - 1];
     return step ? answer("", step, steps) : answer("Done.");
   });
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), here = async (_project: string, path: string) => path === project;

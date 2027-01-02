@@ -2,7 +2,7 @@ import type { OAuthNetworkAnswer } from "./oauth-network.js";
 
 type Times = { readonly date?: string; readonly dateTime?: string; readonly timeZone?: string };
 export interface FakeEvent {
-  readonly id: string; readonly summary?: string; readonly location?: string; readonly description?: string; readonly start?: Times; readonly end?: Times; /** It repeats after so many days. */ readonly every?: number;
+  readonly id: string; readonly summary?: string; readonly location?: string; readonly description?: string; readonly start?: Times; readonly end?: Times; /** It repeats after so many days. */ readonly every?: number; /** So many times and no more. */ readonly times?: number;
   readonly organizer?: object; readonly creator?: object; readonly attendees?: readonly object[];
 }
 type Kept = FakeEvent & { readonly status: string; readonly created: string; readonly updated: string; readonly recurringEventId?: string; readonly originalStartTime?: Times };
@@ -13,8 +13,8 @@ const stamp = (at: number, whole_day: boolean) => whole_day ? new Date(at).toISO
 export function calendarThings(at: (minutes: number) => string, clock: () => number = Date.now) {
   const events = new Map<string, Kept>();
   const days = (series: Kept, until: number): Kept[] => {
-    const found: Kept[] = [], first = timeOf(series.start), { every: _every, ...rest } = series, whole_day = !!series.start?.date;
-    for (let n = 0; first + n * series.every! * DAY < until; n += 1) {
+    const found: Kept[] = [], first = timeOf(series.start), { every: _every, times = Infinity, ...rest } = series, whole_day = !!series.start?.date;
+    for (let n = 0; n < times && first + n * series.every! * DAY < until; n += 1) {
       const moved = (times: Times): Times => whole_day ? { date: new Date(timeOf(times) + n * series.every! * DAY).toISOString().slice(0, 10) } : { ...times, dateTime: new Date(timeOf(times) + n * series.every! * DAY).toISOString() };
       const id = `${series.id}_${stamp(first + n * series.every! * DAY, whole_day)}`;
       found.push(events.get(id) ?? { ...rest, id, recurringEventId: series.id, start: moved(series.start!), end: moved(series.end!), originalStartTime: moved(series.start!) });
@@ -31,7 +31,7 @@ export function calendarThings(at: (minutes: number) => string, clock: () => num
     /** One that was deleted keeps little more than its name. */
     callOff(minutes: number, id: string) { const { created, recurringEventId, originalStartTime, every } = find(id)!; events.set(id, { id, status: "cancelled", created, updated: at(minutes), ...(every ? { every } : {}), ...(recurringEventId ? { recurringEventId, originalStartTime } : {}) }); },
   };
-  const said = ({ every, ...one }: Kept) => ({ ...one, ...(every ? { recurrence: [`RRULE:FREQ=DAILY;INTERVAL=${every}`] } : {}) }), headers = () => ({ date: new Date(clock()).toUTCString() });
+  const said = ({ every, times, ...one }: Kept) => ({ ...one, ...(every ? { recurrence: [`RRULE:FREQ=DAILY;INTERVAL=${every}${times ? `;COUNT=${times}` : ""}`] } : {}) }), headers = () => ({ date: new Date(clock()).toUTCString() });
   const answer: OAuthNetworkAnswer = url => {
     const { pathname, searchParams } = new URL(url), base = "/calendar/v3/calendars/primary";
     if (pathname === base) return Response.json({ id: "linwan@corner.example", summary: "linwan@corner.example" });

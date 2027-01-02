@@ -80,11 +80,11 @@ const changedSince = (ctx: CatalogAuthContext, http: CatalogHttp, now: Date, fro
 
 interface News { readonly id: string; readonly row: CalendarRow; readonly made?: boolean }
 /** That day is as all of what repeats is. */
-const follows = (row: CalendarRow, series: CalendarRow): boolean => moment(row.start) === moment(row.originalStartTime) && place(row) === place(series);
+const follows = (row: CalendarRow, series: CalendarRow): boolean => moment(row.start) === moment(row.originalStartTime) && timeOf(row.end) - timeOf(row.start) === timeOf(series.end) - timeOf(series.start) && place(row) === place(series);
 /** What became of the calendar, held against what was there. */
 async function against(before: Cursor, rows: readonly CalendarRow[], asking_for: (id: string) => Promise<CalendarRow | undefined>): Promise<News[]> {
   const answers = new Map<string, Promise<CalendarRow | undefined>>(), ask = (id: string) => { const before = answers.get(id) ?? asking_for(id); answers.set(id, before); return before; };
-  const looked = Date.parse(before.looked), there = new Set(rows.map(row => text(row.id))), lately = (row: CalendarRow, field: "created" | "updated") => dated(row, field) >= looked - LATE_MS, is_new = (row: CalendarRow) => lately(row, "created");
+  const remembered = new Set(Object.keys(before.seen).map(seriesOf)), looked = Date.parse(before.looked), there = new Set(rows.map(row => text(row.id))), lately = (row: CalendarRow, field: "created" | "updated") => dated(row, field) >= looked - LATE_MS, is_new = (row: CalendarRow) => lately(row, "created");
   type Change = { readonly id: string; readonly stood: string; readonly row?: CalendarRow; readonly fresh?: true };
   const groups = new Map<string, { series?: string; changes: Change[] }>(), note = (series: string | undefined, change: Change) => {
     const name = series ? baseOf(series) : change.id, group = groups.get(name) ?? { changes: [] };
@@ -96,7 +96,7 @@ async function against(before: Cursor, rows: readonly CalendarRow[], asking_for:
     const id = text(row.id), was = before.seen[id]?.[0], stands = standsAs(row);
     if (was === stands) continue;
     // What comes into view as time goes by was there all along, unless it was just brought forward; and what was over was not remembered.
-    if (was === undefined && (timeOf(row.start) > Date.parse(before.until) && !is_new(row) && (!!text(row.recurringEventId) || !lately(row, "updated")) || timeOf(row.end) <= looked)) continue;
+    if (was === undefined && (timeOf(row.start) >= Date.parse(before.until) && !is_new(row) && (!!text(row.recurringEventId) || !lately(row, "updated")) || timeOf(row.end) <= looked)) continue;
     note(text(row.recurringEventId) || undefined, { id, stood: stands, row, ...(was === undefined ? { fresh: true } : {}) });
   }
   for (const [id, [stood, over]] of Object.entries(before.seen)) if (over > looked && !there.has(id)) note(seriesOf(id), { id, stood });
@@ -107,15 +107,17 @@ async function against(before: Cursor, rows: readonly CalendarRow[], asking_for:
     for (const gone of changes.filter(({ row }) => !row)) { const again = changes.find(one => one.fresh && !renamed.has(one) && one.stood === gone.stood); if (again) renamed.add(gone).add(again); }
     const left = changes.filter(change => !renamed.has(change)), all_new = left.every(({ fresh }) => fresh);
     if (all_new && left.every(({ row }) => isOwn(row!) && is_new(row!))) continue;
-    // All of what repeats is told of once: where it was called off, or days of it are another because it is another. Else each day was changed by itself, however many they are.
-    const told = new Set<string>(), once = (id: string, row: CalendarRow, made = false) => { if (!told.has(id)) news.push({ id, row, made }); told.add(id); };
+    // All of what repeats is told of once: where it was called off, is new, or days of it are another because it is another. Else each day was changed by itself, however many they are.
+    const told = new Set<string>(), anew = new Set<string>(), once = (id: string, row: CalendarRow, made = false) => { if (!told.has(id)) news.push({ id, row, made }); told.add(id); };
     for (const { id, row, fresh } of left) {
       const of = left.length > 1 ? row ? text(row.recurringEventId) : seriesOf(id) : undefined, all = of ? await ask(of) : undefined;
-      if (all && (all.status === CALLED_OFF || row && (all_new || lately(all, "updated")) && follows(row, all))) once(of!, all, all_new && is_new(all));
+      if (all && (all.status === CALLED_OFF || row && (lately(all, "updated") || all_new && !remembered.has(of!)) && follows(row, all))) { once(of!, all, all_new && is_new(all)); if (all.status === CALLED_OFF || fresh) anew.add(of!); }
       else if (row) once(id, row, !!fresh && is_new(row));
     }
-    // A day that is no more there went with what was told of all of it.
-    for (const { id, row } of left) if (!row && ![seriesOf(id), series].some(of => of && told.has(of))) once(id, await ask(id) ?? { id, status: CALLED_OFF });
+    // A day that is no more there went with all of it where that was called off, or where its days go by other names now. Where it ends from some day on, the first of them says so.
+    const gone = left.filter(({ id, row }) => !row && ![seriesOf(id), series].some(of => of && anew.has(of))).sort((a, b) => before.seen[a.id]![1] - before.seen[b.id]![1]);
+    const ended = gone.length > 1 && rows.every(row => text(row.recurringEventId) !== seriesOf(gone[0]!.id) || timeOf(row.end) < before.seen[gone[0]!.id]![1]);
+    for (const { id } of ended ? gone.slice(0, 1) : gone) once(id, await ask(id) ?? { id, status: CALLED_OFF });
   }
   return news;
 }

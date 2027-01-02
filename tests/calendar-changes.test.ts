@@ -113,6 +113,26 @@ test("S-97 120-4 many single days of what repeats are each told of, and days of 
   assert.deepEqual(await hear(22), asked.map(({ id }) => [id, "made"]));
 });
 
+test("S-97 120-4 a day that is called off is told beside another place for all of it; what ends from a day on is told once; days put back or made longer are told by themselves", async t => {
+  const { world, hear } = await waiting(t, { kind: "google_calendar_change" });
+  world.put(-9_000, { id: "weekly", summary: "周会", location: "小会议室", ...meets(DAY), every: 7, ...theirs }); world.put(-9_000, { id: "daily", summary: "站会", ...meets(DAY + 200), every: 1, ...theirs });
+  assert.deepEqual(await hear(0), []);
+  const week = world.day("weekly", 1);
+  world.put(10, { id: "weekly", location: "大会议室" }); world.callOff(10, week);
+  assert.deepEqual((await hear(12)).sort(), [["weekly", "changed"], [week, "changed", "off"]]);
+  const [first, second] = [world.day("daily", 3), world.day("daily", 4)];
+  world.put(20, { id: first, ...meets(4 * DAY + 200, 2) }); world.put(20, { id: second, ...meets(5 * DAY + 200, 2) }); world.put(20, { id: "daily", attendees: [] });
+  assert.deepEqual(await hear(22), [[first, "changed"], [second, "changed"]]);
+  const [third, fourth] = [world.day("daily", 6), world.day("daily", 7)];
+  world.callOff(30, third); world.callOff(30, fourth);
+  assert.deepEqual(await hear(32), [[third, "changed", "off"], [fourth, "changed", "off"]]);
+  world.put(40, { id: third, ...meets(7 * DAY + 200), summary: "站会" }); world.put(40, { id: fourth, ...meets(8 * DAY + 200), summary: "站会" });
+  assert.deepEqual(await hear(42), [[third, "changed"], [fourth, "changed"]]);
+  const last = world.day("daily", 20);
+  world.put(50, { id: "daily", times: 20 });
+  assert.deepEqual(await hear(52), [[last, "changed", "off"]]);
+});
+
 test("S-97 120-4 what happened between the start of the round and the first look is told too, whatever this computer's clock says, and also what is brought forward from far ahead", async t => {
   const { world, hear } = await waiting(t, { kind: "google_calendar_change" });
   for (const id of ["moved", "off", "still"]) world.put(-9_000, { id, summary: id, ...meets(DAY), ...theirs });

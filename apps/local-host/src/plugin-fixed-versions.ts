@@ -6,10 +6,11 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import type { PluginDatabase, PluginDatabaseDeclaration, PluginInstanceRecord, PluginManifest, PluginSqlRow, PluginSqlValue, PluginStartContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInput } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
-import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACTS_PROVIDER_ID, assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
 import { portableContent, publishingReferences, relatedLineages, validCorrespondence } from "@molis-ai/molis-work-service-placement";
-import { databaseStamp, ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { databaseStamp, ensureStorageSpace, FIXED_VERSIONS_TABLE, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
@@ -22,6 +23,7 @@ import { assertReadStatement, assertWriteStatement, joinPluginTransaction, type 
 import { fixedVersionsCollection, fixedVersionsNamespace, pluginSyncAuthority, pluginSyncBusinessTables, pluginSyncDatabase, pluginSyncLibrary, pluginSyncLibraryManifest, pluginSyncNamespace } from "./plugin-sync-database.js";
 import { recordedPublishing } from "./publishing-record.js";
 import { passiveSyncRevisions } from "./sync-owner-connections.js";
+import { tellingReplica } from "./synced-subjects.js";
 import { versionBodyContent, type VersionBodyRecord } from "./version-bodies.js";
 
 export const FIXED_VERSION_WRITE_PERMISSION = "artifact:write";
@@ -331,7 +333,9 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
     if (heldBy(version)) throw syncError('dependencies', 'sync.dependency_pending');
     blobs.relocate(owner, [version.version_uuid], partition);
   };
-  const replica = createSqliteReplica(db, {
+  // A version another device fixed is one of the project's results as it comes in, by the kind and the owner they all go by.
+  const telling = (own: ReturnType<typeof createSqliteReplica>) => tellingReplica(own, db, [{ kind: ARTIFACT_SUBJECT_KIND, table: FIXED_VERSIONS_TABLE, id: "version_uuid" }], changes => partitionObjectsSynced(home, partition, ARTIFACTS_PROVIDER_ID, changes));
+  const replica = telling(createSqliteReplica(db, {
     authorize, conflictState: context.conflictState, mergesConcurrent: true,
     canUpload: () => context.canUploadProject(partition),
     belongsToProject: (_key, projectId) => projectId === partition,
@@ -364,7 +368,7 @@ export function fixedVersionsBinding(home: string, scope: PartitionPluginScope, 
       if (!existing || existing.ordinal !== version.ordinal) for (const uuid of rows.renumber(version.object_kind, version.object_id)) queueReplicaChange(db, uuid);
       write();
     },
-  });
+  }));
   passiveSyncRevisions.set(replica, check => {
     check(declaration.read_permission);
     return JSON.stringify(databaseStamp(scope.libraryPath()));

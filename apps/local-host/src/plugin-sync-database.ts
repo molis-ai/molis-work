@@ -27,7 +27,7 @@ import { createProjectEvidenceContent } from "./project-replication-content.js";
 import { replicaError } from "./project-replication-content.js";
 import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { passiveSyncRevisions } from "./sync-owner-connections.js";
-import { becameOf, standsIn, type SyncedChange } from "./synced-subjects.js";
+import { type SyncedChange, tellingReplica } from "./synced-subjects.js";
 
 export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
 
@@ -520,7 +520,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
     return result;
   };
   const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>, until: Promise<void>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
-    const call = <T>(run: (adapter: SyncReplicaAdapter, db: ReplicaDatabase) => T, write = false): T => use(collectionId, (db, context) => {
+    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => {
       let end!: () => void;
       const done = new Promise<void>(resolve => { end = resolve; });
       // C-11: even a row that carries a project_id cannot name a sibling library or borrow its membership.
@@ -535,7 +535,10 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
         hasArtifact(id, asset, version) { own(id); return context.hasArtifact(id, asset, version); },
         ...(context.hasReference ? {hasReference(id, reference) { own(id); return context.hasReference!(id, reference); }} : {}),
       };
-      try { return run(create(db, scoped, done), db); }
+      try {
+        const own = create(db, scoped, done), { cameIn } = port;
+        return run(metadata?.subjects && cameIn ? tellingReplica(own, db, metadata.subjects, cameIn) : own);
+      }
       finally { end(); }
     }, write);
     const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
@@ -556,18 +559,6 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       port.assertActive();
       return port.inTransaction?.() ? null : sample(perm => port.authorize(perm));
     };
-    /** Takes in what another device wrote of the records `keys` names, and says what became of the things they are. */
-    const takeIn = <T>(keys: (adapter: SyncReplicaAdapter) => readonly string[], run: (adapter: SyncReplicaAdapter) => T): T => {
-      let came: readonly SyncedChange[] = [];
-      const result = call((a, db) => {
-        if (!metadata?.subjects || !port.cameIn) return run(a);
-        const of = keys(a), before = standsIn(db, metadata, of), done = run(a);
-        came = becameOf(before, standsIn(db, metadata, of));
-        return done;
-      }, true);
-      if (came.length) port.cameIn!(came);
-      return result;
-    };
     const visible = () => call(a => a.conflicts());
     const window = createSyncConflictIndex(() => {
       const scope = authority(collectionId).permissionRevision?.();
@@ -581,12 +572,12 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
         a.authorizeKey(key, value);
       }),
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
-      receive: (event, options) => takeIn(() => [event.key], a => a.receive(event, options)), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
-      conflicts: visible, resolve: (key, choice, revision, state) => takeIn(() => [key], a => a.resolve(key, choice, revision, state)),
+      receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
+      conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
       uploadMark: key => call(a => a.uploadMark?.(key) ?? 0), renewUpload: (key, mark) => call(a => a.renewUpload?.(key, mark) ?? false),
-      retryWaiting: () => takeIn(a => a.conflicts().flatMap(({ key, waiting }) => waiting ? [key] : []), a => a.retryWaiting!()), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
+      retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
       inspectConflict: key => call(a => a.inspectConflict!(key)), recoveries: () => call(a => a.recoveries!()),
-      inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => takeIn(a => [a.inspectRecovery!(id)?.key ?? []].flat(), a => a.restoreRecovery!(id, choice, revision)),
+      inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),
     };
     passiveSyncRevisions.set(replica, sample);
     collectionRevisions.set(collectionId, sample);

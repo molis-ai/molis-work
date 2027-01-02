@@ -1531,6 +1531,8 @@ Collections span per-partition stores (the platform tables of the partition's ma
 
 A plugin declares, in the Manifest's `sync.collections`, each collection's key, the tables and columns it may carry, its dependencies, and `adapter.conflict: "keep-both"`. Ordinary parent and child records in a plugin database use `aggregates`; a whole set of project facts uses `sections`. With `adapter.projection: "declared"`, the platform tracks local writes, produces increments and applies remote records as declared. After a plugin is installed from a package, the current partition can discover its collections at once; the person chooses whether to sync them.
 
+For each kind of yours that can be waited for (`watchable`), say in `subjects` which of the collection's rows are which thing: `[{ kind: "note", table: "notes", id: "id" }]`. The Assistant then hears of a change another device made once it came in, as of one made here. The platform compares the rows before and after; none of your code runs. `state` and `revision` name the columns that hold what your commands give as `result_subject.state` and `.revision`; `parts` the tables whose rows belong to it (`{ table, of }`, `of` being the column with its id). A record's key ends with the thing's id; where it ends with something else, `record` names the columns that hold that, or is `"all"` where one record is the whole collection. A plugin's own `services.due.watch` does not hear of synced changes.
+
 For example, a notes table lives in this installation's plugin database, with `id` as the primary key and other columns used only on this device. The collection below carries only `id` and `text`.
 
 ```json

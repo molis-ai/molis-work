@@ -1,11 +1,12 @@
 import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { SyncContentCodec, SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import {
-  ARTIFACTS_PLUGIN_ID, createArtifactReplication, createArtifactSyncContent, createProcessItemReplication,
+  ARTIFACT_TABLES, ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, createArtifactReplication, createArtifactSyncContent, createProcessItemReplication,
   mergeFixedVersionExtras, splitFixedVersionBundle,
   type FixedVersionExtras, type LibraryBodyStore, type PortableProcessItem,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -31,12 +32,13 @@ import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncM
 import { charactersOwner } from "./character-runs.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { liveObservation } from "./observation-live.js";
-import { ATTENTION_OVERVIEW_SOURCE, personSettingsChanged } from "./partition-platform-services.js";
+import { ATTENTION_OVERVIEW_SOURCE, partitionObjectsSynced, personSettingsChanged } from "./partition-platform-services.js";
 import { partitionChanged } from "./partition-plugin-host.js";
 import { homeLayoutChanged } from "./plugin-page-authority.js";
 import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { PERSONAL_SPACE_PROJECT_ID, personalDocumentOptions } from "./personal-space.js";
 import type { SyncCatalogReader } from "./personal-sync.js";
+import { tellingReplica } from "./synced-subjects.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
 import { LocalProjectDatabase } from "./project-database-schema.js";
 import { openProjectVersionStores } from "./project-version-stores.js";
@@ -437,7 +439,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     const events = { appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
     const owner = library ? createArtifactReplication(store.db, context, events) : createProcessItemReplication(store.db, context, events);
     const replicaDb = namespacedReplicaDatabase(store.replicationDatabase, journal);
-    return createSqliteReplica(replicaDb, {
+    const replica = createSqliteReplica(replicaDb, {
       authorize: check, conflictState: createSyncConflictState, wholeJournalConflictPages: true,
       read(key) {
         const [projectId, , artifactId] = decode(key);
@@ -461,6 +463,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         writeReplicaExtras(replicaDb, key, parsed.storedExtras as Record<string, unknown> | undefined);
       },
     });
+    return library ? tellingReplica(replica, replicaDb, [{ kind: ARTIFACT_SUBJECT_KIND, table: ARTIFACT_TABLES.versions, id: "version_uuid", record: ["artifact_id"] }], changes => partitionObjectsSynced(home, id, ARTIFACTS_PROVIDER_ID, changes)) : replica;
   };
   // Only the catalog collection creates a partition (110-2 ①): content, or a body, for one that is not here yet waits for it.
   const awaitPartition = async (id: string) => {

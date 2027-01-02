@@ -683,12 +683,15 @@ test("a copy or clip that could not be deleted says why in the list, and leaves 
   await said(busy);
   assert.equal(await evaluate(`${editor}?.value`), "刚写的一句");
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
-  await waitFor(`${row(second.item_id)}?.checkVisibility()`);
+  // Leaving the editor saves the text. The list can already be visible while it still ignores clicks.
+  await waitFor(`${folded} && ${hint}.hidden && ${row(second.item_id)}?.checkVisibility()`);
 
   // No answer: nobody knows whether it is gone.
+  const before = browser.requests.length;
   loseAnswer(route(second.item_id));
   await remove(second.item_id);
-  await said("无法确认操作是否完成");
+  await said(words("common.request-client.we-can-t-tell-whether-finished-refresh-page"));
+  assert.equal(browser.requests.slice(before).filter(request => request === route(second.item_id)).length, 1);
 
   // Asked again and done: the reason goes with the row.
   await remove(first.item_id);

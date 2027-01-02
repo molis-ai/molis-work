@@ -24,7 +24,7 @@ function startSync(context: {document: object; [key:string]:unknown}) {
 }
 
 class Element {
-  dataset = {}; style = {}; classList = { remove() {} };
+  dataset = {}; style = { setProperty() {}, removeProperty() {} }; classList = { remove() {} };
   children: Element[] = [];
   hidden = false; disabled = false; checked = false; isConnected = true; textContent = ''; value = '';
   listeners = new Map<string, () => void>();
@@ -154,19 +154,26 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   await settle();
   assert.equal(intervals, 0, 'sync settings must subscribe to shell events instead of starting a setInterval poll');
   assert.ok(reader?.frame, 'sync settings subscribes to shell events');
-  const fields=root.querySelector('[data-sync-fields]'),history=root.querySelector('[data-sync-history]');
+  const fields=root.querySelector('[data-sync-fields]'),history=root.querySelector('[data-sync-versions]');
   const originalRow=fields.children.at(-1)!,summary=history.children[0];
   const conflicts=root.querySelector('[data-sync-conflicts]'),label=conflicts.children[0]!,body=conflicts.children[1]!;
   const select=label.children[0]!;
   collection.pending=3;
   // Unrelated platform topics are ignored; matching sync frames refresh in place.
   reader.frame!({ kind: 'platform', topic: 'appearance' }); await settle();
-  assert.equal(originalRow.children[1]!.textContent, '1 pending upload · 101 conflicts');
+  assert.equal(originalRow.querySelector('[data-sync-count]').textContent, '1 pending upload · 101 conflicts');
   reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
   assert.equal(fields.children.at(-1),originalRow);
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);
-  assert.equal(originalRow.children[1]!.textContent, '3 pending uploads · 101 conflicts');
+  assert.equal(originalRow.querySelector('[data-sync-count]').textContent, '3 pending uploads · 101 conflicts');
+  collection.pending=0;
+  collection.decisionCount=0;
+  reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
+  assert.equal(originalRow.querySelector('[data-sync-count]').textContent, '');
+  collection.waitingCount=2;
+  reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
+  assert.equal(originalRow.querySelector('[data-sync-count]').textContent, pageText('en')('workbench.settings-sync.waiting-linked-assets', {count:numberArg(2, 'decimal')}));
   select.value='a';select.listeners.get('change')!();
   select.value='b';select.listeners.get('change')!();
   await settle();
@@ -191,8 +198,8 @@ test('sync progress, sizes and counts are whole sentences with the language\'s o
     collections:[], unavailable:[], transfer:{done:1_200_000,total:5_000_000}, quota:{usedBytes:1_234_567,limitBytes:1_000_000_000},
     progress:{selected:1,pending:2,conflicts:1,waiting:0,failures:1234,unavailable:0}, lastSuccess:'2026-12-13T08:00:00.000Z' };
   for (const [locale, status, quota] of [
-    ['en', /^Syncing… 1\.2 \/ 5 MB · 2 pending uploads · 1 conflict · 1,234 items need attention · Last completed .*2026/u, 'Cloud storage 1.23 / 1,000 MB'],
-    ['ja', /^同期中… 1\.2 \/ 5 MB · アップロード待ち 2 件 · 競合 1 件 · 対応が必要な項目 1,234 件 · 前回完了 .*2026/u, 'クラウド容量 1.23 / 1,000 MB'],
+    ['en', /^Syncing… 1\.2 \/ 5 MB · 2 pending uploads · 1 conflict · 1,234 items need attention · Last completed .*2026/u, '1.23 / 1,000 MB'],
+    ['ja', /^同期中… 1\.2 \/ 5 MB · アップロード待ち 2 件 · 競合 1 件 · 対応が必要な項目 1,234 件 · 前回完了 .*2026/u, '1.23 / 1,000 MB'],
   ] as const) {
     const root = new Element();
     startSync( {

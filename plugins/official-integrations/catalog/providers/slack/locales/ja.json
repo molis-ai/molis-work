@@ -32,6 +32,6 @@
     "slack.message.context.help": "あなた宛ての Slack メッセージ（ダイレクトメッセージ、またはあなたへのメンション）を読みます。誰が、いつ、何を書いたかです。",
     "slack.does.things": "チャンネルとメッセージ",
     "slack.does.writes": "メッセージの送信",
-    "slack.does.watches": "チャンネル一覧"
+    "slack.does.watches": "チャンネル一覧と、{assistant}が待っているメッセージや返信"
   }
 }

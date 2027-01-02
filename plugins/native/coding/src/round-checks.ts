@@ -1,5 +1,5 @@
 import { childWork, editedPaths, isTerminalAgentPhase, type AgentCheckRun, type AgentRoundChecks, type AgentSubagentView, type CommandCheck, type CommandEnd, type HelperCommand, type OwnCheck, type RoundChecks, type WorkRound, type WriteRun } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { briefCommand, checkReasonText, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { briefCommand, checkReasonText, format, quoted, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What a round's commands and the person's own checks came to (`roundChecks`), in words: the page under the answer and the saved report say the same.
@@ -79,12 +79,6 @@ export const helperFiles = (edited: readonly string[], helpers: WorkRound["child
 
 /** What is known of a command left in the background of which nothing has come. */
 export const pendingWords = ({ cut_off }: NonNullable<RoundChecks["pending"]>): string => uiText.text(cut_off ? "coding.timeline.end.unknown" : "coding.outcome.in-background");
-
-/** Text of somebody else's, marked off from the words around it whatever it has in it. */
-export function quoted(value: string): string {
-  const fence = "`".repeat(Math.max(3, ...(value.match(/`+/g) ?? []).map(item => item.length + 1)));
-  return `${fence}\n${value}\n${fence}`;
-}
 
 /**
  * What the AI is told for what is left of a round to be put right: each thing by the words the page has for it, and what the checks wrote that only the

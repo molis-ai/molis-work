@@ -429,6 +429,8 @@ export const CAPABILITIES_STYLES = `
   .capability-back:hover { color: var(--ink); }
   .capability-back svg { width: 16px; height: 16px; }
   .capability-unavailable { padding: 12px; background: var(--rail); border-radius: 6px; }
+  [data-history-views][data-bound] [data-history-list] { margin-top: 8px; }
+  [data-history-views][data-bound] [data-history-list] > header { display: none; }
   .capability-history article { padding: 16px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
   .capability-history article header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }

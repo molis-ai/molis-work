@@ -276,7 +276,7 @@ const removedList = { type: "array", items: { type: "object", properties: { ...p
 const qaState = { type: "object", required: ["version", "look", "drawn", "requirements"], properties: { version: { type: ["string", "null"] }, previous: { type: "boolean" }, look: { type: ["string", "null"] }, drawn: { type: "array", items: { type: "string" } },
   moved: { type: "array", items: { type: "object", required: ["code", "text"], properties: { code: { type: "string" }, text: { type: "string" } } } }, removed: removedList, requirements: { type: "array", items: {
   type: "object", required: ["requirement_id", "statement", "expected", "via", "result"], properties: { requirement_id: idString, statement: { type: "string" }, expected: { type: "string" }, via: verificationRoute, capability_id: idString, verification: { type: "object" },
-    result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, carried_from: { type: "string" }, stuck: { type: "integer" },
+    result: { enum: [...STUDIO_QA_RESULTS, null] }, evidence: { type: "string" }, stuck: { type: "integer" },
     person: { type: "object", required: ["result", "version"], properties: { result: { enum: [...STUDIO_PERSON_RESULTS] }, note: { type: "string" }, version: { type: "string" } } } } } } } } as const;
 
 /** What the person is asked about, as their page shows it. */
@@ -435,9 +435,9 @@ export const pluginStudioActions = {
     "Record what the person saw on the trial they opened, with its installed content and matching build version. This never counts as QA verification.",
     { type: "object", properties: { build_uuid: idString, version: idString, content: idString, requirement_id: idString, result: { enum: [...STUDIO_PERSON_RESULTS] }, note: words }, required: ["build_uuid", "version", "content", "requirement_id", "result"] }, qaState),
   qaRecord: define<StudioQaState & { problems?: StudioQaProblem[] }>(TEAM, [...STUDIO_WRITE, ...STUDIO_RUN], { scheduling: "concurrent" })("plugin_builder.qa.record", "local_write", "Record what QA found",
-    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with an invoke and checks on its output. Only a requirement checked by refused takes a call that is turned down for a pass: give refused, the error code, in place of checks. Anywhere else such a call has failed. For a page, use click, press, drag or scroll with shows, the words that come, or hides, the words that go. For page_saved, name the write capability_id on that step. For persistence, reopen then read: what the read expects must not hold before the write already, and for refused it must. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. carried_from is only for a direct API pass unaffected by a page-only edit. `problems` tells, requirement by requirement, what a step ran into (`recorded` true: the verdict stands), or why the finding was not recorded (`recorded` false): put that right and send it again. The other findings of the call are not held up by it. A requirement with `stuck` is the person's to settle: check it no more.",
+    "Verify on the latest build in your started sandbox. For a pass supply run, the steps to execute now. The host runs them and decides from actual results. End API tests with an invoke and checks on its output. Only a requirement checked by refused takes a call that is turned down for a pass: give refused, the error code, in place of checks. Anywhere else such a call has failed. For a page, use click, press, drag or scroll with shows, the words that come, or hides, the words that go. For page_saved, name the write capability_id on that step. For persistence, reopen then read: what the read expects must not hold before the write already, and for refused it must. Never substitute startup or notes. Use failed or unverifiable with evidence for observed problems or unavailable conditions. `problems` tells, requirement by requirement, what a step ran into (`recorded` true: the verdict stands), or why the finding was not recorded (`recorded` false): put that right and send it again. The other findings of the call are not held up by it. A requirement with `stuck` is the person's to settle: check it no more.",
     { type: "object", properties: { build_uuid: idString, version: idString, findings: { type: "array", minItems: 1, items: { type: "object", properties: {
-      requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, carried_from: idString, run: exercise }, required: ["requirement_id", "result", "evidence"] } } },
+      requirement_id: idString, result: { enum: [...STUDIO_QA_RESULTS] }, evidence: { type: "string", minLength: 1, pattern: "\\S" }, run: exercise }, required: ["requirement_id", "result", "evidence"] } } },
     required: ["build_uuid", "version", "findings"] }, { ...qaState, properties: { ...qaState.properties, problems: { type: "array", items: { type: "object", properties: { requirement_id: { type: "string" }, recorded: { type: "boolean" }, problem: { type: "string" } }, required: ["requirement_id", "recorded", "problem"] } } } }),
   qaLook: define<StudioQaPage>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.qa.browser.look", "query", "Look at the sandbox page",
     "Open the draft's latest build in QA's own browser, in the caller's sandbox, and return the text and controls on its screen with a token for each control; what is above or below comes with a scroll. It returns no picture, so how something looks cannot be judged from it. `kept` lists what the draft would have sent or told the person; nothing goes out. `problem`: there is no page, and why. Look once more before you count on that; a page that does not open is a failure of the draft, not something that cannot be checked. `language` (`en`, `zh` or `ja`) shows the page to a person who reads that language, and it stays so until a look names another; unsaid at first, it is the person's own.",
@@ -482,7 +482,7 @@ export const pluginStudioActions = {
       placed: placedSheets,
     }, required: ["ok", "problems", "actions", "views"] }),
   tablesPlace: define<StudioSandboxPlaced & { also?: readonly StudioImported[]; left_out?: readonly { readonly sheet: string; readonly reason: string }[]; bring_back?: readonly string[] }>(TEAM, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.place", "local_write", "Import a table into the trial environment",
-    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD; it keeps each row under import_id and row, so that a row handed over twice is kept once. `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. What is remembered of them is the person's data like the entries: every later build goes by the same record, or the rows go in a second time. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet. `problem`: it did not go in and nothing of it is remembered, with the reason: mend that and put it in again.",
+    "Put a sheet of a file the person gave into the draft's latest build, in the caller's sandbox, and remember it: from then on every sandbox of this draft starts with it, and the installed plugin gets it too. The platform reads the sheet and hands its rows, title row included, to the plugin's own actions; never copy figures yourself. `take` is an action that accepts { import_id, rows: [{ row, cells }] }, a cell being null or { kind: text|number|date|boolean|error, text }, dates as YYYY-MM-DD, YYYY-MM-DD HH:MM (with :SS when non-zero), or HH:MM(:SS) for time-only cells; it keeps each row under import_id and row, so that a row handed over twice is kept once (write each batch in one multi-row SQL INSERT inside db.transaction rather than one tx.run per row so large sheets stay fast). `progress` is a query that accepts { import_id } and answers { next_row, kept }: the first row not taken yet, and how many entries it keeps of this import. `remove` is an action that accepts { import_id } and takes this import out again: its entries, what was made of them, and what is remembered of its rows. What is remembered of them is the person's data like the entries: every later build goes by the same record, or the rows go in a second time. Keep the name of `take` from build to build: by another name the table counts as another one, and the person is asked before it takes the place of what is in. A file handed over again under the same name takes the place of the one before: put one of its sheets in the same way, and those of its other sheets that were in before and changed go in with it (`also`); one that could not is in `left_out` with the reason, and stays as it was until you put it in by itself. `bring_back` names actions the latest build dropped while the installed plugin still holds rows that went in under them: the person cannot swap the table before that is taken out, so put the two back beside the new ones, unless a `progress` of the build answers for those rows. instead_of names another sheet of this file that was put in by mistake: this one takes its place. Returns how many rows were given and how many entries were kept; compare them with the sheet. `problem`: it did not go in and nothing of it is remembered, with the reason: mend that and put it in again.",
     { type: "object", properties: { build_uuid: idString, file: { ...idString, description: "The file's name, as plugin_builder.files.given lists it." }, sheet: idString, take: idString, progress: idString, remove: idString, instead_of: idString }, required: ["build_uuid", "file", "take", "progress", "remove"] }, { ...imported, required: ["sheet", "given"], properties: { ...imported.properties, problem: { type: "string" }, also: { type: "array", items: imported }, left_out: { type: "array", items: { type: "object", properties: { sheet: { type: "string" }, reason: { type: "string" } }, required: ["sheet", "reason"] } }, bring_back: { type: "array", items: { type: "string" } } } }),
   tablesMove: define<{ sheets: StudioImported[]; left_in?: string[] }>(PERSON_ONLY, STUDIO_RUN, { scheduling: "concurrent" })("plugin_builder.tables.move", "local_write", "Import draft tables into the installed plugin",
     "Import the spreadsheets attached to this draft into its installed plugin, matching the sandbox mapping. Re-running resumes from where it stopped without duplicating records. A file that replaces one already imported is skipped unless `replace` names it, in which case records from the earlier file (including later edits) are removed first. `left_in`: sheets no longer in the newer file whose rows the installed version cannot remove, so they remain untouched.",
@@ -535,6 +535,8 @@ export interface PluginStudioPorts {
   trials?(): StudioTrialPort | undefined;
   /** The platform's card for a question of the team's, which the page draws and the person answers. */
   questions?(): { question(question: AgentPendingQuestion): Promise<InteractionQuestionView> } | undefined;
+  /** Records an unexpected background Studio failure (such as automatic trial renewal) in the Host log. */
+  warn?(event: string, error: unknown, fields?: Record<string, unknown>): void;
 }
 
 /** The person's own sandbox of a draft, beside its team's: a test the assistant runs does not take away what they are looking at. */
@@ -855,8 +857,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     if (!back && !drafts.builds(build_uuid).find(one => one.version === version)?.own) return;
     // A later version may have come to its own end meanwhile: what is said of that one stays.
     const settle = (outcome: StudioRenewal | null) => { if (outcome) renewals.set(build_uuid, { version, outcome }); else if (renewals.get(build_uuid)?.version === version) renewals.delete(build_uuid); };
-    // Another build since then is another version, and its own end of the work brings it here.
-    const assertCurrent = () => { if (drafts.version(drafts.get(build_uuid).build_uuid) !== version) throw studioErrors.package_changed("The draft was built again", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid }); };
+    // Another build since then, or QA failing this build meanwhile, stops the renewal.
+    const assertCurrent = () => {
+      if (drafts.version(drafts.get(build_uuid).build_uuid) !== version) throw studioErrors.package_changed("The draft was built again", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
+      const now = stateOf(build_uuid);
+      if (studioQaVerdict(now) === "continue" || toAnswer(now.removed).length) throw studioErrors.package_changed("QA no longer passes this build", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid });
+    };
     // Said before anything is waited for: the page reads the draft as the round ends, and looks again only while something is under way.
     settle({ state: "renewing" });
     try {
@@ -865,7 +871,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const tried = await rehearsed(build_uuid, locale);
       assertCurrent();
       settle(tried.alike ? await port.renew(next, { locale, assertCurrent }) : { state: "kept", reason: tried.problems[0]?.text ?? "" });
-    } catch { settle(null); }
+    } catch (error) {
+      settle(null);
+      const code = error instanceof ActionError ? error.code : undefined;
+      if (code !== "plugin_builder.package_changed" && code !== "plugin_builder.draft_missing") {
+        ports.warn?.("trial_renew_failed", error, { build_uuid });
+      }
+    }
   };
   /**
    * What is in the person's spaces, and where a copy of one is shown, is for them at their own page (S-studio-sandbox-contained): not for whoever
@@ -878,7 +890,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     const { build_uuid, plugin_uuid } = drafts.get(buildId);
     return { build_uuid, plugin_uuid, build: drafts.output(build_uuid, "use").build, locale: caller.locale ?? null, ...tablesOf(build_uuid) };
   };
-  const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => { void renewTrial(buildId, caller.locale ?? null, back).catch(() => { /* The draft is gone: there is nothing to put in place. */ }); };
+  const renews = (buildId: string, caller: ActionExecutionContext, back?: true): void => {
+    void renewTrial(buildId, caller.locale ?? null, back).catch((error: unknown) => {
+      if (!(error instanceof ActionError && error.code === "plugin_builder.draft_missing")) {
+        ports.warn?.("trial_renew_failed", error, { build_uuid: buildId });
+      }
+    });
+  };
   /**
    * What somebody else asked for is done once a build made since they asked has all that was written and nothing left for QA, and what is asked next is
    * new work. A turn that ends before that, with a question back or a check that failed, ends nothing: what the person then says is said of that work.
@@ -1124,14 +1142,12 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       current();
       const prior = qa.state(build_uuid, version).requirements, manifest = drafts.description(build_uuid, "work")?.manifest, declared = manifest ?? {};
       /** Why a finding can be neither run nor recorded as it is written. A receipt the caller supplies is never copied into the record. */
-      const wrong = ({ requirement_id, result, carried_from, run }: typeof findings[number]): string | undefined => {
+      const wrong = ({ requirement_id, result, run }: typeof findings[number]): string | undefined => {
         const need = requirements.find(item => item.requirement_id === requirement_id), last = prior.find(item => item.requirement_id === requirement_id);
         if (!need) return "It is not on the requirement list";
         if (seen.has(requirement_id)) return "Give one finding for each requirement";
-        if (result !== "passed" && (run || carried_from !== undefined)) return "A run is for the host to judge: send it with result passed, or leave it out and say in evidence what you saw";
-        if (!run && last?.verification && (last.result === "failed" || carried_from !== undefined)) return "The host measured this one on this build: run it again in place of writing over what it found";
-        if (carried_from !== undefined) return run || version === carried_from || need.via !== "action" || own.tables || own.needs?.length || !manifest || manifest.requires?.length || !qa.passedOn(build_uuid, requirement_id, carried_from) || !drafts.onlyPageChanged(build_uuid, carried_from)
-          ? "That pass does not carry over: only one the host measured by action alone does, over a change of the page alone, in a draft without tables or other plugins. Run it" : undefined;
+        if (result !== "passed" && run) return "A run is for the host to judge: send it with result passed, or leave it out and say in evidence what you saw";
+        if (!run && last?.verification && last.result === "failed") return "The host measured this one on this build: run it again in place of writing over what it found";
         if (result !== "passed") return undefined;
         if (!run) return "A pass needs a run, the steps the host is to carry out now";
         return wrongWith(need, run, declared, own.tables !== undefined) ?? (instance === null ? "Your sandbox does not run this build: start it with plugin_builder.sandbox.test, set up what the run needs and send it again" : undefined);

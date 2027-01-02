@@ -62,7 +62,7 @@ export const codingAgentManifest: AgentManifest = {
       // It runs checks such as tests, each command as the person's permissions say, and holds no tool that writes a file: one that could edit
       // would be fixing, not reviewing.
       execution: "operate",
-      prompts: ["coding-base", "coding-reviewer"], skills: ROLE_SKILLS,
+      prompts: ["coding-base", "coding-reviewer"], skills: ROLE_SKILLS, reviews: true,
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "read-file", "list", "search", "find-symbol", "run-command"],
     },
     {

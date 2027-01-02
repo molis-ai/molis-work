@@ -2671,6 +2671,19 @@ test("SLIM-20-L1i the gateway transmits all delegated requirements, delivery che
   assert.deepEqual(requests, [start, delivery, { work_ids: touched, wait_ms: 0 }]);
 });
 
+test("a part that is over as it is handed out is not said to come back later, and with a review the AI is told that the person has its findings", async () => {
+  const over = { work_id: "review", title: "Review", state: "completed", follow_ups: 0, result_run_id: "run", reply: "One thing to put right.", review: { left: 1, files: 1, unverified: [] } }, answers = [{ work_id: "review", title: "Review", state: "running", follow_ups: 0 }, over];
+  const unused = async () => assert.fail("unexpected call"), client: AgentActionClient = { discover: async () => [], invoke: unused, delegate: { start: async () => answers.shift()!, status: async () => [over], follow_up: unused, stop: unused } };
+  const { executors } = prologueActionGateway({ client, operate: true }), args = { title: "Review", brief: "Look at it", acceptance: "Said whether it can go ahead" };
+  const [going, done] = [JSON.parse(String(await executors["delegate-work"]!({ args } as never))), JSON.parse(String(await executors["delegate-work"]!({ args } as never)))];
+  assert.match(going.note, /will return questions and results/);
+  assert.equal(done.note, undefined);
+  const { note, ...told } = done.delegated;
+  assert.deepEqual(told, over);
+  assert.match(note, /listed for the person in this conversation/);
+  assert.equal(JSON.parse(String(await executors["check-delegated-work"]!({ args: {} } as never))).works[0].note, note);
+});
+
 test("a page of the catalog stays small whatever size was asked for, and its cursors bring every entry once", async () => {
   const offer = (index: number, words: number) => ({ ...count, capability_id: `rows.${String(index).padStart(3, "0")}`, action: { ...count.action, description: "What it does. ".repeat(words) },
     provider: { provider_id: "shop", kind: "plugin", title: "Shop" }, availability: { available: true } });

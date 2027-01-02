@@ -1,6 +1,4 @@
-Review this round. Identify issues and evidence; leave the files unchanged.
-
-For each issue, identify the affected file and passage and describe what goes wrong if it stays as it is.
+This round reviews: leave the files unchanged. Where no form is given for what you find, name for each issue the file and passage and what goes wrong if it stays as it is.
 
 Run checks such as tests and type checking where their result decides a finding. The host checks current permissions for each command and requests review when required. Use read, list and search for files and directories, rather than cat, ls, sed or grep. Do not run commands that modify files or cause external effects. Report the actual exit status and output.
 

@@ -1,7 +1,7 @@
-import type { AgentDeeperLook, AgentLookAngle, AgentLookFinding, AgentLookLine, AgentLookRefuted, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
+import type { AgentDeeperLook, AgentLookAngle, AgentLookFinding, AgentLookRefuted, AgentSecondLook } from "@molis-ai/molis-work-contracts/services/agent-second-look";
 import type { ReadingStep } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
-import { escapeHtml, format, renderButton, renderEndList, renderStateRing, renderSwitch, t as uiText, type MwButtonOptions, type MwEndFact, type MwEndItem } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ANGLE_WORDS, coveredWords, findingMeta, findingPlace, leftBy, lookSeconds, lookWords, missedAngles, missingWords, unended } from "../round-look.js";
+import { escapeHtml, format, lookAngle, lookItem, lookLeft, lookPlace, renderButton, renderEndList, renderLookProof, renderStateRing, renderSwitch, t as uiText, unended, type MwButtonOptions, type MwEndFact, type MwEndItem } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { coveredWords, lookSeconds, lookWords, missedAngles, missingWords } from "../round-look.js";
 
 /** What another AI found in a round's work, as the page shows it (115-8): one more word on the round's line, what is behind it, and what is still left. */
 
@@ -25,19 +25,15 @@ export interface LookContext {
   readonly failure?: string | undefined;
 }
 
-const SIGN = { same: " ", added: "+", removed: "-" } as const;
-const codeHtml = (lines: readonly AgentLookLine[]) => `<pre class="coding-look__code" translate="no" tabindex="0">${lines.map(({ kind, text }) => `<span data-kind="${kind}">${SIGN[kind]} ${escapeHtml(text)}</span>`).join("")}</pre>`;
 const foot = (html: string) => html ? `<div class="mw-turn-end__foot">${html}</div>` : "";
 const press = (label: string, attrs: NonNullable<MwButtonOptions["attrs"]>) => renderButton({ label, variant: "ghost", size: "sm", attrs });
 
-/** What one finding rests on, and what can be done about it there. */
-function proofHtml(one: AgentLookFinding, { run_id, open, busy, goesOn, live }: LookContext, several: boolean): string {
-  const how = one.command === undefined ? uiText.text("coding.look.read-so", { evidence: one.evidence }) : one.evidence, at = { "data-coding-look-run": run_id, "data-coding-finding": one.id };
-  const output = one.output?.trim(), can = busy ? "" : one.stands === "waived" ? live ? press(uiText.text("coding.look.unleave"), { ...at, "data-coding-finding-leave": "false" }) : ""
-    : !open || one.stands === "fixed" ? "" : (several && goesOn ? press(uiText.text("coding.look.fix-only"), { ...at, "data-coding-finding-fix": "" }) : "") + press(uiText.text("coding.look.leave"), { ...at, "data-coding-finding-leave": "true" });
-  return `<div class="coding-look__proof"><p>${escapeHtml(one.effect)}</p><p class="coding-look__low">${escapeHtml(how)}</p>`
-    + (output ? `<pre class="mw-process__tail coding-step-output" translate="no" tabindex="0">${escapeHtml(output)}</pre>` : one.lines?.length ? codeHtml(one.lines) : "") + foot(can) + "</div>";
-}
+/** What can be done about one finding, where what it rests on is shown. */
+const canDo = (one: AgentLookFinding, { run_id, open, busy, goesOn, live }: LookContext, several: boolean): string => {
+  const at = { "data-coding-look-run": run_id, "data-coding-finding": one.id };
+  return busy ? "" : one.stands === "waived" ? live ? press(uiText.text("common.look.unleave"), { ...at, "data-coding-finding-leave": "false" }) : ""
+    : !open || one.stands === "fixed" ? "" : (several && goesOn ? press(uiText.text("coding.look.fix-only"), { ...at, "data-coding-finding-fix": "" }) : "") + press(uiText.text("common.look.leave"), { ...at, "data-coding-finding-leave": "true" });
+};
 
 const behind = (run_id: string, part: string) => `behind:look:${run_id}:${part}`;
 const STANDS = { open: "coding.look.stands-left", left: "coding.look.stands-left", fixed: "coding.look.stands-fixed", waived: "coding.look.stands-waived" } as const;
@@ -47,7 +43,7 @@ const ANGLE_HINTS = { logic: "coding.look.angle.logic-hint", rules: "coding.look
 
 /** A deeper look as it is asked for and as it goes on: an angle a line, and how many AIs that makes. */
 function deeperHtml(deeper: AgentDeeperLook | undefined, { run_id, picking, live }: LookContext): string {
-  const at = { "data-coding-look-run": run_id }, row = (angle: AgentLookAngle, mark: string, came = "", tag = "div") => `<${tag} class="coding-deeper__row">${mark}<span>${escapeHtml(uiText.text(ANGLE_WORDS[angle]))}</span><small>${escapeHtml(uiText.text(ANGLE_HINTS[angle]))}</small><span class="coding-deeper__came">${escapeHtml(came)}</span></${tag}>`;
+  const at = { "data-coding-look-run": run_id }, row = (angle: AgentLookAngle, mark: string, came = "", tag = "div") => `<${tag} class="coding-deeper__row">${mark}<span>${escapeHtml(lookAngle(angle))}</span><small>${escapeHtml(uiText.text(ANGLE_HINTS[angle]))}</small><span class="coding-deeper__came">${escapeHtml(came)}</span></${tag}>`;
   if (!deeper) {
     const { offered, picked } = picking!, count = offered.filter(angle => picked.has(angle)).length;
     return `<div class="coding-deeper"><div class="coding-deeper__rows" role="group" aria-label="${escapeHtml(uiText.text("coding.look.angles"))}">${offered.map(angle => row(angle, `<input class="mw-check" type="checkbox" data-coding-angle="${angle}"${picked.has(angle) ? " checked" : ""}>`, "", "label")).join("")}</div>`
@@ -62,7 +58,7 @@ function deeperHtml(deeper: AgentDeeperLook | undefined, { run_id, picking, live
 function deeperNotes({ deeper }: AgentSecondLook, failure: string | undefined): readonly string[] {
   if (!deeper || deeper.state === "looking") return [];
   if (deeper.state === "not-done") return [failure ? uiText.text("coding.look.why-deeper-failed-by", { failure }) : uiText.text("coding.look.why-deeper-failed")];
-  const missed = missedAngles({ deeper }).map(angle => uiText.text(ANGLE_WORDS[angle]));
+  const missed = missedAngles({ deeper }).map(angle => lookAngle(angle));
   return [...(missed.length ? [uiText.text("coding.look.angles-missed", { angles: format.list.text(missed) })] : []), ...(deeper.unargued ? [uiText.text("coding.look.not-argued")] : [])];
 }
 
@@ -70,10 +66,11 @@ function deeperNotes({ deeper }: AgentSecondLook, failure: string | undefined): 
 function openedHtml(look: AgentSecondLook, context: LookContext): string {
   if (look.deeper?.state === "looking" || context.picking) return `<div class="coding-look">${deeperHtml(look.deeper?.state === "looking" ? look.deeper : undefined, context)}</div>`;
   const { run_id, acts, open, wanted } = context, at = { "data-coding-look-run": run_id }, shown = open ? look.findings.filter(one => one.stands !== "left" && one.stands !== "open") : look.findings;
-  const low = (text: string) => text ? `<p class="coding-look__low">${escapeHtml(text)}</p>` : "", lead = (text: string) => `<p>${escapeHtml(text)}</p>`;
+  const low = (text: string) => text ? `<p class="mw-look__low">${escapeHtml(text)}</p>` : "", lead = (text: string) => `<p>${escapeHtml(text)}</p>`;
   const going = look.state === "looking", missing = !going && look.missing !== undefined, stale = !going && look.changed_since?.length ? look.changed_since.map(path => path.split("/").at(-1)!) : [];
-  const list = shown.length ? renderEndList(shown.map(one => ({ name: one.problem, note: findingPlace(one), value: uiText.text(STANDS[one.stands]), behind: { id: behind(run_id, one.id), html: proofHtml(one, context, false) }, attrs: { "data-reading-key": `look:${run_id}:${one.id}` } }))) : "";
-  const can = going ? context.live ? press(uiText.text("coding.look.stop"), { ...at, "data-coding-look-stop": "" }) : "" : !acts ? ""
+  const list = shown.length ? renderEndList(shown.map(one => ({ name: one.problem, note: lookPlace(one), value: uiText.text(STANDS[one.stands]), behind: { id: behind(run_id, one.id), html: renderLookProof(one, canDo(one, context, false)) }, attrs: { "data-reading-key": `look:${run_id}:${one.id}` } }))) : "";
+  // A review somebody asked for was of what they named, and is asked for again the same way.
+  const can = look.review ? "" : going ? context.live ? press(uiText.text("coding.look.stop"), { ...at, "data-coding-look-stop": "" }) : "" : !acts ? ""
     : (context.goesOn ? press(uiText.text("coding.look.deeper"), { ...at, "data-coding-deeper": "" }) : "") + (missing ? press(uiText.text("coding.look.again"), { ...at, "data-coding-look-over": "" }) : stale.length ? press(uiText.text("coding.look.only-new"), { ...at, "data-coding-look-over": "changed" }) : "")
       + (wanted === undefined ? "" : renderSwitch({ label: uiText.text("coding.look.each-time"), checked: wanted, attrs: { "data-coding-look-setting": "" } }));
   return `<div class="coding-look">${missing ? lead(missingWords(look, context.failure)) : stale.length ? lead(uiText.text("coding.look.stale-lead", { files: format.list.text(stale), count: stale.length })) : ""}`
@@ -98,10 +95,10 @@ export function unlookedFact({ run_id, wanted }: LookContext): MwEndFact {
     html: `<div class="coding-look">${foot(press(uiText.text("coding.look.now"), { "data-coding-look-run": run_id, "data-coding-look-over": "" }) + renderSwitch({ label: uiText.text("coding.look.each-time"), checked: wanted === true, attrs: { "data-coding-look-setting": "" } }))}</div>` } };
 }
 
-/** What is still left of it, each in two lines. What a command showed has the mark of what went wrong; what was read so is another AI's view. */
+/** What is still left of it, each with what shows it and what can be done. */
 export function lookItems(look: AgentSecondLook, context: LookContext): readonly MwEndItem[] {
-  const left = leftBy(look);
-  return left.map(one => ({ name: one.problem, meta: findingMeta(one), ...(one.command === undefined ? { read: true } : { failed: true }), behind: { id: behind(context.run_id, one.id), html: proofHtml(one, context, left.length > 1) }, attrs: { "data-reading-key": `look:${context.run_id}:${one.id}` } }));
+  const left = lookLeft(look);
+  return left.map(one => ({ ...lookItem(one, behind(context.run_id, one.id), canDo(one, context, left.length > 1)), attrs: { "data-reading-key": `look:${context.run_id}:${one.id}` } }));
 }
 
 /** Its rounds among the round's steps, each at the time it began. `time`: how long it took, as people say it. `said`: what the round had answered by then, which stands in no conversation as its answer. */

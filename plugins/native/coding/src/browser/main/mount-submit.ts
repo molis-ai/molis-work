@@ -7,7 +7,7 @@ import { codingWayName } from "../../words.js";
 import { askBeside } from "./aside.js";
 import { openExport } from "./export-talk.js";
 import { askOverlap, canExport, canFork, fork } from "./forks.js";
-import { stopLive, renderPriority, readCurrent } from "./read.js";
+import { stopFollowing, renderPriority, readCurrent } from "./read.js";
 import { stopBoard } from "./board.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status, roundActive, sessionSending, shut, counts, openMaterials, openMethods, openRoundSettings, roundSettingsHint } from "./helpers.js";
@@ -105,7 +105,7 @@ export function mountRefresh(page: Page) {
   lifetime.whenVisible(signal => {
     s.viewSignal = signal;
     void Promise.all([refreshState(page), readCurrent(page)]).catch(error => { if (!signal.aborted) status(page, { error }); });
-    return () => { stopLive(page); stopBoard(page); };
+    return () => { stopFollowing(page); stopBoard(page); };
   });
   const off = host.onRefresh?.(async ({ target, signal }) => {
     if (!lifetime.visible) return;

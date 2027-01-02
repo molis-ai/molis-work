@@ -184,7 +184,6 @@ export interface SessionsSurfaceMutable {
 
 export interface SessionsClientActions {
   loadList(withSuggest?: boolean): Promise<void>;
-  retryList(): Promise<void>;
   refresh(): void;
   loadPage(page: "next" | "previous", fromReader?: boolean): Promise<void>;
   searchTool(): Promise<void>;
@@ -244,7 +243,6 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
     void act.loadList();
     return;
   }
-  if (target.closest("[data-sessions-retry]")) { void act.retryList(); return; }
   const refreshBtn = target.closest<HTMLButtonElement>("[data-sessions-refresh]");
   if (refreshBtn) {
     if (guards.refreshing || refreshBtn.disabled) return;
@@ -429,7 +427,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
         if (!at || ctx.detail?.row.session_key !== itemId) return;
         if (at.startsWith("handoff:")) ctx.handoff?.showSaved(at.slice("handoff:".length));
         else return act.showEntry(at);
-      }).catch(error => { window.molisToast?.(molisWorkRequest.text(error), { tone: "error" }); });
+      }).catch(error => { toastFailure(error); });
     } else if (d?.itemId === null) act.clearDetail();
   });
 }

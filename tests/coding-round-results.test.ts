@@ -689,3 +689,34 @@ test("115-8: while it goes on the line says another AI is reading, and then that
   assert.equal(process({ ...at, findings: [found("a", "open")] })[1], "评审找到 1 处");
   assert.match(line(looked([])), /评审过/);
 });
+
+test("115-8: a deeper look is picked by angle with how many that opens, goes on an angle a line, and then says what held and what did not", () => {
+  const look = looked([found("a", "left", { angle: "safe", command: "curl" }), found("b", "left")]), deeper = { state: "looking" as const, started_at: "2027-01-01T00:10:00Z", angles: ["logic", "safe"] as const, looks: [{ run_id: "d1", part: "logic" as const, started_at: "2027-01-01T00:10:00Z", ended_at: "2027-01-01T00:11:00Z", found: 2 }, { run_id: "d2", part: "safe" as const, started_at: "2027-01-01T00:10:00Z" }], refuted: [] };
+  const plain = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const picking = (picked: readonly string[]) => ending(look, { picking: { offered: ["logic", "safe"], picked: new Set(picked) } } as never).html;
+  assert.match(plain(picking(["logic", "safe"])), /开始查 取消 开 2 个子任务各看一样，再由 1 个逐条反驳，站不住的去掉。都只看不改。/);
+  assert.match(picking([]), /data-coding-deeper-start="" disabled|disabled[^>]*data-coding-deeper-start/); assert.match(plain(picking([])), /至少选一样/);
+  const at = (more: object): RunView => ({ ...look, second_look: { ...look.second_look!, deeper: { ...deeper, ...more } } }) as RunView;
+  assert.equal(review(at({})), "评审 在仔细查");
+  assert.match(plain(ending(at({})).html), /逻辑 同时发生、中途取消、没有值 2 处 安全 越权、泄露、注入 逐条反驳 能推翻的就去掉[^]*停下/);
+  const done = at({ state: "done", looks: [...deeper.looks.slice(0, 1), { ...deeper.looks[1]!, ended_at: "2027-01-01T00:12:00Z" }, { run_id: "r", part: "refute", started_at: "2027-01-01T00:12:00Z", ended_at: "2027-01-01T00:13:00Z" }], unargued: true, refuted: [{ id: "x", problem: "很慢", file: "a.ts", line: 1, why: "一场最多 50 人" }, { id: "y", problem: "谁都能改", file: "a.ts", line: 1, why: "一样的", same_as: "a" }] }), { line, left, html } = ending(done);
+  assert.deepEqual(line.slice(-2), ["评审 反驳掉 2 处，剩 2 处，1 样没查成", "2 处没站住"]);
+  assert.equal(left[0], "a出错了。 waitlist.ts 31 行 · 安全 · 跑出来的");
+  assert.match(plain(html), /没查成：安全。 最后的逐条反驳没能做完/);
+  assert.match(plain(html), /很慢 一场最多 50 人[^]*谁都能改 和「a出错了」是同一件事。/);
+  // An angle nobody came back from, also one whose look never began, is never passed off as nothing found.
+  const empty = looked([]), unseen = { ...empty, second_look: { ...empty.second_look!, deeper: { ...deeper, state: "done", looks: [{ ...deeper.looks[0]!, found: 0 }] } } } as RunView;
+  assert.equal(review(unseen), "评审 1 样没查成");
+  assert.equal(review({ ...unseen, second_look: { ...unseen.second_look!, findings: [found("a", "fixed")] } } as RunView), "评审 找到 1 处，都改好了，1 样没查成");
+  // Come to its end after a newer round had begun, what is left stands in the open and can still be dealt with; while it goes on nothing found before can.
+  const late = ending(done, { newest: false, goesOn: false, lookCame: { goesOn: true } });
+  assert.deepEqual([late.left.length, late.act], [2, ["让它都修好"]]);
+  assert.doesNotMatch(late.html, /data-coding-deeper=|data-coding-look-over|data-coding-look-setting/);
+  assert.deepEqual([ending(done, { newest: false, goesOn: false }).left, /data-coding-finding/.test(ending(at({})).html)], [[], false]);
+});
+
+test("115-8: two looks at once are two steps, the one at packages by its own name, each going on or cut short by itself", () => {
+  const at = (look: Partial<Look>) => (readRound(looked([], { looks: [{ run_id: "l1", started_at: "2027-01-01T00:00:00Z" }, { run_id: "l2", part: "structure", started_at: "2027-01-01T00:00:00Z", ...(look.state === "done" ? { ended_at: "2027-01-01T00:01:00Z" } : {}) }], ...look }) as never).process?.steps ?? []).filter(step => JSON.stringify(step).includes("评审")).map(({ text }) => text);
+  assert.deepEqual(at({ state: "looking" }), ["评审：看了 1 个文件", "评审：看了新加的包和依赖"]);
+  assert.deepEqual(at({ state: "done" }), ["评审：看了 1 个文件 · 停下了", "评审：看了新加的包和依赖 · 没评成 · 1 分 0 秒"]);
+});

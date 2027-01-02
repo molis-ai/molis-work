@@ -2,6 +2,7 @@ import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/service
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantArrival, AssistantWaitedObject, AssistantWaitView, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { escapeHtml, icon, type PluginIconName, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { toastFailure } from "../browser-utils.js";
 import { el, keyed, placer } from "./stage.js";
 import type { Api, Host, Put, Session, View } from "./types.js";
 import { waitNeedsPerson, waitStands } from "./wait-words.js";
@@ -97,7 +98,7 @@ export function createWaits({ session, api, host, thread, glyph, reload, removed
     else if (on("again")) press(node, work, () => again(work, wait_id));
     else if (on("stop")) press(node, work, async () => {
       await change(work, wait_id, { change: "stop" });
-      window.molisToast?.(say("workbench.assistant-wait.stopped", { what }), wait.returns ? { undoLabel: say("workbench.assistant-wait.again"), undo: () => again(work, wait_id).catch(error => { host.showToast?.(error, true); }) } : {});
+      window.molisToast?.(say("workbench.assistant-wait.stopped", { what }), wait.returns ? { undoLabel: say("workbench.assistant-wait.again"), undo: () => again(work, wait_id).catch(error => toastFailure(error)) } : {});
     });
     else if (one && on("pick")) press(node, work, () => change(work, wait_id, { change: "pick", picked: { change_id: one.change_id, kind: one.kind, id: one.id, at: one.at } }));
     else if (one) press(node, work, () => open(work, one));

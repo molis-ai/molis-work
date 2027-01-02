@@ -1,13 +1,13 @@
 import type { MainlineItemCreateRequest, MainlineItemResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderToggle } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { runBusy } from "./browser-utils.js";
+import { runBusy, toastFailure } from "./browser-utils.js";
 import { escapeHtml as e, icon, renderButton, t, type MainlineSourceView } from "./mainline-ui.js";
 
 interface CreateHost {
   create(body: MainlineItemCreateRequest): Promise<MainlineItemResult>;
   created(): Promise<void>;
-  showToast(message: unknown, isError?: boolean): void;
+  showToast(message: string, isError?: boolean): void;
 }
 
 /** The project menu's new-item row edits in place. Only the choices depend on the current plugins. */
@@ -90,7 +90,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
       host.showToast(t.text("workbench.mainline.created-toast", { name }));
       await host.created();
     } catch (error) {
-      host.showToast(error, true);
+      toastFailure(error);
     } finally {
       saving = false;
       syncSubmit();

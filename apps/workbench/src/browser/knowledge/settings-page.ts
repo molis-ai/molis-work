@@ -4,6 +4,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import { button, el, keywordFields, request } from "./picker.js";
+import { toastFailure } from "../browser-utils.js";
 
 /** What the detail needs from its page: the routes, and a way to put a changed card back into the list. */
 export interface KnowledgeDetailHost {
@@ -232,7 +233,7 @@ function pageNotices(errorBox: HTMLElement) {
     toast(text: string, undo?: () => Promise<void> | void) { window.molisToast?.(text, { undo }); },
     fail(failure: unknown) {
       request().show(errorBox, failure); errorBox.hidden = false;
-      window.molisToast?.(request().text(failure), { tone: "error" });
+      toastFailure(failure);
     },
   };
 }

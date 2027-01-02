@@ -326,11 +326,13 @@ export class MiniElement {
   removeEventListener(type: string, listener: (event: Record<string, unknown>) => void) {
     this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
   }
-  dispatchEvent(event: { type: string; detail?: unknown; target?: MiniElement; currentTarget?: MiniElement; button?: number; preventDefault?: () => void }) {
+  dispatchEvent(event: { type: string; key?: string; detail?: unknown; target?: MiniElement; currentTarget?: MiniElement; button?: number; preventDefault?: () => void; stopPropagation?: () => void }) {
     const target = event.target ?? this;
-    for (let cur: MiniElement | null = this; cur; cur = cur.parentElement) {
+    let stopped = false;
+    const stopPropagation = () => { stopped = true; event.stopPropagation?.(); };
+    for (let cur: MiniElement | null = this; cur && !stopped; cur = cur.parentElement) {
       for (const listener of [...cur.listeners.get(event.type) ?? []]) {
-        listener({ preventDefault() {}, ...event, target, currentTarget: cur });
+        listener({ preventDefault() {}, ...event, stopPropagation, target, currentTarget: cur });
       }
     }
     return true;

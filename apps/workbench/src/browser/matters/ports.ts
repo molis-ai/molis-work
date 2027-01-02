@@ -30,7 +30,7 @@ export interface MattersHost {
   call<T = unknown>(path: string, body: Record<string, unknown>): Promise<T>;
   /** One that says on its way how far it is. Stopped, it ends there. */
   stream<T = unknown>(path: string, signal: AbortSignal, progress: (event: { stage: string; progress: number }) => void): Promise<T>;
-  toast(message: unknown, error?: boolean): void;
+  toast(message: string, error?: boolean): void;
   undoable(message: string, undo: () => void): void;
   openPlace(place: { readonly kind?: string; readonly surface: string; readonly id: string | null; readonly title: string }): void;
   /** `beside`: next to what is in front, which stays. */

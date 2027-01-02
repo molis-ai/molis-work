@@ -1,3 +1,4 @@
+import { toastFailure } from "../browser-utils.js";
 type Decision = "declined" | "confirmed";
 interface Plan {
   status: string;
@@ -138,7 +139,7 @@ document.addEventListener("click", async (event) => {
       await globalThis.molisWorkRereadSettings?.(button);
     }
   } catch (caught) {
-    window.molisToast?.(molisWorkRequest.text(caught), { tone: "error" });
+    toastFailure(caught);
     if (error) {
       molisWorkRequest.show(error, caught);
       error.hidden = false;

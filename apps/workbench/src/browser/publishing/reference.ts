@@ -15,6 +15,7 @@ import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { dateArg, escapeHtml, icon, listArg, renderButton, renderMenuItem, renderSkeleton, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { anchorRect } from "../shell/pane-messages.js";
 import { latestRead, type PublishingHost, type PublishingRequest, type ToPublishItem } from "./ports.js";
+import { toastFailure } from "../browser-utils.js";
 
 /* ───────── Shared version words & DOM diff highlighting ───────── */
 
@@ -286,7 +287,7 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
       looking = ""; await read(); host.changed();
       const before = versions.find(({ version, withdrawn_at }) => version.asset_uuid === undo && !withdrawn_at);
       host.showToast(t.text("workbench.publishing.switched", { version: versionName({ version: reference!.version }) }), before ? { undo: () => void use(undo) } : {});
-    } catch (error) { host.showToast(error, true); draw(); }
+    } catch (error) { toastFailure(error); draw(); }
   };
   const save = async () => {
     const uuid = looking || used();
@@ -297,7 +298,7 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
       copies.delete(uuid); host.showToast(t.text("workbench.publishing.copy-saved")); host.openCopy(open, title);
     } catch (error) {
       if (stepOf(error) === "check_result") asked.lost = true;
-      else { copies.delete(uuid); host.showToast(error, true); }
+      else { copies.delete(uuid); toastFailure(error); }
     }
     draw();
   };
@@ -422,7 +423,7 @@ export function openSent(anchor: HTMLElement, item: ToPublishItem, host: { reado
         if (n) host.showToast(t.text("workbench.publishing.missing-n", { n }), true);
         if (withdrawing) host.showToast(t.text(unfinished?.length ? "workbench.publishing.withdrawn-not-everywhere" : "workbench.publishing.withdrawn-done"));
       },
-      (error) => host.showToast(error, true),
+      (error) => toastFailure(error),
     ).then(() => Promise.all([host.changed(), menu.isConnected ? read() : undefined]));
   });
   void read();

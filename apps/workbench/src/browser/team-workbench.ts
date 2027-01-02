@@ -396,10 +396,8 @@ export function bindMyWorkbench(root:HTMLElement) {
       if(signal.aborted)return;
       const why=node("p","","mw-muted");
       why.setAttribute("role","alert");
-      molisWorkRequest.show(why,error,t("workbench.desk.failed"));
-      const retry=node("button",t("common.control.retry"),"mw-btn mw-btn--secondary");
-      retry.type="button";retry.onclick=()=>{retry.disabled=true;void mount();};
-      target.replaceChildren(why,retry);
+      molisWorkRequest.show(why,error,t("workbench.desk.failed"),{read_again:()=>void mount()});
+      target.replaceChildren(why);
     }
   };
   void mount();

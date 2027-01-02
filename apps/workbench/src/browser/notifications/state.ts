@@ -7,6 +7,7 @@ import { PLACE_HASH, placeHash } from "../../place-hash.js";
 import type { Host, Session } from "../assistant/types.js";
 import { loadNotifications } from "./loader.js";
 import { systemDelivery } from "./system.js";
+import { toastFailure } from "../browser-utils.js";
 
 type Notice = PersonNotification;
 type Open = NonNullable<Notice["open"]>;
@@ -229,7 +230,7 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
 
   document.addEventListener("click", event => {
     if (!(event.target instanceof Element) || !event.target.closest("[data-bar-notices]") || !you) return;
-    void view().then(shown => { shown.open(you); paint(); }, failure => { if (!signal.aborted) host.showToast?.(failure, true); });
+    void view().then(shown => { shown.open(you); paint(); }, failure => { if (!signal.aborted) toastFailure(failure); });
   }, { signal });
   document.addEventListener("molis-work:attention", event => {
     const next = (event as CustomEvent<AttentionDetail>).detail ?? {}, { notifications } = next;

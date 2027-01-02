@@ -22,6 +22,7 @@ import type { TerminalPane } from "./terminal.js";
 import type { Api, Host, Problem, ReadText, Round, Session, StableReply, View } from "./types.js";
 import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { represented, workRoute } from "./work-stream.js";
+import { toastFailure } from "../browser-utils.js";
 
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
@@ -306,7 +307,7 @@ export function createSidePath(options: SidePathOptions) {
           toggle.addEventListener("change", async () => {
             const wanted = toggle.checked; toggle.disabled = true;
             try { await set(wanted); }
-            catch (error) { if (toggle.isConnected) toggle.checked = !wanted; host.showToast?.(error); }
+            catch (error) { if (toggle.isConnected) toggle.checked = !wanted; toastFailure(error); }
             finally { if (toggle.isConnected) toggle.disabled = false; }
           });
           row.append(copy, control); return row;

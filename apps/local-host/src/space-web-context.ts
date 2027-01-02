@@ -25,6 +25,7 @@ import type { ProjectDeletionService } from "./project-deletion-service.js";
 import { bindHomeSyncReadSource, sendTeamReadOnly } from "./space-sync-http.js";
 import { bindManagedAccount } from "@molis-ai/molis-work-service-models";
 import { bindTeamAi } from "./team-ai.js";
+import { spacesChanged } from "./team-project-scope.js";
 import { bindTeamCatalogAuthority } from "./team-spaces.js";
 import { markTeamRevoked, recoverRevokedProject, resumeTeamEvictions } from "./team-spaces.js";
 import { accountDraftOwner, accountReplicaHome, accountSpace, listTeamSpaces, nextCachedTeam, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked, TeamSeatUnconfirmed } from "./team-spaces.js";
@@ -370,6 +371,7 @@ async function refreshSpaceTeam(state: SpaceState, lease: PersonalAccountLease, 
             if ([...changed].some(id => path.startsWith("/projects/" + encodeURIComponent(id) + "/"))) response.destroy();
           }
           entry.teamRealtime?.refreshMode(changed);
+          spacesChanged(entry.home);
         }
       }
       if (entry && status.readOnly !== wasReadOnly) {

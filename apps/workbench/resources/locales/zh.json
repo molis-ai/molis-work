@@ -17380,6 +17380,8 @@
     "workbench.plugin-update.unchanged": "没换，还是现在这版",
     "workbench.plugin-update.nothing-changed": "没有改动",
     "workbench.plugin-update.cleared": "以前的那份清掉了，不能再换回",
+    "workbench.plugin-update.clear-held": "没有全部清掉，原因写在下面",
+    "workbench.plugin-update.clear-failed": "以前的那份没有清掉",
     "workbench.plugin-update.earlier-title": "「{name}」换上之前的那版",
     "workbench.plugin-update.since": "{date}换上了现在这版，可以换回",
     "workbench.plugin-update.went-back": "现在用的就是换回来的那版",

@@ -6,7 +6,7 @@ import { describeSqliteBaseline, describeSqliteSchema, openSqliteConnection, rea
 import { spaceName } from "./personal-space.js";
 import { requestKeys } from "./plugin-requests.js";
 import { mayKnow } from "./team-project-scope.js";
-import { fold, hasTable, type InstalledPlugin, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
+import { fold, hasTable, type InstalledPlugin, isNumbered, type Library, libraryOf, quoted, rowsLeft, spacesKept, stepsOf } from "./plugin-rows.js";
 
 // What an installed plugin's version before leaves behind (batch 114-4, S-plugin-earlier-version): its package, and in every space the tables from which the
 // one that took its place copied. Whether all of it came along is counted each time it is asked; nothing of the answer is kept.
@@ -67,8 +67,7 @@ function heldBy(db: ReadOnly, steps: readonly RowMove[], wentBack: boolean): Pic
     // Emptied, it would take along or leave hanging what refers to it.
     if (!old.has(fold(table)) && foreign_keys.some(({ table: to }) => old.has(fold(to)))) return { reason: "referred_to", table };
     const key = steps.find(({ from }) => fold(from) === fold(table))?.key;
-    // SQLite gives the number of a row that is gone to the next one, so one number may be an entry of before and another one since.
-    if (wentBack && key !== undefined && columns.some(({ name, type, pk }) => pk && fold(name) === fold(key) && /^integer$/iu.test(type))) return { reason: "numbered", table };
+    if (wentBack && key !== undefined && isNumbered(columns, key)) return { reason: "numbered", table };
   }
   const trigger = (db.prepare("SELECT tbl_name AS name FROM sqlite_master WHERE type = 'trigger'").all() as { name: string }[]).find(({ name }) => old.has(fold(name)));
   return trigger && { reason: "referred_to", table: trigger.name };

@@ -9,6 +9,7 @@ import { ProjectRecycle } from "@molis-ai/molis-work-module-projects";
 import { openSqliteConnection, readSqliteStore } from "@molis-ai/molis-work-storage";
 import { pluginPermissionSettingsDoor } from "../apps/local-host/dist/board-permission.js";
 import { clearEarlier } from "../apps/local-host/dist/plugin-earlier.js";
+import { dataDoor } from "./fixtures/data-out.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { library, type Money, money, moves, ONCE, SPENT, using, V1, V2 } from "./fixtures/studio-money.js";
@@ -53,7 +54,7 @@ async function inUse(t: TestContext, first: Money = {}) {
     shown: async (space?: Parameters<typeof h.installed>[3]) => (await h.installed(id, "money.list", {}, space) as { items: { id: string }[] }).items.map(one => one.id),
     add: (entry: string, space?: Parameters<typeof h.installed>[3]) => h.installed(id, "money.add", { id: entry, title: entry, amount: 1 }, space),
     earlier: async () => (await post<PluginEarlierKept>("/installed/earlier", await named())).body,
-    clear: async () => { const { previous, uninstall_target: target } = await row(), said = await post<PluginEarlierKept>("/installed/earlier/clear", { plugin_id: id, target, ...previous }); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
+    clear: async () => { const { previous, uninstall_target: target } = await row(), said = await post<PluginEarlierKept>("/installed/earlier/clear", { plugin_id: id, target, replaced_at: previous?.replaced_at ?? null }); assert.equal(said.status, 200, JSON.stringify(said.body)); return said.body; },
     rows: (table: string, space?: string) => readSqliteStore(library(f.home, id, space), db => db.prepare(`SELECT id FROM "${table}" ORDER BY id`).all().map(one => one.id)),
     sql: (statement: string, space?: string) => { const db = openSqliteConnection(library(f.home, id, space)); try { db.exec(statement); } finally { db.close(); } },
   };
@@ -114,18 +115,23 @@ test("S-plugin-earlier-version only the person clears what is left, through the 
   const path = "/installed/earlier/clear", refusedAt = async (given: object, headers?: Record<string, string>) => (await h.post(path, given, headers)).status >= 400;
   assert.equal(await refusedAt(body, { "x-molis-plugin-page": "page" }), true, "a plugin's own page");
   assert.equal(await refusedAt({ ...body, target: { ...body.target, manifest_digest: "0".repeat(64) } }), true, "another version than the one they saw");
+  assert.equal((await h.post(path, await h.named())).body.code, "actions.input_invalid", "without a word of which version before");
+  assert.equal(await refusedAt({ ...body, replaced_at: null }), true, "as if none was kept");
   for (const audience of ["user", "agent", "workflow", "mcp", "plugin"] as const) {
     await assert.rejects(h.f.host.actionClient((await h.f.personal()).reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, permissions: ["plugin-install:write"], principal: audience === "user" ? { kind: "human", entry: "workbench" } : simulatedPrincipal(audience), project_id: PERSONAL_SPACE_PROJECT_ID },
       { capability_id: "plugins.installed.earlier.clear" }, body), refusedCall, `${audience} without the settings entry`);
   }
   assert.deepEqual([h.rows("entries"), h.packages().length], [ALL, 2]);
 
+  const open = await h.post<{ preview_id: string }>("/install/preview", { previous: await h.named() }), second = h.record().package_digest;
   const cleared = await h.clear(), left = ALL.filter(one => one !== "r3");
   assert.deepEqual([cleared.previous, cleared.spaces, cleared.clears, cleared.held], [undefined, [], false, []]);
   assert.deepEqual([h.rows("entries"), h.rows("entries_2"), h.packages(), h.record().previous], [[], left, [h.record().package_digest], undefined]);
   assert.equal(readFileSync(library(h.f.home, h.id)).includes("to Osaka"), true, "it is in the table they use");
   const named = await h.named();
   assert.equal((await h.post("/install/preview", { previous: named })).status >= 400, true, "nobody goes back any more");
+  assert.equal((await h.post("/install/confirm", { preview_id: open.body.preview_id, consent: true })).body.code, "host.plugin_install.preview_unknown", "nor on a sheet that was open before");
+  assert.deepEqual([h.record().package_digest, h.record().went_back, h.rows("entries_2")], [second, undefined, left]);
   // Started again it has nothing to copy, and what the person deleted stays deleted.
   await h.post("/installed/disable", { plugin_id: h.id });
   const { install_id, installation_generation, manifest_digest } = (await h.row()).uninstall_target!;
@@ -311,6 +317,10 @@ test("S-plugin-earlier-version rows that SQLite numbers are kept once the person
     const said = await h.clear();
     assert.deepEqual([said.clears, said.held.map(({ reason, table }) => [reason, table])], [false, [["numbered", "marks"]]]);
     assert.deepEqual(h.rows("marks"), [1, 2]);
+    // What is not cleared for that is not left out of what they take out either.
+    const { file } = await dataDoor(h.f).out({ plugin_id: h.id, spaces: [PERSONAL_SPACE_PROJECT_ID] }), [space] = file.about.spaces;
+    assert.deepEqual([space!.tables.map(({ table }) => table), space!.left_out?.map(({ table }) => table)], [["entries_2", "marks", "marks_2"], ["entries"]]);
+    assert.ok((file.rows(`${space!.folder}/data/marks.jsonl`) as { entry: string }[]).some(({ entry }) => entry === "r5"));
   };
   h.sql(again);
   const first = new PluginPackageStore(h.f.home).bundleOf(h.id, h.record().package_digest!);

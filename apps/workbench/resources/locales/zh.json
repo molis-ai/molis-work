@@ -5670,7 +5670,7 @@
     "workbench.assistant-wait.no-model": "没有可用的模型",
     "workbench.assistant-wait.account": "收不到 {service} 的新消息",
     "workbench.assistant-wait.account-why": "在等：{what}。账号要重新登录，登录后从断开的地方补看",
-    "workbench.assistant-wait.thing": "这个账号看不到 {service} 里在等的东西",
+    "workbench.assistant-wait.thing": "{service}：这个账号看不到在等的东西",
     "workbench.assistant-wait.thing-why": "在等：{what}。补上权限，或让它重新看得到，就会接着等",
     "workbench.assistant-wait.see-account": "查看账号",
     "workbench.assistant-wait.here": "到了：{what}",

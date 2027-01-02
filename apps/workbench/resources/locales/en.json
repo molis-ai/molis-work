@@ -6292,7 +6292,7 @@
     "workbench.assistant-wait.no-model": "No model is set up",
     "workbench.assistant-wait.account": "Nothing new is coming in from {service}",
     "workbench.assistant-wait.account-why": "Waiting for: {what}. The account needs to sign in again, and is then caught up from where it broke off",
-    "workbench.assistant-wait.thing": "This account can’t see what is waited for in {service}",
+    "workbench.assistant-wait.thing": "{service}: this account can’t see what is waited for",
     "workbench.assistant-wait.thing-why": "Waiting for: {what}. It goes on once the account has the permission or can see it again",
     "workbench.assistant-wait.see-account": "See the account",
     "workbench.assistant-wait.here": "It’s here: {what}",

@@ -667,6 +667,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
       & .assistant-wait-under { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; text-align: start; }
       & button.assistant-wait-under { cursor: pointer; &:hover { color: var(--ink); } > svg { flex: none; width: 12px; height: 12px; transition: transform var(--dur-hover) var(--ease-quint); } &[aria-expanded="true"] > svg { transform: rotate(180deg); } }
       & .assistant-wait-keys { display: flex; flex: none; gap: 4px; margin-inline-start: auto; }
+      /* The quieter way out is only words until it is pointed at: one key of a line is the one to press. */
+      & .mw-btn--ghost:not(:hover, :focus-visible) { border-color: transparent; box-shadow: none; }
       &[data-needs] { & > .assistant-wait-line > svg { color: var(--amber); } & .assistant-wait-said > span:first-child { font-weight: 560; } }
       & > ul { display: grid; margin: 0; padding: 4px 0 4px 24px; list-style: none; &[hidden] { display: none; } }
       & li { display: flex; align-items: center; gap: 10px; min-height: 36px; &:not(:first-child) { border-top: 1px solid var(--line); } > svg { flex: none; width: 14px; height: 14px; color: var(--muted); } }
@@ -678,7 +680,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
       @media (max-width: 560px), (pointer: coarse) {
         & .assistant-wait-keys { flex: 1 1 100%; margin-inline-start: 24px; }
         & > ul { padding-inline-start: 0; }
-        & li { flex-wrap: wrap; min-height: 44px; }
+        & li { flex-wrap: wrap; gap: 4px 10px; min-height: 44px; padding-block: 4px; }
+        & .assistant-wait-name { flex: 1 1 55%; }
       }
     }
     /* What arrived, over what was made of it: the words open the thing itself. */

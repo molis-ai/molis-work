@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSelfRunningAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionHandlerBinding, type SelfRunning } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_PROACTIVE } from "@molis-ai/molis-work-contracts/services/assistant-proactive";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleActions, type ScheduleItem } from "@molis-ai/molis-work-plugin-schedule";
 import { automaticActions } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -370,6 +371,36 @@ test("R-46 the page lists what others in the project run by themselves, stops on
   await page.accept();
   await child.waitFor(`document.querySelector('${feedRow}')?.dataset.group === 'off' && !document.querySelector('.sch-open ${act("stop-other")}')`, 20_000);
   assert.deepEqual((await client.invoke(caller, automaticActions.read, {}) as { items: { id: string; state: string }[] }).items.map(item => [item.id, item.state]), [[own.id, "on"], [source.source_id, "off"]]);
+});
+
+test("120-4 what conversations wait for stands in a group of its own, with since when and what came so far; one is given up without being asked first and had back from the toast", { timeout: 120_000 }, async t => {
+  const page = await schedulePage(t); if (!page) return;
+  const { child, browser } = page, project = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: page.projectId }), done: string[] = [], given = new Set<string>();
+  const row = (id: string, title: string, so_far?: string): SelfRunning => ({ id, title, when: { awaits: title }, next_at: null, state: "on", since: "2026-12-01T06:32:00.000Z", ...(so_far ? { so_far } : {}), open: { kind: "item", surface: "assistant", id: "work-1", title: "放映会预算", label: "助理" }, stop: { action: { capability_id: "waiting.stop" }, input: { id } } });
+  const one = { type: "object", properties: { id: { type: "string" } }, required: ["id"] } as const, change = (name: string, more: object = {}) => createActionDefinition<{ id: string }, { id: string }>(`waiting.${name}`, "local_write", { title: name, description: name, scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: one, output_schema: one, ...more });
+  const running = defineSelfRunningAction("waiting.running", "waiting", []), stop = change("stop", { undo: { capability_id: "waiting.again", input: { id: "id" } } }), again = change("again");
+  const off = browser.localHost!.actionRegistry(project).registerProvider({ provider: { provider_id: "waiting", title: "助理", kind: "system", project_id: page.projectId }, definitions: [running, stop, again], handlers: [
+    bindActionHandler(running, () => ({ items: [row("quote", "小王的报价", "看过 3 样"), row("checks", "报名页的检查通过")].filter(({ id }) => !given.has(id)) })),
+    bindActionHandler(stop, ({ id }) => { done.push(`stop ${id}`); given.add(id); return { id }; }), bindActionHandler(again, ({ id }) => { done.push(`again ${id}`); given.delete(id); return { id }; })] as ActionHandlerBinding[] });
+  t.after(off);
+  await page.create("晨报", { repeat: daily("06:00") });
+  await page.open();
+  const quote = "[data-schedule-row='waiting:quote']", listed = () => child.evaluate<string[]>("[...document.querySelectorAll('.sch-rows .sch-title')].map(name => name.textContent)");
+  await child.waitFor(`document.querySelector("${quote}")`);
+  assert.deepEqual([await page.text(".sch-heading"), await listed()], ["在等的事", ["晨报", "报名页的检查通过", "小王的报价"]]);
+  assert.match(await page.text(`${quote} .sch-when`), / 起$/u);
+  assert.deepEqual([await page.text(`${quote} .sch-last`), await page.text("[data-schedule-row='waiting:checks'] .sch-last")], ["看过 3 样", "还没来"]);
+  await shot(browser, "waiting");
+  await child.click(quote);
+  await child.waitFor(`document.querySelector('.sch-open ${act("stop-other")}')?.textContent.includes('不等了')`);
+  assert.match(await page.text(`.sch-open ${act("there")}`), /查看对话/u);
+  await child.click(`.sch-open ${act("stop-other")}`);
+  await child.waitFor(`!document.querySelector("${quote}") && document.querySelector("[data-schedule-row='waiting:checks']")`, 20_000);
+  assert.equal(await child.evaluate("document.querySelector('dialog[open]')"), null);
+  await browser.waitFor("[...document.querySelectorAll('button')].some(button => button.innerText.trim() === '撤销' && button.checkVisibility())");
+  await browser.evaluate("[...document.querySelectorAll('button')].find(button => button.innerText.trim() === '撤销' && button.checkVisibility()).click()");
+  await child.waitFor(`document.querySelector("${quote}")`, 20_000);
+  assert.deepEqual(done, ["stop quote", "again quote"]);
 });
 
 test("117-5 what the Assistant looks over by itself is one row, and stopping it there leaves out this project", { timeout: 120_000 }, async t => {

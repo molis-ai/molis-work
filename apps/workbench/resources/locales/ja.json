@@ -5660,7 +5660,7 @@
     "workbench.assistant-wait.no-model": "使えるモデルがありません",
     "workbench.assistant-wait.account": "{service} の新着を受け取れません",
     "workbench.assistant-wait.account-why": "待っています：{what}。アカウントの再ログインが必要です。ログイン後、途切れた所から確認します",
-    "workbench.assistant-wait.thing": "このアカウントでは {service} で待っているものが見えません",
+    "workbench.assistant-wait.thing": "{service}：このアカウントでは待っているものが見えません",
     "workbench.assistant-wait.thing-why": "待っています：{what}。権限を追加するか、見えるようにすると、続けて待ちます",
     "workbench.assistant-wait.see-account": "アカウントを見る",
     "workbench.assistant-wait.here": "届きました：{what}",

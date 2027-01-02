@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { act, assistantInput, backTo, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, type Page, pause, pickTopic, press, pressAct, rail, railInput, railNotice, ready, reload, said, saveDrafts, secondWindow, seek, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, write } from "./fixtures/discussion-page.js";
+import { act, assistantInput, backTo, colleague, conclusions, connect, decided, discussion, dockLists, highlighted, hold, holdAnswer, holdOffers, homes, live, loseAnswer, noteForm, noteSave, noteText, noticeButton, type Page, pause, pickTopic, press, pressAct, rail, railInput, railNotice, ready, reload, said, saveDrafts, secondWindow, seek, side, stepFirst, stepSend, stepTitle, tick, topicTitles, unreadableAfter, wideDiscussionWithKim, write } from "./fixtures/discussion-page.js";
 import { holdWords } from "./fixtures/hold-words.js";
 
 test("IM-05 a quoted reply whose answer was lost is asked again under its own receipt, by itself and after a restart, and stays one message", { timeout: 90_000 }, async t => {
@@ -720,8 +720,7 @@ test("IM-12 one person is one member: with the session gone, a project never ope
 });
 
 test("IM-11 a conclusion is written under the messages it rests on, waits when it is put away or the window closes, and leads back to what was said", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { asked, topic, tested, agreed } = await decided(page, kim);
   assert.equal(await page.evaluate("[...document.scripts].some(script => script.src.includes('molis-work-note'))"), false, "nothing is fetched before the first one");
   await page.fill(railInput, "half a message");
@@ -811,8 +810,7 @@ test("IM-05 a conclusion whose answer was lost is checked under its own receipt 
 });
 
 test("IM-11 a revision is kept beside one saved meanwhile elsewhere, older versions and shares point to the newest, and only its author revises it", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic, tested } = await decided(page, kim);
   const record = (body: string, more = "") => page.evaluate<string>(`imRequest(roomPath + '/threads/${topic}/conclusions', {body:{client_id:crypto.randomUUID(),body:'${body}',open:false,source_ids:['${tested}']${more}}}).then(r => r.message.id)`);
   const first = await record("Desktop ships Friday.");
@@ -941,8 +939,7 @@ test("IM-05 IM-07 IM-11 what was saved, shared or started is said to be when it 
 });
 
 test("IM-05 an answer that comes while the person looks at a source or writes elsewhere closes the form, saves one conclusion and moves nothing under their hands", { timeout: 150_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const { topic, asked, tested, agreed } = await decided(page, kim);
   await page.evaluate(holdAnswer);
   await write(page, agreed, "Desktop ships Friday.");
@@ -1123,8 +1120,7 @@ test("IM-11 IM-12 the latest decision stands above the messages and the full lis
 });
 
 test("IM-14 the person's own words can be changed and taken back where they stand, and one taken back comes again", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const [theirs] = kim.say(["Do we ship on Thrusday?"]);
   const post = (body: string, quote = "") => page.evaluate<string>(`imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(),body:'${body}'${quote && `,quote_id:'${quote}'`}}}).then(r => r.message.id)`);
   const mine = await post("On Thrusday, yes."), answer = await post("Settled then.", mine);

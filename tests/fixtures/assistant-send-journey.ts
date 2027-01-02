@@ -2,11 +2,13 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { AssistantSendResult, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser, sharedGoalHome, type SharedGoalChrome, type SharedGoalHome } from "./goal-browser.js";
+import { seedBoard } from "./goal-application.js";
+import { openGoalBrowser, sharedGoalChrome, sharedGoalHome, type SharedGoalChrome, type SharedGoalHome } from "./goal-browser.js";
 import { issueModel, type IssueModelBehavior } from "./issue-model.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./assistant-current-work.js";
 import { untilPasses } from "./until-passes.js";
 
+const fileChrome = sharedGoalChrome();
 export type SendBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 type Model = Awaited<ReturnType<typeof issueModel>>;
 export interface SharedSendHome { readonly home: SharedGoalHome; model?: Model }
@@ -15,12 +17,13 @@ export interface SharedSendHome { readonly home: SharedGoalHome; model?: Model }
 export const sharedSendHome = (): SharedSendHome => ({ home: sharedGoalHome() });
 
 /** `behavior`: the model's script, kept by reference, so a test may hold later Assistant calls (`behavior.held`) after its setup has run. */
-export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}, chrome?: SharedGoalChrome | SharedSendHome) {
+export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}, chrome: SharedGoalChrome | SharedSendHome = fileChrome) {
   let model: Model | null = null;
   const replyText = behavior.replyText ?? "收到本次发送。";
-  const shared = chrome && "home" in chrome ? chrome : undefined;
+  const shared = "home" in chrome ? chrome : undefined;
   if (shared) assert.ok(modelAvailable && !Object.keys(behavior).length, "a case with a model script of its own needs a Home of its own");
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+  // Creating demo goals starts another Host. Only projects with Goals use those examples.
+  const browser = await openGoalBrowser(t, "user", projectPlugins.includes("goals") ? undefined : seedBoard, undefined, undefined, undefined, {
     prepareHome: async homeDirectory => {
       if (!modelAvailable) return;
       // The shared model ends with the file, not with the case that started it.
@@ -29,7 +32,7 @@ export async function sendBrowser(t: TestContext, modelAvailable = true, project
     },
     // Results here are Pages documents; since batch 107 a project shows Pages only when it turned it on (and Todo, since batch 108).
     projectPlugins,
-    ...(shared ? { home: shared.home } : chrome ? { chrome: chrome as SharedGoalChrome } : {}),
+    ...("home" in chrome ? { home: chrome.home } : { chrome }),
   });
   if (!browser) return null;
   if (shared) {

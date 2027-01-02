@@ -3,7 +3,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pressSideTool } from "./fixtures/workbench-bar.js";
-import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel } from "./fixtures/discussion-page.js";
+import { act, assistantInput, backTo, browsers, colleague, connect, decided, discussion, highlighted, homes, loseAnswer, near, noteForm, noteSave, noteText, noticeButton, onPhone, pause, pickTopic, pointOf, press, rail, railInput, railNotice, ready, reload, said, saveDrafts, seek, side, tap, view, wheel, wideDiscussionWithKim } from "./fixtures/discussion-page.js";
 import { untilPasses } from "./fixtures/until-passes.js";
 
 test("IM-13 switching languages keeps the same discussion, words and unsent draft at three widths and both themes", { timeout: 150_000 }, async t => {
@@ -552,8 +552,7 @@ test("IM-09 opening an object from the discussion and folding the discussion mea
 });
 
 test("IM-07 IM-08 a quote, a shared reply and a topic's source each lead to that very message and back, however alike they read", { timeout: 120_000 }, async t => {
-  const page = await discussion(t), kim = await colleague(t, page);
-  await page.viewport(1440, 900);
+  const { page, kim } = await wideDiscussionWithKim(t);
   const alike = kim.say(["same words", "same words"]);
   const [first, second, reply, shared, quoting] = await page.evaluate<string[]>(`(async () => {
     const post = (route, body) => imRequest(roomPath + route, {body:{client_id:crypto.randomUUID(),...body}});

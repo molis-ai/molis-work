@@ -51,7 +51,7 @@ export interface SharedGoalChrome {
  * The tests of the file must run one at a time (node:test's default): the contexts keep their state apart, but a listener a
  * test adds with `on` hears every page of the Chrome.
  */
-export function sharedGoalChrome(options: { readonly chromeArgs?: readonly string[]; readonly profileTimeouts?: boolean } = {}): SharedGoalChrome {
+export function sharedGoalChrome(options: { readonly commandTimeoutMs?: number; readonly chromeArgs?: readonly string[]; readonly profileTimeouts?: boolean } = {}): SharedGoalChrome {
   type Launched = { readonly directory: string; readonly harness: ChromeHarness | null };
   let started: Promise<Launched> | undefined;
   let closing: Promise<void> | undefined;
@@ -63,7 +63,7 @@ export function sharedGoalChrome(options: { readonly chromeArgs?: readonly strin
     const profileHome = directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-chrome-")));
     try {
       return { directory: profileHome, harness: await ChromeHarness.start(profileHome, { executable, profileDirectory: join(profileHome, "chrome-profile"),
-        commandTimeoutMs: COMMAND_TIMEOUT_MS, profileTimeouts: options.profileTimeouts ?? false, ...(options.chromeArgs ? { extraArgs: options.chromeArgs } : {}) }) };
+        commandTimeoutMs: options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS, profileTimeouts: options.profileTimeouts ?? false, ...(options.chromeArgs ? { extraArgs: options.chromeArgs } : {}) }) };
     } catch (error) {
       // ChromeHarness.start has already ended a Chrome it could not connect to; the start error is the one to report.
       await rm(profileHome, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(cleanupError => { failures.push(cleanupError); });

@@ -8,7 +8,7 @@ import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import { choiceOf, sameFigures, type ChartReading, type PptCharts } from "./charts.js";
-import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, isBlank, type OutlineDocument, type PptChart, type PptChartState, type PptFixedDeck, type PptOutline, type PptRecord } from "./contract.js";
+import { PPT_ARTIFACT_SCHEMA_VERSION, PPT_ARTIFACT_TYPE_ID, PPT_PLUGIN_ID, PPT_SUBJECT_KIND, deckContent, type OutlineDocument, type PptChart, type PptChartState, type PptFixedDeck, type PptOutline, type PptRecord } from "./contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "./outline-helpers.js";
 import { chartWords } from "./words.js";
 import { chartFigure, chartLabel, chartMeasure } from "./visuals.js";

@@ -1,6 +1,6 @@
 {
-  "revision": "73bb0d6e3bcc80ea99d367b9c5d1cb2c707a2b4a",
-  "generatedAt": "2027-01-02T06:31:18Z",
+  "revision": "cdb991c1aa6d5fbca5191d88abbfda784c03b713",
+  "generatedAt": "2027-01-02T06:35:09Z",
   "cutoff": "2026-12-31T03:25:31Z",
   "counts": {
     "active": 3,
@@ -9260,7 +9260,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/73bb0d6e3bcc80ea99d367b9c5d1cb2c707a2b4a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cdb991c1aa6d5fbca5191d88abbfda784c03b713/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10182,10 +10182,6 @@
     {
       "number": 4846,
       "title": "独立修复 · 让助理压缩用例的两轮都有实质工作，保留两段摘要断言"
-    },
-    {
-      "number": 5119,
-      "title": "115-7 · 检查结果按整段对话判断：后台测试、子任务、修了还没过、只跑测试的一步"
     },
     {
       "number": 5121,

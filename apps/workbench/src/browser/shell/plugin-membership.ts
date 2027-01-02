@@ -1,5 +1,6 @@
 import { stringItems } from "@molis-ai/molis-work-contracts/platform/json";
 import { pluginsOn } from "../browser-utils.js";
+import { settingsPath } from "../settings/assets.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { MembershipHost, Route, ShowToast } from "./ports.js";
 import { requestTransfer } from "./spatial-transfer.js";
@@ -681,6 +682,26 @@ export function bindPluginRestart(route: Route, pluginMembership: { restored(sta
       molisWorkRequest.show(note!, refused, globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state"));
       (note as HTMLElement).hidden = false;
       button.disabled = false;
+    }
+  });
+}
+
+/** The installed version does not start, and the one before is kept: asked in the place of the page, which then is the one the person had. */
+export function bindPluginGoBack(route: Route, pluginMembership: { restored(stage: HTMLElement): Promise<void> }) {
+  document.addEventListener("click", async (event) => {
+    const button = (event.target as HTMLElement)?.closest?.<HTMLButtonElement>("[data-go-back] > button"), place = button?.parentElement;
+    const stage = button?.closest<HTMLElement>("[data-work-surface]");
+    if (!button || button.disabled || !place || !stage?.matches('[data-project-plugin-unavailable="workbench"]')) return;
+    const { plugin_id, target } = JSON.parse(place.dataset.goBack!), said = place.innerHTML, note = place.querySelector<HTMLElement>('[role="alert"]')!;
+    button.disabled = true;
+    try {
+      const { askGoBack }: typeof import("../plugin-frame/version-entry.js") = await import(settingsPath("version"));
+      place.replaceChildren(await askGoBack({ route, plugin_id, target, done: () => pluginMembership.restored(stage), leave: () => { place.innerHTML = said; place.querySelector("button")?.focus(); } }));
+      place.querySelector<HTMLElement>("strong")?.focus();
+    } catch (reason) {
+      button.disabled = false;
+      molisWorkRequest.show(note, reason);
+      note.hidden = false;
     }
   });
 }

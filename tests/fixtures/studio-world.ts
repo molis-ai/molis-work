@@ -22,6 +22,7 @@ import { recoverPluginSubagents } from "../../apps/local-host/dist/plugin-subage
 import { HostAuthorization } from "../../apps/local-host/dist/project-host-authorization.js";
 import { finishSteps } from "./board-report.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./cognia-model-response.js";
+import { compactionAnswer } from "./compaction.js";
 import { simulatedPrincipal } from "./principals.js";
 import { registerEmptySkillCatalog } from "./studio-probe-runtime.js";
 
@@ -60,15 +61,18 @@ export async function until<T>(read: () => T | Promise<T>, ms = 20_000): Promise
 export const STUDIO_CATALOG: StudioCatalogPort = {
   offers: async () => [], elsewhere: () => [], made: () => ({ pages: [], does: [], offers: [], reasons: {}, titles: {} }),
   actions: async () => [{ capability_id: "todo.create", provider_id: "todo", provider: "Todos", title: "Add a todo", description: "Adds one todo.", effect: "local_write", available: true, input_schema: { type: "object", properties: { title: { type: "string" } } } }],
-  permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined,
+  permission: name => name === "model:invoke" ? { asked: true } : undefined, installed: () => undefined, left: () => undefined, parts: () => [], package: () => undefined,
 };
 
 /** `script` answers each role's model calls in order, over every draft unless a draft's title is named: `"Title/qa"`. One that runs out ends its turn. `ports`: what the Host gives in the place of the test's own. */
 export async function studioWorld(t: TestContext, script: Partial<Record<string, StudioTurn[]>>, ports: Partial<PluginStudioPorts> = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-studio-team-"))), partition = () => join(home, "projects", "personal");
-  const calls: Array<{ who: StudioWho; draft: string; body: StudioBody }> = [], others: StudioBody[] = [], failures: unknown[] = [], titles = new Map<string, string>();
+  const calls: Array<{ who: StudioWho; draft: string; body: StudioBody }> = [], others: StudioBody[] = [], compactions: StudioBody[] = [], failures: unknown[] = [], titles = new Map<string, string>();
   const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as StudioBody, all = JSON.stringify(body);
+    // What a long conversation is shortened to is no turn of anybody's.
+    const shortened = compactionAnswer(body);
+    if (shortened !== undefined) { compactions.push(body); return cogniaModelResponse(shortened); }
     const who = (Object.keys(WHO) as StudioWho[]).filter(key => all.includes(WHO[key]));
     if (!who.length || !body.tools?.length) { if (body.tools?.length) others.push(body); return cogniaModelResponse("Title"); }
     if (who.length > 1) throw new Error(`one round was given the prompts of ${who.join(" and ")}`);
@@ -96,6 +100,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     },
     preview: async ({ build_uuid, plugin_uuid }) => ({ ok: false, build_uuid, plugin_uuid, problems: [{ code: "start-failed", text: "No preview here" }], actions: [], views: [], has_client: false }),
     rehearse: async () => ({ ok: true, alike: true, problems: [], spaces: [] }),
+    readRehearsal: () => null, triedFor: () => "",
     kept: () => [],
     reset: async ref => { cleared.push(keyOf(ref)); sandboxes.delete(keyOf(ref)); },
     running: ref => sandboxes.get(keyOf(ref)) ?? null,
@@ -134,7 +139,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
   const session = (build_uuid: string) => adapter.readSession({ runtime_id: "prologue", session_id: drafts.session(build_uuid)! });
   return {
     /** `others`: the model calls of nobody in the team, which are its helpers'. */
-    home, calls, others, starters, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
+    home, calls, others, compactions, starters, failures, asked, sandboxes, cleared, drafts, permissions, call, person,
     get adapter() { return adapter; }, get rounds() { return rounds; }, get service() { return service; }, get host() { return host; }, get slots() { return slots; },
     allow(count: number) { limit = count; limitChanged(); },
     async draft(title: string): Promise<StudioDraft> { const { draft } = await call<{ draft: StudioDraft }>("drafts.create", { title }); titles.set(draft.build_uuid, title); return draft; },

@@ -50,5 +50,5 @@ export async function studioHome(t: TestContext, homeDirectory?: string) {
   /** From here on a call of the team's is made in a round of this draft's. */
   let speaking: string | undefined, qa = false;
   t.mock.method(pluginStudioRoundsFor(f.host)!, "speaker", () => speaking && { build_uuid: speaking, member: qa ? { role_id: "qa", session_id: "qa" } : null });
-  return { f, asked, model, drafts, studio, built, opened, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
+  return { f, asked, model, drafts, maker: maker.id, studio, built, opened, install, installed, run, speaksFor: (build_uuid: string, checking = false) => { speaking = build_uuid; qa = checking; } };
 }

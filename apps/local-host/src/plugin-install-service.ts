@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { ActionError, type ActionExecutionContext, asActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, type PluginEarlierVersion, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle, type PluginTrialSource } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginSceneName } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { ClosedPluginPermission, PluginEarlierKept, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { ClosedPluginPermission, PluginEarlierKept, PluginEarlierRows, PluginInstalledView, PluginInUseBy, PluginInstallPreview, PluginReplaceEffects, PluginUninstallTarget, ProjectPluginInstalledView, RestorablePlugin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SkillInstallPreview, SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { activeLocale, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { activeLocale, captureWebSessionAuthority, hostLog, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, parsePluginPackage, type PluginConsentLedger, pluginPackageDigest, projectStateMachines, requiredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageFiles } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -17,8 +18,8 @@ import { readBundledPackages } from "./bundled-packages.js";
 import { assertConnectorText, connectorWords, hasIntegrationDeclarations, installedAuthPins } from "@molis-ai/molis-work-service-connectors";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { releasePackagesFor } from "./host-plugin-ids.js";
-import type { PluginClearEarlierInput, PluginEarlierInput, PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput } from "./installed-plugin-consent-actions.js";
-import { hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
+import type { PluginClearEarlierInput, PluginEarlierInput, PluginInstallConfirmInput, PluginInstallPreviewInput, PluginPermissionsInput, PluginRestoreInput, PluginTrialKeepInput, PluginInstallWaitInput } from "./installed-plugin-consent-actions.js";
+import { agreedToHere, hasPackage, type InstalledPackageRepair, type InstalledRelease, isPendingUninstall, sameInstalledRelease } from "./installed-release.js";
 import { artifactReadViews, installationChangedError, installedPageRelease, type InstalledPluginEntry, installedPluginViews, jobViews, permissionViews } from "./installed-stage-identity.js";
 import { type ActiveSkillScene, builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf } from "./plugin-scenes.js";
 import type { PluginPackageStore } from "./plugin-package-store.js";
@@ -101,8 +102,16 @@ export interface PluginInstallPorts {
     undoes?: PluginEarlierVersion): Promise<void>;
   /** The person's agreement that better versions of what they are trying come by themselves (`plugin-trial.ts`). */
   trials?: TrialConsent;
-  /** Whether this plugin is the piece of work the source names, and that is one of the person's own drafts. */
-  ownWork?(source: PluginTrialSource, pluginId: string): boolean;
+  /** Where the person has a plugin changed that they made on this computer. */
+  madeHere?(pluginId: string): PluginInstalledView["made_here"];
+  /** Told of each package that was installed, and of a plugin that went with its data (`plugin_studio_installs`). */
+  settled?(pluginId: string, packageDigest: string | null): void;
+  /** What the package changes besides, for the person who is about to let it take the installed one's place (`plugin-replace-effects.ts`). */
+  effects?(next: PluginManifest, call: { readonly locale: string | null; readonly goesBack: boolean; readonly again: boolean; readonly signal?: AbortSignal }): Promise<PluginReplaceEffects | undefined>;
+  /** Whether the person may be in this space now, and a listener for each time that may have changed. */
+  access?: { may(projectId: string): boolean; changed(look: () => void): () => void };
+  /** The Assistant's conversation a round belongs to, by its session. */
+  workOf?(sessionId: string): string | undefined;
   /** Who is in the middle of something with the plugin now. */
   underWay?(pluginId: string): Promise<PluginInUse | undefined>;
   /** One read of an installed plugin as the person makes it in this space (`plugin-trial.ts`). */
@@ -114,6 +123,8 @@ export interface PluginInstallPorts {
     kept(record: PluginInstanceRecord, manifest: PluginManifest): PluginEarlierKept;
     forget(projectId: string, record: PluginInstanceRecord, what: "previous" | "all", assertCurrent: () => void): Promise<void>;
     empty(record: PluginInstanceRecord, manifest: PluginManifest, assertCurrent: () => void): PluginEarlierKept["held"];
+    /** What the rows say that did not come along in one space. */
+    rows(record: PluginInstanceRecord, manifest: PluginManifest, projectId: string): PluginEarlierRows;
   };
   /** The installation goes on as it is, no longer a trial. */
   endTrial?(projectId: string, record: PluginInstanceRecord, assertCurrent: () => void): Promise<void>;
@@ -184,9 +195,11 @@ export interface PluginInstallPreviewResult {
   /** What installing it does to a trial: starts one, carries it on, or ends the one that stands (batch 114-2). */
   trial?: TrialPreview;
   /** It is the version that ran here before, kept since then: the person goes back to it (S-plugin-earlier-version). */
-  goes_back?: { replaced_at: string };
-  /** It is a draft of the person's own, as the Host found it. That it was handed over as a trial says no such thing: any plugin's page may do that. */
-  own_work?: true;
+  goes_back?: { replaced_at: string; /** Nobody tried on a copy whether it still reads what the installed one left. */ untried?: true };
+  /** What it changes besides, where it takes the installed one's place. */
+  effects?: PluginReplaceEffects;
+  /** Where it takes an installed one's place: what of it nobody has agreed to in this space yet, which agreeing now does. */
+  asks_here?: readonly string[];
 }
 
 export interface PluginInstallCompanion { plugin_id: string; name: string }
@@ -197,7 +210,12 @@ type PreviewOwner = { project_id: string; actor_id: string };
 type InstallAuthority = Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current"> & { locale?: string };
 
 interface Held extends PreviewOwner {
-  priorDigest?: string;
+  /** The session it was shown in: what it agreed to ends with that, also where the same person signs in again. */
+  stillSigned(): void;
+  /** Aborted once the person may not be in the space it is for, also where they may again by now (C-09). */
+  readonly gone: AbortSignal;
+  letGo(): void;
+  priorDigest?: string; /** The installation it takes the place of: another one since is not what they saw. */ priorGeneration?: string;
   /** What it takes the place of has nothing but declarations, and is not kept (S-content-package). */
   priorOnlyDeclares?: true;
   digest: string;
@@ -226,6 +244,8 @@ export function assertInstallAuthority(caller?: InstallAuthority): void {
 function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
   if (!held || held.project_id !== who.project_id || held.actor_id !== who.actor_id)
     throw pluginErrors.preview_unknown("Install preview unavailable for this caller or already used", { key: "workbench.plugin-install.error.preview-expired" });
+  held.stillSigned();
+  held.gone.throwIfAborted();
   return held;
 }
 
@@ -346,6 +366,7 @@ function previewConnectorDetails(manifest: PluginManifest, installedManifest: Pl
 }
 
 async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<Held> {
+  const stillSigned = captureWebSessionAuthority();
   const bundle = parsePluginPackage(input.bundled ? await readBundledBundle(ports, input.bundled) : input.previous ? earlierBundle(ports, input.previous) : structuredClone(input.bundle));
   assertSafeManifestPatterns(bundle.payload.manifest);
   const pkg = readKeptPackage(bundle.payload);
@@ -434,19 +455,23 @@ async function buildInstallPreview(ports: PluginInstallPorts, input: PluginInsta
   const leftData = left?.retain_private_data === true;
   const leftAgreements = left ? ports.ledger.consents(manifest.plugin_uuid).some(row => row.revoked_at === null) : false;
   const previous = replacing ?? (leftData || leftAgreements ? left : null);
+  const asks_here = replacing ? ports.unagreedPermissions?.(manifest, who.project_id) : undefined;
+  const told = replacing ? await ports.effects?.(manifest, { locale: locale ?? null, goesBack: earlier !== undefined, again: replacing.went_back === "is", ...(caller?.signal ? { signal: caller.signal } : {}) }) : undefined;
+  const { files: _files, network: _network, ...more } = told?.more ?? {} as PluginReplaceEffects["more"];
+  const effects = told && { ...told, ...(asks_here ? { more: { ...more, ...(asks_here.includes(capability.localFiles) ? { files: true as const } : {}), ...(asks_here.includes(capability.localNetwork) ? { network: true as const } : {}) } } : {}), ...(installed && !declaresOnly(installed.manifest) ? { kept: true as const } : {}) };
   const view: PluginInstallPreviewResult = {
-    preview_id, name, runtime_scope, replacing: replacing !== null,
+    preview_id, name, runtime_scope, replacing: replacing !== null, ...(asks_here ? { asks_here } : {}),
     ...(previous && previous.publisher_id && manifest.publisher?.publisher_id && previous.publisher_id !== manifest.publisher.publisher_id ? { replacing_author: previous.publisher_id } : {}),
     ...(!replacing && previous ? { takes_over_uninstalled: { data_kept: leftData, agreements_kept: leftAgreements } } : {}),
     already_installed: prior?.package_digest === digest, already_installed_here: here?.record.package_digest === digest,
     ...(skills.length ? { skills } : {}), ...(agent_prompts.length ? { agent_prompts } : {}), ...(skill_scenes ? { skill_scenes } : {}),
     ...(requires.length ? { requires } : {}), ...(turns_on.length ? { turns_on, turns_on_ids } : {}), ...(origins.length ? { origins } : {}), ...(auth_pins.length ? { auth_pins } : {}),
-    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}), ...(earlier ? { goes_back: { replaced_at: earlier.replaced_at } } : {}), ...(source && ports.ownWork?.(source, manifest.plugin_uuid) ? { own_work: true as const } : {}),
+    ...(local_access ? { local_access } : {}), ...(memory ? { memory } : {}), ...(predecessor ? { predecessor } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(trial ? { trial } : {}), ...(earlier ? { goes_back: { replaced_at: earlier.replaced_at, ...(ports.madeHere?.(manifest.plugin_uuid) ? {} : { untried: true as const }) } } : {}), ...(effects ? { effects } : {}),
     publisher: { publisher_id: manifest.publisher?.publisher_id ?? "" },
     preview: { plugin_id: manifest.plugin_uuid, permissions: permissionViews(manifest, resolve), artifact_reads: artifactReadViews(manifest), declarations: declarationsNeedingConsent(manifest), jobs: jobViews(manifest),
       ...(dependencies?.length ? { dependencies } : {}), ...(machines?.length ? { state_machines: machines } : {}) },
   };
-  return { bundle, pkg, view, digest, priorDigest: prior?.package_digest, ...(replacing && installed && declaresOnly(installed.manifest) ? { priorOnlyDeclares: true as const } : {}), project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
+  return { gone: new AbortController().signal, letGo() {}, stillSigned, bundle, pkg, view, digest, priorDigest: prior?.package_digest, ...(prior ? { priorGeneration: prior.installation_generation } : {}), ...(replacing && installed && declaresOnly(installed.manifest) ? { priorOnlyDeclares: true as const } : {}), project_id: who.project_id, actor_id: who.actor_id, ...(source ? { trial: source } : {}) };
 }
 
 async function rollbackAfterGrantInheritance(
@@ -551,7 +576,7 @@ async function confirmHeld(
     complete?.();
     return result;
   }
-  if (prior?.package_digest !== held.priorDigest) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
+  if (prior?.package_digest !== held.priorDigest || prior && prior.installation_generation !== held.priorGeneration) throw pluginErrors.preview_unknown("Installed package changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
   // Kept, uninstalled or put on trial meanwhile: what the sheet said about the trial is no longer so.
   if (trialPreview(held.trial, prior, { project_id: held.project_id, runtime_scope, digest: held.digest }, ports.trials)?.state !== held.view.trial?.state) {
     throw pluginErrors.preview_unknown("The trial changed after preview", { key: "workbench.plugin-install.error.preview-changed" });
@@ -620,11 +645,29 @@ export class PluginInstallService {
 
   /** Checks a package and says what installing it means. Writes nothing durable: the preview is held in memory for the confirmation. */
   async preview(input: PluginInstallPreviewInput, who: PreviewOwner, caller?: InstallAuthority): Promise<PluginInstallPreviewResult> {
-    const held = await buildInstallPreview(this.ports, input, who, caller);
-    if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
+    const built = await buildInstallPreview(this.ports, input, who, caller), { access } = this.ports, control = new AbortController();
+    // The space goes, and with it what was agreed to for it: a press that waits does not outlive that, whoever gives it back meanwhile.
+    const letGo = access?.changed(() => { if (!access.may(who.project_id)) control.abort(pluginErrors.preview_unknown("The space was not the person's for a while", { key: "workbench.plugin-install.error.preview-expired" })); }) ?? (() => {});
+    const held: Held = { ...built, gone: control.signal, letGo };
+    if (this.held.size >= MAX_PREVIEWS) this.drop(this.held.keys().next().value!);
     this.held.set(held.view.preview_id, held);
     return structuredClone(held.view);
   }
+
+  /** It is in by then: what cannot be written down about it takes nothing of that back. */
+  private settled(pluginId: string, digest: string | null): void {
+    try { this.ports.settled?.(pluginId, digest); } catch (error) { hostLog.warn("plugins", "install_unrecorded", error, { plugin_id: pluginId }); }
+  }
+
+  /** With the way to each conversation of this space, where what is waited for may be waiting for the person. */
+  private told(by: readonly PluginInUseBy[], projectId: string): readonly PluginInUseBy[] {
+    return by.map(one => {
+      const work_id = one.by === "assistant" && one.session_id !== undefined && (one.project_id ?? PERSONAL_SPACE_PROJECT_ID) === projectId ? this.ports.workOf?.(one.session_id) : undefined;
+      return work_id === undefined ? one : { ...one, work_id };
+    });
+  }
+
+  private drop(previewId: string): void { this.held.get(previewId)?.letGo(); this.held.delete(previewId); }
 
   /** Read what the person would have seen at preview, with the same owner checks as confirmation. */
   readPreview(previewId: string, who: PreviewOwner): PluginInstallPreviewResult {
@@ -645,15 +688,34 @@ export class PluginInstallService {
       // Used by another press while this one stood in line.
       shown();
       const use = input.unless_in_use === true ? await this.ports.underWay?.(plugin_id) : undefined;
-      if (use) return { plugin_id, in_use: use.by };
-      this.held.delete(input.preview_id);
+      if (use) return { plugin_id, in_use: this.told(use.by, who.project_id) };
+      this.drop(input.preview_id);
       // Of its packages only those its installation names are left afterwards: what it runs, and what the person may go back to.
       try {
         const done = await confirmHeld(this.ports, held, caller, undefined, complete, input.inherit_predecessor_grants === true, input.reopen_permissions === true);
         sweep(this.ports.packages, plugin_id, held.priorOnlyDeclares ? [held.priorDigest] : []);
+        this.settled(plugin_id, held.digest);
         return done;
       } catch (error) { sweep(this.ports.packages, plugin_id, [held.digest]); throw error; }
     });
+  }
+
+  /**
+   * For whoever agreed to a version and would rather wait than end what somebody is in the middle of: answers as soon as one of them is done, with who is
+   * left. It holds neither the installation nor the project's line of work, and the preview stands.
+   */
+  async waitFree({ preview_id }: PluginInstallWaitInput, who: PreviewOwner, caller: ActionExecutionContext): Promise<{ in_use: readonly PluginInUseBy[] }> {
+    const held = () => requireHeldPreview(this.held.get(preview_id), who), { pkg: { manifest: { plugin_uuid: plugin_id } }, gone } = held(), use = await this.ports.underWay?.(plugin_id);
+    if (!use) return { in_use: [] };
+    const signal = caller.signal ? AbortSignal.any([caller.signal, gone]) : gone;
+    let leave = (): void => undefined;
+    const over = new Promise<never>((_resolve, reject) => { leave = () => { reject(signal.reason); }; });
+    signal.addEventListener("abort", leave, { once: true });
+    try { signal.throwIfAborted(); await Promise.race([use.ended, over]); } finally { signal.removeEventListener("abort", leave); }
+    assertInstallAuthority(caller);
+    // What is waited for may have taken long: the press stands only for what it was made for.
+    held();
+    return { in_use: this.told((await this.ports.underWay?.(plugin_id))?.by ?? [], who.project_id) };
   }
 
   restorable(locale?: string) {
@@ -729,6 +791,12 @@ export class PluginInstallService {
     return earlier.kept(record, manifest);
   }
 
+  /** What the rows say that did not come along in this space. */
+  earlierRows(input: PluginEarlierInput, projectId: string): PluginEarlierRows {
+    const { earlier, record, manifest } = this.#earlierOf(input);
+    return earlier.rows(record, manifest, projectId);
+  }
+
   /**
    * Clears it for good (S-plugin-earlier-version), where nothing keeps it. Once it has begun nobody goes back; what a space did not let go of then is told,
    * and the same press goes on with it.
@@ -763,6 +831,7 @@ export class PluginInstallService {
         if (input.action === "uninstall") {
           await endTrialConsent(this.ports, input.plugin_id);
           sweep(this.ports.packages, input.plugin_id);
+          if (!input.keep_data) this.settled(input.plugin_id, null);
         }
         return outcome;
       },
@@ -802,7 +871,11 @@ export class PluginInstallService {
       consent: ports.trials, packages: ports.packages,
       installedHere: async pluginId => (await ports.installed(who.project_id)).find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled")?.record,
       preview: (bundle, trial) => buildInstallPreview(ports, { bundle: bundle as Record<string, unknown>, trial }, who),
-      install: (held, assertOpen, settled) => confirmHeld({ ...ports, installInProject: async (...given) => { await ports.installInProject(...given); await settled(); } }, held, undefined, assertOpen),
+      install: async (held, assertOpen, settled) => {
+        const done = await confirmHeld({ ...ports, installInProject: async (...given) => { await ports.installInProject(...given); await settled(); } }, held, undefined, assertOpen);
+        this.settled(input.plugin_id, held.digest);
+        return done;
+      },
       kept: ports.kept?.(who.project_id) ?? { ids: () => new Set(), stamp: () => "", left: () => undefined },
       read: async (pluginId, capabilityId, read, signal) => {
         if (!ports.read) throw pluginErrors.state_invalid("Plugin reads are not configured", { key: "common.error.invalid" });
@@ -834,12 +907,15 @@ export class PluginInstallService {
     });
   }
 
-  private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous"> {
+  private closedOf({ record, manifest }: InstalledPluginEntry, projectId: string): Pick<PluginInstalledView, "closed_permissions" | "unagreed_permissions" | "previous" | "made_here" | "made_elsewhere"> {
     if (!manifest || record.state === "uninstalled") return {};
     const closed_permissions = this.ports.closedPermissions?.(manifest, projectId) ?? [];
-    // What the application brings is agreed to by its membership. Switching a plugin on agrees to what it asks for (S-84), so one that is off says it before that.
-    const unagreed_permissions = record.package_source === "release" || !hasPackage(record) ? [] : this.ports.unagreedPermissions?.(manifest, projectId) ?? [];
+    // Switching a plugin on agrees to what it asks for (S-84), so one that is off says it before that.
+    const unagreed_permissions = !agreedToHere(record) ? [] : this.ports.unagreedPermissions?.(manifest, projectId) ?? [];
     const { previous } = record;
-    return { ...(closed_permissions.length ? { closed_permissions } : {}), ...(unagreed_permissions.length ? { unagreed_permissions } : {}), ...(previous ? { previous: { replaced_at: previous.replaced_at } } : {}) };
+    const made_here = this.ports.madeHere?.(record.plugin_id);
+    // A package somebody else made says by whom; one that shipped with Molis Work does too.
+    const made_elsewhere = !made_here && this.ports.madeHere !== undefined && hasPackage(record) && !manifest.publisher?.publisher_id && !declaresOnly(manifest);
+    return { ...(made_here ? { made_here } : {}), ...(made_elsewhere ? { made_elsewhere } : {}), ...(closed_permissions.length ? { closed_permissions } : {}), ...(unagreed_permissions.length ? { unagreed_permissions } : {}), ...(previous ? { previous: { replaced_at: previous.replaced_at } } : {}) };
   }
 }

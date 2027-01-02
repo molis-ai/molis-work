@@ -596,7 +596,8 @@ export function createRoundChecks(deps: RoundCheckDeps) {
   /** Runs what the person has at a moment the AI is not held to; nothing waits for it and nothing comes of it for the model. */
   const onlyRun = async (place: Place, when: "step-failed" | "conversation" | "stopped", facts: Readonly<Record<string, unknown>>, fits: (check: AgentCheck) => boolean = () => true) => {
     const checks = (await checksOf(place)).on(when).filter(fits);
-    if (!checks.length) return;
+    // Another AI that looks over the work of a conversation is none the person has: what becomes of it is no moment of theirs.
+    if (!checks.length || (await index.read(place.session))?.looks_over) return;
     // At a root of its own, for a round whose role only reads was given one nothing may be started at.
     await atOwnRoot(place, async root => {
       for (const check of checks) {

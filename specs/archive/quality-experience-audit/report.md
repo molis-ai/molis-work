@@ -1457,7 +1457,7 @@ Full 按集成分支完成 48 片。38 片通过，10 片失败。第 10、13、
 
 ### QF-94 / P3 原件关系卡的目标类型名未随中文界面切换（PF-16）
 
-灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../../apps/workbench/src/browser/shell/placement.ts#L194) · [关系描述](../../../horizontal/placement/src/index.ts#L418) · [提供方声明](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/goals/src/contract/goal-action-definition.ts#L18) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
+灵光转目标后，Workbench 的确认回执显示「已转为目标」，Placement 读回的关系卡显示「已建成 Goal」。实际关系来自同一转化，关系类型名则由公开 `placement_relation.target.noun` 的当前 Goals 声明提供。Full 第 24 片已收到指向项目内 Pages 与目标的两条关系。QEA-184 保留两处原状的严格文字断言，增加通过公开读取核对实际目标与原件的完整链。[回执](../../../apps/workbench/src/browser/shell/placement.ts#L194) · [关系描述](../../../horizontal/placement/src/index.ts#L418) · [提供方声明](https://github.com/molis-ai/molis-work/blob/88bf1f4edd7b2a8c76663abccfcb23c5cc85f7c1/plugins/native/goals/src/attach-actions.ts#L32) · [第 24 片](https://github.com/molis-ai/molis-work/actions/runs/44300274321/job/134787904428)
 
 PF-16 的现行消费者是 Placement 描述、灵光和其他关联原件的界面，目前一个实际提供方声明该目标类。编号、关系和公开读取继续由原服务维护。后续给提供方的类型名复用 TextRef，并由平台按显示语言取词，再一起迁移所有实际读取端。公开合同和外部提供方需要同批验证，当前按显示影响列后续。
 

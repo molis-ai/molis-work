@@ -10,6 +10,7 @@ export interface SuggestionPorts {
   /** Each kind of object's icon, as its plugin declares it. */
   kinds(): Promise<Readonly<Record<string, string>>>;
   openObject(subject: ActionSubject): Promise<boolean>;
+  suggestion(id: string): ProactiveSuggestion | undefined;
   start(one: ProactiveSuggestion): Promise<void>;
   skip(one: ProactiveSuggestion): Promise<void>;
   mute(one: ProactiveSuggestion): Promise<void>;
@@ -60,7 +61,14 @@ export function createSuggestionProgram(ports: SuggestionPorts): SuggestionProgr
         if (what === "start" && status) status.textContent = status.dataset.checking!;
         void press().finally(() => { if (life.signal.aborted) return; slot.removeAttribute("aria-busy"); draw(); });
       }, { signal: life.signal });
-      return { update() { /* The list draws it anew when it changed. */ }, destroy: () => life.abort() };
+      return {
+        update() {
+          if ("card_id" in one) return;
+          const next = ports.suggestion(one.suggestion_id);
+          if (next && next.resume !== one.resume) { one = next; draw(); }
+        },
+        destroy: () => life.abort(),
+      };
     },
   };
 }

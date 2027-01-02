@@ -1,4 +1,4 @@
-import type { SyncAggregateDeclaration, SyncAggregateDefinition, SyncTrackedTable, SyncKeyPart, SyncSectionDefinition, SyncSectionTable, SyncSectionsDefinition, SyncSectionsDeclaration, SyncApprovalOutcomeDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import type { SyncAggregateDeclaration, SyncAggregateDefinition, SyncTrackedTable, SyncKeyPart, SyncSectionDefinition, SyncSectionTable, SyncSectionsDefinition, SyncSectionsDeclaration, SyncApprovalOutcomeDeclaration, SyncSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { syncError } from "./sync-errors.js";
 import type { ProjectReplicaDefinition } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { PluginSyncDeclaration, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -150,11 +150,26 @@ export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
   return structuredClone(input) as SyncSectionsDeclaration;
 }
 
+function parseSyncSubjects(value: unknown): readonly SyncSubjectDeclaration[] {
+  return Object.freeze(list(value).map(input => {
+    const subject = row(input, ["kind", "table", "id", "record", "state", "revision", "gone", "parts"]);
+    if (typeof subject.kind !== "string" || !subject.kind || subject.kind.length > 200 || !id(subject.table) || !id(subject.id) || subject.revision !== undefined && !id(subject.revision)) failSchema();
+    if (subject.state !== undefined && !id(subject.state)) { const { table, of, column } = row(subject.state, ["table", "of", "column"]); if (!id(table) || !id(of) || !id(column)) failSchema(); }
+    if (subject.gone !== undefined) {
+      const { column, is, at } = row(subject.gone, ["column", "is", "at"]);
+      if (!id(column) || is !== undefined && (at !== undefined || list(is).some(word => typeof word !== "string" || !word)) || at !== undefined && !(typeof at === "string" && /^(?:\/[^/]{1,200})+$/u.test(at))) failSchema();
+    }
+    if (subject.record !== undefined && subject.record !== "all") ids(subject.record);
+    if (subject.parts !== undefined) for (const part of list(subject.parts)) { const { table, of } = row(part, ["table", "of"]); if (!id(table) || !id(of)) failSchema(); }
+    return Object.freeze(structuredClone(subject)) as unknown as SyncSubjectDeclaration;
+  }));
+}
+
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
 
 export const SYNC_COLLECTION_FIELDS = { id: true, title: true, history_preview: true, schema_version: true, requires: true, tracking: true,
-  sections: true, aggregates: true, approval_outcomes: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
+  sections: true, aggregates: true, approval_outcomes: true, subjects: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
 
 /** The author's declaration with unknown keys removed at the top level and in each collection; known values are kept as written. */
 export function knownPluginSyncFields(value: PluginSyncDeclaration): PluginSyncDeclaration {
@@ -212,6 +227,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
       ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}),
       ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}),
       ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}),
+      ...(row.subjects !== undefined ? {subjects: parseSyncSubjects(row.subjects)} : {}),
     });
   });
   const result = Object.freeze({ protocol_version: 1, collections: Object.freeze(collections) });

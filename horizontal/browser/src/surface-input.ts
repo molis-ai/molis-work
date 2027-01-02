@@ -121,7 +121,7 @@ async function pick(session: BrowserSurfaceSession, focus: string, value: string
   if (!objectId) return false;
   const ask = async (body: string, before?: () => void) => (await session.send("Runtime.callFunctionOn", { objectId, functionDeclaration: `function(value) { ${body} }`, arguments: [{ value }], returnByValue: true }, before) as { result?: { value?: unknown } }).result?.value === true;
   try {
-    const takes = `const field = this, type = field.localName === "input" ? field.type : ""; if (!["date", "datetime-local", "month", "week", "time"].includes(type)) return false; const trial = Object.assign(document.createElement("input"), { type }); trial.value = value; if (trial.value === "") return false;`;
+    const takes = `const field = this, type = field.localName === "input" ? field.type : ""; if (!["date", "datetime-local", "month", "week", "time"].includes(type) || field.readOnly || field.disabled) return false; const trial = Object.assign(document.createElement("input"), { type }); trial.value = value; if (trial.value === "") return false;`;
     if (!await ask(`${takes} return true;`)) return false;
     return await ask(`${takes} Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, value); for (const name of ["input", "change"]) field.dispatchEvent(new Event(name, { bubbles: true, composed: true })); return true;`, dispatched);
   } finally { void session.cleanup("Runtime.releaseObject", { objectId }).catch(() => undefined); }

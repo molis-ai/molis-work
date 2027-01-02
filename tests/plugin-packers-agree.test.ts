@@ -115,6 +115,9 @@ test("a page that brings in what no page can load is not packed, and the import 
   const fine = await bundlePluginEntry(await page("fine", { "src/client.ts": `import type { UiPluginClientHost } from "${SDK}";\nimport { escapeHtml } from "${SDK}/ui";\nexport const mount = (host: UiPluginClientHost) => escapeHtml(String(host));\n` }), "src/client.ts", "browser");
   assert.deepEqual(fine.problems, []);
   assert.ok(fine.code);
+  // What is only asked for as the code gets there keeps no page from opening.
+  const later = await bundlePluginEntry(await page("later", { "src/client.ts": "export const mount = async () => typeof process === \"undefined\" ? null : import(\"node:fs\");\n" }), "src/client.ts", "browser");
+  assert.deepEqual(later.problems, []);
 
   const files = { "src/index.ts": "export default {};\n", "src/client.ts": `import { ActionError } from "${SDK}";\nexport const mount = () => String(ActionError);\n` };
   await assert.rejects(bundlePluginProject(await page("whole", files)), /The page imports what a page cannot load/u);

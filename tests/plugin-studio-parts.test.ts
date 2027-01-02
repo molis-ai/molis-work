@@ -247,24 +247,26 @@ test("114-3b: how often QA sent a draft back is counted by build, and a check th
   assert.deepEqual(qa.checks(build_uuid), [{ version: "first", passed: 0, failed: 2, unverifiable: 0 }, { version: "second", passed: 1, failed: 0, unverifiable: 0 }]);
 });
 
-test("114-3: a requirement that did not pass in three checks since the person last wrote holds the team no longer, is not done for that, and is counted anew once they write or it passes", async t => {
+test("114-3: a requirement that failed in three checks since the person last wrote holds the team no longer, is not done for that, and is counted anew once they write or it passes", async t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-studio-stuck-")));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), { build_uuid } = await drafts.create("Reading"), qa = new StudioQa(home);
   const [kept, listed] = qa.save(build_uuid, [{ via: "page_saved", statement: "The place is kept", expected: "It opens there" }, { via: "page", statement: "Books are listed", expected: "All of them" }]).map(({ requirement_id }) => requirement_id) as [string, string];
   const check = (version: string, session: string, result: "passed" | "failed" | "unverifiable", requirement_id = kept) => qa.record(build_uuid, version, session, [{ requirement_id, result, evidence: `${version} ${result}` }]);
   const at = (version: string) => { const state = qa.state(build_uuid, version); return [state.requirements[0]!.stuck, studioTeamCheck(state), studioQaVerdict(state)]; };
-  check("a", "qa1", "failed"); check("a", "qa1", "failed"); check("a", "qa1", "unverifiable");
+  check("a", "qa1", "failed"); check("a", "qa1", "failed");
+  // What nobody can check here has not failed, however often that is found: it is the person's to look at on the newest build as on any.
+  for (const version of ["u", "v", "w"]) check(version, "qa1", "unverifiable");
   qa.begin(build_uuid, "a", "qa2", kept, "sandbox");
   check("b", "qa1", "failed");
   assert.deepEqual(at("b"), [undefined, "continue", "continue"], "said again in one check, or cut off, it is no other check");
-  check("c", "qa3", "unverifiable");
+  check("c", "qa3", "failed");
   assert.deepEqual(at("d"), [3, "continue", "continue"], "the other one was never looked at");
   check("d", "qa3", "passed", listed);
   // Nobody has to look at it on the newest build either, and what was found last is still told.
   assert.deepEqual(at("d"), [3, "park", "continue"]);
   const { result, evidence } = qa.state(build_uuid, "d").requirements[0]!;
-  assert.deepEqual([result, evidence], [null, "c unverifiable"]);
+  assert.deepEqual([result, evidence], [null, "c failed"]);
   qa.anew(build_uuid);
   assert.deepEqual(at("d"), [undefined, "continue", "continue"]);
   for (const version of ["e", "f"]) check(version, "qa4", "failed");

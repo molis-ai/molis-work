@@ -257,11 +257,12 @@ function containment(root: string, packages: readonly PlatformPackage[], target:
 }
 
 /**
- * What the page's code still asks for once bundled: a Node module, or an address. A page is given neither, and one such import keeps the whole
- * page from opening, so it is said here, by the project's own import that brought it in. Types alone bring in nothing.
+ * What the page's code still asks for once bundled: a Node module, or an address. A page is given neither, and one such import at the
+ * top of a file keeps the whole page from opening, so it is said here, by the project's own import that brought it in. Types alone bring in nothing, and what is only
+ * asked for as the code gets there (`import()`, `require`) fails there and nowhere else.
  */
 function leftOutside({ inputs, outputs }: Metafile): BundleProblem[] {
-  return [...new Set(Object.values(outputs).flatMap(({ imports }) => imports.filter(({ external }) => external).map(({ path }) => path)))].map(wanted => {
+  return [...new Set(Object.values(outputs).flatMap(({ imports }) => imports.filter(({ external, kind }) => external && kind === "import-statement").map(({ path }) => path)))].map(wanted => {
     const text = `A page cannot load ${wanted}. Functions for a page come from the SDK's own entries for it, such as @molis-ai/molis-work-plugin-sdk/ui and /browser; its main entry is for the server side and gives a page types only ("import type")`;
     const seen = new Set<string>();
     let next = Object.values(outputs).flatMap(({ entryPoint }) => entryPoint ? [{ at: entryPoint, file: entryPoint, imported: wanted }] : []);
@@ -269,7 +270,7 @@ function leftOutside({ inputs, outputs }: Metafile): BundleProblem[] {
       const further: typeof next = [];
       for (const { at, file, imported } of next) for (const one of inputs[at]?.imports ?? []) {
         const own = !at.startsWith(`${PLATFORM}:`), by = own ? { file: at, imported: one.original ?? one.path } : { file, imported };
-        if (one.external) { if (one.path === wanted) return { code: "import_outside_page" as const, text, ...by }; continue; }
+        if (one.external) { if (one.path === wanted && one.kind === "import-statement") return { code: "import_outside_page" as const, text, ...by }; continue; }
         if (!seen.has(one.path)) { seen.add(one.path); further.push({ at: one.path, ...by }); }
       }
       next = further;

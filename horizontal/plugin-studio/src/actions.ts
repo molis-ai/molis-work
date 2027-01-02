@@ -977,13 +977,13 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       // Read under the draft before anything is sent: one it does not have, or that cannot be read, sends nothing.
       const files = await Promise.all((input.attachments ?? []).map(ref => attachments().read(item.build_uuid, ref as MaterialRef, caller.signal)));
       await caller.beforeEffect();
-      qa.anew(item.build_uuid);
       const started = await asked(item.build_uuid, caller, finished => port.send({ draft: workOn(item), session_id: drafts.session(item.build_uuid), task: input.text, ...(input.request_id === undefined ? {} : { request_id: input.request_id }), files, person: isDirectPerson(caller), ...callOf(caller), finished }));
       try { await caller.beforeEffect(); }
       catch (error) {
         await port.control(started, { kind: "cancel" }).catch(() => undefined);
         throw error;
       }
+      qa.anew(item.build_uuid);
       drafts.rememberSession(item.build_uuid, started.session_id);
       return started;
     })),
@@ -1101,7 +1101,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       for (const { requirement_id, stuck } of state.requirements) {
         const at = problems.findIndex(one => one.requirement_id === requirement_id), told = problems[at];
         if (!stuck || !seen.has(requirement_id) || told?.recorded === false) continue;
-        const problem = `${told ? `${told.problem}\n` : ""}It did not pass in ${stuck} checks since the person last wrote. It is theirs to settle now: tell the lead what was tried and what stands in its way, and check it no more`;
+        const problem = `${told ? `${told.problem}\n` : ""}It failed in ${stuck} checks since the person last wrote or answered. It is theirs to settle now: tell the lead what was tried and what stands in its way, and check it no more`;
         problems.splice(told ? at : problems.length, 1, { requirement_id, recorded: true, problem });
       }
       return { ...state, ...(problems.length ? { problems } : {}) };
@@ -1159,6 +1159,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       const perform = act();
       await caller.beforeEffect();
       await perform();
+      if (kind === "answer" || kind === "take-up") qa.anew(item.build_uuid);
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.sandboxTest, async (caller, input) => {

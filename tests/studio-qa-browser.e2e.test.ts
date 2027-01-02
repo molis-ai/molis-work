@@ -65,14 +65,15 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
       const hands = document.createElement("div"), others = [...host.root.children] as HTMLElement[], turn = Object.assign(document.createElement("button"), { type: "button", textContent: "Hands on" });
       hands.hidden = true;
       hands.innerHTML = '<p class="story">The fox slept. <b>It dreamt</b> of snow all night.</p><p class="picked"></p>'
-        + '<div class="card" tabindex="0" role="button" aria-label="Card" style="width:90px;height:30px;touch-action:none">Card</div><p class="place"></p><input type="date" aria-label="Day"><p class="day"></p>'
-        + '<div class="long" style="height:50vh;overflow:auto"><p style="height:70vh">It begins here</p><p>It ends here</p></div>';
+        + '<div class="card" tabindex="0" role="button" aria-label="Card" style="width:90px;height:30px;touch-action:none">Card</div><p class="place"></p><input type="date" aria-label="Day"><p class="day"></p><input type="date" readonly aria-label="Fixed day" class="fixed">'
+        + '<div class="long" style="height:50vh;overflow:auto"><p style="height:55vh">It begins here</p><p>It ends here</p></div>';
       turn.addEventListener("click", () => { hands.hidden = !hands.hidden; for (const one of others) one.hidden = !hands.hidden; });
       const card = hands.querySelector(".card") as HTMLElement, say = (where: string, words: string) => { hands.querySelector(where)!.textContent = words; };
       hands.querySelector(".story")!.addEventListener("mouseup", () => say(".picked", "Picked: " + getSelection()!.toString()));
       let from: { x: number; y: number } | null = null, later: ReturnType<typeof setTimeout> | undefined, times = 0;
       card.addEventListener("pointerdown", event => { from = { x: event.clientX, y: event.clientY }; card.setPointerCapture(event.pointerId); });
       card.addEventListener("pointerup", event => { if (from) say(".place", "Moved by " + Math.round(event.clientX - from.x) + " and " + Math.round(event.clientY - from.y)); from = null; });
+      hands.querySelector(".fixed")!.addEventListener("change", () => say(".day", "The fixed day changed"));
       hands.querySelector("input")!.addEventListener("change", event => say(".day", "Due " + (event.target as HTMLInputElement).value));
       hands.querySelector(".long")!.addEventListener("scroll", () => { clearTimeout(later); later = setTimeout(() => { void host.invokeAction({ capability_id: "reading.books.add" }, { title: "Place " + ++times }); }, 700); });
       host.root.append(turn, hands);
@@ -189,8 +190,10 @@ test("QA reads and uses the sandbox page, and its browser reaches neither the wo
   // A day goes into a field that only has a picker for it, and the page hears of it.
   await qa.act(of, url, { action: "type", node: node(await qa.look(of, url, call), "Day"), text: "2026-11-10" }, call);
   await seen(/Due 2026-11-10/u, () => qa.look(of, url, call));
+  assert.match((await qa.act(of, url, { action: "type", node: node(await qa.look(of, url, call), "Fixed day"), text: "2026-11-11" }, call)).split("Visible text:")[1]!, /Due 2026-11-10/u, "what the page keeps from a person is kept from QA");
   for (const text of ["The dog", "It ends here"]) await assert.rejects(qa.act(of, url, { action: "drag", text }, call), { code: "plugin_builder.qa_browser_page", message: /is not on the screen/u }, text);
-  // What is further down is on the page all along: a scroll is what brings it before the person, and takes it away again.
+  await assert.rejects(qa.act(of, url, { action: "drag", text: "Card", by: { right: 0 } }, call), { code: "plugin_builder.qa_browser_page", message: /needs a way to go/u });
+  // What is further down is on the page all along, and its place is within the window, behind what the part that scrolls shows: a scroll is what brings it before the person, and takes it away again.
   assert.equal(await use({ action: "scroll" }, "It ends here"), "met");
   assert.equal(await use({ action: "scroll" }, "It ends here"), "already");
   assert.equal(await use({ action: "scroll", to: "up" }, "It ends here", true), "met");

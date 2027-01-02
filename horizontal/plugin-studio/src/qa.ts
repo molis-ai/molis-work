@@ -23,7 +23,7 @@ export type StudioQaResult = (typeof STUDIO_QA_RESULTS)[number];
 export const STUDIO_PERSON_RESULTS = ["right", "wrong"] as const;
 export interface StudioPersonFinding { readonly requirement_id: string; readonly result: (typeof STUDIO_PERSON_RESULTS)[number]; readonly note?: string }
 
-/** How many checks in which a requirement does not pass it takes until it is the person's to settle: the team stops at it, whatever else it goes on with. */
+/** How many checks in which a requirement fails it takes until it is the person's to settle: the team stops at it, whatever else it goes on with. */
 export const STUDIO_TRIES = 3;
 
 export interface StudioQaFinding {
@@ -40,7 +40,7 @@ export interface StudioRequirementState extends StudioRequirement {
   readonly evidence?: string;
   readonly verification?: Verification;
   readonly carried_from?: string;
-  /** In how many checks since the person's last message it did not pass, once that is `STUDIO_TRIES`. With no result on this build, `evidence` and `verification` are those of the last of them. */
+  /** In how many checks since the person's last word it failed, once that is `STUDIO_TRIES`. With no result on this build, `evidence` and `verification` are those of the last of them. */
   readonly stuck?: number;
   /** What the person last said of it, and on which build. */
   readonly person?: Omit<StudioPersonFinding, "requirement_id"> & { readonly version: string };
@@ -128,22 +128,22 @@ export class StudioQa {
     };
   }
 
-  /** The person has said something: how often a requirement did not pass is counted anew. */
+  /** The person has said something, or answered: how often a requirement failed is counted anew. */
   anew(buildUuid: string): void {
     this.db(({ writer }) => writer.prepare(`INSERT INTO plugin_studio_tries (build_uuid, after_record)
       SELECT ?1, (SELECT COALESCE(MAX(record_id), 0) FROM plugin_studio_qa_records WHERE build_uuid = ?1) WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?1)
       ON CONFLICT(build_uuid) DO UPDATE SET after_record = excluded.after_record`).run(buildUuid));
   }
 
-  /** Each requirement that QA looked at since then and that did not pass, with its last finding. One check is one conversation of QA's on one build; once it passes, what went before counts no more. */
+  /** Each requirement that QA looked at since then and that failed, with the last such finding. One check is one conversation of QA's on one build; once it passes, what went before counts no more. */
   private unpassed(buildUuid: string): Map<string, { readonly checks: Set<string>; readonly last: RecordRow }> {
     const rows = this.db(({ reader }) => reader.prepare(`SELECT requirement_id, version, session_id, result, evidence, carried_from, verification FROM plugin_studio_qa_records
       WHERE build_uuid = ?1 AND record_id > COALESCE((SELECT after_record FROM plugin_studio_tries WHERE build_uuid = ?1), 0) ORDER BY record_id`).all(buildUuid)) as (RecordRow & { version: string; session_id: string })[];
     const found = new Map<string, { readonly checks: Set<string>; readonly last: RecordRow }>();
     for (const row of rows) {
       if (row.result === "passed") found.delete(row.requirement_id);
-      // One that was cut off found nothing.
-      else if (row.result !== "checking") found.set(row.requirement_id, { checks: (found.get(row.requirement_id)?.checks ?? new Set<string>()).add(`${row.session_id} ${row.version}`), last: row });
+      // One that was cut off found nothing, and what cannot be checked here has not failed: that stops the team as it is, and the person looks at it.
+      else if (row.result === "failed") found.set(row.requirement_id, { checks: (found.get(row.requirement_id)?.checks ?? new Set<string>()).add(`${row.session_id} ${row.version}`), last: row });
     }
     return found;
   }

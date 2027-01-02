@@ -8,7 +8,7 @@ import { AGENT_ROUNDS_ALONE, type AgentCollaborationSessionView, openWaits } fro
 import { BUILDER_PLUGIN_ID, PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_PERMISSIONS, STUDIO_LEAD, STUDIO_MEMBERS, StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { declaredAction } from "./fixtures/studio-manifest.js";
-import { act, file, finish, handTo, look, openStep, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
+import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_CATALOG, STUDIO_SERVER, studioWorld, type StudioTurn } from "./fixtures/studio-world.js";
 
 // S-studio-sandbox-contained: what the Studio's team may do without being asked reaches one draft and nothing else of the person's.
 
@@ -303,6 +303,24 @@ async function trialWorld(t: TestContext, script: (turns: { build: StudioTurn; c
   };
   return { world, build_uuid, outside, replaced, version, pass, change, over, own: () => world.drafts.builds(build_uuid).map(({ own }) => own) };
 }
+
+test("S-agent-handout what a member asks the person the lead cannot settle, whatever it says and however it learnt of the question", { timeout: 90_000 }, async t => {
+  const known = Promise.withResolvers<{ work_id: string; pending_id: string }>();
+  const world = await studioWorld(t, {
+    lead: [() => openStep("server"), () => handTo("backend", "Write it"), async () => ({ name: "follow-up-delegated-work", input: { ...await known.promise, facts: ["Write it"] } }), finish, finish],
+    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "Written."],
+  });
+  t.after(() => known.resolve({ work_id: "", pending_id: "" }));
+  const { build_uuid } = await world.draft("Theirs to say");
+  await world.send(build_uuid, "Make it");
+  type Waits = { waits: { asks?: { subagent_id: string; question: { pending_id: string; prompt: string } }[] } | null };
+  const asks = async () => (await world.call<Waits>("session.get", { build_uuid })).waits?.asks ?? [];
+  const [theirs] = await world.until(async () => { const now = await asks(); return now.length ? now : undefined; }, 30_000);
+  known.resolve({ work_id: theirs!.subagent_id, pending_id: theirs!.question.pending_id });
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 30_000);
+  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /handout_changed|no longer/u);
+  assert.deepEqual([(await asks()).map(({ question }) => question.pending_id), world.calls.filter(({ who }) => who === "backend").length], [[theirs!.question.pending_id], 1]);
+});
 
 test("S-plugin-trial only work the person themselves asked for says at its end that its version may go in: not what an outside tool asked for, though the person asked before", { timeout: 90_000 }, async t => {
   const h = await trialWorld(t, ({ build, checked }) => ({ lead: [build, checked("One."), build, checked("Two."), build, checked("Three.")] }));

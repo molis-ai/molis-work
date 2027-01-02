@@ -376,9 +376,9 @@ const needs = (action: string, field: string) => new ActionError("actions.input_
 /** A drag with the mouse: a control is taken hold of in its middle, and a passage gone over from its first letter to its last, or taken hold of at its first. */
 async function dragOf({ node, text, by }: StudioQaStep, page: ReturnType<BrowserHost["page"]>, current: () => void): Promise<HostSurfaceAction> {
   const way = by && { x: by.right ?? 0, y: by.down ?? 0 };
-  if (way && !way.x && !way.y) throw needs("drag", "by to be other than nothing");
-  if (node !== undefined) { if (!way) throw needs("drag", "by, how far the control goes"); return { what: "drag", x: 0, y: 0, to_x: way.x, to_y: way.y, node }; }
-  if (!text?.trim()) throw needs("drag", "node or text");
+  if (way && !way.x && !way.y) throw unavailable("drag needs a way to go: right or down in by, other than 0");
+  if (node !== undefined) { if (!way) throw unavailable("drag with a node needs by, how far the control goes"); return { what: "drag", x: 0, y: 0, to_x: way.x, to_y: way.y, node }; }
+  if (!text?.trim()) throw unavailable("drag needs the node of a control, or the text of a passage on the screen");
   const at = await passageOn(page, text, current);
   if (!at) throw unavailable(`"${text}" is not on the screen from its beginning to its end: take the words as the page has them, and scroll until all of them are there`);
   return { what: "drag", ...at.from, to_x: way ? at.from.x + way.x : at.to.x, to_y: way ? at.from.y + way.y : at.to.y };

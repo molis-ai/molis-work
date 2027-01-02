@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { StudioQa } from "@molis-ai/molis-work-plugin-studio";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { boardReport, finishSteps } from "./fixtures/board-report.js";
 import { act, file, finish, handTo, look, openStep, saidIn, STUDIO_SERVER, studioWorld, type StudioBody, type StudioTurn } from "./fixtures/studio-world.js";
@@ -119,7 +120,7 @@ test("114-3 a call that does not fit is told where and by which rule, before all
   draft = (await world.draft("Counter")).build_uuid;
   await world.send(draft, "Make a counter");
   await world.until(() => told, 30_000);
-  assert.match(told, /do not fit, each with the rule it breaks: \/requirements\/0\/?(?:expected)? \(required\)[^]*must be a JSON value matching this schema/u);
+  assert.match(told, /do not fit, each with the rule it breaks: \/requirements\/0\/expected \(required\)[^]*must be a JSON value matching this schema/u);
 });
 
 test("114-3 what a member asks the lead is settled by the lead in its own words, also after it reported its step blocked; the person is not asked, and no answer passes for theirs", { timeout: 90_000 }, async t => {
@@ -150,24 +151,6 @@ test("114-3 what a member asks the lead is settled by the lead in its own words,
   const { activity } = await world.adapter.read(latest_run!.ref);
   assert.deepEqual(activity.flatMap(({ answers: given, answered_by_parent }) => given ? [[given.flatMap(({ values }) => values), answered_by_parent]] : []), [[["Round to the cent"], true]]);
   assert.deepEqual(world.failures, []);
-});
-
-test("S-agent-handout what a member asks the person the lead cannot settle, whatever it says and however it learnt of the question", { timeout: 90_000 }, async t => {
-  const known = Promise.withResolvers<{ work_id: string; pending_id: string }>();
-  const world = await studioWorld(t, {
-    lead: [() => openStep("server"), () => handTo("backend", "Write it"), async () => ({ name: "follow-up-delegated-work", input: { ...await known.promise, facts: ["Write it"] } }), finish, finish],
-    backend: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which day does the month start?" } }), () => "Written."],
-  });
-  t.after(() => known.resolve({ work_id: "", pending_id: "" }));
-  const { build_uuid } = await world.draft("Theirs to say");
-  await world.send(build_uuid, "Make it");
-  type Waits = { waits: { asks?: { subagent_id: string; question: { pending_id: string; prompt: string } }[] } | null };
-  const asks = async () => (await world.call<Waits>("session.get", { build_uuid })).waits?.asks ?? [];
-  const [theirs] = await world.until(async () => { const now = await asks(); return now.length ? now : undefined; }, 30_000);
-  known.resolve({ work_id: theirs!.subagent_id, pending_id: theirs!.question.pending_id });
-  await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at, 30_000);
-  assert.match(saidIn(world.calls.filter(({ who }) => who === "lead").at(-1)!.body), /handout_changed|no longer/u);
-  assert.deepEqual([(await asks()).map(({ question }) => question.pending_id), world.calls.filter(({ who }) => who === "backend").length], [[theirs!.question.pending_id], 1]);
 });
 
 test("114-3 a turn that ended because a file was too long for one call: the next is told that nothing of it was written, and only that one", { timeout: 60_000 }, async t => {
@@ -415,7 +398,12 @@ test("114-2 a question that was open when Molis Work closed is still there after
     return latest_run.awaiting_input[0]?.parked ? latest_run : undefined;
   }, 30_000);
   const { pending_id, pending_revision } = question!;
+  // Their answer is their word as a message is: what failed before it is counted no more.
+  const qa = new StudioQa(world.home), [need] = qa.save(build_uuid, [{ via: "page", statement: "It counts", expected: "One more" }]), stuck = () => qa.state(build_uuid, "3").requirements[0]!.stuck;
+  for (const version of ["1", "2", "3"]) qa.record(build_uuid, version, "qa", [{ requirement_id: need!.requirement_id, result: "failed", evidence: "It did not." }]);
+  assert.equal(stuck(), 3);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "answer", pending_id, pending_revision, text: "The first" } });
+  assert.equal(stuck(), undefined);
   await world.call("session.control", { build_uuid, run_id, control: { kind: "take-up", pending_id } });
   await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
   assert.match(JSON.stringify(world.calls.at(-1)!.body), /The first/u);

@@ -193,8 +193,10 @@ export async function inputRefusal(feedback: GatewayFeedback, error: unknown, vi
 
 /** What a capability takes, for a model whose input it did not. Where the Host's own check named the places, they come first: a long contract alone leaves it guessing. */
 const contractWords = (feedback: GatewayFeedback, view: ActionView, error: unknown): string => {
-  const fields = error instanceof ActionError ? refusedFields(error) : undefined;
-  return `${fields?.length ? `${feedback("unfit", { fields: fields.map(({ path, rule }) => `${path} (${rule})`).join(", ") })} ` : ""}${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`;
+  const fields = error instanceof ActionError ? refusedFields(error) : undefined, named = error instanceof ActionError ? error.text_args?.field : undefined;
+  // A field that is missing is told by where it was to stand, and by its name only in the words.
+  const places = fields?.map(({ path, rule }, at) => `${at === 0 && rule === "required" && typeof named === "string" ? `/${named.split(" › ").join("/")}` : path} (${rule})`);
+  return `${places?.length ? `${feedback("unfit", { fields: places.join(", ") })} ` : ""}${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`;
 };
 
 /** The same where a call is looked at before anybody is asked about it: the Host's own check named the fields, and the step keeps them. */

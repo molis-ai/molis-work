@@ -65,6 +65,19 @@ function kept(el: Element, box: () => DOMRect, across: readonly number[], hit: (
   try { return keptNow(el, box(), across, hit, true); } finally { back(); }
 }
 
+interface Box { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number }
+/** What is on the screen of it with everything scrolled as it is: what a part that scrolls or cuts off leaves out is not. Null when nothing is. */
+function inView(el: Element, rect: DOMRect): Box | null {
+  let [left, top, right, bottom] = [Math.max(0, rect.left), Math.max(0, rect.top), Math.min(innerWidth, rect.right), Math.min(innerHeight, rect.bottom)];
+  // What the page itself does with what sticks out is the window's.
+  for (let at: Element | null = el; at && at !== document.body && at !== document.documentElement; at = at.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(at), box = at.getBoundingClientRect();
+    if (overflowX !== "visible") { left = Math.max(left, box.left); right = Math.min(right, box.right); }
+    if (overflowY !== "visible") { top = Math.max(top, box.top); bottom = Math.min(bottom, box.bottom); }
+  }
+  return right > left && bottom > top ? { left, top, right, bottom } : null;
+}
+
 const ofText = (el: Element) => (at: Element): boolean => el.contains(at) || at.contains(el);
 const keptText = (text: Text): Problem | undefined => { const el = text.parentElement!; return kept(el, () => textRect(text), [.5], ofText(el)); };
 
@@ -148,7 +161,10 @@ export const says = (label: string): boolean => saying(label, document.body).len
 /** Whether a person can read it there, scrolling to it if need be. */
 export const shows = (label: string): boolean => saying(label, inUse()).some(texts => texts.every(text => !keptText(text)));
 /** Whether a person has it before them now, with nothing scrolled. */
-export const seen = (label: string): boolean => saying(label, inUse()).some(texts => texts.every(text => !keptNow(text.parentElement!, textRect(text), [.5], ofText(text.parentElement!))));
+export const seen = (label: string): boolean => saying(label, inUse()).some(texts => texts.every(text => {
+  const el = text.parentElement!, rect = textRect(text), box = inView(el, rect), at = box && document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+  return at !== null && !clipped(el, rect) && ofText(el)(at);
+}));
 
 interface Point { readonly x: number; readonly y: number }
 const lower = (letter: string): string => { const low = letter.toLowerCase(); return low.length === letter.length ? low : letter; };
@@ -168,7 +184,8 @@ export function where(passage: string): { from: Point; to: Point } | null {
     const range = document.createRange(), el = text.parentElement!;
     range.setStart(text, at); range.setEnd(text, at + size);
     const rect = range.getBoundingClientRect(), inset = Math.min(1, rect.width / 4);
-    const point = { x: side === "left" ? rect.left + inset : rect.right - inset, y: (rect.top + rect.bottom) / 2 }, hit = document.elementFromPoint(point.x, point.y);
+    const point = { x: side === "left" ? rect.left + inset : rect.right - inset, y: (rect.top + rect.bottom) / 2 }, box = inView(el, rect);
+    const hit = box && point.x >= box.left && point.x <= box.right && point.y >= box.top && point.y <= box.bottom ? document.elementFromPoint(point.x, point.y) : null;
     return hit && ofText(el)(hit) ? point : null;
   };
   for (let start = wanted ? said.indexOf(wanted) : -1; start >= 0; start = said.indexOf(wanted, start + 1)) {

@@ -615,7 +615,7 @@ export function createChangeWaits(ports: ChangeWaitsPorts) {
       const { from: now_from, pending } = records.get(change_id)!, unshown = pending.filter(one => one.unshown);
       if (heard.failed === "needs_auth") cutOff(work, wait, of, "account");
       else if (heard.failed === "network" || heard.failed === "provider" || heard.failed === "configuration") later();
-      else if (!heard.failed && now_from!.cut_off && (now_from!.cut_off === "account" || !unshown.length)) {
+      else if (!heard.failed && now_from!.cut_off && (now_from!.cut_off === "account" || !pending.some(one => one.unshown || one.times))) {
         heardAgain(work, records.get(change_id)!);
         records.change(change_id, ({ problem, ...row }) => ({ ...row, from: notCut(row.from!), ...(problem && problem !== "cut_off" && (problem !== "unreadable" || row.pending.length) ? { problem } : {}) }));
       }

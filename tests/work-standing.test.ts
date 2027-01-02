@@ -15,16 +15,17 @@ type Round = readonly TrailActivity[] | { readonly activity: readonly TrailActiv
 function conversation(...rounds: Round[]) {
   const all = rounds.map(one => "activity" in one ? one : { activity: one }), reads: string[] = [], tasks: { id: string; run_id: string; going: boolean; end?: number }[] = [];
   const attempt = (one: typeof all[number], n: number) => ({ run_id: `r${n}`, frozen: { directory: { canonical_path: one.folder ?? FOLDER } } });
+  let earlier: readonly TrailActivity[] = [];
   const broken = new Set<string>(), others = new Map<string, unknown>();
   const saved: { attempts: ReturnType<typeof attempt>[]; work?: unknown } = { attempts: all.map(attempt) };
   const ports: WorkPorts = {
     rounds: async () => saved.attempts as never, background: () => tasks, stopped: async () => false, ends: async () => ({}),
-    read: async ({ run_id }) => { const one = all[Number(run_id.slice(1))]!; reads.push(run_id); if (broken.has(run_id)) throw new Error("unreadable"); return { ref: { session_id: "s", run_id }, phase: one.phase ?? "completed", frozen: { directory: { canonical_path: one.folder ?? FOLDER } }, activity: one.activity, turns: [] } as unknown as AgentRunView; },
-    children: async ({ run_id }) => (all[Number(run_id.slice(1))]!.children ?? []).map(child => ({ workspace_path: FOLDER, state: "completed", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
+    read: async ({ run_id }) => { const one = run_id === "e0" ? { activity: earlier } as typeof all[number] : all[Number(run_id.slice(1))]!; reads.push(run_id); if (broken.has(run_id)) throw new Error("unreadable"); return { ref: { session_id: "s", run_id }, phase: one.phase ?? "completed", frozen: { directory: { canonical_path: one.folder ?? FOLDER } }, activity: one.activity, turns: [] } as unknown as AgentRunView; },
+    children: async ({ run_id }) => (all[Number(run_id.slice(1))]?.children ?? []).map(child => ({ workspace_path: FOLDER, state: "completed", child_run: { session_id: "child", run_id: "c" }, ...child }) as AgentSubagentView),
   };
-  const open = () => createWorkStandings({ read: async id => structuredClone(others.get(id) ?? saved) as never, update: async (_id, change) => { await change(saved as never); } }, ports);
+  const open = () => createWorkStandings({ read: async id => structuredClone(others.get(id) ?? saved) as never, update: async (id, change) => { await change((others.get(id) ?? saved) as never); } }, ports);
   let held = open();
-  return { tasks, saved, broken, others, /** What was read since this was last asked. */ reads: () => reads.splice(0), restart: () => { held = open(); },
+  return { tasks, saved, broken, others, /** The one round of the session it took over from. */ before_it: (activity: readonly TrailActivity[]) => { earlier = activity; }, /** What was read since this was last asked. */ reads: () => reads.splice(0), restart: () => { held = open(); },
     add: (one: Round) => { const next = "activity" in one ? one : { activity: one }; all.push(next); saved.attempts.push(attempt(next, all.length - 1)); return all.length - 1; },
     before: (n: number, ...commands: string[]) => held.before({ session_id: "s", run_id: `r${n}` }, commands),
     left: async (n: number, command: string, more: { readonly by?: string; readonly until?: number } = {}) => (await held.left({ session_id: "s", run_id: `r${n}` }, [{ command, ...more }])).length > 0,
@@ -112,9 +113,10 @@ test("a test started before a change and ended after it was not brought about by
 });
 
 test("a session that took over goes on with what the one before it had come to", async () => {
-  const first = conversation(changed, failed, []), next = conversation(again);
-  await first.before(2, T);
-  Object.assign(next.saved, { continues: "earlier" }); next.others.set("earlier", first.saved);
+  // Nothing has asked after the earlier one's rounds yet, its last among them.
+  const next = conversation(again), frozen = { directory: { canonical_path: FOLDER } };
+  next.before_it([wrote(), ran(T, 1)]);
+  Object.assign(next.saved, { continues: "earlier" }); next.others.set("earlier", { attempts: [{ run_id: "e0", frozen }] });
   assert.equal((await next.before(0, T))?.commands?.[T], "own");
   next.add([]);
   assert.equal((await next.before(1, T))?.commands?.[T], "own");

@@ -79,13 +79,13 @@ export function createWorkStandings(index: Pick<SessionIndexStore, "read" | "upd
   const folderOf = ({ frozen }: SessionIndex["attempts"][number]) => frozen.directory?.canonical_path ?? "";
 
   /** How everything stood before the session's round at this place, or after all of them, one that goes on among them. */
-  const upTo = (session_id: string, place?: number) => inTurn(session_id, async () => {
+  const upTo = (session_id: string, place?: number): Promise<{ readonly attempts: SessionIndex["attempts"]; readonly standings: ReadonlyMap<string, Standing> } | undefined> => inTurn(session_id, async () => {
     const saved = await index.read(session_id);
     if (!saved) return undefined;
     const { attempts } = saved, to = place ?? attempts.length, was = JSON.stringify(saved.work ?? null), tasks = ports.background(session_id);
-    // A session that took over goes on with what the one before it had come to; none of its rounds are this one's.
-    const earlier = saved.work || !saved.continues ? undefined : (await index.read(saved.continues).catch(() => undefined))?.work;
-    const work: KeptWork | undefined = saved.work ?? (earlier && { through: 0, folders: Object.fromEntries(Object.entries(earlier.folders).map(([folder, { open: _open, ...kept }]) => [folder, { ...kept, failing: kept.failing.map(([command, own]) => [command, own, -1] as const) }])) });
+    // A session that took over goes on with what the one before it had come to, its last round included; none of its rounds are this one's.
+    const earlier = saved.work || !saved.continues ? undefined : (await upTo(saved.continues).catch(() => undefined))?.standings;
+    const work: KeptWork | undefined = saved.work ?? (earlier && { through: 0, folders: Object.fromEntries([...earlier].map(([folder, standing]) => { const { open: _open, ...kept } = standing.kept(); return [folder, { ...kept, failing: kept.failing.map(([command, own]) => [command, own, -1] as const) }]; })) });
     if (work && work.through > to) return undefined;
     const standings = new Map(Object.entries(work?.folders ?? {}).map(([folder, kept]) => [folder, Standing.from(kept)]));
     for (const standing of standings.values()) standing.open = standing.open.filter(one => {

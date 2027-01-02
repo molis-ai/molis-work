@@ -367,13 +367,14 @@ export function createProactiveLooks(ports: ProactiveLooksPorts): ProactiveLooks
     // Nothing of it may be read: a whole look could not say anything of it either.
     if (!told.changes.length) return { answer: "not_worth", run_id: null };
     const begins = () => { if (notBegun(project_id)) throw switchedOff(); };
-    let run_id: string | null = null;
+    let run_id: string | null = null, answered = false;
     try {
       const reply = await judgment({ questions: { look: { instructions: GLANCE.body, options: { worth: GLANCE_WORTH.body, not_worth: GLANCE_NOT_WORTH.body, cannot_tell: GLANCE_CANNOT_TELL.body } } }, material: told.material, ...(signal ? { signal } : {}),
         // Read a moment ago, it is asked again whether it may be: what the person took back since goes to no model (C-09). The answer is asked about as well, and is a yes or no
         // that keeps nothing of it: only whether anything may begin counts then, and what moved on meanwhile does not have it paid for twice.
-        beforeDispatch: async () => { begins(); if (run_id === null && !await told.mayStill()) throw assistantErrors.action_revoked("What may be read changed meanwhile", { key: "common.error.forbidden" }); begins(); }, assertDispatchCurrent: begins,
-        onReceipt: receipt => { run_id = receipt.run_ref.id; asked(run_id); store.usage.record(actorId, { work_id: work.work_id, run_id: `${GLANCE_USE}${run_id}`, ended_at: new Date().toISOString(), ...callUsage(receipt.usage) }); } });
+        beforeDispatch: async () => { begins(); if (!answered && !await told.mayStill()) throw assistantErrors.action_revoked("What may be read changed meanwhile", { key: "common.error.forbidden" }); begins(); }, assertDispatchCurrent: begins,
+        // One that failed has a receipt as well, and may be sent once more.
+        onReceipt: receipt => { run_id = receipt.run_ref.id; answered = receipt.state === "completed"; asked(run_id); store.usage.record(actorId, { work_id: work.work_id, run_id: `${GLANCE_USE}${run_id}`, ended_at: new Date().toISOString(), ...callUsage(receipt.usage) }); } });
       return { answer: reply.answers?.look as ProactiveGlance["answer"] | undefined ?? "cannot_tell", run_id };
     } catch (error) {
       signal?.throwIfAborted();

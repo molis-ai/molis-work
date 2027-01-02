@@ -207,7 +207,7 @@ export class ProactiveGate {
       const glance_id = randomUUID(), { last_at } = changes, asked = () => Number(this.db.prepare("SELECT COUNT(*) AS n FROM assistant_glances WHERE actor_id=? AND project_id=? AND upto=? AND answer='cannot_tell'").get(this.actorId, ask.project_id, last_at)!.n);
       // Paid for and never answered, it is left until something else changes or the next day.
       if (asked() >= ASKED_AT_MOST) return { hold: "unread" };
-      const keep = ({ answer, run_id }: ProactiveGlance) => { this.db.prepare("INSERT INTO assistant_glances(glance_id,actor_id,project_id,day,at,upto,run_id,answer) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(glance_id) DO UPDATE SET answer=excluded.answer")
+      const keep = ({ answer, run_id }: ProactiveGlance) => { this.db.prepare("INSERT INTO assistant_glances(glance_id,actor_id,project_id,day,at,upto,run_id,answer) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(glance_id) DO UPDATE SET answer=excluded.answer, run_id=excluded.run_id")
         .run(glance_id, this.actorId, ask.project_id, this.today(), this.now().toISOString(), last_at, run_id, answer); };
       // Kept as the model is asked: what it used counts also where no answer comes back.
       const glance = await ask.glance(changes, run_id => keep({ answer: "cannot_tell", run_id }));

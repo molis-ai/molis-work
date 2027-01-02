@@ -41,15 +41,23 @@ export interface SuggestionListPorts {
   remembering(work: StoredWork): ReturnType<typeof rememberingOf>;
   /** The conversation that asks. */
   asking(sessionId: string): StoredWork | undefined;
-  /** Whether something said in that conversation rests in a memory the person had forgotten. */
-  forgottenFrom(sessionId: string, asking?: string): boolean;
+  /** The work of that id, where it is still there. */
+  work(workId: string): StoredWork | undefined;
+  /** Whether something said in one of these conversations rests in a memory the person had forgotten. */
+  forgottenFrom(sessionIds: readonly string[], asking?: string): boolean;
+}
+/** The conversations it was held in, and those of the work it was handed on from: its name went along (S-conversations-search). */
+function heldIn(work: StoredWork, of: SuggestionListPorts["work"]): string[] {
+  const sessions = new Set<string>(), seen = new Set<string>();
+  for (let one: StoredWork | undefined = work; one && !seen.has(one.work_id); one = one.handoff && of(one.handoff.source)) { seen.add(one.work_id); const id = carriedIn(one); if (id) sessions.add(id); }
+  return [...sessions];
 }
 export function suggestionListRegistration(of: () => SuggestionListPorts): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   return { definitions: [suggestionListAction], handlers: [bindActionHandler(suggestionListAction, async ({ since, until }, caller) => {
     if (caller.project_id === null) throw assistantErrors.scope("Suggestions are read in a project", { key: "common.error.project-required" });
     const from = since === undefined ? -Infinity : Date.parse(since), to = until === undefined ? Infinity : Date.parse(until);
     if (Number.isNaN(from) || Number.isNaN(to)) throw assistantErrors.invalid("since and until are ISO 8601 times", { key: "common.error.invalid" });
-    const { gate, looks, remembering, asking, forgottenFrom } = of(), asks = caller.runtime_session_id ? asking(caller.runtime_session_id) : undefined;
+    const { gate, looks, remembering, asking, work, forgottenFrom } = of(), asks = caller.runtime_session_id ? asking(caller.runtime_session_id) : undefined;
     if (asks && remembering(asks)?.no_earlier) throw new ActionError("actions.forbidden", "The person chose to use nothing from before in this conversation", { text_key: "workbench.conversations.error.nothing-earlier" });
     // A reminder of one that was started is no suggestion of its own, and one whose source is gone took its words along.
     const said = gate.suggestions<KeptSuggestion>(caller.project_id, false).filter(one => one.answer !== "withdrawn" && !one.body.unfinished && Date.parse(one.said_at) <= to);
@@ -58,7 +66,7 @@ export function suggestionListRegistration(of: () => SuggestionListPorts): { def
       // Said yesterday and finished today, it is part of today; one still waited for is part of every day until it is over.
       const over = !came || came.state === "finished" || came.state === "put_away" || came.state === "gone";
       if (over && Math.max(Date.parse(one.said_at), came?.work ? Date.parse(came.work.updated_at) : 0) < from) return [];
-      const session = came?.work && carriedIn(came.work), unnamed = !came?.work || incognitoOnce(remembering(came.work)) || session !== undefined && forgottenFrom(session, caller.runtime_session_id);
+      const unnamed = !came?.work || incognitoOnce(remembering(came.work)) || forgottenFrom(heldIn(came.work, work), caller.runtime_session_id);
       return [{ suggestion_id: one.suggestion_id, said_at: one.said_at, words: one.body.words, answer: came ? "started" : one.answer === null || one.answer === "withdrawn" ? "unanswered" : ANSWERED[one.answer],
         ...(came ? { came_of: came.state, ...(came.work ? { last_moved_at: came.work.updated_at, ...(unnamed ? {} : { conversation: redactSecrets(came.work.title) }) } : {}) } : {}) }];
     }))).flat() };

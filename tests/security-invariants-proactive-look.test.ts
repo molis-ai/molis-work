@@ -32,7 +32,7 @@ function bench({ records = [] as Occasion[], habit = false } = {}) {
   const erased: string[] = [], apart: Promise<void>[] = [];
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const world = { cut: false, since: [] as string[], /** What the register has, the first to change first. */ changed: [{ id: "n2", what: "changed", at: 20 }] as { id: string; what: "made" | "changed" | "gone"; at: number; state?: string }[],
-    /** What a short judgment is asked, and answers; none: no model can be asked. */ judged: [] as { material: string; instructions: string }[], judges: undefined as string | undefined, overviews: [] as object[], /** Until when what runs by itself is held, what the person keeps from AI, and what in another project only the Assistant changed. */ held: null as string | null, updating: false, register: undefined as { changed: object[]; first_at: string; last_at: string } | undefined, forgotten: new Set<string>(), refuses: false, /** What happens once the model has answered; the kinds the person has on. */ answered: undefined as (() => void) | undefined, kinds: true, kept: new Set<string>(), own: new Map<string, object[]>(), remembers: new Map<string, { incognito: boolean; no_earlier: boolean }>(), states: new Map<string, AssistantWorkState>(), state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
+    /** What a short judgment is asked, and answers; none: no model can be asked. */ judged: [] as { material: string; instructions: string }[], judges: undefined as string | undefined, overviews: [] as object[], /** Until when what runs by itself is held, what the person keeps from AI, and what in another project only the Assistant changed. */ held: null as string | null, updating: false, sentBack: undefined as (() => void) | undefined, register: undefined as { changed: object[]; first_at: string; last_at: string } | undefined, forgotten: new Set<string>(), refuses: false, /** What happens once the model has answered; the kinds the person has on. */ answered: undefined as (() => void) | undefined, kinds: true, kept: new Set<string>(), own: new Map<string, object[]>(), remembers: new Map<string, { incognito: boolean; no_earlier: boolean }>(), states: new Map<string, AssistantWorkState>(), state: "running" as AssistantWorkState, intent: undefined as SendIntent | undefined, skills: [] as unknown[], reads: 0, /** What the person does while a look is only starting. */ meanwhile: {} as { lately?: () => unknown; opening?: () => unknown; accepted?: () => unknown } };
   const gate = store.proactiveGate("person", () => "Asia/Shanghai");
   store.preferences.transaction({ actor_id: "person", project_id: null } as never, tx => tx.writeChange({ key: ASSISTANT_PROACTIVE_SETTING, change: { set: { ...DEFAULT_ASSISTANT_PROACTIVE, enabled: true } } } as never));
   const reads = { discover: async () => [view("note.read", "query", SUBJECT_READER)], invoke: async ({ capability_id }: { capability_id: string }, input: { subject_id: string; record_ids?: string[] }) => {
@@ -48,7 +48,9 @@ function bench({ records = [] as Occasion[], habit = false } = {}) {
     heldUntil: () => world.held, ownChanges: (id: string) => world.own.get(id) ?? [], keptFromAi: (_work: unknown, { id }: { id: string }) => world.kept.has(id), changes: async (_project: unknown, since: string) => { world.since.push(since); await world.meanwhile.lately?.(); if (world.register) return world.register; const changed = world.changed.map(({ id, what, at, state }) => ({ subject: { plugin_uuid: "owner", kind: "note", id }, what, at: ago(at), ...(state ? { state } : {}) })); return changed.length ? { changed, first_at: changed[0]!.at, last_at: changed.at(-1)!.at } : null; }, byHand: async () => [], settleUse: async () => {}, reads: async () => reads as never, judge: () => world.judges === undefined ? undefined : async (asked: { material: string; questions: { look: { instructions: string } }; beforeDispatch?: () => unknown; onReceipt?: (receipt: object) => void }) => {
       await asked.beforeDispatch?.(); if (world.refuses) throw new Error("no answer"); world.judged.push({ material: asked.material, instructions: asked.questions.look.instructions });
       const told = (tokens: number) => ({ source: "reported", tokens });
-      asked.onReceipt?.({ run_ref: { id: `glance-${world.judged.length}` }, usage: [{ input: told(200), output: told(5), cacheRead: told(0), promptIncludesCache: true }] });
+      // The same question sent once more in another form, after the service sent the first back.
+      if (world.sentBack) { asked.onReceipt?.({ state: "failed", run_ref: { id: "sent-back" }, usage: [] }); world.sentBack(); world.judged.pop(); await asked.beforeDispatch?.(); world.judged.push({ material: asked.material, instructions: "" }); }
+      asked.onReceipt?.({ state: "completed", run_ref: { id: `glance-${world.judged.length}` }, usage: [{ input: told(200), output: told(5), cacheRead: told(0), promptIncludesCache: true }] });
       // As the Host does: the answer is asked about once more before it is given.
       world.answered?.(); await asked.beforeDispatch?.();
       return { answers: { look: world.judges } };
@@ -456,7 +458,7 @@ test("117-7 in a project nothing of another one can be a source", async () => {
 
 /** Asks for the list of suggestions as a round does. */
 function lister(b: ReturnType<typeof bench>) {
-  const [handler] = suggestionListRegistration(() => ({ gate: b.gate, looks: b.looks, remembering: work => b.world.remembers.get(work.work_id) ?? { incognito: false, no_earlier: false }, asking: id => b.store.list("person").find(work => work.session_id === id), forgottenFrom: id => b.world.forgotten.has(id) })).handlers;
+  const [handler] = suggestionListRegistration(() => ({ gate: b.gate, looks: b.looks, remembering: work => b.world.remembers.get(work.work_id) ?? { incognito: false, no_earlier: false }, asking: id => b.store.list("person").find(work => work.session_id === id), work: id => b.store.list("person", { archived: "any" }).find(work => work.work_id === id), forgottenFrom: ids => ids.some(id => b.world.forgotten.has(id)) })).handlers;
   return async (input: object, over: object = {}) => (await handler!.handle({ ...b.caller, ...over } as ActionExecutionContext, input) as { suggestions: SuggestionListed[] }).suggestions;
 }
 /** The person pressed Start on the first suggestion: its conversation, as the page opens it. */
@@ -588,7 +590,10 @@ test("S-task-report-read-only C-09 117-7 what may not be read any more as it is 
   meanwhile(() => b.world.kept.add("n1"));
   const kept = await changed(2);
   assert.deepEqual(["hold" in kept && kept.hold, b.world.judged], ["unread", []], "read a moment ago, kept from AI since");
-  b.world.kept.clear();
+  b.world.kept.clear(); b.world.sentBack = () => b.world.kept.add("n1");
+  const again = await changed(1);
+  assert.deepEqual(["hold" in again && again.hold, b.world.judged], ["unread", []], "kept from AI before it is sent a second time");
+  b.world.kept.clear(); b.world.sentBack = undefined; b.world.changed = [{ id: "n1", what: "changed", at: 15 }];
   meanwhile(() => { b.world.held = "2099-01-01T00:00:00.000Z"; });
   assert.deepEqual([await changed(1), b.world.judged], [{ hold: "held" }, []]);
   b.world.held = null; b.world.meanwhile.opening = () => { b.world.held = "2099-01-01T00:00:00.000Z"; };
@@ -667,7 +672,13 @@ test("117-7 a report lists what moved in its period, tells an archived one from 
   assert.deepEqual(await told(), ["finished", undefined]);
   b.world.remembers.clear(); b.store.update("person", work.work_id, null, { session_id: "s-gate" } as never); b.world.forgotten.add("s-gate");
   assert.deepEqual(await told(), ["finished", undefined], "what the person had forgotten was said in it");
-  b.world.forgotten.clear(); b.world.states.set(work.work_id, "waiting"); b.store.update("person", work.work_id, null, { archived: false } as never);
+  b.world.forgotten.clear(); b.world.forgotten.add("s-before");
+  const before = b.store.create({ actor_id: "person", title: "", scope: PROJECT, project_ref: project, origin: null } as never);
+  b.store.update("person", before.work_id, null, { session_id: "s-before" } as never);
+  const plain = b.store.get, handed = (id: string) => ({ ...plain.call(b.store, "person", id), ...(id === work.work_id ? { handoff: { source: before.work_id } } : {}) });
+  b.store.get = ((_actor: string, id: string) => handed(id)) as never;
+  assert.deepEqual(await told(), ["finished", undefined], "nor is the name told of one handed on from where it was said");
+  b.store.get = plain; b.world.forgotten.clear(); b.world.states.set(work.work_id, "waiting"); b.store.update("person", work.work_id, null, { archived: false } as never);
   t.mock.timers.setTime(Date.parse("2027-01-20T03:00:00.000Z"));
   assert.deepEqual((await list({ since: "2027-01-19T00:00:00.000Z" })).map(({ came_of }) => came_of), ["waiting"], "still waited for, it is part of every day");
   b.world.states.set(work.work_id, "completed");
